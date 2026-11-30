@@ -924,7 +924,9 @@
     else renderInstances();
   }
   root.addEventListener('pointerdown', event => {
-    const source = event.target.closest('#wbSpaces [data-space]');
+    // A long press on the row's "+ 새 패널" chip still moves the project; a click on it adds a panel.
+    const source = event.target.closest('#wbSpaces [data-space]')
+      || event.target.closest('#wbSpaces .wb-project-add')?.closest('.wb-space-row')?.querySelector('[data-space]');
     if (!source || event.button !== 0 || !event.isPrimary || busy || projectDrag || pointerDrag) return;
     suppressDragClick = false;
     projectDrag = { id: source.dataset.space, source, pointerId: event.pointerId, x: event.clientX, y: event.clientY,

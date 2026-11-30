@@ -911,19 +911,23 @@ app.whenReady().then(async () => {
       win.webContents.debugger.attach('1.3');
       try {
         await win.webContents.debugger.sendCommand('Input.dispatchMouseEvent', { type: 'mouseMoved', x: row.x, y: row.y });
-        await new Promise(resolve => setTimeout(resolve, 150));
+        // Right after the pointer arrives nothing has appeared to steal a click.
+        assert.equal(await evaluate(`getComputedStyle(document.querySelector('#wbSpaces .wb-space-row .wb-project-add')).visibility`), 'hidden', 'a click right after moving onto a project still selects it');
+        await new Promise(resolve => setTimeout(resolve, 600));
         const hover = await evaluate(`(() => {
-          const rowNode = document.querySelector('#wbSpaces .wb-space-row'), box = node => node && getComputedStyle(node).display !== 'none' ? node.getBoundingClientRect() : null;
+          const rowNode = document.querySelector('#wbSpaces .wb-space-row'), box = node => node && getComputedStyle(node).visibility !== 'hidden' ? node.getBoundingClientRect() : null;
           const add = box(rowNode.querySelector('.wb-project-add')), trash = box(rowNode.querySelector('.wb-remove-project')), name = rowNode.querySelector('.wb-space strong').getBoundingClientRect();
-          return { add: Boolean(add), trash: Boolean(trash), meta: Boolean(box(rowNode.querySelector('.wb-space-meta'))), label: rowNode.querySelector('.wb-project-add span')?.textContent,
-            apart: add && trash && add.right <= trash.left + 0.5 && name.right <= add.left + 0.5, height: rowNode.getBoundingClientRect().height,
+          const meta = rowNode.querySelector('.wb-space-meta'), space = rowNode.querySelector('.wb-space').getBoundingClientRect();
+          return { add: Boolean(add), trash: Boolean(trash), meta: Boolean(meta) && getComputedStyle(meta).visibility !== 'hidden', label: rowNode.querySelector('.wb-project-add span')?.textContent,
+            // Side by side, and right of the project button's middle: a press there stays the project's.
+            apart: Boolean(add && trash && add.right <= trash.left + 0.5 && add.left > space.left + space.width / 2), height: rowNode.getBoundingClientRect().height,
             bottomRows: [...document.querySelectorAll('#wbSpaces .wb-new-panel-drop')].filter(node => getComputedStyle(node).display !== 'none').length };
         })()`);
         assert.deepEqual({ ...hover, height: Math.round(hover.height) }, { add: true, trash: true, meta: false, label: '새 패널', apart: true, height: Math.round(row.h), bottomRows: 0 }, 'project hover shows "+ 새 패널" and trash side by side, row height unchanged');
         fs.writeFileSync(path.join(os.tmpdir(), 'whitebox-project-hover.png'), (await win.webContents.capturePage()).toPNG());
         await win.webContents.debugger.sendCommand('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 900, y: 600 });
         await new Promise(resolve => setTimeout(resolve, 100));
-        assert.equal(await evaluate(`getComputedStyle(document.querySelector('#wbSpaces .wb-space-row .wb-project-add')).display`), 'none', 'without hover the project row shows its count again');
+        assert.equal(await evaluate(`getComputedStyle(document.querySelector('#wbSpaces .wb-space-row .wb-project-add')).visibility`), 'hidden', 'without hover the project row shows its count again');
       } finally { win.webContents.debugger.detach(); }
     }
     assert.equal(await evaluate('JSON.stringify(WhiteboxWorkspace.getState().spaces.map(owner=>({id:owner.id,tabs:owner.tabs.map(panel=>({id:panel.id,layout:panel.layout}))})))'),membershipBeforePin,'together-view retains logical panel membership');
