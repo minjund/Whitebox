@@ -39,6 +39,19 @@ assert.equal(chat.workLabel(turns[0].rows.filter(row => row.role === 'tool')), '
 assert.equal(chat.toolDetail({ text: '{"command":"git status\\nmore"}' }), 'git status', 'the command of a shell call');
 assert.equal(chat.toolDetail({ text: '{"file_path":"/x/y.md"}' }), '/x/y.md', 'the file of a read call');
 assert.equal(chat.toolDetail({ text: 'plain first line\nsecond' }), 'plain first line');
+// Codex rows: older direct calls and code-mode calls split by the parser share these shapes.
+const codexTools = [
+  { id: 'c1', role: 'tool', title: 'exec_command', text: '{"cmd":"npm test","workdir":"/p","yield_time_ms":1000}' },
+  { id: 'c2', role: 'tool', title: 'write_stdin', text: '{"session_id":3,"chars":""}' },
+  { id: 'c3', role: 'tool', title: 'wait', text: '{"cell_id":"3","yield_time_ms":1000}' },
+  { id: 'c4', role: 'tool', title: 'apply_patch', text: '*** Begin Patch\n*** Update File: /p/a.js\n@@\n-x\n+y\n*** Delete File: /p/b.js\n*** End Patch' },
+];
+assert.equal(chat.toolDetail(codexTools[0]), 'npm test', 'the cmd of a Codex exec_command call');
+assert.equal(chat.toolDetail(codexTools[3]), '/p/a.js, /p/b.js', 'a patch names its files, not "*** Begin Patch"');
+assert.equal(chat.toolDetail(codexTools[1]), '', 'polling a running command has no detail');
+assert.equal(chat.workLabel(codexTools), '파일 2개 편집 · 명령 1개 실행', 'a patch counts each file; polling is not counted as a command or another tool');
+const pollOnly = sandbox.window.WhiteboxChatRender({ t: value => value, esc }).rowsHtml('poll', [codexTools[1], codexTools[2]]);
+assert.match(pollOnly, /wb-chat-badge-label">작업 자세히 보기</u, 'a row of only polling still has a label');
 // Messenger layout: the request stays a right bubble; the AI's rows share one left bubble under its name.
 const render = sandbox.window.WhiteboxChatRender({ t: value => value, esc });
 const bubbleTurn = render.turnHtml('layout', turns[0], false, 'Claude');

@@ -5,6 +5,34 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { TerminalConversation, chatRows, cleanUserText } = require('../../src/terminalConversation');
+const { parseCodex } = require('../../src/agentMonitor');
+const { isNonTaskRequest } = require('../../src/terminalReviewTurns');
+const { applyCodexRow } = require('../../src/terminalReviewCompletion');
+const createChatRender = require('../../renderer/chat-render.js');
+
+// A synthetic Codex 0.160 rollout written to a temporary file and read the way
+// the chat pane reads it.
+function codexChat(rows) {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'whitebox-codex-chat-'));
+  try {
+    const file = path.join(directory, 'rollout.jsonl');
+    const meta = { timestamp: '2026-11-30T01:00:00.000Z', type: 'session_meta', payload: { id: '01a1aaeb-0000-7000-8000-0000000000c1', timestamp: '2026-11-30T01:00:00.000Z', cwd: '/tmp/project', originator: 'codex-tui', cli_version: '0.160.1', source: 'cli' } };
+    fs.writeFileSync(file, [meta, ...rows].map(row => JSON.stringify(row)).join('\n') + '\n');
+    const stat = fs.statSync(file);
+    const session = parseCodex({ file, mtimeMs: stat.mtimeMs, size: stat.size }, { fullHistory: true, maxBytes: 8 * 1024 * 1024 });
+    return { session, rows: chatRows(session.messages) };
+  } finally { fs.rmSync(directory, { recursive: true, force: true }); }
+}
+let clock = 0;
+const at = () => new Date(Date.parse('2026-11-30T01:00:01.000Z') + 1000 * clock++).toISOString();
+const userRow = (...texts) => ({ timestamp: at(), type: 'response_item', payload: { type: 'message', role: 'user', content: texts.map(text => ({ type: 'input_text', text })) } });
+const turnStart = id => ({ timestamp: at(), type: 'event_msg', payload: { type: 'task_started', turn_id: id } });
+const answerRow = text => ({ timestamp: at(), type: 'response_item', payload: { type: 'message', role: 'assistant', content: [{ type: 'output_text', text }], phase: 'final_answer' } });
+const execCell = (callId, input) => ({ timestamp: at(), type: 'response_item', payload: { type: 'custom_tool_call', status: 'completed', call_id: callId, name: 'exec', input } });
+const AGENTS = '# AGENTS.md instructions for /tmp/project\n\n<INSTRUCTIONS>\nproject instructions\n</INSTRUCTIONS>';
+const ENVIRONMENT = '<environment_context>\n  <cwd>/tmp/project</cwd>\n</environment_context>';
+const ABORTED = '<turn_aborted>\nThe user interrupted the previous turn on purpose.\n</turn_aborted>';
+const SHELL = '<user_shell_command>\n<command>\nls -la\n</command>\n<result>\nExit code: 0\n</result>\n</user_shell_command>';
 
 const tests = [
   {
@@ -26,6 +54,63 @@ const tests = [
         'a repeat right after the request is collapsed; the same words after a reply are a new turn');
       assert.equal(rows[2].text.length, 600, 'tool text is bounded');
       assert.equal(rows[2].title, 'Bash');
+    },
+  },
+  {
+    name: 'Codex chat hides the AGENTS.md, environment, Esc and !cmd context Codex writes as user rows',
+    run() {
+      const { session, rows } = codexChat([
+        turnStart('turn-1'),
+        userRow(AGENTS, ENVIRONMENT),
+        userRow('AGENTS.md에 개념별 빈 줄 규칙을 추가해줘'),
+        answerRow('추가했어요.'),
+        turnStart('turn-2'),
+        userRow(ABORTED),
+        userRow(`${ENVIRONMENT}\n\n로그인 오류를 고쳐 주세요`),
+        answerRow('고쳤어요.'),
+        userRow(SHELL),
+        // AGENTS.md longer than the parser's size cut loses its closing tag.
+        userRow(`# AGENTS.md instructions for /tmp/project\n\n<INSTRUCTIONS>\n${'규칙 '.repeat(5000)}\n</INSTRUCTIONS>`),
+      ]);
+      assert.deepEqual(rows.filter(row => row.role === 'user').map(row => row.text), ['AGENTS.md에 개념별 빈 줄 규칙을 추가해줘', '로그인 오류를 고쳐 주세요'],
+        'only what the person typed is a bubble; a request that mentions AGENTS.md stays and mixed context is stripped');
+      assert.equal(session.title, '로그인 오류를 고쳐 주세요', 'the session is not named after injected context');
+      assert.equal(isNonTaskRequest(`${AGENTS}\n${ENVIRONMENT}`), true);
+      assert.equal(isNonTaskRequest(ABORTED), true);
+      assert.equal(isNonTaskRequest(SHELL), true);
+      assert.equal(isNonTaskRequest('AGENTS.md에 규칙 추가해줘'), false, 'a real request about AGENTS.md is a task');
+      assert.equal(isNonTaskRequest(`${ENVIRONMENT}\n로그인 오류를 고쳐 주세요`), false, 'typed words beside the context are a task');
+      // The Summary reader's request for a turn is not the context row either.
+      const state = {};
+      for (const row of [turnStart('turn-3'), userRow(SHELL)]) applyCodexRow(state, row);
+      assert.equal(state.request, '', 'a !cmd record does not become the request');
+    },
+  },
+  {
+    name: 'Codex code-mode exec cells are listed as the calls they make and counted by kind',
+    run() {
+      const patch = '*** Begin Patch\\n*** Update File: /tmp/project/src/auth.js\\n@@\\n-a\\n+b\\n' + '+filler line\\n'.repeat(80) + '*** Add File: /tmp/project/src/session.js\\n+new\\n*** End Patch\\n';
+      const { rows } = codexChat([
+        turnStart('turn-1'),
+        userRow('테스트 고쳐 주세요'),
+        execCell('call-run', 'const result = await tools.exec_command({cmd:"sleep 20; echo hi", yield_time_ms: 1000});\ntext(result);'),
+        execCell('call-poll', 'text(await tools.write_stdin({session_id: 3, chars: "", yield_time_ms: 5000}));'),
+        execCell('call-patch', `text(await tools.apply_patch("${patch}"));`),
+        execCell('call-pair', 'const r = await Promise.all([tools.exec_command({"cmd":"git status --short"}), tools.exec_command({cmd:\'npm test -- --grep "tools.exec_command("\'})]);\ntext(r);'),
+        execCell('call-mcp', 'await tools.mcp__codex_apps__github_create_pull_request({title:"x"})'),
+        execCell('call-none', 'text(ALL_TOOLS.filter(x => /file/.test(x.name)))'),
+        answerRow('고쳤어요.'),
+      ]);
+      const tools = rows.filter(row => row.role === 'tool');
+      assert.deepEqual(tools.map(row => row.title), ['exec_command', 'write_stdin', 'apply_patch', 'exec_command', 'exec_command', 'mcp__codex_apps__github_create_pull_request', 'exec'],
+        'each inner call is a row; a cell calling no tool stays one row');
+      assert.deepEqual(tools.map(row => row.id).slice(3, 5), ['call-pair', 'call-pair:1'], 'calls of one cell keep distinct ids');
+      const render = createChatRender({ t: value => value, esc: value => String(value) });
+      assert.deepEqual(tools.map(row => render.toolKind(row)), ['shell', 'wait', 'edit', 'shell', 'shell', 'other', 'other']);
+      assert.deepEqual(tools.map(row => render.toolDetail(row)).slice(0, 5), ['sleep 20; echo hi', '', '/tmp/project/src/auth.js, /tmp/project/src/session.js', 'git status --short', 'npm test -- --grep "tools.exec_command("'],
+        'the command, never the script; a patch names every file even past the row size cut');
+      assert.doesNotMatch(tools.slice(0, 5).map(row => row.text).join('\n'), /\btext\(|await tools\./u, 'no script code where a call could be read');
+      assert.equal(render.workLabel(tools), '파일 2개 편집 · 명령 3개 실행 · 기타 도구 2개', 'a patch counts as file edits and polling a running command is not counted');
     },
   },
   {
