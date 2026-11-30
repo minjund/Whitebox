@@ -97,7 +97,10 @@
 #terminalWorkspace .wb-sidebar .wb-space-row:hover .wb-space-meta { visibility:hidden; transition-delay:.35s; }
 #terminalWorkspace .wb-sidebar .wb-space-row:focus-within > :is(.wb-project-add, .wb-remove-project) { visibility:visible; transition-delay:0s; }
 #terminalWorkspace .wb-sidebar .wb-space-row:focus-within .wb-space-meta { visibility:hidden; transition-delay:0s; }
-@media (prefers-reduced-motion: reduce) { #terminalWorkspace .wb-sidebar .wb-space-row:hover > :is(.wb-project-add, .wb-remove-project), #terminalWorkspace .wb-sidebar .wb-space-row:hover .wb-space-meta { transition-delay:.35s; } }
+/* The delay is not motion, so it stays with reduced motion; the workspace's reduced-motion
+   reset (styles-workspace-clean.css, transition:none!important) would otherwise show the
+   buttons at once and a press right after reaching a project would land on them. */
+@media (prefers-reduced-motion: reduce) { #terminalWorkspace .wb-sidebar .wb-space-row:hover > :is(.wb-project-add, .wb-remove-project), #terminalWorkspace .wb-sidebar .wb-space-row:hover .wb-space-meta { transition:visibility 0s .35s !important; } }
 /* Terminals: tree lines under the project and the panel, the AI chip, the name, the state */
 #terminalWorkspace #wbSpaces .wb-project-terminals { position:relative; margin:0 0 2px 0; padding:0; }
 #terminalWorkspace #wbSpaces .wb-project-terminals::before { display:none; }

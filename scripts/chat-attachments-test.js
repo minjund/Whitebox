@@ -15,7 +15,11 @@ assert.match(path.basename(first.path), /^로그인-화면-1-[0-9a-f]{8}\.png$/u
 assert.deepEqual([...fs.readFileSync(first.path)], [1, 2, 3]);
 if (process.platform !== 'win32') assert.equal(fs.statSync(first.path).mode & 0o777, 0o600, 'readable by this user only');
 assert.match(saveChatAttachment(dir, { name: 'clipboard', type: 'image/jpeg', data: new Uint8Array([1]) }, now).path, /clipboard-[0-9a-f]{8}\.jpg$/u, 'a pasted image without a name gets its type\'s extension');
-assert.match(saveChatAttachment(dir, { name: '../../etc/passwd', data: new Uint8Array([1]) }, now).path, new RegExp(`^${dir.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&')}/passwd-[0-9a-f]{8}$`, 'u'), 'a path in the name never leaves the folder');
+const escaped = saveChatAttachment(dir, { name: '../../etc/passwd', data: new Uint8Array([1]) }, now).path;
+assert.equal(path.dirname(escaped), dir, 'a path in the name never leaves the folder');
+assert.match(path.basename(escaped), /^passwd-[0-9a-f]{8}$/u, 'only the last name part is kept');
+const backslashed = saveChatAttachment(dir, { name: '..\\..\\evil.txt', data: new Uint8Array([1]) }, now).path;
+assert.equal(path.dirname(backslashed), dir, 'a Windows path in the name never leaves the folder either');
 assert.throws(() => saveChatAttachment(dir, { name: 'big.bin', data: new Uint8Array(MAX_BYTES + 1) }, now), /20MB/u);
 assert.throws(() => saveChatAttachment(dir, { name: 'none' }, now), /첨부할 내용/u);
 assert.deepEqual(safeName('a.tar.gz'), { stem: 'a.tar', ext: '.gz' });

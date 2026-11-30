@@ -7,6 +7,9 @@ const path = require('node:path');
 
 module.exports = async function projectReorderChecks({ evaluate, waitFor, win, manager }) {
   win.webContents.debugger.attach('1.3');
+  // CI runners report prefers-reduced-motion; check the sidebar the same way everywhere so a
+  // press right after reaching a project stays the project's there too.
+  await win.webContents.debugger.sendCommand('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
   const originalSaved = await evaluate('localStorage.getItem("whitebox:workspace:v2")');
   const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
   const order = () => evaluate('WhiteboxWorkspace.getState().spaces.map(item => item.id)');
