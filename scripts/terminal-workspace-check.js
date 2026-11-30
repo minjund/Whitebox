@@ -748,6 +748,8 @@ app.whenReady().then(async () => {
           }
         }
         await evaluate("document.querySelector('#terminalWorkspace').style.removeProperty('--wb-sidebar-width')");
+        // A project's "새 패널" drop row only appears once a drag is under way: aim at it now.
+        Object.assign(points.target, await evaluate(`(() => { const r = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return r.width && r.height ? { x: r.left + r.width / 2, y: r.top + r.height / 2 } : {}; })()`));
         await send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...points.target, button: 'left', buttons: 1 });
         await send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...points.target, button: 'left', buttons: 0, clickCount: 1 });
       } finally {
@@ -902,6 +904,28 @@ app.whenReady().then(async () => {
     assert.equal(await evaluate('document.querySelectorAll("#wbCanvas .wb-pane").length'),2,'explicit together-view preserves cross-project panel display');
     assert.deepEqual(await evaluate(`Array.from(document.querySelectorAll('#wbCanvas .wb-pane[data-terminal-id]'), node => node.querySelector('.wb-pane-project').hidden ? null : node.querySelector('.wb-pane-project').textContent).sort()`), await evaluate(`Array.from(document.querySelectorAll('#wbCanvas .wb-pane[data-terminal-id]'), node => { const id = node.dataset.terminalId; const owner = WhiteboxWorkspace.getState().spaces.find(item => item.tabs.some(panel => JSON.stringify(panel.layout).includes(id))); return owner ? owner.name : 'none'; }).sort()`), 'terminals from different projects on one screen name their project');
     assert.equal(await evaluate('document.querySelectorAll("#wbCanvas .is-separate-panel").length'),2);
+    // Hovering a project row shows "+ 새 패널" and the trash button beside each other where its
+    // count was, never on top of it; the bottom "새 패널" row is gone until a terminal is dragged.
+    {
+      const row = await evaluate(`(() => { const r = document.querySelector('#wbSpaces .wb-space-row').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2, h: r.height }; })()`);
+      win.webContents.debugger.attach('1.3');
+      try {
+        await win.webContents.debugger.sendCommand('Input.dispatchMouseEvent', { type: 'mouseMoved', x: row.x, y: row.y });
+        await new Promise(resolve => setTimeout(resolve, 150));
+        const hover = await evaluate(`(() => {
+          const rowNode = document.querySelector('#wbSpaces .wb-space-row'), box = node => node && getComputedStyle(node).display !== 'none' ? node.getBoundingClientRect() : null;
+          const add = box(rowNode.querySelector('.wb-project-add')), trash = box(rowNode.querySelector('.wb-remove-project')), name = rowNode.querySelector('.wb-space strong').getBoundingClientRect();
+          return { add: Boolean(add), trash: Boolean(trash), meta: Boolean(box(rowNode.querySelector('.wb-space-meta'))), label: rowNode.querySelector('.wb-project-add span')?.textContent,
+            apart: add && trash && add.right <= trash.left + 0.5 && name.right <= add.left + 0.5, height: rowNode.getBoundingClientRect().height,
+            bottomRows: [...document.querySelectorAll('#wbSpaces .wb-new-panel-drop')].filter(node => getComputedStyle(node).display !== 'none').length };
+        })()`);
+        assert.deepEqual({ ...hover, height: Math.round(hover.height) }, { add: true, trash: true, meta: false, label: '새 패널', apart: true, height: Math.round(row.h), bottomRows: 0 }, 'project hover shows "+ 새 패널" and trash side by side, row height unchanged');
+        fs.writeFileSync(path.join(os.tmpdir(), 'whitebox-project-hover.png'), (await win.webContents.capturePage()).toPNG());
+        await win.webContents.debugger.sendCommand('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 900, y: 600 });
+        await new Promise(resolve => setTimeout(resolve, 100));
+        assert.equal(await evaluate(`getComputedStyle(document.querySelector('#wbSpaces .wb-space-row .wb-project-add')).display`), 'none', 'without hover the project row shows its count again');
+      } finally { win.webContents.debugger.detach(); }
+    }
     assert.equal(await evaluate('JSON.stringify(WhiteboxWorkspace.getState().spaces.map(owner=>({id:owner.id,tabs:owner.tabs.map(panel=>({id:panel.id,layout:panel.layout}))})))'),membershipBeforePin,'together-view retains logical panel membership');
     const otherPanel = await evaluate('WhiteboxWorkspace.getState().spaces[1].activeTab');
     await evaluate(`window.pinnedTerminalNode = document.querySelector('[data-terminal-id="${first.id}"]'); WhiteboxWorkspace.selectPane(${JSON.stringify(first.id)},true)`);
