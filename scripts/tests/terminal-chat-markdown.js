@@ -75,7 +75,7 @@ assert.equal(render.turnHtml('layout', turns[0], false, '<b>').includes('<b>'), 
   ];
   fs.writeFileSync(file, `${rows.map(row => JSON.stringify(row)).join('\n')}\n`);
   try {
-    const queued = claudeQueued(file, fs.statSync(file).size, 1 << 20);
+    const queued = claudeQueued(file, 0, fs.statSync(file).size);
     assert.deepEqual(queued.map(row => [row.id, row.role, row.text]), [['queued:q1', 'user', '이것도 해줘']], 'only human messages, never notifications or subagents');
     const merged = mergeQueued([
       { id: 'a', role: 'tool', text: 'sleep', timestamp: '2026-11-26T10:00:03Z' },

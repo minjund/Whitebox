@@ -201,6 +201,8 @@
   // Laid out like a messenger: the request on the right, the AI's work and
   // answer in one bubble on the left under the AI's name.
   function turnHtml(id, turn, live, sender = '') {
+    // Where an earlier transcript of the terminal ends (/clear, a restarted AI).
+    if (turn.divider) return `<div class="wb-chat-divider" role="separator"><span>${esc(t('여기서 새 대화를 시작했어요'))}</span></div>`;
     const user = turn.user ? userHtml(id, turn.user) : '';
     const rows = turn.rows;
     if (!rows.length) return `<section class="wb-chat-turn">${user}</section>`;
@@ -224,6 +226,7 @@
     const turns = [];
     let turn = null;
     for (const message of messages) {
+      if (message.role === 'divider') { turns.push({ divider: message, rows: [] }); turn = null; continue; }
       if (message.role === 'user') { turn = { user: message, rows: [] }; turns.push(turn); continue; }
       if (!turn) { turn = { user: null, rows: [] }; turns.push(turn); }
       // The same words again in one turn are a repeated record, not a new answer.
@@ -296,5 +299,33 @@
     };
   }
 
-  return { markdown, inline, svg, isOpen, toggle, copies, workLabel, toolDetail, toolKind, rowsHtml, userHtml, turnHtml, turnsOf, slashMenu };
+  // Reading back: a chat holds earlier rows (read on request, back to the first
+  // conversation in the terminal) above the live rows (read on every change).
+  // While it holds earlier rows it asks for the live rows from the first one it
+  // shows (`from`), so nothing between them is skipped; a reply without `from`
+  // starts over. `older` is where reading back goes on, null at the very start.
+  const history = {
+    empty: () => ({ earlier: [], live: [], older: null, liveFrom: '', loading: false, error: '' }),
+    live(state, result) {
+      const rows = result?.messages || [];
+      if (result?.from && state.earlier.length && result.from === state.liveFrom) return { ...state, live: rows };
+      const cut = Math.max(0, result?.liveFrom ? rows.findIndex(row => row.id === result.liveFrom) : 0);
+      return { ...history.empty(), earlier: rows.slice(0, cut), live: rows.slice(cut), older: result?.older || null, liveFrom: result?.liveFrom || rows[0]?.id || '' };
+    },
+    earlier(state, page) {
+      const seen = new Set([...state.earlier, ...state.live].map(row => row.id));
+      return { ...state, loading: false, error: '', earlier: [...(page?.messages || []).filter(row => !seen.has(row.id)), ...state.earlier], older: page?.older || null };
+    },
+    messages: state => [...state.earlier, ...state.live],
+    // The `from` to ask the live rows with, or '' for the newest ones.
+    from: state => state.earlier.length ? state.liveFrom : '',
+    topHtml(state) {
+      if (!state.live.length && !state.earlier.length) return '';
+      if (state.loading) return `<p class="wb-chat-more" data-chat-older-state="loading">${esc(t('이전 대화를 불러오는 중…'))}</p>`;
+      if (state.older) return `<p class="wb-chat-more"><button type="button" class="wb-chat-older" data-chat-older>${esc(state.error ? t('이전 대화를 불러오지 못했어요 · 다시 시도') : t('이전 대화 더 보기'))}</button></p>`;
+      return `<p class="wb-chat-more" data-chat-older-state="start">${esc(t('대화 시작'))}</p>`;
+    },
+  };
+
+  return { markdown, inline, svg, isOpen, toggle, copies, workLabel, toolDetail, toolKind, rowsHtml, userHtml, turnHtml, turnsOf, slashMenu, history };
 });

@@ -78,6 +78,7 @@ app.whenReady().then(async () => {
     for (const name of ['app:set-locale', 'app:set-theme-appearance', 'app:sync-attention-prompts']) ipcMain.handle(name, () => ({ ok: true }));
     if (chatFixture) ipcMain.handle('app:notify-attention-prompt', () => ({ ok: true }));
     ipcMain.handle('terminals:conversation', (_event, payload) => chatFixture ? chatFixture.conversation(payload) : { available: false, reason: 'log' });
+    ipcMain.handle('terminals:conversation-older', (_event, payload) => chatFixture ? chatFixture.older(payload) : { messages: [], older: null });
     ipcMain.handle('terminals:chat-attachment', (_event, payload) => require('../src/chatAttachments').saveChatAttachment(path.join(profile, 'chat-attachments'), payload));
     let initialInventoryReads = 0, rendererReadyCalls = 0, inventoryUnavailable = false;
     ipcMain.handle('app:renderer-ready', () => {

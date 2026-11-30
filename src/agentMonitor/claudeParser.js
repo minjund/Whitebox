@@ -805,7 +805,7 @@ function createClaudeParser(dependencies) {
   }
 
   return function parseClaude(fileInfo, options = {}) {
-    const parsed = readJsonLines(fileInfo.file, options.maxBytes, { fromStart: options.prefixOnly === true });
+    const parsed = readJsonLines(fileInfo.file, options.maxBytes, { fromStart: options.prefixOnly === true, range: options.range || null });
     if (!parsed.rows.length) return null;
     const session = initializeSession(fileInfo, parsed, options);
     const state = processRows(session, parsed.rows);

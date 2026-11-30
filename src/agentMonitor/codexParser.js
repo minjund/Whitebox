@@ -811,7 +811,7 @@ function createCodexParser(dependencies) {
   }
 
   return function parseCodex(fileInfo, options = {}) {
-    const parsed = readJsonLines(fileInfo.file, options.maxBytes, { fromStart: options.prefixOnly === true });
+    const parsed = readJsonLines(fileInfo.file, options.maxBytes, { fromStart: options.prefixOnly === true, range: options.range || null });
     if (!parsed.rows.length) return null;
     const { session, meta } = initializeSession(fileInfo, parsed, options);
     const state = createParseState(session, meta);

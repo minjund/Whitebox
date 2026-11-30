@@ -27,11 +27,21 @@ function createFixture({ manager, profile, root }) {
         state: providerActivity({ text }) }];
     })) },
   });
-  let conversationReads = 0, longHistory = false;
+  let conversationReads = 0, longHistory = false, bump = 0;
+  const olderCalls = [];
   return {
     controller, processes,
     get conversationReads() { return conversationReads; },
     get longHistory() { return longHistory; },
+    bump() { bump += 1; },
+    olderCalls,
+    // Earlier rows, read back page by page: 40 answers, then the first conversation and a /clear divider.
+    older(payload) {
+      olderCalls.push(payload.cursor);
+      if (payload.cursor === 'page-1') return { messages: Array.from({ length: 40 }, (_, i) => ({ id: `early-${i + 1}`, role: 'assistant', text: `EARLY_${i + 1}`, timestamp: new Date(0).toISOString() })), older: 'page-2' };
+      if (payload.cursor === 'page-2') return { messages: [{ id: 'start-1', role: 'user', text: 'START_REQUEST', timestamp: new Date(0).toISOString() }, { id: 'divider:x', role: 'divider', text: '' }], older: null };
+      return { messages: [], older: null };
+    },
     set longHistory(value) { longHistory = value === true; },
     async collaboration(payload) {
       if (payload.operation === 'chat-send') return controller.chatSend(payload);
@@ -59,9 +69,12 @@ function createFixture({ manager, profile, root }) {
           messages.push({ id: `${job.id}:a`, role: 'assistant', text: `답: ${job.request}\n\n\`\`\`\nCODE_${job.request}\n\`\`\``, timestamp: at });
         }
       }
-      const revision = lit([longHistory, ...jobs.map(job => [job.id, job.state])]);
+      const revision = lit([longHistory, bump, ...jobs.map(job => [job.id, job.state])]);
       if (payload.revision === revision) return { available: true, provider: providers.get(payload.id), providerPid: processes.get(payload.id), revision, unchanged: true, working: false };
-      return { available: true, provider: providers.get(payload.id), providerPid: processes.get(payload.id), revision, truncated: false, working: false, messages };
+      // A chat holding earlier rows asks from its first live row (src/terminalConversation.js).
+      const from = payload.from ? messages.findIndex(message => message.id === payload.from) : -1;
+      if (from >= 0) return { available: true, provider: providers.get(payload.id), providerPid: processes.get(payload.id), revision, working: false, from: payload.from, liveFrom: payload.from, messages: messages.slice(from) };
+      return { available: true, provider: providers.get(payload.id), providerPid: processes.get(payload.id), revision, working: false, messages, liveFrom: messages[0].id, older: longHistory ? 'page-1' : null };
     },
     async launch(id, waitFor, provider = 'codex') {
       const quote = value => "'" + value.replace(/'/gu, process.platform === 'win32' ? "''" : "'\"'\"'") + "'";
@@ -202,6 +215,23 @@ async function run({ evaluate, waitFor, manager, win, fixture }) {
   await evaluate(`document.querySelector(${q(`${pane} [data-chat-terminal]`)}).click()`);
   await waitFor(`document.querySelector(${q(pane)}).classList.contains('is-chat') && ${atEnd}`, 'switching to chat shows the latest message at the bottom');
   console.log('PASS chat pane: switching to chat opens at the latest message');
+
+  // Reading back: reading at the top above already brought in the earlier rows
+  // above (page 1); they stay across a refresh (asked from the first live row),
+  // and at the top again the next page comes in above while the reader stays where
+  // they were, down to the first conversation, a /clear divider and the start mark.
+  assert.deepEqual(fixture.olderCalls, ['page-1'], 'scrolling to the top loaded the earlier page once');
+  await waitFor(`(${chatLog}?.textContent || '').includes('EARLY_40')`, 'the earlier rows are shown above');
+  const reads = fixture.conversationReads;
+  fixture.bump();
+  for (let attempt = 0; fixture.conversationReads < reads + 2 && attempt < 100; attempt += 1) await new Promise(resolve => setTimeout(resolve, 100));
+  assert.ok(fixture.conversationReads >= reads + 2, 'the chat read the changed conversation');
+  await waitFor(`(${chatLog}?.textContent || '').includes('EARLY_1') && (${chatLog}?.textContent || '').includes('LONG_40')`, 'earlier rows survive a refresh');
+  await evaluate(`${chatLog}.scrollTop = 0; ${chatLog}.dispatchEvent(new Event('scroll')); true`);
+  await waitFor(`(${chatLog}?.textContent || '').includes('START_REQUEST') && Boolean(${chatLog}.querySelector('.wb-chat-divider')) && Boolean(${chatLog}.querySelector('[data-chat-older-state=start]'))`, 'back to the first conversation, a divider and the start mark');
+  assert.ok(await evaluate(`${chatLog}.scrollTop`) > 40, 'rows added above keep the reader where they were');
+  assert.deepEqual(fixture.olderCalls, ['page-1', 'page-2'], 'each page is asked once');
+  console.log('PASS chat pane: reading back loads earlier rows at the top, keeps the place and the rows across refreshes, to the first conversation');
 
   await evaluate(`document.querySelector(${q(`${pane} [data-chat-terminal]`)}).click()`);
   await waitFor(`!document.querySelector(${q(pane)}).classList.contains('is-chat') && document.querySelector(${q(`${pane} .wb-chat`)}).hidden`, 'the pane button returns it to the terminal');

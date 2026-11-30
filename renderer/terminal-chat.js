@@ -69,7 +69,8 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
     if (!view) parts.push(`<p class="wb-chat-empty">${esc(t('대화를 불러오는 중…'))}</p>`);
     else if (view.error) parts.push(`<p class="wb-chat-empty">${esc(view.error)}</p>`);
     else {
-      if (view.truncated) parts.push(`<p class="wb-chat-more">${esc(t('더 이전 대화는 터미널에서 볼 수 있어요.'))}</p>`);
+      // Earlier rows load as the log is scrolled to the top, back to the first conversation.
+      if (view.history) parts.push(chatRender.history.topHtml(view.history));
       if (!view.messages.length) parts.push(`<p class="wb-chat-empty">${esc(t('아직 대화가 없어요. 아래에 첫 요청을 써 보세요.'))}</p>`);
       copies.set(id, []);
       const busy = working(id), sender = SENDER[member(id)?.provider] || '';
@@ -152,6 +153,7 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
       const button = event.target.closest('button');
       if (!button) return;
       if (button.dataset.chatToggle) { toggle(id, button.dataset.chatToggle); renderPane(id); return; }
+      if (button.dataset.chatOlder !== undefined) { loadOlder(id); return; }
       if (button.dataset.chatCopy !== undefined) {
         const text = copies.get(id)?.[Number(button.dataset.chatCopy)];
         if (typeof text === 'string') Promise.resolve(api.writeClipboard ? api.writeClipboard(text) : navigator.clipboard?.writeText(text)).then(() => { button.dataset.copied = 'true'; setTimeout(() => delete button.dataset.copied, 1200); }).catch(() => {});
@@ -172,6 +174,8 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
     const log = node.querySelector('.wb-chat-log');
     log.addEventListener('scroll', () => {
       if (log.clientHeight) node.dataset.pinned = String(log.scrollHeight - log.scrollTop - log.clientHeight < 48);
+      // Near the top: the earlier rows come in above, and the view stays where it is.
+      if (log.clientHeight && log.scrollTop < 160 && views.get(id)?.history?.older) loadOlder(id);
     }, { passive: true });
     nodes.set(id, node);
     return node;
@@ -183,6 +187,9 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
     const log = node.querySelector('.wb-chat-log'), html = logHtml(id);
     if (node.dataset.html !== html) {
       const atBottom = node.dataset.pinned !== 'false' || !node.dataset.html;
+      // Rows added above keep the reader's place: hold the distance from the bottom.
+      const fromBottom = log.scrollHeight - log.scrollTop, keep = node.dataset.prepend === 'true';
+      delete node.dataset.prepend;
       log.innerHTML = `<div class="wb-chat-column">${html}</div>`; node.dataset.html = html;
       // A request taller than the preview shows a fade and "더 보기" (Paseo's MessagePreview).
       for (const preview of log.querySelectorAll('[data-chat-preview]')) {
@@ -190,7 +197,8 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
         preview.classList.toggle('has-more', more);
         preview.nextElementSibling.hidden = !more;
       }
-      if (atBottom) log.scrollTop = log.scrollHeight;
+      if (atBottom && !keep) log.scrollTop = log.scrollHeight;
+      else if (keep) log.scrollTop = log.scrollHeight - fromBottom;
     }
     node.querySelector('.wb-chat-force').hidden = !working(id);
     const prompt = window.WhiteboxTerminalPrompts?.detectPendingPrompt(context.readTerminal(id) || '');
@@ -342,11 +350,18 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
     loading.add(id);
     try {
       const previous = views.get(id);
-      const result = await api.terminalConversation({ id, creationId: s.creationId, revision: previous?.creationId === s.creationId ? previous.revision : '' });
+      const sameTerminal = previous?.creationId === s.creationId;
+      const held = sameTerminal && previous.history || chatRender.history.empty();
+      const result = await api.terminalConversation({ id, creationId: s.creationId, revision: sameTerminal ? previous.revision : '', from: chatRender.history.from(held) });
       if (session(id)?.creationId !== s.creationId) return;
-      if (!result?.available) views.set(id, { creationId: s.creationId, revision: '', messages: previous?.messages || [], error: previous?.messages?.length ? '' : t('이 터미널의 대화 기록을 아직 찾지 못했어요.') });
+      // Rows read back while this request was out stay.
+      const current = views.get(id)?.creationId === s.creationId ? views.get(id).history || held : held;
+      if (!result?.available) views.set(id, { creationId: s.creationId, revision: '', history: current, messages: previous?.messages || [], error: previous?.messages?.length ? '' : t('이 터미널의 대화 기록을 아직 찾지 못했어요.') });
       else if (result.unchanged) views.set(id, { ...previous, working: result.working });
-      else views.set(id, { creationId: s.creationId, revision: result.revision, messages: result.messages || [], truncated: result.truncated, working: result.working, error: '' });
+      else {
+        const history = chatRender.history.live(current, result);
+        views.set(id, { creationId: s.creationId, revision: result.revision, history, messages: chatRender.history.messages(history), working: result.working, error: '' });
+      }
       // A typed message leaves the queue once the transcript shows it.
       const users = (views.get(id).messages || []).filter(message => message.role === 'user');
       const queue = queues.get(id);
@@ -357,6 +372,24 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
     } finally {
       loading.delete(id); renderPane(id);
     }
+  }
+
+  // The rows before the earliest one shown, back to the first conversation in the terminal.
+  async function loadOlder(id) {
+    const s = session(id), view = views.get(id);
+    if (!s || !view?.history?.older || view.history.loading || view.creationId !== s.creationId) return;
+    views.set(id, { ...view, history: { ...view.history, loading: true, error: '' } });
+    renderPane(id);
+    let page = null, failed = false;
+    try { page = await api.terminalConversationOlder({ id, creationId: s.creationId, cursor: view.history.older, limit: 150 }); }
+    catch { failed = true; }
+    const current = views.get(id);
+    if (!current || current.creationId !== s.creationId) return;
+    const history = failed ? { ...current.history, loading: false, error: 'failed' } : chatRender.history.earlier(current.history, page);
+    views.set(id, { ...current, history, messages: chatRender.history.messages(history) });
+    const node = nodes.get(id);
+    if (node && !failed) node.dataset.prepend = 'true';
+    renderPane(id);
   }
 
   function renderMode() {

@@ -1,23 +1,35 @@
 'use strict';
 
-// The conversation behind one terminal, for its chat pane: the exact Claude or
-// Codex process running in the terminal, its own transcript file, and the
-// user, assistant and tool rows parsed from the last part of that file.
-// Only the tail is read and a file is parsed again only when it changed, so an
-// idle chat pane costs a stat; thinking and tool output are never included.
+// The conversation behind one terminal, for its chat pane and the phone: the
+// exact Claude or Codex process running in the terminal, its own transcript
+// file, and the user, assistant and tool rows parsed from it. The latest part
+// is read on every change; earlier parts are read on request, a few megabytes
+// at a time going back to the start of the file and then on through the
+// transcripts the same terminal used before (/clear, a restarted AI), so the
+// chat can be scrolled back to the first conversation in the terminal.
+// Thinking and tool output are never included.
 const fs = require('fs');
+const crypto = require('crypto');
 const { exactProcess } = require('./terminalReview');
 const { scanProcesses } = require('./processMonitor');
 const { clipToolText } = require('./agentMonitor/codexCodeMode');
 
 const CHAT_PROVIDERS = new Set(['claude', 'codex']);
-// A conversation's end read for the chat. Tool output fills logs fast: 2 MB held only
-// the last few requests of a busy session, so earlier ones (typed in the terminal
-// too) were missing. 8 MB parses in well under 0.1 s and is cached until the log grows.
+// The latest part, read again whenever the log grows. 8 MB parses in well under
+// 0.1 s; the part keeps its start while it grows to LIVE_MAX_BYTES, so the rows a
+// reader scrolled back to keep their place, then starts again 8 MB from the end.
 const TAIL_BYTES = 8 * 1024 * 1024;
-const MAX_MESSAGES = 300;
+const LIVE_MAX_BYTES = 16 * 1024 * 1024;
+// Earlier parts are read this much at a time; they never change, so they are cached.
+const PAGE_BYTES = 4 * 1024 * 1024;
+const MAX_PAGES_PER_READ = 40;
+// Rows the chat pane gets by default; the phone asks for fewer.
+const LIVE_MESSAGES = 300;
+const MAX_FROM_MESSAGES = 3000;
 const MAX_CACHE = 16;
+const MAX_PAGE_CACHE = 24;
 const safeId = value => /^[a-zA-Z0-9:._-]{1,200}$/u.test(value || '');
+const fileKey = file => crypto.createHash('sha256').update(String(file)).digest('base64url').slice(0, 16);
 
 // Text the provider injects into the user's turn is not what the person typed.
 function cleanUserText(text) {
@@ -53,7 +65,7 @@ function chatRows(messages) {
       timestamp: message.timestamp || '',
     });
   }
-  return rows.slice(-MAX_MESSAGES);
+  return rows;
 }
 
 // A message typed while Claude works is logged as a queued_command attachment
@@ -61,13 +73,8 @@ function chatRows(messages) {
 // (wrapped, see cleanUserText); older Claude does not, so the chat adds it.
 // The attachment keeps the time it was typed, so it is placed by file order:
 // at the latest time seen before it.
-function claudeQueued(file, size, tailBytes) {
-  const start = Math.max(0, size - tailBytes);
-  const buffer = Buffer.alloc(size - start);
-  const fd = fs.openSync(file, 'r');
-  try { fs.readSync(fd, buffer, 0, buffer.length, start); } finally { fs.closeSync(fd); }
-  const lines = buffer.toString('utf8').split('\n');
-  if (start > 0) lines.shift();
+function claudeQueued(file, start, end) {
+  const lines = rangeText(file, start, end).split('\n');
   const rows = [];
   let latest = 0;
   for (const line of lines) {
@@ -85,6 +92,35 @@ function claudeQueued(file, size, tailBytes) {
   return rows;
 }
 
+// The text of the lines that start inside [start, end) (the same rule as the
+// parser's ranged read: a line belongs to the range it starts in).
+function rangeText(file, start, end) {
+  const fd = fs.openSync(file, 'r');
+  try {
+    const size = fs.fstatSync(fd).size;
+    end = Math.min(end, size); start = Math.max(0, Math.min(start, end));
+    const parts = [];
+    let position = start;
+    const read = length => { const buffer = Buffer.alloc(length); const count = fs.readSync(fd, buffer, 0, length, position); return buffer.subarray(0, count); };
+    if (end > start) { const chunk = read(end - start); parts.push(chunk); position += chunk.length; }
+    while (position < size && !(parts.at(-1)?.length && parts.at(-1)[parts.at(-1).length - 1] === 10) && position - end < 32 * 1024 * 1024) {
+      const chunk = read(Math.min(256 * 1024, size - position));
+      if (!chunk.length) break;
+      const newline = chunk.indexOf(10);
+      parts.push(newline >= 0 ? chunk.subarray(0, newline + 1) : chunk);
+      position += newline >= 0 ? newline + 1 : chunk.length;
+      if (newline >= 0) break;
+    }
+    let text = Buffer.concat(parts).toString('utf8');
+    if (start > 0) {
+      const before = Buffer.alloc(1);
+      fs.readSync(fd, before, 0, 1, start - 1);
+      if (before[0] !== 10) { const newline = text.indexOf('\n'); text = newline >= 0 ? text.slice(newline + 1) : ''; }
+    }
+    return text;
+  } finally { fs.closeSync(fd); }
+}
+
 // Inserts each queued message before the first row recorded after it.
 function mergeQueued(messages, queued) {
   if (!queued.length) return messages || [];
@@ -98,13 +134,12 @@ function mergeQueued(messages, queued) {
 }
 
 class TerminalConversation {
-  constructor({ manager, monitor, completion, parsers = null, tailBytes = TAIL_BYTES } = {}) {
-    this.manager = manager;
-    this.monitor = monitor;
-    this.completion = completion;
-    this.parsers = parsers;
-    this.tailBytes = tailBytes;
+  constructor({ manager, monitor, completion, parsers = null, logs = null, tailBytes = TAIL_BYTES, liveMaxBytes = LIVE_MAX_BYTES, pageBytes = PAGE_BYTES } = {}) {
+    Object.assign(this, { manager, monitor, completion, parsers, logs, tailBytes, liveMaxBytes, pageBytes });
     this.cache = new Map();
+    this.pages = new Map();
+    // The transcript last read for each terminal (when no log list is kept).
+    this.current = new Map();
   }
 
   parser(provider) {
@@ -115,7 +150,61 @@ class TerminalConversation {
     return this.parsers[provider];
   }
 
-  async read({ id, creationId, revision = '' } = {}) {
+  // Chat rows of the lines that start inside [start, end) of one transcript.
+  parseRange(provider, file, stat, start, end) {
+    const session = this.parser(provider)({ file, mtimeMs: stat.mtimeMs, size: stat.size }, { fullHistory: true, maxBytes: this.liveMaxBytes, range: { start, end } });
+    let messages = session?.messages;
+    if (provider === 'claude') {
+      try {
+        const said = new Set((messages || []).filter(message => message.role === 'user').map(message => cleanUserText(message.text)));
+        messages = mergeQueued(messages, claudeQueued(file, start, end).filter(row => !said.has(cleanUserText(row.text))));
+      } catch { /* the parsed rows stand */ }
+    }
+    return chatRows(messages);
+  }
+
+  // The latest part of a transcript, parsed again only when the file changed.
+  live(provider, file, stat) {
+    let cached = this.cache.get(file);
+    if (cached && cached.key === `${stat.mtimeMs}:${stat.size}`) return cached;
+    let anchor = cached && stat.size >= cached.size && stat.size - cached.anchor <= this.liveMaxBytes ? cached.anchor : Math.max(0, stat.size - this.tailBytes);
+    cached = { key: `${stat.mtimeMs}:${stat.size}`, size: stat.size, anchor, rows: this.parseRange(provider, file, stat, anchor, stat.size) };
+    this.cache.delete(file);
+    this.cache.set(file, cached);
+    while (this.cache.size > MAX_CACHE) this.cache.delete(this.cache.keys().next().value);
+    return cached;
+  }
+
+  // An earlier part never changes (transcripts only grow), so it is kept.
+  page(provider, file, stat, start, end) {
+    const key = `${file}\n${start}\n${end}`;
+    let rows = this.pages.get(key);
+    if (!rows) {
+      // Rows without their own id are numbered per part; keep them apart.
+      rows = this.parseRange(provider, file, stat, start, end).map(row => /:m:\d+$/u.test(row.id) ? { ...row, id: `${row.id}@${start}` } : row);
+      this.pages.set(key, rows);
+      while (this.pages.size > MAX_PAGE_CACHE) this.pages.delete(this.pages.keys().next().value);
+    } else { this.pages.delete(key); this.pages.set(key, rows); }
+    return rows;
+  }
+
+  // This terminal's transcripts, newest first.
+  transcripts(id, creationId) {
+    const listed = this.logs ? this.logs.files(id, creationId) : [];
+    const current = this.current.get(`${id}|${creationId}`);
+    if (current && listed.at(-1)?.file !== current.file) listed.push(current);
+    return listed.reverse();
+  }
+
+  // Where reading back continues after `hidden` rows of the live part.
+  cursorAfterLive(id, creationId, file, anchor, hidden) {
+    if (hidden > 0) return encodeCursor({ h: fileKey(file), e: 'live', a: anchor, k: hidden });
+    if (anchor > 0) return encodeCursor({ h: fileKey(file), e: anchor, k: -1 });
+    const older = this.transcripts(id, creationId).find(item => item.file !== file);
+    return older ? encodeCursor({ h: fileKey(older.file), e: null, k: -1, d: 1 }) : null;
+  }
+
+  async read({ id, creationId, revision = '', limit = LIVE_MESSAGES, from = '' } = {}) {
     if (!safeId(id) || typeof creationId !== 'string' || !creationId) throw new Error('올바른 터미널이 필요합니다.');
     const live = await this.manager().get(id, false);
     if (!live || live.creationId !== creationId || live.status !== 'running') return { available: false, reason: 'session' };
@@ -126,26 +215,95 @@ class TerminalConversation {
     if (!file) return { available: false, reason: 'log', provider: child.provider };
     const stat = await fs.promises.stat(file).catch(() => null);
     if (!stat?.isFile()) return { available: false, reason: 'log', provider: child.provider };
+    this.current.set(`${id}|${creationId}`, { file, provider: child.provider });
+    this.logs?.remember({ id, creationId, provider: child.provider, file });
     const next = `${child.provider}:${child.pid}:${stat.mtimeMs}:${stat.size}`;
     const base = { available: true, provider: child.provider, providerPid: child.pid, revision: next, working: observed.available && observed.state === 'working' };
     if (revision === next) return { ...base, unchanged: true };
-    let cached = this.cache.get(file);
-    if (!cached || cached.key !== `${stat.mtimeMs}:${stat.size}`) {
-      const session = this.parser(child.provider)({ file, mtimeMs: stat.mtimeMs, size: stat.size }, { fullHistory: true, maxBytes: this.tailBytes });
-      let messages = session?.messages;
-      if (child.provider === 'claude') {
-        try {
-          const said = new Set((messages || []).filter(message => message.role === 'user').map(message => cleanUserText(message.text)));
-          messages = mergeQueued(messages, claudeQueued(file, stat.size, this.tailBytes).filter(row => !said.has(cleanUserText(row.text))));
-        } catch { /* the parsed rows stand */ }
-      }
-      cached = { key: `${stat.mtimeMs}:${stat.size}`, messages: chatRows(messages), truncated: stat.size > this.tailBytes };
-      this.cache.delete(file);
-      this.cache.set(file, cached);
-      while (this.cache.size > MAX_CACHE) this.cache.delete(this.cache.keys().next().value);
+    const part = this.live(child.provider, file, stat);
+    const count = Math.max(1, Math.min(LIVE_MESSAGES, Number(limit) || LIVE_MESSAGES));
+    // A reader holding earlier rows asks from the first live row it shows, so
+    // nothing between them and the newest rows is skipped.
+    if (from) {
+      const index = part.rows.findIndex(row => row.id === from);
+      if (index >= 0 && part.rows.length - index <= MAX_FROM_MESSAGES) return { ...base, from, liveFrom: from, messages: part.rows.slice(index) };
     }
-    return { ...base, truncated: cached.truncated, messages: cached.messages };
+    let messages = part.rows.slice(-count);
+    // The first row of the live part: a reader that goes on to hold earlier rows asks from it.
+    const liveFrom = messages[0]?.id || '';
+    let older = this.cursorAfterLive(id, creationId, file, part.anchor, part.rows.length - messages.length);
+    // A live part of a few long tool rows holds fewer rows than asked: earlier parts fill it.
+    if (messages.length < count && older) {
+      const back = await this.back(this.transcripts(id, creationId), decodeCursor(older), count - messages.length);
+      messages = [...back.messages, ...messages];
+      older = back.position ? encodeCursor(back.position) : null;
+    }
+    return { ...base, ...(from ? { gap: true } : {}), liveFrom, messages, older, truncated: Boolean(older) };
+  }
+
+  // Up to `limit` rows before `cursor`, oldest first, and where to go on from
+  // there (null at the start of the terminal's first conversation). Between two
+  // transcripts comes a divider row.
+  async older({ id, creationId, cursor, limit = 150 } = {}) {
+    if (!safeId(id) || typeof creationId !== 'string' || !creationId) throw new Error('올바른 터미널이 필요합니다.');
+    const live = await this.manager().get(id, false);
+    if (!live || live.creationId !== creationId) return { messages: [], older: null, reason: 'session' };
+    const position = decodeCursor(cursor);
+    if (!position) return { messages: [], older: null, reason: 'cursor' };
+    const want = Math.max(1, Math.min(LIVE_MESSAGES, Number(limit) || 150));
+    const back = await this.back(this.transcripts(id, creationId), position, want);
+    return { messages: back.messages, older: back.position ? encodeCursor(back.position) : null };
+  }
+
+  // Reads back from `position` through `files` (newest first) until `want` rows.
+  async back(files, position, want) {
+    let out = [];
+    for (let pages = 0; position && pages < MAX_PAGES_PER_READ; pages += 1) {
+      const index = files.findIndex(item => fileKey(item.file) === position.h);
+      const entry = files[index];
+      if (!entry) { position = null; break; }
+      const stat = await fs.promises.stat(entry.file).catch(() => null);
+      if (!stat?.isFile()) { position = this.next(files, index); continue; }
+      if (position.d) { out = [divider(files[index - 1] || entry), ...out]; position = { ...position, d: 0 }; if (out.length >= want) break; }
+      // The live part from its start: the rows keep their numbers while the file grows.
+      const start = position.e === 'live' ? Math.max(0, Number(position.a) || 0) : Math.max(0, (position.e == null ? stat.size : Math.min(stat.size, position.e)) - this.pageBytes);
+      const end = position.e === 'live' ? Math.min(stat.size, start + this.liveMaxBytes) : position.e == null ? stat.size : Math.min(stat.size, position.e);
+      const cached = position.e === 'live' ? this.cache.get(entry.file) : null;
+      const rows = cached && cached.anchor === start ? cached.rows : this.page(entry.provider, entry.file, stat, start, end);
+      const upTo = position.k >= 0 ? Math.min(position.k, rows.length) : rows.length;
+      const take = Math.min(upTo, want - out.length);
+      out = [...rows.slice(upTo - take, upTo), ...out];
+      if (upTo - take > 0) { position = { h: position.h, e: position.e, a: position.a, k: upTo - take }; break; }
+      if (start > 0) { position = { h: position.h, e: start, k: -1 }; if (out.length >= want) break; continue; }
+      position = this.next(files, index);
+      if (position && out.length >= want) break;
+    }
+    return { messages: out, position };
+  }
+
+  // After the start of one transcript: the end of the one before it, behind a divider.
+  next(files, index) {
+    const before = files[index + 1];
+    return before ? { h: fileKey(before.file), e: null, k: -1, d: 1 } : null;
   }
 }
 
-module.exports = { TerminalConversation, chatRows, cleanUserText, claudeQueued, mergeQueued };
+// Where an earlier transcript ends and a later one (after /clear or a restart) begins.
+function divider(entry) {
+  return { id: `divider:${fileKey(entry?.file || '')}`, role: 'divider', text: '', title: '', timestamp: '' };
+}
+
+function encodeCursor(position) { return Buffer.from(JSON.stringify(position)).toString('base64url'); }
+function decodeCursor(value) {
+  if (typeof value !== 'string' || !value || value.length > 600) return null;
+  try {
+    const position = JSON.parse(Buffer.from(value, 'base64url').toString('utf8'));
+    if (typeof position?.h !== 'string' || !/^[A-Za-z0-9_-]{16}$/u.test(position.h)) return null;
+    if (!(position.e === 'live' || position.e === null || Number.isSafeInteger(position.e) && position.e >= 0)) return null;
+    if (!Number.isSafeInteger(position.k) || position.k < -1) return null;
+    if (position.e === 'live' && !(Number.isSafeInteger(position.a) && position.a >= 0)) return null;
+    return { h: position.h, e: position.e, a: position.a, k: position.k, d: position.d ? 1 : 0 };
+  } catch { return null; }
+}
+
+module.exports = { TerminalConversation, chatRows, cleanUserText, claudeQueued, mergeQueued, encodeCursor, decodeCursor };
