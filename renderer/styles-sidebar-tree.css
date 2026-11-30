@@ -78,8 +78,29 @@
 #terminalWorkspace .wb-meta-dot { width:6px; height:6px; border-radius:50%; background:var(--tv-amber); }
 @keyframes wb-tv-spin { to { transform:rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { #terminalWorkspace .wb-meta-spin { animation:none; } }
-#terminalWorkspace .wb-sidebar .wb-remove-project { position:absolute; right:4px; top:4px; width:20px; min-width:20px; height:20px; min-height:20px; padding:2px; border:0; border-radius:5px; background:var(--clean-side, var(--wb-side)); opacity:0; }
-#terminalWorkspace .wb-sidebar .wb-space-row:hover .wb-remove-project, #terminalWorkspace .wb-sidebar .wb-remove-project:focus-visible { opacity:1; }
+/* Project actions at the row's right end, where its count is: "+ 새 패널" (the same chip as a
+   panel's "+ 터미널") and the trash button, side by side on an opaque backing (the trash button
+   used to float over the count with none). They sit over the row, so nothing moves, and appear
+   0.35 s into a hover: a click or long press right after moving onto a project still selects or
+   drags the project instead of landing on a button that just appeared. Keyboard focus shows
+   them at once. Nothing changes the row's height. */
+#terminalWorkspace .wb-sidebar .wb-space-row > .wb-project-add, #terminalWorkspace .wb-sidebar .wb-space-row > .wb-remove-project { position:absolute; top:50%; transform:translateY(-50%); z-index:1; visibility:hidden; transition:visibility 0s; }
+#terminalWorkspace .wb-sidebar .wb-space-row > .wb-project-add { right:28px; display:inline-flex; align-items:center; gap:2px; width:auto; min-width:0; max-width:none; height:22px; min-height:22px; padding:0 5px; border:0; border-radius:5px; background:var(--tv-fill); color:var(--tv-ink); font-size:11px; white-space:nowrap; cursor:pointer; box-shadow:-10px 0 8px -2px var(--clean-side, var(--wb-side)); }
+#terminalWorkspace .wb-sidebar .wb-space-row > .wb-project-add .wb-icon { width:11px; height:11px; }
+/* The chip must stay right of the project button's middle (a press there is the project's):
+   a narrow sidebar keeps only its "+". */
+@container (max-width: 215px) { #terminalWorkspace .wb-sidebar .wb-space-row > .wb-project-add > span { display:none; } }
+#terminalWorkspace .wb-sidebar .wb-space-row > .wb-remove-project { right:4px; display:grid; place-items:center; width:22px; min-width:22px; height:22px; min-height:22px; padding:0; border:0; border-radius:5px; background:var(--clean-side, var(--wb-side)); color:var(--tv-muted); cursor:pointer; }
+#terminalWorkspace .wb-sidebar .wb-space-row > .wb-remove-project:hover { background:var(--tv-fill); color:var(--tv-ink); }
+#terminalWorkspace .wb-sidebar .wb-space-row .wb-space-meta { transition:visibility 0s; }
+#terminalWorkspace .wb-sidebar .wb-space-row:hover > :is(.wb-project-add, .wb-remove-project) { visibility:visible; transition-delay:.35s; }
+#terminalWorkspace .wb-sidebar .wb-space-row:hover .wb-space-meta { visibility:hidden; transition-delay:.35s; }
+#terminalWorkspace .wb-sidebar .wb-space-row:focus-within > :is(.wb-project-add, .wb-remove-project) { visibility:visible; transition-delay:0s; }
+#terminalWorkspace .wb-sidebar .wb-space-row:focus-within .wb-space-meta { visibility:hidden; transition-delay:0s; }
+/* The delay is not motion, so it stays with reduced motion; the workspace's reduced-motion
+   reset (styles-workspace-clean.css, transition:none!important) would otherwise show the
+   buttons at once and a press right after reaching a project would land on them. */
+@media (prefers-reduced-motion: reduce) { #terminalWorkspace .wb-sidebar .wb-space-row:hover > :is(.wb-project-add, .wb-remove-project), #terminalWorkspace .wb-sidebar .wb-space-row:hover .wb-space-meta { transition:visibility 0s .35s !important; } }
 /* Terminals: tree lines under the project and the panel, the AI chip, the name, the state */
 #terminalWorkspace #wbSpaces .wb-project-terminals { position:relative; margin:0 0 2px 0; padding:0; }
 #terminalWorkspace #wbSpaces .wb-project-terminals::before { display:none; }
@@ -166,8 +187,10 @@
 #terminalWorkspace .wb-sidebar .wb-panel-head > .wb-panel-add .wb-icon { width:12px; height:12px; }
 #terminalWorkspace .wb-sidebar .wb-panel-head > .wb-panel-add > span { display:inline-block; padding-right:1px; white-space:nowrap; }
 #terminalWorkspace .wb-sidebar .wb-panel-group.active > .wb-panel-head > .wb-panel-add, #terminalWorkspace .wb-sidebar .wb-panel-head:hover > .wb-panel-add, #terminalWorkspace .wb-sidebar .wb-panel-head:focus-within > .wb-panel-add { visibility:visible; }
-/* "새 패널" at the end of every open project, so where a panel comes from is plain. */
-#terminalWorkspace:not(.is-dragging-terminal) .wb-sidebar .wb-new-panel-drop { height:24px; min-height:24px; margin:0 0 4px 4px; width:calc(100% - 4px); padding:0 6px; opacity:1; display:flex; align-items:center; gap:6px; }
+/* "새 패널" now sits on the project row (hover). The row at the end of a project only
+   appears while a terminal is dragged, as the place to drop it into a new panel. */
+#terminalWorkspace:not(.is-dragging-terminal) #wbSpaces .wb-new-panel-drop { display:none; }
+#terminalWorkspace:not(.is-dragging-terminal) #wbInstances .wb-new-panel-drop { height:24px; min-height:24px; margin:0 0 4px 4px; width:calc(100% - 4px); padding:0 6px; opacity:1; display:flex; align-items:center; gap:6px; }
 #terminalWorkspace:not(.is-dragging-terminal) .wb-sidebar .wb-new-panel-drop small { display:none; }
 #terminalWorkspace .wb-sidebar .wb-new-panel-drop .wb-icon { width:12px; height:12px; }
 /* A project's panels sit one tree level (16px) inside the project row; panels

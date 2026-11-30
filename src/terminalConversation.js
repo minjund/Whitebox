@@ -11,7 +11,10 @@ const { scanProcesses } = require('./processMonitor');
 const { clipToolText } = require('./agentMonitor/codexCodeMode');
 
 const CHAT_PROVIDERS = new Set(['claude', 'codex']);
-const TAIL_BYTES = 2 * 1024 * 1024;
+// A conversation's end read for the chat. Tool output fills logs fast: 2 MB held only
+// the last few requests of a busy session, so earlier ones (typed in the terminal
+// too) were missing. 8 MB parses in well under 0.1 s and is cached until the log grows.
+const TAIL_BYTES = 8 * 1024 * 1024;
 const MAX_MESSAGES = 300;
 const MAX_CACHE = 16;
 const safeId = value => /^[a-zA-Z0-9:._-]{1,200}$/u.test(value || '');
@@ -19,7 +22,7 @@ const safeId = value => /^[a-zA-Z0-9:._-]{1,200}$/u.test(value || '');
 // Text the provider injects into the user's turn is not what the person typed.
 function cleanUserText(text) {
   return String(text || '')
-    .replace(/<system-reminder>[\s\S]*?<\/system-reminder>/gu, '')
+    .replace(/<system-reminder(?:\s[^>]*)?>[\s\S]*?<\/system-reminder>/gu, '')
     .replace(/<local-command-(?:caveat|stdout|stderr)>[\s\S]*?<\/local-command-(?:caveat|stdout|stderr)>/gu, '')
     .replace(/<command-message>[\s\S]*?<\/command-message>/gu, '')
     .replace(/<command-name>([\s\S]*?)<\/command-name>/gu, '$1')

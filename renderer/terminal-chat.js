@@ -17,6 +17,14 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
   const views = new Map();          // id -> { creationId, revision, messages, truncated, working, error }
   const loading = new Set(), flushing = new Set();
   const nodes = new Map();          // id -> chat element inside the pane
+  const attachments = new Map();    // id -> files picked, pasted or dropped, not sent yet
+  const MAX_FILES = 10, MAX_FILE_BYTES = 20 * 1024 * 1024;
+  const CHAT_ICONS = {
+    plus: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>',
+    slash: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M15 4 9 20"/></svg>',
+    up: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6"/></svg>',
+    stop: '<svg viewBox="0 0 24 24" width="12" height="12" fill="currentColor" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2.5"/></svg>',
+  };
   let modeKey = '';
 
   const session = id => context.session(id);
@@ -27,7 +35,6 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
     return Boolean(s?.status === 'running' && m && m.creationId === s.creationId && m.pid === s.pid
       && m.providerPid > 0 && PROVIDERS.includes(m.provider));
   }
-  const fresh = id => supported(id) && Date.now() - (member(id).observedAt || 0) < 5000;
   function mode(id) {
     const s = session(id), saved = modes.get(id);
     return saved && s && saved.creationId === s.creationId ? saved.mode : 'terminal';
@@ -94,7 +101,10 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
     node = document.createElement('div');
     node.className = 'wb-chat';
     const forceTitle = `${t('지금 하던 작업을 멈추고 바로 보내요')} (${/Mac/u.test(navigator.platform) ? '⌘' : 'Ctrl'}+Enter)`;
-    node.innerHTML = `<div class="wb-chat-log" role="log" aria-live="polite" tabindex="0"></div><div class="wb-chat-notice" hidden></div><form class="wb-chat-composer"><div class="wb-chat-slash" role="listbox" aria-label="${esc(t('명령과 스킬'))}" hidden></div><textarea rows="2" aria-label="${esc(t('AI에게 보낼 메시지'))}" placeholder="${esc(t('AI에게 보낼 메시지 · / 명령·스킬 · Enter로 보내기, Shift+Enter 줄바꿈'))}"></textarea><button type="button" class="wb-chat-force" title="${esc(forceTitle)}" hidden>${esc(t('멈추고 보내기'))}</button><button type="submit" class="wb-chat-send">${esc(t('보내기'))}</button></form>`;
+    // The composer follows affectUI's free parts: a 14px card with a 1px ring, a Text Area
+    // (13.5px / 20px, growing with the text) and 32px icon buttons. Files and images ride
+    // above the text; they reach the AI as file paths it can open.
+    node.innerHTML = `<div class="wb-chat-log" role="log" aria-live="polite" tabindex="0"></div><div class="wb-chat-notice" hidden></div><form class="wb-chat-composer is-rich"><div class="wb-chat-slash" role="listbox" aria-label="${esc(t('명령과 스킬'))}" hidden></div><div class="wb-chat-files" hidden></div><textarea rows="1" aria-label="${esc(t('AI에게 보낼 메시지'))}" placeholder="${esc(t('AI에게 보낼 메시지 · / 명령·스킬'))}"></textarea><div class="wb-chat-bar"><button type="button" class="wb-chat-tool" data-chat-attach title="${esc(t('파일·이미지 첨부'))}" aria-label="${esc(t('파일·이미지 첨부'))}">${CHAT_ICONS.plus}</button><button type="button" class="wb-chat-tool" data-chat-slash-open title="${esc(t('명령·스킬'))}" aria-label="${esc(t('명령·스킬'))}">${CHAT_ICONS.slash}</button><span class="wb-chat-hint">${esc(t('이미지는 끌어 놓거나 붙여 넣어도 돼요'))}</span><span class="wb-chat-spacer"></span><button type="button" class="wb-chat-force" title="${esc(forceTitle)}" hidden>${CHAT_ICONS.stop}<span>${esc(t('멈추고 보내기'))}</span></button><button type="submit" class="wb-chat-send" title="${esc(t('보내기'))} (Enter)">${CHAT_ICONS.up}<span class="wb-chat-sr">${esc(t('보내기'))}</span></button></div><input type="file" multiple hidden data-chat-file-input></form><div class="wb-chat-drop" hidden>${esc(t('여기에 놓으면 첨부돼요'))}</div>`;
     pane.node.querySelector('.wb-terminal-mount').after(node);
     const input = node.querySelector('textarea');
     const menu = slashMenu({ input, box: node.querySelector('.wb-chat-slash'), load: () => slashCommands(id) });
@@ -105,6 +115,37 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
     });
     node.querySelector('form').addEventListener('submit', event => { event.preventDefault(); submit(id, input); });
     node.querySelector('.wb-chat-force').addEventListener('click', () => submit(id, input, { interrupt: true }));
+    // The text box grows with its text up to 10 lines, then scrolls.
+    const fit = () => { input.style.height = 'auto'; input.style.height = `${Math.min(input.scrollHeight, 220)}px`; };
+    input.addEventListener('input', fit);
+    const picker = node.querySelector('[data-chat-file-input]');
+    picker.addEventListener('change', () => { addFiles(id, [...picker.files]); picker.value = ''; });
+    input.addEventListener('paste', event => {
+      const files = [...(event.clipboardData?.files || [])];
+      if (!files.length) return;
+      event.preventDefault();
+      addFiles(id, files);
+    });
+    const form = node.querySelector('form'), drop = node.querySelector('.wb-chat-drop');
+    const carriesFiles = event => [...(event.dataTransfer?.types || [])].includes('Files');
+    node.addEventListener('dragover', event => { if (!carriesFiles(event)) return; event.preventDefault(); drop.hidden = false; });
+    node.addEventListener('dragleave', event => { if (!node.contains(event.relatedTarget)) drop.hidden = true; });
+    node.addEventListener('drop', event => {
+      if (!carriesFiles(event)) return;
+      event.preventDefault(); drop.hidden = true;
+      addFiles(id, [...event.dataTransfer.files]);
+      input.focus();
+    });
+    form.addEventListener('click', event => {
+      if (event.target.closest('[data-chat-attach]')) { picker.click(); return; }
+      if (event.target.closest('[data-chat-slash-open]')) {
+        if (!input.value.startsWith('/')) { input.value = `/${input.value}`; input.dispatchEvent(new Event('input', { bubbles: true })); }
+        input.focus(); input.setSelectionRange(1, 1);
+        return;
+      }
+      const remove = event.target.closest('[data-chat-unattach]');
+      if (remove) { removeFile(id, remove.dataset.chatUnattach); input.focus(); }
+    });
     node.addEventListener('click', event => {
       const link = event.target.closest('a[data-chat-link]');
       if (link) { event.preventDefault(); if (/^https:\/\//u.test(link.href)) api.openExternal?.(link.href)?.catch?.(() => {}); return; }
@@ -119,7 +160,13 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
       if (button.dataset.chatTerminalView !== undefined) { setMode(id, 'terminal'); context.save(); render(); context.focusTerminal(id); }
       if (button.dataset.chatRetry) { const item = (queues.get(id) || []).find(entry => entry.id === button.dataset.chatRetry); if (item) retry(id, item); }
       if (button.dataset.chatForce) { const item = (queues.get(id) || []).find(entry => entry.id === button.dataset.chatForce); if (item?.state === 'queued') { item.interrupt = true; renderPane(id); flush(id); } }
-      if (button.dataset.chatDiscard) { queues.set(id, (queues.get(id) || []).filter(entry => entry.id !== button.dataset.chatDiscard)); renderPane(id); }
+      // Cancelling a waiting message puts it back in the composer to edit or send later.
+      if (button.dataset.chatDiscard) {
+        const item = (queues.get(id) || []).find(entry => entry.id === button.dataset.chatDiscard);
+        queues.set(id, (queues.get(id) || []).filter(entry => entry.id !== button.dataset.chatDiscard));
+        if (item?.text) restoreDraft(node.querySelector('.wb-chat-composer textarea'), item.text);
+        renderPane(id);
+      }
     });
     // Whether the reader is at the latest message; a hidden log reads as scrolled to the top.
     const log = node.querySelector('.wb-chat-log');
@@ -166,9 +213,79 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
     return promise;
   }
 
-  function submit(id, input, { interrupt = false } = {}) {
-    const text = input.value.replace(/[\x00-\x08\x0b-\x0c\x0e-\x1f\x7f]/gu, '').trim();
-    if (!text) return;
+  function addFiles(id, files) {
+    const list = attachments.get(id) || [];
+    for (const file of files) {
+      if (list.length >= MAX_FILES) { context.report(t('파일은 한 번에 10개까지 첨부할 수 있어요.'), id); break; }
+      if (file.size > MAX_FILE_BYTES) { context.report(`${file.name}: ${t('20MB보다 큰 파일은 첨부할 수 없어요.')}`, id); continue; }
+      const item = { key: crypto.randomUUID(), file, name: file.name || 'image.png', size: file.size, image: /^image\//u.test(file.type), url: '' };
+      list.push(item);
+      if (item.image) thumbnail(file).then(url => { item.url = url; drawFiles(id); }).catch(() => { item.image = false; drawFiles(id); });
+    }
+    attachments.set(id, list);
+    drawFiles(id);
+  }
+  // The page allows only data: images, so the preview is a small data: copy
+  // (128px), which also keeps a large screenshot out of memory.
+  async function thumbnail(file) {
+    const bitmap = await createImageBitmap(file);
+    const scale = Math.min(1, 128 / Math.max(bitmap.width, bitmap.height));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round(bitmap.width * scale)); canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+    canvas.getContext('2d').drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    bitmap.close?.();
+    return canvas.toDataURL('image/png');
+  }
+  function removeFile(id, key) {
+    attachments.set(id, (attachments.get(id) || []).filter(item => item.key !== key));
+    drawFiles(id);
+  }
+  function clearFiles(id) {
+    attachments.delete(id);
+    drawFiles(id);
+  }
+  const fileSize = bytes => bytes >= 1024 * 1024 ? `${(bytes / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`;
+  function drawFiles(id) {
+    const box = nodes.get(id)?.querySelector('.wb-chat-files');
+    if (!box) return;
+    const list = attachments.get(id) || [];
+    box.hidden = !list.length;
+    box.innerHTML = list.map(item => item.image
+      ? `<div class="wb-chat-file is-image" title="${esc(item.name)}">${item.url ? `<img src="${esc(item.url)}" alt="${esc(item.name)}">` : ''}<button type="button" data-chat-unattach="${esc(item.key)}" aria-label="${esc(item.name)} ${esc(t('첨부 빼기'))}">×</button></div>`
+      : `<div class="wb-chat-file" title="${esc(item.name)}"><i>${esc((item.name.split('.').pop() || 'FILE').slice(0, 4).toUpperCase())}</i><span><b>${esc(item.name)}</b><small>${esc(fileSize(item.size))}</small></span><button type="button" data-chat-unattach="${esc(item.key)}" aria-label="${esc(item.name)} ${esc(t('첨부 빼기'))}">×</button></div>`).join('');
+  }
+  // Each file is written next to the app's data and its path goes into the message:
+  // Claude and Codex open a path given in a request (an image as an image).
+  async function savedPaths(id) {
+    const list = attachments.get(id) || [];
+    const paths = [];
+    for (const item of list) {
+      const saved = await api.saveChatAttachment({ name: item.name, type: item.file.type || '', data: new Uint8Array(await item.file.arrayBuffer()) });
+      paths.push(saved.path);
+    }
+    return paths;
+  }
+  // A cancelled message goes back first; anything already typed stays below it.
+  function restoreDraft(input, text) {
+    if (!input) return;
+    input.value = input.value.trim() ? `${text}\n\n${input.value}` : text;
+    input.focus();
+    input.setSelectionRange(input.value.length, input.value.length);
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  }
+  async function submit(id, input, { interrupt = false } = {}) {
+    let text = input.value.replace(/[\x00-\x08\x0b-\x0c\x0e-\x1f\x7f]/gu, '').trim();
+    const files = attachments.get(id) || [];
+    if (!text && !files.length) return;
+    if (files.length) {
+      if (!supported(id)) { context.report(t('이 터미널의 AI를 아직 확인하지 못했어요. 잠시 뒤 다시 보내 주세요.'), id); return; }
+      const form = input.closest('form');
+      form.classList.add('is-saving');
+      try { text = [text, ...await savedPaths(id)].filter(Boolean).join('\n'); }
+      catch (error) { context.report(`${t('첨부한 파일을 저장하지 못했어요')}: ${error.message || error}`, id); return; }
+      finally { form.classList.remove('is-saving'); }
+      clearFiles(id);
+    }
     if (text.length > 8000) { context.report(t('메시지가 너무 길어요. 8000자 이하로 나눠 보내 주세요.'), id); return; }
     const m = member(id), s = session(id);
     if (!supported(id)) { context.report(t('이 터미널의 AI를 아직 확인하지 못했어요. 잠시 뒤 다시 보내 주세요.'), id); return; }
@@ -179,6 +296,7 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
       targetCreationId: s.creationId, targetProviderPid: m.providerPid, targetProvider: m.provider });
     queues.set(id, queue);
     input.value = '';
+    input.style.height = '';
     renderPane(id);
     flush(id);
   }
@@ -198,7 +316,10 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
     if (!s || s.creationId !== item.targetCreationId || (m?.providerPid > 0 && (m.providerPid !== item.targetProviderPid || m.provider !== item.targetProvider))) {
       Object.assign(item, { state: 'failed', error: t('AI 세션이 바뀌어서 보내지 않았어요.') }); renderPane(id); return;
     }
-    if (!fresh(id)) { item.reason = 'connection'; renderPane(id); return; }
+    // Main checks the terminal's own screen (under 10 s old) before typing and
+    // answers 'screen' when it cannot; waiting here for a roster under 5 s old
+    // kept messages on "checking the terminal" whenever a refresh ran late.
+    if (!supported(id)) { item.reason = 'connection'; renderPane(id); return; }
     // One delivery at a time; a message typed while the AI works goes in now.
     if (queue.some(entry => entry.state === 'sending')) return;
     flushing.add(id); item.state = 'sending'; renderPane(id);
@@ -334,7 +455,7 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
       return [...queues].flatMap(([id, queue]) => queue.filter(item => ['sending', 'sent'].includes(item.state))
         .map(item => ({ id: item.id, targetId: id, targetCreationId: item.targetCreationId, targetProviderPid: item.targetProviderPid, targetProvider: item.targetProvider })));
     },
-    forget(id) { modes.delete(id); queues.delete(id); views.delete(id); commands.delete(id); menus.delete(id); nodes.get(id)?.remove(); nodes.delete(id); },
+    forget(id) { clearFiles(id); modes.delete(id); queues.delete(id); views.delete(id); commands.delete(id); menus.delete(id); nodes.get(id)?.remove(); nodes.delete(id); },
     // Only the chosen view is kept; typed messages are never resent after a restart.
     serialize() { return [...modes].map(([id, value]) => ({ id, creationId: value.creationId, mode: value.mode })); },
     restore(saved) {

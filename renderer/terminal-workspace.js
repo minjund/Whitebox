@@ -626,8 +626,9 @@
   function refreshPaneChrome() {
     const shown = layout.ids(canvasLayout());
     const visiblePanels = new Set(shown.map(panelFor).filter(Boolean));
-    // The panel (header colour) comes first; the project is a small side note, shown only
-    // when terminals from more than one project share the screen.
+    // The header colour is the panel. When terminals from more than one project share the
+    // screen, each header starts with its project: the sidebar's initial square and the
+    // name, since six panel colours alone are hard to tell apart.
     const mixedProjects = new Set(shown.map(item => terminalPosition(item)?.owner).filter(Boolean)).size > 1;
     for (const [id, pane] of panes) {
       const panel = panelFor(id), separated = visiblePanels.size > 1 && visiblePanels.has(panel);
@@ -650,7 +651,9 @@
       pane.node.querySelector('.wb-pane-title').textContent = label;
       pane.node.querySelector('.wb-pane-title').title = label;
       const projectBadge = pane.node.querySelector('.wb-pane-project');
-      projectBadge.hidden = !project; projectBadge.textContent = project;
+      projectBadge.hidden = !project;
+      projectBadge.innerHTML = !project ? '' : owner.standalone ? `<span class="wb-pane-project-name">${esc(project)}</span>`
+        : `${projectAvatar(owner)}<span class="wb-pane-project-name">${esc(project)}</span>`;
       projectBadge.classList.toggle('is-none', Boolean(owner?.standalone));
       projectBadge.title = owner?.standalone ? t('프로젝트에 속하지 않는 패널') : project;
       const tokenBadge = pane.node.querySelector('.wb-pane-tokens');
@@ -853,7 +856,7 @@
   function renderInstances() {
     if (draggingId || pointerDrag || projectDrag) return; // Keep pressed sources attached before the drag threshold too.
     const matchingProjects = spaces.filter(item => !projectQuery || [item.name, item.cwd, ...item.tabs.flatMap(panel => layout.ids(panel.layout).map(title))].some(value => String(value).toLocaleLowerCase().includes(projectQuery)));
-    const projectsMarkup = matchingProjects.map(item => msg`<section class="wb-project" data-project-id="${esc(item.id)}"><div class="wb-space-row"><button class="wb-project-toggle" data-toggle-project="${esc(item.id)}" aria-expanded="${!item.collapsed}" aria-label="${esc(item.name)} ${t('프로젝트 펼치기·접기')}">${icon('chevron')}</button><button class="wb-space ${item.id === selectedSpace ? 'active' : ''}" data-space="${esc(item.id)}" draggable="false" title="${esc(item.cwd)} · ${t('길게 눌러 끌어서 순서 변경 · Alt+↑/↓')}">${projectAvatar(item)}<span><strong>${esc(item.name)}</strong></span>${projectMeta(item)}</button><button class="wb-remove-project" data-remove-project="${esc(item.id)}" title="프로젝트 목록에서 삭제" aria-label="${esc(item.name)} 프로젝트 삭제">${icon('trash')}</button></div><div class="wb-project-terminals" data-project-terminals="${esc(item.id)}" ${item.collapsed ? 'hidden' : ''}>${instanceRows(item)}</div></section>`).join('');
+    const projectsMarkup = matchingProjects.map(item => msg`<section class="wb-project" data-project-id="${esc(item.id)}"><div class="wb-space-row"><button class="wb-project-toggle" data-toggle-project="${esc(item.id)}" aria-expanded="${!item.collapsed}" aria-label="${esc(item.name)} ${t('프로젝트 펼치기·접기')}">${icon('chevron')}</button><button class="wb-space ${item.id === selectedSpace ? 'active' : ''}" data-space="${esc(item.id)}" draggable="false" title="${esc(item.cwd)} · ${t('길게 눌러 끌어서 순서 변경 · Alt+↑/↓')}">${projectAvatar(item)}<span><strong>${esc(item.name)}</strong></span>${projectMeta(item)}</button><button type="button" class="wb-project-add" data-new-panel="${esc(item.id)}" title="${t('새 패널')}" aria-label="${esc(item.name)} ${t('새 패널')}" ${busy ? 'disabled' : ''}>${icon('plus')}<span>${t('새 패널')}</span></button><button class="wb-remove-project" data-remove-project="${esc(item.id)}" title="프로젝트 목록에서 삭제" aria-label="${esc(item.name)} 프로젝트 삭제">${icon('trash')}</button></div><div class="wb-project-terminals" data-project-terminals="${esc(item.id)}" ${item.collapsed ? 'hidden' : ''}>${instanceRows(item)}</div></section>`).join('');
     const independentMarkup = instanceRows(standalone) || t('<p class="wb-no-instances">프로젝트 없는 세션이 여기에 표시됩니다.</p>');
     if (projectsMarkup !== lastProjectsMarkup) { $('#wbSpaces').innerHTML = projectsMarkup; lastProjectsMarkup = projectsMarkup; }
     if (independentMarkup !== lastInstancesMarkup) { $('#wbInstances').innerHTML = independentMarkup; lastInstancesMarkup = independentMarkup; }
@@ -924,7 +927,9 @@
     else renderInstances();
   }
   root.addEventListener('pointerdown', event => {
-    const source = event.target.closest('#wbSpaces [data-space]');
+    // A long press on the row's "+ 새 패널" chip still moves the project; a click on it adds a panel.
+    const source = event.target.closest('#wbSpaces [data-space]')
+      || event.target.closest('#wbSpaces .wb-project-add')?.closest('.wb-space-row')?.querySelector('[data-space]');
     if (!source || event.button !== 0 || !event.isPrimary || busy || projectDrag || pointerDrag) return;
     suppressDragClick = false;
     projectDrag = { id: source.dataset.space, source, pointerId: event.pointerId, x: event.clientX, y: event.clientY,
@@ -1210,7 +1215,7 @@
     node.id = `wbPane-${session.id}`;
     node.dataset.terminalId = session.id;
     node.setAttribute('aria-label', msg`${session.title} 터미널`);
-    node.innerHTML = msg`<header data-drag-terminal="${esc(session.id)}" draggable="false"><div class="wb-pane-heading"><span class="wb-pane-title"></span><span class="wb-pane-project" hidden></span><span class="wb-pane-tokens" tabindex="0"></span></div><span class="wb-pane-panel" hidden></span><span class="wb-pane-state"></span><button data-chat-terminal="${esc(session.id)}" title="채팅으로 보기" aria-label="채팅으로 보기" aria-pressed="false" hidden>${icon('chat')}</button><button data-solo-terminal="${esc(session.id)}" title="이 터미널만 보기" aria-label="이 터미널만 보기">${icon('solo')}</button><button data-expand-terminal="${esc(session.id)}" title="선택한 터미널 넓게 보기" aria-label="선택한 터미널 넓게 보기">${icon('expand')}</button><button data-arrange-instance="${esc(session.id)}" title="패널 분리 · 화면 배치" aria-label="패널 분리 · 화면 배치">${icon('panel')}</button><button data-hide-terminal="${esc(session.id)}" title="화면에서 숨기기" aria-label="화면에서 숨기기">${icon('close')}</button></header><div class="wb-terminal-mount"></div>`;
+    node.innerHTML = msg`<header data-drag-terminal="${esc(session.id)}" draggable="false"><div class="wb-pane-heading"><span class="wb-pane-project" hidden></span><span class="wb-pane-title"></span><span class="wb-pane-tokens" tabindex="0"></span></div><span class="wb-pane-panel" hidden></span><span class="wb-pane-state"></span><button data-chat-terminal="${esc(session.id)}" title="채팅으로 보기" aria-label="채팅으로 보기" aria-pressed="false" hidden>${icon('chat')}</button><button data-solo-terminal="${esc(session.id)}" title="이 터미널만 보기" aria-label="이 터미널만 보기">${icon('solo')}</button><button data-expand-terminal="${esc(session.id)}" title="선택한 터미널 넓게 보기" aria-label="선택한 터미널 넓게 보기">${icon('expand')}</button><button data-arrange-instance="${esc(session.id)}" title="패널 분리 · 화면 배치" aria-label="패널 분리 · 화면 배치">${icon('panel')}</button><button data-hide-terminal="${esc(session.id)}" title="화면에서 숨기기" aria-label="화면에서 숨기기">${icon('close')}</button></header><div class="wb-terminal-mount"></div>`;
     node.querySelector('.wb-pane-title').textContent = title(session.id);
     $('#wbParking').append(node);
     pane = { node, dispose: null, promise: null, loading: true, error: false };

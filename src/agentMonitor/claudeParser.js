@@ -129,11 +129,13 @@ function createClaudeParser(dependencies) {
   }
 
   function visibleUserText(value) {
-    const raw = compactText(stripComprehensionContract(rawText(value)), 12000);
+    // Reminders Claude Code puts before the typed words are not part of them.
+    const raw = compactText(stripComprehensionContract(rawText(value))
+      .replace(/^(?:\s*<system-reminder(?:\s[^>]*)?>[\s\S]*?<\/system-reminder>)+\s*/iu, ''), 12000);
     if (!raw) return '';
     const objective = raw.match(/<objective>\s*([\s\S]*?)\s*<\/objective>/i);
     if (objective) return compactText(objective[1], 6000);
-    if (/^<(?:local-command-[^>]+|command-name|command-message|system-reminder|task-notification)>/i.test(raw)) return '';
+    if (/^<(?:local-command-[^>]+|command-name|command-message|system-reminder|task-notification)(?:\s[^>]*)?>/i.test(raw)) return '';
     if (utilityKind(raw)) return '';
     if (/^(?:Updated task #\d+|Your questions have been answered:)/i.test(raw)) return '';
     return raw;
@@ -665,7 +667,10 @@ function createClaudeParser(dependencies) {
       if (row.type === 'system' && /turn_duration|turn_complete|stop/i.test(String(row.subtype || ''))) {
         finishObservedTurn(session, state, row.timestamp);
       }
-      if (row.message && row.message.role) processMessageRow(session, state, row);
+      // Only the conversation's own rows. Newer Claude Code also logs the raw API
+      // request ("api-request-blob"), whose user turn carries system reminders and
+      // other sessions' messages; read as rows they became bubbles the user never typed.
+      if (row.message && row.message.role && (!row.type || row.type === 'user' || row.type === 'assistant')) processMessageRow(session, state, row);
       recordStructuredFailure(session, state, row);
     }
     return state;
