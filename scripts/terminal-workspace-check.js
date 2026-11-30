@@ -750,7 +750,7 @@ app.whenReady().then(async () => {
         }
         await evaluate("document.querySelector('#terminalWorkspace').style.removeProperty('--wb-sidebar-width')");
         // A project's "새 패널" drop row only appears once a drag is under way: aim at it now.
-        Object.assign(points.target, await evaluate(`(() => { const r = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return r.width && r.height ? { x: r.left + r.width / 2, y: r.top + r.height / 2 } : {}; })()`));
+        Object.assign(points.target, await evaluateData(target => { const r = document.querySelector(target).getBoundingClientRect(); return r.width && r.height ? { x: r.left + r.width / 2, y: r.top + r.height / 2 } : {}; }, selector));
         await send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...points.target, button: 'left', buttons: 1 });
         await send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...points.target, button: 'left', buttons: 0, clickCount: 1 });
       } finally {
