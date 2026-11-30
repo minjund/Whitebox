@@ -166,7 +166,7 @@ async function run({ evaluate, waitFor, manager, win, fixture }) {
   const sentText = `[...document.querySelectorAll(${q(`${pane} .wb-chat-msg.is-user`)})].map(node => node.innerText).find(text => text.includes('FILES_ATTACHED')) || ''`;
   await waitFor(sentText, 'the message with its files is sent');
   const sent = await evaluate(sentText);
-  const paths = String(sent).match(/\/\S+\/chat-attachments\/\S+/gu) || [];
+  const paths = String(sent).match(/(?:[A-Za-z]:\\|\/)\S*[\\/]chat-attachments[\\/]\S+/gu) || [];
   assert.equal(paths.length, 2, `each file goes in as a path: ${sent}`);
   assert(paths.some(file => /notes-[0-9a-f]{8}\.txt$/u.test(file)) && paths.some(file => /error-[0-9a-f]{8}\.jpg$/u.test(file)), 'names keep their stem and extension');
   assert(paths.every(file => fs.existsSync(file)), 'the files are on disk for the AI to open');
