@@ -925,7 +925,15 @@ app.whenReady().then(async () => {
         await win.webContents.debugger.sendCommand('Input.dispatchMouseEvent', { type: 'mouseMoved', x: row.x, y: row.y });
         // Right after the pointer arrives nothing has appeared to steal a click.
         assert.equal(await evaluate(`getComputedStyle(document.querySelector('#wbSpaces .wb-space-row .wb-project-add')).visibility`), 'hidden', 'a click right after moving onto a project still selects it');
-        await new Promise(resolve => setTimeout(resolve, 600));
+        // 0.35 s later they show (a slow runner may take longer; the delay is a floor, not exact).
+        let shown = false;
+        for (let attempt = 0; attempt < 50 && !shown; attempt += 1) {
+          await new Promise(resolve => setTimeout(resolve, 100));
+          shown = await evaluate(`getComputedStyle(document.querySelector('#wbSpaces .wb-space-row .wb-project-add')).visibility === 'visible'`);
+        }
+        assert.ok(shown, 'hovering a project shows its actions: ' + JSON.stringify(await evaluate(`(() => { const rowNode = document.querySelector('#wbSpaces .wb-space-row'), add = rowNode.querySelector('.wb-project-add'), style = getComputedStyle(add);
+          return { hover: rowNode.matches(':hover'), hovered: [...document.querySelectorAll(':hover')].map(node => node.className || node.tagName).slice(-3), transition: style.transition, visibility: style.visibility,
+            reducedMotion: matchMedia('(prefers-reduced-motion: reduce)').matches, focus: document.activeElement?.className || document.activeElement?.tagName }; })()`)));
         const hover = await evaluate(`(() => {
           const rowNode = document.querySelector('#wbSpaces .wb-space-row'), box = node => node && getComputedStyle(node).visibility !== 'hidden' ? node.getBoundingClientRect() : null;
           const add = box(rowNode.querySelector('.wb-project-add')), trash = box(rowNode.querySelector('.wb-remove-project')), name = rowNode.querySelector('.wb-space strong').getBoundingClientRect();
