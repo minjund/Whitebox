@@ -147,6 +147,30 @@ async function run({ evaluate, waitFor, manager, win, fixture }) {
   assert.equal(await evaluate(`document.querySelector(${q(`${pane} .wb-chat-slash`)}).hidden`), true, 'the list closes after a pick');
   await evaluate(`${input}.value = ''; true`);
 
+  // Files: a pasted image shows above the text and goes to the AI as a saved path.
+  await evaluate(`(() => { const box = ${input}; box.focus(); const data = new DataTransfer(); const c = document.createElement('canvas'); c.width = 300; c.height = 200;
+    c.getContext('2d').fillRect(0, 0, 300, 200); const bin = atob(c.toDataURL('image/png').split(',')[1]);
+    data.items.add(new File([Uint8Array.from(bin, ch => ch.charCodeAt(0))], 'screen shot.png', { type: 'image/png' }));
+    box.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true })); })()`);
+  await waitFor(`(() => { const img = document.querySelector(${q(`${pane} .wb-chat-files .wb-chat-file.is-image img`)}); return Boolean(img && img.complete && img.naturalWidth === 128 && img.src.startsWith('data:image/png')); })()`, 'a pasted image shows as a 128px data: thumbnail (the page allows no blob: images)');
+  await evaluate(`(() => { const data = new DataTransfer(); data.items.add(new File(['notes'], 'notes.txt', { type: 'text/plain' }));
+    document.querySelector(${q(`${pane} .wb-chat`)}).dispatchEvent(new DragEvent('drop', { dataTransfer: data, bubbles: true, cancelable: true })); })()`);
+  await waitFor(`document.querySelectorAll(${q(`${pane} .wb-chat-files .wb-chat-file`)}).length === 2`, 'a dropped file joins it');
+  await evaluate(`document.querySelector(${q(`${pane} .wb-chat-files [data-chat-unattach]`)}).click()`);
+  assert.equal(await evaluate(`document.querySelectorAll(${q(`${pane} .wb-chat-files .wb-chat-file`)}).length`), 1, '× takes a file out');
+  await evaluate(`(() => { const box = ${input}; box.focus(); const data = new DataTransfer();
+    data.items.add(new File([new Uint8Array([255, 216, 255])], 'error.jpg', { type: 'image/jpeg' }));
+    box.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true })); })()`);
+  await type('FILES_ATTACHED');
+  await waitFor(`document.querySelectorAll(${q(`${pane} .wb-chat-files .wb-chat-file`)}).length === 0`, 'sending clears the files');
+  const sentText = `[...document.querySelectorAll(${q(`${pane} .wb-chat-msg.is-user`)})].map(node => node.innerText).find(text => text.includes('FILES_ATTACHED')) || ''`;
+  await waitFor(sentText, 'the message with its files is sent');
+  const sent = await evaluate(sentText);
+  const paths = String(sent).match(/\/\S+\/chat-attachments\/\S+/gu) || [];
+  assert.equal(paths.length, 2, `each file goes in as a path: ${sent}`);
+  assert(paths.some(file => /notes-[0-9a-f]{8}\.txt$/u.test(file)) && paths.some(file => /error-[0-9a-f]{8}\.jpg$/u.test(file)), 'names keep their stem and extension');
+  assert(paths.every(file => fs.existsSync(file)), 'the files are on disk for the AI to open');
+
   // Messenger layout: the AI's answer is a bubble on the left under its name.
   assert.equal(await evaluate(`document.querySelector(${q(`${pane} .wb-chat-ai .wb-chat-sender`)})?.textContent`), 'Codex', 'the answer bubble names its AI');
   assert(await evaluate(`(() => { const log = document.querySelector(${q(`${pane} .wb-chat-log`)}).getBoundingClientRect(); const ai = document.querySelector(${q(`${pane} .wb-chat-ai-bubble`)}).getBoundingClientRect(); const me = [...document.querySelectorAll(${q(`${pane} .wb-chat-msg.is-user .wb-chat-bubble`)})].at(-1).getBoundingClientRect(); return ai.left - log.left < 40 && log.right - me.right < 40; })()`), 'the AI bubble sits on the left and mine on the right');

@@ -2781,6 +2781,8 @@ function registerIpcHandlers() {
       return { ok: true, settings };
     },
   });
+  // A file attached in a chat pane: written under the app's data so the AI can open its path.
+  handleTrusted('terminals:chat-attachment', payload => require('./src/chatAttachments').saveChatAttachment(userFile('chat-attachments'), payload));
   handleTrusted('phone:status', () => phoneWebStatus());
   handleTrusted('phone:set-enabled', async enabled => {
     if (!phoneWeb) throw new Error('Phone page is not available in this Whitebox.');
