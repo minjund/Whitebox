@@ -78,6 +78,7 @@ app.whenReady().then(async () => {
     for (const name of ['app:set-locale', 'app:set-theme-appearance', 'app:sync-attention-prompts']) ipcMain.handle(name, () => ({ ok: true }));
     if (chatFixture) ipcMain.handle('app:notify-attention-prompt', () => ({ ok: true }));
     ipcMain.handle('terminals:conversation', (_event, payload) => chatFixture ? chatFixture.conversation(payload) : { available: false, reason: 'log' });
+    ipcMain.handle('terminals:conversation-older', (_event, payload) => chatFixture ? chatFixture.older(payload) : { messages: [], older: null });
     ipcMain.handle('terminals:chat-attachment', (_event, payload) => require('../src/chatAttachments').saveChatAttachment(path.join(profile, 'chat-attachments'), payload));
     let initialInventoryReads = 0, rendererReadyCalls = 0, inventoryUnavailable = false;
     ipcMain.handle('app:renderer-ready', () => {
@@ -1123,6 +1124,9 @@ app.whenReady().then(async () => {
     await waitFor('WhiteboxWorkspace.getState().spaces[0].tabs.length === 2 && !WhiteboxWorkspace.getState().busy', 'new panel');
     assert.equal(manager.list().length, 4);
     const last = await evaluate('WhiteboxWorkspace.getState().activeId');
+    // The shell PID is published asynchronously; a Windows runner can still report null here.
+    for (let attempt = 0; !(manager.get(last)?.pid > 0) && attempt < 150; attempt += 1) await new Promise(resolve => setTimeout(resolve, 100));
+    assert.ok(Number.isSafeInteger(manager.get(last)?.pid) && manager.get(last).pid > 0, `new panel shell PID published: ${manager.get(last)?.pid}`);
     const lastPid = manager.get(last).pid;
     activityOverrides.set(last, usageForPane('claude', lastPid + 100000, 'terminal-tokens-archive', 3000, 456, 2400));
     await manager.write(last, command('TRASH_KEPT'));
@@ -1257,6 +1261,8 @@ app.whenReady().then(async () => {
     await evaluate('document.querySelector("[data-action=new-independent]").click()');
     await waitFor('WhiteboxWorkspace.getState().standalone.tabs.length === 1 && !WhiteboxWorkspace.getState().busy', 'independent instance creation');
     const independent = await evaluate('WhiteboxWorkspace.getState().activeId');
+    for (let attempt = 0; !(manager.get(independent)?.pid > 0) && attempt < 150; attempt += 1) await new Promise(resolve => setTimeout(resolve, 100));
+    assert.ok(Number.isSafeInteger(manager.get(independent)?.pid) && manager.get(independent).pid > 0, `independent shell PID published: ${manager.get(independent)?.pid}`);
     const independentPid = manager.get(independent).pid;
     assert.equal(await evaluate('document.querySelectorAll("#wbInstances [data-instance]").length'), 1);
     assert.equal(await evaluate('document.querySelectorAll("#wbSpaces [data-instance]").length'), 3);

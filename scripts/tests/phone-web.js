@@ -69,7 +69,10 @@ function selfSigned(name) {
 
 (async () => {
   assert.deepEqual(parseStatus({ BackendState: 'Running', Self: { TailscaleIPs: ['100.1.2.3', 'fd7a::1'], DNSName: 'mac.tail1.ts.net.', UserID: 42 }, CurrentTailnet: { MagicDNSEnabled: true }, CertDomains: ['mac.tail1.ts.net'] }),
-    { state: 'running', ip: '100.1.2.3', dnsName: 'mac.tail1.ts.net', shortName: 'mac', userId: '42', certDomains: ['mac.tail1.ts.net'] }, 'status reads the IPv4 address, name, user and the names HTTPS certificates exist for');
+    { state: 'running', ip: '100.1.2.3', dnsName: 'mac.tail1.ts.net', shortName: 'mac', userId: '42', certDomains: ['mac.tail1.ts.net'], peers: [] }, 'status reads the IPv4 address, name, user and the names HTTPS certificates exist for');
+  assert.deepEqual(parseStatus({ BackendState: 'Running', Self: { TailscaleIPs: ['100.1.2.3'], DNSName: 'mac.tail1.ts.net.', UserID: 42 },
+    Peer: { k: { HostName: 'home-mac', DNSName: 'Home.tail1.ts.net.', TailscaleIPs: ['100.2.2.2', 'fd7a::2'], OS: 'macOS', Online: true, UserID: 42 } } }).peers,
+    [{ name: 'home-mac', dnsName: 'home.tail1.ts.net', ip: '100.2.2.2', os: 'macOS', online: true, userId: '42' }], 'the other devices in the tailnet, with their user');
   assert.deepEqual(parseStatus({ BackendState: 'Running', Self: { TailscaleIPs: ['100.1.2.3'], DNSName: 'mac.tail1.ts.net.', UserID: 42 } }).certDomains, [], 'no CertDomains: HTTPS is off in the tailnet');
   assert.equal(parseStatus({ BackendState: 'NeedsLogin' }).state, 'stopped', 'a signed-out Tailscale is stopped');
   assert.deepEqual(parseWhois({ UserProfile: { ID: 42 }, Node: { ComputedName: 's23', Hostinfo: { OS: 'android' } } }), { userId: '42', device: 's23', os: 'android' });
@@ -91,7 +94,12 @@ function selfSigned(name) {
 
   let who = { userId: 'u1', device: 's23', os: 'android' }, whoisFails = false, tailscaleState = 'running';
   const tailscale = {
-    status: async () => tailscaleState === 'running' ? { state: 'running', ip: '127.0.0.1', dnsName: 'mac.tail1.ts.net', shortName: 'mac', userId: 'u1' } : { state: tailscaleState },
+    status: async () => tailscaleState === 'running' ? { state: 'running', ip: '127.0.0.1', dnsName: 'mac.tail1.ts.net', shortName: 'mac', userId: 'u1', peers: [
+      { name: 'home-mac', dnsName: 'home.tail1.ts.net', ip: '100.2.2.2', os: 'macOS', online: true, userId: 'u1' },
+      { name: 'no-whitebox', dnsName: 'nw.tail1.ts.net', ip: '100.2.2.3', os: 'linux', online: true, userId: 'u1' },
+      { name: 'someone-else', dnsName: 'x.tail1.ts.net', ip: '100.2.2.4', os: 'macOS', online: true, userId: 'u2' },
+      { name: 's23', dnsName: 's23.tail1.ts.net', ip: '100.2.2.5', os: 'android', online: true, userId: 'u1' },
+      { name: 'office-pc', dnsName: 'pc.tail1.ts.net', ip: '100.2.2.6', os: 'windows', online: false, userId: 'u1' }] } : { state: tailscaleState },
     whois: async () => { if (whoisFails) throw new Error('no whois'); return who; }
   };
   const calls = [];
@@ -106,14 +114,18 @@ function selfSigned(name) {
   const chatCalls = [];
   const chat = {
     read: async params => { chatCalls.push({ read: params }); return params.revision === 'r1' ? { available: true, unchanged: true, revision: 'r1', state: 'waiting', question: 'Do you want to proceed?\n❯ 1. Yes\n  2. No' }
+      : params.from ? { available: true, revision: 'r2', from: params.from, provider: 'claude', providerPid: 42, creationId: 'c1', messages }
       : { available: true, revision: 'r1', provider: 'claude', providerPid: 42, creationId: 'c1', state: 'working', messages }; },
+    older: async params => { chatCalls.push({ older: params }); return { messages: [{ id: 'old1', role: 'user', text: '첫 요청', timestamp: '' }], older: null, secret: '/path' }; },
     send: async payload => { chatCalls.push({ send: payload }); return { ok: true, job: { id: payload.id } }; },
     stop: async payload => { chatCalls.push({ stop: payload }); return { ok: true }; },
     create: async params => { chatCalls.push({ create: params }); return { id: 'job', surfaceId: 'terminal:new', panel: 'Panel', provider: params.provider }; },
     commands: async params => { chatCalls.push({ commands: params }); return [{ name: 'compact', description: '대화 압축', source: 'builtin', insert: '/compact', file: '/secret/path' }]; },
   };
   const store = new PhoneWebStore(path.join(dir, 'phone-web.json'));
-  const web = new PhoneWeb({ tailscale, request, chat, root, store, port: BASE, pollMs: 60000 });
+  const probed = [];
+  const probePeer = peer => { probed.push(peer.name); return peer.name === 'home-mac' ? `https://${peer.dnsName}:7790` : ''; };
+  const web = new PhoneWeb({ tailscale, request, chat, root, store, port: BASE, pollMs: 60000, probe: probePeer });
 
   await web.start();
   assert.equal(web.status().state, 'off', 'the phone page is off by default');
@@ -174,7 +186,7 @@ function selfSigned(name) {
   assert.equal(conversation.messages.length, 150, 'the phone gets the latest 150 rows');
   assert.equal(conversation.messages.at(-1).id, 'm199');
   assert.equal(conversation.truncated, true, 'and is told there is more');
-  assert.deepEqual(chatCalls.at(-1), { read: { surfaceId: 't1', revision: '' } });
+  assert.deepEqual(chatCalls.at(-1), { read: { surfaceId: 't1', revision: '', from: '' } });
   const again = JSON.parse((await fetchRaw({ port, pathname: '/api/chat?surface_id=t1&revision=r1', headers: token })).text);
   assert.equal(again.unchanged, true, 'an unchanged conversation is not sent again');
   assert.match(again.question, /1\. Yes/, 'a waiting AI comes with the screen words of its question');
@@ -235,6 +247,36 @@ function selfSigned(name) {
     assert.equal(`${w}x${h}`, icon.sizes, `${icon.src} really is ${icon.sizes}`);
   }
   assert.deepEqual(manifest.icons.map(icon => icon.sizes).sort(), ['192x192', '512x512'], 'Chrome needs a 192 and a 512 icon to install');
+
+  // Reading back: earlier rows by cursor; rows from one the phone shows all come.
+  const older = await fetchRaw({ port, pathname: '/api/chat/older?surface_id=t1&cursor=abc', headers: token });
+  assert.deepEqual(JSON.parse(older.text), { messages: [{ id: 'old1', role: 'user', text: '첫 요청', timestamp: '' }], older: null }, 'earlier rows and where to go on, nothing else');
+  assert.deepEqual(chatCalls.find(call => call.older)?.older, { surfaceId: 't1', cursor: 'abc' });
+  const fromRead = JSON.parse((await fetchRaw({ port, pathname: '/api/chat?surface_id=t1&from=m10', headers: token })).text);
+  assert.equal(fromRead.messages.length, 200, 'rows from one the phone shows are not cut to 150');
+  assert.equal(chatCalls.filter(call => call.read).at(-1).read.from, 'm10');
+
+  // This user's other computers whose Whitebox page answers, looked for once a minute.
+  const computers = JSON.parse((await fetchRaw({ port, pathname: '/api/computers', headers: token })).text);
+  assert.deepEqual(computers, { self: { name: 'mac' }, computers: [{ name: 'home-mac', os: 'macOS', url: 'https://home.tail1.ts.net:7790' }] });
+  assert.deepEqual(probed.sort(), ['home-mac', 'no-whitebox'], 'only this user\'s online computers are checked, never phones or another user\'s');
+  await fetchRaw({ port, pathname: '/api/computers', headers: token });
+  assert.equal(probed.length, 2, 'not checked again within a minute');
+  const devicesBefore = web.status().devices.length;
+  who = { userId: 'u1', device: 'home-mac', os: 'macOS' };
+  await fetchRaw({ port, pathname: '/manifest.webmanifest', host: `127.0.0.1:${port}` });
+  assert.equal(web.status().devices.length, devicesBefore, 'another computer checking for the page is not listed as a phone');
+  who = { userId: 'u1', device: 's23', os: 'android' };
+  {
+    // The real check: a computer whose page answers with a manifest, and one that does not.
+    const { probeWhitebox } = require('../../src/phoneWeb');
+    const answering = http.createServer((req, res) => { res.writeHead(req.url === '/manifest.webmanifest' ? 200 : 404, { 'content-type': 'application/manifest+json' }); res.end('{}'); }).listen(0, '127.0.0.1');
+    const other = http.createServer((req, res) => { res.writeHead(200, { 'content-type': 'text/html' }); res.end('<p>'); }).listen(0, '127.0.0.1');
+    await Promise.all([answering, other].map(server => new Promise(resolve => server.listening ? resolve() : server.once('listening', resolve))));
+    assert.equal(await probeWhitebox({ ip: '127.0.0.1' }, answering.address().port), `http://127.0.0.1:${answering.address().port}`);
+    assert.equal(await probeWhitebox({ ip: '127.0.0.1' }, other.address().port), '', 'a web page that is not Whitebox is not a computer');
+    answering.close(); other.close();
+  }
 
   const off = await web.setEnabled(false);
   assert.equal(off.state, 'off');
@@ -298,5 +340,5 @@ function selfSigned(name) {
   assert.equal((await fetchRaw({ port: failing.listening.port })).status, 200, 'the page still works on http');
   await failing.dispose();
   fs.rmSync(dir, { recursive: true, force: true });
-  console.log('PASS phone web: Tailscale address only, same Tailscale user, host check, page token, Claude/Codex list, gzipped conversation (latest 150), guarded send and stop, answer keys only, no terminal engine, busy port, switch saved; installable app: service worker, 192/512 icons, https from the Tailscale certificate on the same port with http redirect, cert-pending/https-off/cert-failed reasons');
+  console.log('PASS phone web: Tailscale address only, same Tailscale user, host check, page token, Claude/Codex list, gzipped conversation (latest 150), guarded send and stop, answer keys only, no terminal engine, busy port, switch saved; installable app: service worker, 192/512 icons, https from the Tailscale certificate on the same port with http redirect, cert-pending/https-off/cert-failed reasons; earlier rows by cursor and rows from a shown one; the user\'s other computers with a Whitebox page');
 })().catch(error => { console.error(error); process.exit(1); });

@@ -158,8 +158,8 @@ function processTable(output, now = Date.now()) {
 }
 
 class TerminalActivity {
-  constructor({ completion = new TerminalReviewCompletion(), execute = executeFile, platform = process.platform, now = Date.now, backgroundSnapshot = () => null } = {}) {
-    Object.assign(this, { completion, execute, platform, now, backgroundSnapshot });
+  constructor({ completion = new TerminalReviewCompletion(), execute = executeFile, platform = process.platform, now = Date.now, backgroundSnapshot = () => null, onLog = () => {} } = {}) {
+    Object.assign(this, { completion, execute, platform, now, backgroundSnapshot, onLog });
     // When each AI was first seen working, for the elapsed-time line when its
     // log does not say when the request started (Gemini, Grok, or no log).
     this.workSince = new Map();
@@ -190,6 +190,10 @@ class TerminalActivity {
       let state = 'unknown', completed = false, requestId = '', providerPid = child?.pid || 0;
       let usage = null, conversationId = '', usageStatus = roots.length === 0 ? 'none' : 'unavailable';
       const native = child ? await this.completion.observe(child) : {};
+      // Each transcript the AI in this terminal writes, so its chat can read back past /clear.
+      if (child && native?.source?.file && ['claude', 'codex'].includes(child.provider)) {
+        try { this.onLog({ id: member.id, creationId: member.creationId, provider: child.provider, file: native.source.file }); } catch { /* the list is a convenience */ }
+      }
       const background = child ? conversationBackground(native, child, backgroundSnapshot, this.now(), available ? rows : [])
         : available && !providers.length ? shellBackground(rows, shell) : [];
       if (native.available && native.usage) { usage = native.usage; conversationId = native.conversationId || ''; usageStatus = 'observed'; }

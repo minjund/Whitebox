@@ -17,6 +17,11 @@
 //   stops DNS rebinding. API calls need the page's token (a custom header, so
 //   another site cannot send them without a CORS preflight we never answer).
 //
+// Other computers: the list page shows this user's other computers in the
+// tailnet whose Whitebox phone page answers (the same port, checked from this
+// computer every minute or so); tapping one opens that computer's own page,
+// which admits the phone by the same rules. No data passes between computers.
+//
 // HTTPS: with HTTPS turned on in the tailnet, Tailscale hands out a real
 // certificate for this computer's name; the page is then served over https so
 // the phone can install it as an app (service worker, standalone window).
@@ -37,7 +42,8 @@ const PORT = 7790;
 const PORT_TRIES = 10;
 const MAX_BODY = 64 * 1024;
 const CHAT_PROVIDERS = new Set(['claude', 'codex']);
-// The phone gets the latest part of a conversation; older turns stay on the computer.
+// The phone gets the latest 150 rows first and earlier ones as it scrolls back
+// (/api/chat/older), to the first conversation in the terminal.
 const PHONE_MESSAGES = 150;
 // Keys an AI's question is answered with. Nothing else reaches the terminal raw.
 const ANSWER_KEYS = new Set(['1', '2', '3', '4', '5', '6', '7', '8', '9', 'enter', 'esc']);
@@ -48,6 +54,10 @@ const SHARED = { '/chat-render.js': 'chat-render.js', '/chat.css': 'styles-termi
 // Tailscale renews the certificate itself; ask again twice a day for the current one.
 const CERT_TTL_MS = 12 * 60 * 60 * 1000;
 const CERT_RETRY_MS = 10 * 60 * 1000;
+// Other computers are looked for again after a minute; each check waits at most a few seconds.
+const COMPUTERS_TTL_MS = 60 * 1000;
+const PROBE_TIMEOUT_MS = 3000;
+const COMPUTER_OS = new Set(['macOS', 'windows', 'linux']);
 
 class PhoneWebStore {
   constructor(file, fileSystem = fs) { this.file = file; this.fileSystem = fileSystem; }
@@ -66,7 +76,7 @@ function peerAddress(socket) { return String(socket?.remoteAddress || '').replac
 
 class PhoneWeb extends EventEmitter {
   constructor({ tailscale, request, chat, root, store, push = null, port = PORT, bindHost = '', log = () => {}, pollMs = 15000, now = Date.now, user = safeUser(),
-    certTtlMs = CERT_TTL_MS, certRetryMs = CERT_RETRY_MS } = {}) {
+    certTtlMs = CERT_TTL_MS, certRetryMs = CERT_RETRY_MS, probe = probeWhitebox, computersTtlMs = COMPUTERS_TTL_MS } = {}) {
     super();
     this.tailscale = tailscale;
     this.request = request;
@@ -99,6 +109,34 @@ class PhoneWeb extends EventEmitter {
     this.devices = new Map();
     this.timer = null;
     this.refreshing = null;
+    this.probe = probe;
+    this.computersTtlMs = computersTtlMs;
+    this.computers = [];
+    this.computersAt = 0;
+    this.discovering = null;
+  }
+
+  // This user's other computers whose Whitebox phone page answers, looked for
+  // again once the last look is a minute old.
+  async otherComputers() {
+    if (!this.discovering && this.now() - this.computersAt >= this.computersTtlMs) {
+      this.discovering = this.discover().catch(error => { this.log(error); return this.computers; }).finally(() => { this.discovering = null; });
+    }
+    // The first look is waited for; later ones refresh in the background.
+    if (!this.computersAt && this.discovering) await this.discovering;
+    return this.computers;
+  }
+
+  async discover() {
+    const self = this.self?.state === 'running' ? this.self : await this.tailscale.status();
+    const peers = (self?.peers || []).filter(peer => peer.online && peer.userId && peer.userId === self.userId && COMPUTER_OS.has(peer.os) && (peer.dnsName || peer.ip));
+    const found = await Promise.all(peers.slice(0, 16).map(async peer => {
+      const url = await Promise.resolve(this.probe(peer, this.listening?.port || this.basePort)).catch(() => '');
+      return url ? { name: peer.name || peer.dnsName.split('.')[0] || peer.ip, os: peer.os, url } : null;
+    }));
+    this.computers = found.filter(Boolean).sort((a, b) => a.name.localeCompare(b.name));
+    this.computersAt = this.now();
+    return this.computers;
   }
 
   start() {
@@ -346,8 +384,9 @@ class PhoneWeb extends EventEmitter {
   async handle(req, res) {
     const admitted = await this.admit(req);
     if (!admitted.ok) return this.fail(res, admitted.code, admitted.error);
-    this.seen(admitted.address, admitted.device);
     const url = new URL(req.url, 'http://phone.invalid');
+    // Another computer checking for this page is not a phone using it.
+    if (url.pathname !== '/manifest.webmanifest') this.seen(admitted.address, admitted.device);
     if (url.pathname.startsWith('/api/')) {
       if (req.headers['x-whitebox-token'] !== this.token) return this.fail(res, 401, 'Reload the page');
       return this.api(req, res, url, admitted);
@@ -372,14 +411,24 @@ class PhoneWeb extends EventEmitter {
 
   async api(req, res, url, admitted = {}) {
     if (req.method === 'GET' && url.pathname === '/api/list') return this.json(res, req, chatList(await this.request('remote.list', {})));
+    if (req.method === 'GET' && url.pathname === '/api/computers') {
+      return this.json(res, req, { self: { name: this.self?.shortName || os.hostname() }, computers: await this.otherComputers() });
+    }
     if (req.method === 'GET' && url.pathname === '/api/chat') {
       const surfaceId = String(url.searchParams.get('surface_id') || '');
       if (surfaceId) {
         this.viewed.set(surfaceId, this.now());
         for (const [id, at] of this.viewed) if (this.now() - at > 60000) this.viewed.delete(id);
       }
-      const result = await this.chat.read({ surfaceId: String(url.searchParams.get('surface_id') || ''), revision: String(url.searchParams.get('revision') || '') });
+      const result = await this.chat.read({ surfaceId: String(url.searchParams.get('surface_id') || ''), revision: String(url.searchParams.get('revision') || ''),
+        from: String(url.searchParams.get('from') || '').slice(0, 300) });
       return this.json(res, req, phoneConversation(result));
+    }
+    // Earlier rows of a conversation, back to the first one in the terminal.
+    if (req.method === 'GET' && url.pathname === '/api/chat/older') {
+      if (!this.chat.older) return this.fail(res, 404, 'Not found');
+      const result = await this.chat.older({ surfaceId: String(url.searchParams.get('surface_id') || ''), cursor: String(url.searchParams.get('cursor') || '').slice(0, 600) });
+      return this.json(res, req, { messages: result?.messages || [], older: result?.older || null });
     }
     // The "/" list: names, descriptions and what to type, never command bodies.
     if (req.method === 'GET' && url.pathname === '/api/commands') {
@@ -439,9 +488,30 @@ function chatList(value) {
   return { panels };
 }
 
+// Rows asked for from one the phone already shows all come; otherwise the newest 150.
 function phoneConversation(result) {
-  if (!result?.messages || result.messages.length <= PHONE_MESSAGES) return result;
+  if (!result?.messages || result.from || result.messages.length <= PHONE_MESSAGES) return result;
   return { ...result, messages: result.messages.slice(-PHONE_MESSAGES), truncated: true };
+}
+
+// The address of another computer's Whitebox phone page, or '' when none
+// answers there: its https name first (the address the phone can install),
+// then its Tailscale address. That page admits this computer only as the same
+// Tailscale user, the same as a phone.
+function probeWhitebox(peer, port = PORT, timeoutMs = PROBE_TIMEOUT_MS) {
+  const reach = (module, base, options = {}) => new Promise(resolve => {
+    const request = module.get(`${base}/manifest.webmanifest`, { timeout: timeoutMs, headers: { accept: 'application/manifest+json' }, ...options }, res => {
+      res.resume();
+      resolve(res.statusCode === 200 && /manifest\+json/u.test(String(res.headers['content-type'] || '')));
+    });
+    request.on('timeout', () => request.destroy());
+    request.on('error', () => resolve(false));
+  });
+  return (async () => {
+    if (peer.dnsName && await reach(https, `https://${peer.dnsName}:${port}`)) return `https://${peer.dnsName}:${port}`;
+    if (peer.ip && await reach(http, `http://${peer.ip}:${port}`)) return `http://${peer.ip}:${port}`;
+    return '';
+  })();
 }
 
 function readJson(req) {
@@ -456,4 +526,4 @@ function readJson(req) {
 function escapeHtml(value) { return String(value).replace(/[&<>"']/g, char => `&#${char.charCodeAt(0)};`); }
 function safeUser() { try { return os.userInfo().username; } catch { return ''; } }
 
-module.exports = { PhoneWeb, PhoneWebStore, chatList, PORT };
+module.exports = { PhoneWeb, PhoneWebStore, chatList, probeWhitebox, PORT };

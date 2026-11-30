@@ -30,7 +30,16 @@ function parseStatus(json) {
     userId: status.Self.UserID == null ? '' : String(status.Self.UserID),
     // Names Tailscale can get an HTTPS certificate for; empty until HTTPS is
     // turned on in the tailnet's DNS settings.
-    certDomains: (status.CertDomains || []).map(name => String(name).replace(/\.$/, '').toLowerCase())
+    certDomains: (status.CertDomains || []).map(name => String(name).replace(/\.$/, '').toLowerCase()),
+    // The other devices in the tailnet; the phone page lists this user's other computers.
+    peers: Object.values(status.Peer || {}).map(peer => ({
+      name: String(peer?.HostName || '').slice(0, 80),
+      dnsName: status.CurrentTailnet?.MagicDNSEnabled === false ? '' : String(peer?.DNSName || '').replace(/\.$/, '').toLowerCase(),
+      ip: (peer?.TailscaleIPs || []).find(ip => /^\d+\.\d+\.\d+\.\d+$/.test(ip)) || '',
+      os: String(peer?.OS || ''),
+      online: peer?.Online === true,
+      userId: peer?.UserID == null ? '' : String(peer.UserID)
+    }))
   };
 }
 

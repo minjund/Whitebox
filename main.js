@@ -953,9 +953,15 @@ function requireTrustedSender(event) {
 }
 
 let terminalConversationReader = null;
+// The transcripts each terminal's AI has written (src/terminalLogHistory.js).
+let terminalLogs = null;
+function terminalLogHistory() {
+  if (!terminalLogs) terminalLogs = new (require('./src/terminalLogHistory').TerminalLogHistory)({ file: userFile('terminal-logs.json') });
+  return terminalLogs;
+}
 function terminalConversation() {
   if (!terminalConversationReader) terminalConversationReader = new (require('./src/terminalConversation').TerminalConversation)({
-    manager: () => terminalManager, monitor: terminalReview.monitor, completion: terminalReview.completion,
+    manager: () => terminalManager, monitor: terminalReview.monitor, completion: terminalReview.completion, logs: terminalLogHistory(),
   });
   return terminalConversationReader;
 }
@@ -998,11 +1004,11 @@ function startPhoneWeb() {
     request,
     // The same transcript, guarded send and stop as a desktop chat pane.
     chat: {
-      async read({ surfaceId, revision }) {
+      async read({ surfaceId, revision, from = '' }) {
         const live = terminalManager && await terminalManager.get(surfaceId, false);
         if (!live || live.status !== 'running') return { available: false, reason: 'session' };
         const [conversation, screen] = await Promise.all([
-          terminalConversation().read({ id: surfaceId, creationId: live.creationId, revision }),
+          terminalConversation().read({ id: surfaceId, creationId: live.creationId, revision, limit: 150, from }),
           request('remote.read', { surface_id: surfaceId, lines: 30 }).catch(() => null),
         ]);
         const state = screen?.state || '';
@@ -1013,6 +1019,12 @@ function startPhoneWeb() {
           ? { provider: member.provider, providerPid: member.providerPid } : {};
         // An AI's question is shown as the screen's own words; the phone answers with keys.
         return { ...conversation, ...identity, creationId: live.creationId, state, question: state === 'waiting' ? String(screen.text || '') : '' };
+      },
+      // Earlier rows, back to the first conversation in the terminal.
+      async older({ surfaceId, cursor }) {
+        const live = terminalManager && await terminalManager.get(surfaceId, false);
+        if (!live) return { messages: [], older: null, reason: 'session' };
+        return terminalConversation().older({ id: surfaceId, creationId: live.creationId, cursor, limit: 150 });
       },
       send: payload => collaboration().chatSend(payload),
       create: payload => collaboration().remoteCreate(payload),
@@ -2802,6 +2814,7 @@ function registerIpcHandlers() {
       monitor: terminalReview.monitor, completion: terminalReview.completion,
       backgroundSnapshot: () => lastSnapshot,
       onSlow: ({ ms, steps }) => reportRecoverableError('collaboration-slow', new Error(`panel refresh took ${ms}ms: ${steps.join(', ')}`)),
+      onLog: entry => terminalLogHistory().remember(entry),
       createTerminal: options => require('./bin/panel-provider').createWorkspaceTerminal(terminalManager, options, path.join(bridgeHome, '.whitebox', 'bin')),
       onTerminalClosed: terminal => {
         terminalReview?.forget(terminal.id);
@@ -2820,6 +2833,7 @@ function registerIpcHandlers() {
   });
   // A chat pane reads the tail of its own terminal's Claude/Codex transcript.
   handleTrusted('terminals:conversation', payload => terminalConversation().read(payload));
+  handleTrusted('terminals:conversation-older', payload => terminalConversation().older(payload));
   handleTrusted('terminals:jev-status', () => terminalReview.jev.status());
   handleTrusted('terminals:jev-reveal', () => ({ apiKey: terminalReview.jev.key() }));
   handleTrusted('terminals:jev-configure', payload => terminalReview.jev.configure(payload));
@@ -3039,6 +3053,7 @@ async function cleanupBeforeQuit() {
 app.on('before-quit', event => {
   if (preventQuitDuringUpdateHelperCancellation(event)) return;
   isQuitting = true;
+  terminalLogs?.flush();
   if (quitCleanupComplete) return;
   event.preventDefault();
   if (quitCleanupPromise) return;
