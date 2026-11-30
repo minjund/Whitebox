@@ -127,9 +127,12 @@ class TerminalCollaboration {
     const now = this.now(), age = this.updatedAt ? Math.round((now - this.updatedAt) / 1000) : null;
     const busy = this.running ? `; ${this.running.name} has run for ${Math.round((now - this.running.startedAt) / 1000)}s` : '';
     const slow = this.lastSlow && now - this.lastSlow.at < 10 * 60 * 1000 ? `; last slow refresh ${this.lastSlow.ms}ms: ${this.lastSlow.steps.join(', ')}` : '';
-    return `${age === null ? 'never refreshed' : `last refresh ${age}s ago`}${busy}${slow}`;
+    const stall = this.rendererStall && now - this.rendererStall.at < 10 * 60 * 1000 ? `; window refresh was stuck at ${this.rendererStall.step} for ${Math.round(this.rendererStall.ms / 1000)}s` : '';
+    return `${age === null ? 'never refreshed' : `last refresh ${age}s ago`}${busy}${slow}${stall}`;
   }
-  async update({ groups = [], frames = [], chatJobs = [] } = {}) {
+  async update({ groups = [], frames = [], chatJobs = [], stalled = null } = {}) {
+    // The window's previous refresh never finished; keep where it stuck for the stale message.
+    if (stalled && typeof stalled.step === 'string') this.rendererStall = { step: stalled.step.slice(0, 40), ms: Number(stalled.ms) || 0, at: this.now() };
     // Step times, reported when a refresh is slow enough for the roster to go stale.
     const startedAt = this.now(), steps = [];
     let stepAt = startedAt;

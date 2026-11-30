@@ -5,6 +5,7 @@ GitHub release notes remain the authoritative version history.
 
 ## 2.7.1 - 2026-11-30
 
+- The phone no longer gets stuck on "Whitebox on the computer is not ready" (and `whitebox` commands on "Panel membership is stale") after one panel refresh in the window never finished: a refresh stuck for 15 s is replaced by a new one, a new terminal's mount no longer holds it, and the stale message says which step it was stuck on.
 - Lighter with many terminals: an AI's session log is read in 1 MB slices and at most three at a time (a first read held up to ~100 MB per log at once, for every AI terminal together); panels not on view refresh their screens every 4 s and their task titles every 10 s instead of every second.
 - A new terminal may take up to 90 s to join its panel before its AI is not started (a busy app could miss the 30 s limit, so `whitebox new-terminal` and the phone's [+ New session] opened a shell with no AI).
 - When the panel roster is stale, `whitebox` commands now say how old it is, which operation holds the queue and the step times of the last slow refresh.

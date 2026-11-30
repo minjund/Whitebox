@@ -124,6 +124,16 @@ const at = second => new Date(Date.UTC(2026, 10, 30, 0, 0, second)).toISOString(
   assert.match(collaboration.staleness(), /^last refresh 49s ago; chatSend has run for 7s; last slow refresh \d+ms: /u, 'the stale message names its age, the holder and the slow steps');
   release(); await held;
   assert.equal(collaboration.running, null, 'the queue holder is cleared');
+  // The window's own refresh got stuck and was restarted: the stale message says where.
+  await collaboration.sync({ groups: [], stalled: { step: 'new-terminal', ms: 16000 } });
+  clock += 31_000;
+  assert.match(collaboration.staleness(), /window refresh was stuck at new-terminal for 16s/u);
+  // The renderer restarts a refresh stuck past 15 s and drops its late result.
+  const workspace = fs.readFileSync(path.join(__dirname, '..', 'renderer', 'terminal-workspace.js'), 'utf8');
+  assert.match(workspace, /const SYNC_STALL_MS = 15000;/u);
+  assert.match(workspace, /if \(collaborationSync && age < SYNC_STALL_MS\) return collaborationSync;/u, 'a stuck refresh does not block the next one forever');
+  assert.match(workspace, /if \(!current\(\)\) return;/u, 'a replaced refresh does not apply its late result');
+  assert.doesNotMatch(workspace, /panelSyncBusy/u, 'the timer no longer waits on a flag a stuck refresh never clears');
   fs.rmSync(dir, { recursive: true, force: true });
-  console.log('PASS sync perf: sliced log reads (multibyte across slices, exact evidence offsets, split rows), three logs at a time, error-ended Codex turns end, Codex plan/MCP approvals wait, npx followed to native codex, subagent rollout keeps the known log, stale roster names age, queue holder and slow steps');
+  console.log('PASS sync perf: sliced log reads (multibyte across slices, exact evidence offsets, split rows), three logs at a time, error-ended Codex turns end, Codex plan/MCP approvals wait, npx followed to native codex, subagent rollout keeps the known log, stale roster names age, queue holder, slow steps and where the window refresh stuck; a stuck window refresh is replaced');
 })().catch(error => { console.error(error); process.exit(1); });
