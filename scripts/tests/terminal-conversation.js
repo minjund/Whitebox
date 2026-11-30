@@ -5,7 +5,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { TerminalConversation, chatRows, cleanUserText } = require('../../src/terminalConversation');
-const { parseCodex } = require('../../src/agentMonitor');
+const { parseCodex, parseClaude } = require('../../src/agentMonitor');
 const { isNonTaskRequest } = require('../../src/terminalReviewTurns');
 const { applyCodexRow } = require('../../src/terminalReviewCompletion');
 const createChatRender = require('../../renderer/chat-render.js');
@@ -35,6 +35,30 @@ const ABORTED = '<turn_aborted>\nThe user interrupted the previous turn on purpo
 const SHELL = '<user_shell_command>\n<command>\nls -la\n</command>\n<result>\nExit code: 0\n</result>\n</user_shell_command>';
 
 const tests = [
+  {
+    name: 'Claude chat shows only what the person typed: no API request copies, reminders or other sessions\' messages',
+    run() {
+      // Newer Claude Code logs the raw API request too; its user turn carries a tool result
+      // and reminders such as another session's hand-back. Only real rows are the chat.
+      const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'wb-claude-blob-'));
+      const file = path.join(directory, 'session.jsonl');
+      const at = second => `2026-11-30T05:00:${String(second).padStart(2, '0')}.000Z`;
+      const reminder = '<system-reminder id="691598aff0c7fffd">\nAnother Claude session sent a message while you were working:\n<agent-message from="a50bd">\n[Subagent hand-back] report\n</agent-message>\n</system-reminder>';
+      fs.writeFileSync(file, [
+        { type: 'user', uuid: 'u1', sessionId: 's', timestamp: at(1), origin: { kind: 'human' }, message: { role: 'user', content: '\n\n<pasted_content id="078e">\n새 패널 버튼 고쳐 줘\n</pasted_content>' } },
+        { type: 'assistant', uuid: 'a1', sessionId: 's', timestamp: at(2), message: { role: 'assistant', content: [{ type: 'text', text: '고칠게요' }] } },
+        { type: 'api-request-blob', sessionId: 's', hash: 'h', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 't', content: 'ok' }, { type: 'text', text: reminder }] } },
+        { type: 'user', uuid: 'u2', sessionId: 's', timestamp: at(3), message: { role: 'user', content: `${reminder}\n계속` } },
+        { type: 'user', uuid: 'u3', sessionId: 's', timestamp: at(4), message: { role: 'user', content: reminder } },
+      ].map(row => JSON.stringify(row)).join('\n') + '\n');
+      const stat = fs.statSync(file);
+      const session = parseClaude({ file, mtimeMs: stat.mtimeMs, size: stat.size }, { fullHistory: true, maxBytes: 1024 * 1024 });
+      const rows = chatRows(session.messages);
+      assert.deepEqual(rows.filter(row => row.role !== 'tool').map(row => [row.role, row.text]), [['user', '새 패널 버튼 고쳐 줘'], ['assistant', '고칠게요'], ['user', '계속']]);
+      assert.equal(cleanUserText(`${reminder}hi`), 'hi', 'a reminder with attributes is not part of what was typed');
+      fs.rmSync(directory, { recursive: true, force: true });
+    },
+  },
   {
     name: 'chat rows keep what the person typed, drop injected context and collapse the repeated last prompt',
     run() {

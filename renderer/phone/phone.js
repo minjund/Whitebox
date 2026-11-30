@@ -423,7 +423,19 @@ $('#log').addEventListener('click', event => {
     }
   }
   if (button.dataset.force) { const item = queue.find(entry => entry.id === button.dataset.force); if (item?.state === 'queued') { item.interrupt = true; draw(); flush(); } }
-  if (button.dataset.discard) { queue = queue.filter(entry => entry.id !== button.dataset.discard); draw(); }
+  // Cancelling a waiting message puts it back in the composer; a failed one is just removed.
+  if (button.dataset.discard) {
+    const item = queue.find(entry => entry.id === button.dataset.discard);
+    queue = queue.filter(entry => entry.id !== button.dataset.discard);
+    if (item?.state === 'queued' && item.text) {
+      const input = $('#text');
+      input.value = input.value.trim() ? `${item.text}\n\n${input.value}` : item.text;
+      input.focus();
+      input.setSelectionRange(input.value.length, input.value.length);
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    }
+    draw();
+  }
 });
 $('#question').addEventListener('click', async event => {
   const button = event.target.closest('button[data-key]');

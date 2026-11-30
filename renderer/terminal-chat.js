@@ -27,7 +27,6 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
     return Boolean(s?.status === 'running' && m && m.creationId === s.creationId && m.pid === s.pid
       && m.providerPid > 0 && PROVIDERS.includes(m.provider));
   }
-  const fresh = id => supported(id) && Date.now() - (member(id).observedAt || 0) < 5000;
   function mode(id) {
     const s = session(id), saved = modes.get(id);
     return saved && s && saved.creationId === s.creationId ? saved.mode : 'terminal';
@@ -119,7 +118,13 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
       if (button.dataset.chatTerminalView !== undefined) { setMode(id, 'terminal'); context.save(); render(); context.focusTerminal(id); }
       if (button.dataset.chatRetry) { const item = (queues.get(id) || []).find(entry => entry.id === button.dataset.chatRetry); if (item) retry(id, item); }
       if (button.dataset.chatForce) { const item = (queues.get(id) || []).find(entry => entry.id === button.dataset.chatForce); if (item?.state === 'queued') { item.interrupt = true; renderPane(id); flush(id); } }
-      if (button.dataset.chatDiscard) { queues.set(id, (queues.get(id) || []).filter(entry => entry.id !== button.dataset.chatDiscard)); renderPane(id); }
+      // Cancelling a waiting message puts it back in the composer to edit or send later.
+      if (button.dataset.chatDiscard) {
+        const item = (queues.get(id) || []).find(entry => entry.id === button.dataset.chatDiscard);
+        queues.set(id, (queues.get(id) || []).filter(entry => entry.id !== button.dataset.chatDiscard));
+        if (item?.text) restoreDraft(node.querySelector('.wb-chat-composer textarea'), item.text);
+        renderPane(id);
+      }
     });
     // Whether the reader is at the latest message; a hidden log reads as scrolled to the top.
     const log = node.querySelector('.wb-chat-log');
@@ -166,6 +171,14 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
     return promise;
   }
 
+  // A cancelled message goes back first; anything already typed stays below it.
+  function restoreDraft(input, text) {
+    if (!input) return;
+    input.value = input.value.trim() ? `${text}\n\n${input.value}` : text;
+    input.focus();
+    input.setSelectionRange(input.value.length, input.value.length);
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  }
   function submit(id, input, { interrupt = false } = {}) {
     const text = input.value.replace(/[\x00-\x08\x0b-\x0c\x0e-\x1f\x7f]/gu, '').trim();
     if (!text) return;
@@ -198,7 +211,10 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
     if (!s || s.creationId !== item.targetCreationId || (m?.providerPid > 0 && (m.providerPid !== item.targetProviderPid || m.provider !== item.targetProvider))) {
       Object.assign(item, { state: 'failed', error: t('AI 세션이 바뀌어서 보내지 않았어요.') }); renderPane(id); return;
     }
-    if (!fresh(id)) { item.reason = 'connection'; renderPane(id); return; }
+    // Main checks the terminal's own screen (under 10 s old) before typing and
+    // answers 'screen' when it cannot; waiting here for a roster under 5 s old
+    // kept messages on "checking the terminal" whenever a refresh ran late.
+    if (!supported(id)) { item.reason = 'connection'; renderPane(id); return; }
     // One delivery at a time; a message typed while the AI works goes in now.
     if (queue.some(entry => entry.state === 'sending')) return;
     flushing.add(id); item.state = 'sending'; renderPane(id);
