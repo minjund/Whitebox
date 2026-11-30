@@ -36,7 +36,13 @@ const STRINGS = {
   '대화를 불러오는 중…': ['Loading the conversation…', '正在加载对话…'],
   '이 터미널의 대화 기록을 아직 찾지 못했어요.': ["This terminal's conversation log was not found yet.", '尚未找到此终端的对话记录。'],
   '아직 대화가 없어요. 아래에 첫 요청을 써 보세요.': ['No conversation yet. Write the first request below.', '还没有对话。请在下方写下第一个请求。'],
-  '더 이전 대화는 컴퓨터에서 볼 수 있어요.': ['Earlier conversation is on the computer.', '更早的对话请在电脑上查看。'],
+  '이 컴퓨터': ['This computer', '这台电脑'],
+  '{c}의 Whitebox 열기': ['Open Whitebox on {c}', '打开 {c} 上的 Whitebox'],
+  '이전 대화 더 보기': ['Show earlier messages', '查看更早的对话'],
+  '이전 대화를 불러오는 중…': ['Loading earlier messages…', '正在加载更早的对话…'],
+  '이전 대화를 불러오지 못했어요 · 다시 시도': ['Could not load earlier messages · Try again', '未能加载更早的对话 · 重试'],
+  '대화 시작': ['Start of the conversation', '对话开始'],
+  '여기서 새 대화를 시작했어요': ['A new conversation started here', '从这里开始了新对话'],
   '앞 작업이 끝나면 보낼게요': ['Sends when the current work finishes', '当前工作结束后发送'],
   '쓰던 글이 입력창에 있어서 기다려요': ['Waiting: the AI input has unsent text', '等待中：输入框中有未发送的文字'],
   'AI의 질문에 먼저 답해 주세요': ["Answer the AI's question first", '请先回答 AI 的问题'],
@@ -123,6 +129,29 @@ function reloadOnce() {
   if (Date.now() - last < 30000) return;
   try { sessionStorage.setItem('wb-reloaded', String(Date.now())); } catch {}
   location.reload();
+}
+
+// --- Computers: this user's other computers whose Whitebox phone page answers.
+// Tapping one opens that computer's own page (it admits the phone itself).
+let computersTimer = 0;
+async function loadComputers() {
+  let result;
+  try { result = await api('/api/computers'); } catch { return; }
+  const nav = $('#computers'), others = result?.computers || [];
+  nav.replaceChildren();
+  nav.hidden = !others.length;
+  if (!others.length) return;
+  const here = document.createElement('span');
+  here.className = 'computer'; here.setAttribute('aria-current', 'page');
+  here.textContent = result.self?.name || t('이 컴퓨터');
+  nav.append(here);
+  for (const computer of others) {
+    if (!/^https?:\/\/[^/]+$/u.test(String(computer.url || ''))) continue;
+    const link = document.createElement('a');
+    link.className = 'computer'; link.href = computer.url; link.textContent = computer.name;
+    link.title = t('{c}의 Whitebox 열기').replace('{c}', computer.name);
+    nav.append(link);
+  }
 }
 
 // --- List: Claude and Codex terminals only.
@@ -232,6 +261,9 @@ function showList() {
   loadList();
   clearInterval(listTimer);
   listTimer = setInterval(loadList, 3000);
+  loadComputers();
+  clearInterval(computersTimer);
+  computersTimer = setInterval(loadComputers, 30000);
   if (location.hash) history.replaceState(null, '', location.pathname);
 }
 
@@ -249,7 +281,7 @@ function uuid() {
 const same = (a, b) => String(a || '').replace(/\s+/gu, ' ').trim() === String(b || '').replace(/\s+/gu, ' ').trim();
 
 function openChat(target) {
-  clearInterval(listTimer);
+  clearInterval(listTimer); clearInterval(computersTimer);
   current = target; view = null; queue = []; lastHtml = ''; pinned = true;
   $('#list').hidden = true;
   $('#chat').hidden = false;
@@ -270,7 +302,8 @@ async function poll() {
   if (!target || polling || document.hidden) return;
   polling = true;
   try {
-    const query = new URLSearchParams({ surface_id: target.id, revision: view?.revision || '' });
+    const held = view?.history || render.history.empty();
+    const query = new URLSearchParams({ surface_id: target.id, revision: view?.revision || '', from: render.history.from(held) });
     const result = await api(`/api/chat?${query}`);
     if (current !== target) return;
     const running = !result.available && result.reason === 'log' && result.providerPid > 0;
@@ -290,7 +323,12 @@ async function poll() {
     } else {
       const base = { off: false, error: '', working: result.working || result.state === 'working', state: result.state, question: result.question || '',
         creationId: result.creationId, provider: result.provider, providerPid: result.providerPid, revision: result.revision };
-      view = result.unchanged && view ? { ...view, ...base } : { ...base, messages: result.messages || [], truncated: result.truncated };
+      if (result.unchanged && view) view = { ...view, ...base };
+      else {
+        // Rows read back while this request was out stay.
+        const history = render.history.live(view?.history || held, result);
+        view = { ...base, history, messages: render.history.messages(history) };
+      }
     }
     // A sent message leaves the queue once the conversation shows it.
     const users = (view.messages || []).filter(message => message.role === 'user');
@@ -309,7 +347,8 @@ function logHtml() {
   else if (view.starting) parts.push(`<div class="wb-chat-working"><i aria-hidden="true"></i>${esc(t('{p}를 시작하는 중…').replace('{p}', current.provider === 'codex' ? 'Codex' : 'Claude'))}</div>`);
   else if (view.error) parts.push(`<p class="wb-chat-empty">${esc(view.error)}</p>`);
   else {
-    if (view.truncated) parts.push(`<p class="wb-chat-more">${esc(t('더 이전 대화는 컴퓨터에서 볼 수 있어요.'))}</p>`);
+    // Earlier rows load as the chat is scrolled to the top, back to the first conversation.
+    if (view.history) parts.push(render.history.topHtml(view.history));
     if (!view.messages.length) parts.push(`<p class="wb-chat-empty">${esc(t('아직 대화가 없어요. 아래에 첫 요청을 써 보세요.'))}</p>`);
     render.copies.set(current.id, []);
     const turns = render.turnsOf(view.messages);
@@ -332,13 +371,17 @@ function draw() {
   if (!current) return;
   const log = $('#log'), html = logHtml();
   if (html !== lastHtml) {
+    // Rows added above keep the reader's place: hold the distance from the bottom.
+    const fromBottom = log.scrollHeight - log.scrollTop, keep = prepend;
+    prepend = false;
     log.innerHTML = html; lastHtml = html;
     for (const preview of log.querySelectorAll('[data-chat-preview]')) {
       const more = preview.scrollHeight > 241 || preview.classList.contains('is-open') && preview.scrollHeight > 240;
       preview.classList.toggle('has-more', more);
       preview.nextElementSibling.hidden = !more;
     }
-    if (pinned) log.scrollTop = log.scrollHeight;
+    if (keep) log.scrollTop = log.scrollHeight - fromBottom;
+    else if (pinned) log.scrollTop = log.scrollHeight;
   }
   const state = view?.off ? { kind: 'idle' } : stateOf({ state: view?.working ? 'working' : view?.state });
   $('#chatState').className = `dot ${state.kind}`;
@@ -402,13 +445,35 @@ function copy(text) {
   area.remove();
 }
 
-$('#log').addEventListener('scroll', () => { const log = $('#log'); if (log.clientHeight) pinned = log.scrollHeight - log.scrollTop - log.clientHeight < 48; }, { passive: true });
+$('#log').addEventListener('scroll', () => {
+  const log = $('#log');
+  if (!log.clientHeight) return;
+  pinned = log.scrollHeight - log.scrollTop - log.clientHeight < 48;
+  if (log.scrollTop < 160 && view?.history?.older) loadOlder();
+}, { passive: true });
+// The rows before the earliest one shown, back to the first conversation in the terminal.
+let prepend = false;
+async function loadOlder() {
+  const target = current;
+  if (!target || !view?.history?.older || view.history.loading) return;
+  view = { ...view, history: { ...view.history, loading: true, error: '' } };
+  draw();
+  let page = null, failed = false;
+  try { page = await api(`/api/chat/older?${new URLSearchParams({ surface_id: target.id, cursor: view.history.older })}`); }
+  catch { failed = true; }
+  if (current !== target || !view?.history) return;
+  const history = failed ? { ...view.history, loading: false, error: 'failed' } : render.history.earlier(view.history, page);
+  view = { ...view, history, messages: render.history.messages(history) };
+  prepend = !failed;
+  draw();
+}
 $('#log').addEventListener('click', event => {
   const link = event.target.closest('a[data-chat-link]');
   if (link) { event.preventDefault(); if (/^https:\/\//u.test(link.href)) window.open(link.href, '_blank', 'noopener'); return; }
   const button = event.target.closest('button');
   if (!button || !current) return;
   if (button.dataset.chatToggle) { render.toggle(current.id, button.dataset.chatToggle); lastHtml = ''; draw(); return; }
+  if (button.dataset.chatOlder !== undefined) { loadOlder(); return; }
   if (button.dataset.chatCopy !== undefined) {
     const text = render.copies.get(current.id)?.[Number(button.dataset.chatCopy)];
     if (typeof text === 'string') { copy(text); button.dataset.copied = 'true'; setTimeout(() => delete button.dataset.copied, 1200); }
