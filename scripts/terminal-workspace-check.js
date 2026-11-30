@@ -900,8 +900,19 @@ app.whenReady().then(async () => {
     const membershipBeforePin = await evaluate('JSON.stringify(WhiteboxWorkspace.getState().spaces.map(owner=>({id:owner.id,tabs:owner.tabs.map(panel=>({id:panel.id,layout:panel.layout}))})))');
     await drag(first.id, `#wbCanvas [data-terminal-id="${second.id}"]`);
     assert.equal(await evaluate('document.querySelectorAll("#wbCanvas .wb-pane").length'),2,'explicit together-view preserves cross-project panel display');
-    assert.deepEqual(await evaluate(`Array.from(document.querySelectorAll('#wbCanvas .wb-pane[data-terminal-id]'), node => node.querySelector('.wb-pane-project').hidden ? null : node.querySelector('.wb-pane-project').textContent).sort()`), await evaluate(`Array.from(document.querySelectorAll('#wbCanvas .wb-pane[data-terminal-id]'), node => { const id = node.dataset.terminalId; const owner = WhiteboxWorkspace.getState().spaces.find(item => item.tabs.some(panel => JSON.stringify(panel.layout).includes(id))); return owner ? owner.name : 'none'; }).sort()`), 'terminals from different projects on one screen name their project');
+    assert.deepEqual(await evaluate(`Array.from(document.querySelectorAll('#wbCanvas .wb-pane[data-terminal-id]'), node => node.querySelector('.wb-pane-project').hidden ? null : node.querySelector('.wb-pane-project-name').textContent).sort()`), await evaluate(`Array.from(document.querySelectorAll('#wbCanvas .wb-pane[data-terminal-id]'), node => { const id = node.dataset.terminalId; const owner = WhiteboxWorkspace.getState().spaces.find(item => item.tabs.some(panel => JSON.stringify(panel.layout).includes(id))); return owner ? owner.name : 'none'; }).sort()`), 'terminals from different projects on one screen name their project');
     assert.equal(await evaluate('document.querySelectorAll("#wbCanvas .is-separate-panel").length'),2);
+    // Each header starts with its project: the sidebar's initial square (same colour) and the name, then the title.
+    const chips = await evaluate(`Array.from(document.querySelectorAll('#wbCanvas .wb-pane[data-terminal-id]'), node => {
+      const heading = node.querySelector('.wb-pane-heading'), chip = heading.querySelector('.wb-pane-project'), avatar = chip.querySelector('.wb-ws-avatar');
+      const owner = WhiteboxWorkspace.getState().spaces.find(item => item.tabs.some(panel => JSON.stringify(panel.layout).includes(node.dataset.terminalId)));
+      const sidebar = owner && document.querySelector('[data-space="' + owner.id + '"] .wb-ws-avatar');
+      return { first: heading.firstElementChild === chip, beforeTitle: chip.nextElementSibling?.classList.contains('wb-pane-title'),
+        initial: avatar?.textContent, hue: avatar?.dataset.hue, sidebarHue: sidebar?.dataset.hue, bold: Number(getComputedStyle(chip).fontWeight) >= 600,
+        width: Math.round(chip.getBoundingClientRect().width) };
+    })`);
+    assert.ok(chips.length === 2 && chips.every(chip => chip.first && chip.beforeTitle && chip.initial?.length === 1 && chip.hue === chip.sidebarHue && chip.bold && chip.width > 30), JSON.stringify(chips));
+    fs.writeFileSync(path.join(os.tmpdir(), 'whitebox-project-chip.png'), (await win.webContents.capturePage()).toPNG());
     assert.equal(await evaluate('JSON.stringify(WhiteboxWorkspace.getState().spaces.map(owner=>({id:owner.id,tabs:owner.tabs.map(panel=>({id:panel.id,layout:panel.layout}))})))'),membershipBeforePin,'together-view retains logical panel membership');
     const otherPanel = await evaluate('WhiteboxWorkspace.getState().spaces[1].activeTab');
     await evaluate(`window.pinnedTerminalNode = document.querySelector('[data-terminal-id="${first.id}"]'); WhiteboxWorkspace.selectPane(${JSON.stringify(first.id)},true)`);
