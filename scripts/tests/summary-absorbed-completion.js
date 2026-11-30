@@ -115,9 +115,13 @@ const tests = [
         const idle = await completion.observe(child);
         assert.equal(lsof.calls, 2, 'ownership was rechecked');
         assert.equal(idle.available, true); assert.equal(idle.state, 'completed');
-        // A process never seen owning a log stays unavailable; two open logs are ambiguous.
+        // A process never seen owning a log stays unavailable. A second open log
+        // (a Codex subagent) keeps the known one; two others are ambiguous.
         assert.equal((await completion.observe({ ...child, pid: 301 })).available, false);
         open = [file, file.replace('test', 'other')];
+        for (const owned of completion.paths.values()) owned.checkedAt = 0;
+        assert.equal((await completion.observe(child)).source.file, file);
+        open = [file.replace('test', 'other'), file.replace('test', 'third')];
         for (const owned of completion.paths.values()) owned.checkedAt = 0;
         assert.equal((await completion.observe(child)).available, false);
       } finally { fs.rmSync(home, { recursive: true, force: true }); }

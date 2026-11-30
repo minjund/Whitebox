@@ -328,6 +328,8 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
       }
       render();
     },
+    // Terminals with any message still in the chat queue: their screen must stay current.
+    busyTargets() { return [...queues].filter(([, queue]) => queue.length).map(([id]) => id); },
     pendingJobs() {
       return [...queues].flatMap(([id, queue]) => queue.filter(item => ['sending', 'sent'].includes(item.state))
         .map(item => ({ id: item.id, targetId: id, targetCreationId: item.targetCreationId, targetProviderPid: item.targetProviderPid, targetProvider: item.targetProvider })));

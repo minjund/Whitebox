@@ -11,6 +11,11 @@ const safeId = value => /^[a-zA-Z0-9:._-]{1,200}$/u.test(value || '');
 // Chat targets: Claude and Codex are confirmed from their own logs,
 // Gemini and Grok from their own input prompt and turn markers on screen.
 const CHAT_PROVIDERS = ['claude', 'codex', 'gemini', 'grok'];
+// A refresh slower than this is reported with its step times.
+const SLOW_SYNC_MS = 2000;
+// How long a new terminal may take to appear in its panel before its AI is not started.
+// A busy app took ~55 s once; the phone page shows "Starting…" for 90 s.
+const NEW_TERMINAL_ADOPT_MS = 90000;
 // These CLIs take a message typed while they work at their next gap.
 const MID_TURN_PROVIDERS = ['claude', 'codex'];
 // Claude records a bracketed paste wrapped in <pasted_content id="…"> tags and
@@ -49,8 +54,10 @@ const IDLE_UNMATCHED_JOB_ERROR = '상대 AI가 입력을 기다리고 있지만 
 // Local CLI requests are scoped to the explicit renderer workspace roster.
 // No cwd guessing, global terminal discovery, shell input, or screen clicking.
 class TerminalCollaboration {
-  constructor({ manager, directory, createTerminal = options => manager().create(options), onTerminalClosed = () => {}, monitor = new ProcessMonitor({ scanTtlMs: 1500 }), completion = new TerminalReviewCompletion(), activity = null, backgroundSnapshot = () => null, now = Date.now, enableControl = true, viewers = null }) {
-    Object.assign(this, { manager, directory, monitor, completion, now, viewers });
+  constructor({ manager, directory, createTerminal = options => manager().create(options), onTerminalClosed = () => {}, monitor = new ProcessMonitor({ scanTtlMs: 1500 }), completion = new TerminalReviewCompletion(), activity = null, backgroundSnapshot = () => null, now = Date.now, enableControl = true, viewers = null, onSlow = () => {} }) {
+    Object.assign(this, { manager, directory, monitor, completion, now, viewers, onSlow });
+    // The operation now holding the queue, so a stale roster can say what it waits on.
+    this.running = null;
     this.createTerminal = createTerminal;
     this.onTerminalClosed = onTerminalClosed;
     this.activity = activity || new (require('./terminalActivity').TerminalActivity)({ completion, now, backgroundSnapshot });
@@ -104,14 +111,35 @@ class TerminalCollaboration {
   file(id, suffix) { if (!safeId(id)) throw new Error('잘못된 연결 ID입니다.'); return path.join(this.directory, `${suffix === 'access' ? Buffer.from(id).toString('base64url') : id}.${suffix}.json`); }
   write(file, value) { const tmp = `${file}.tmp`; fs.writeFileSync(tmp, JSON.stringify(value), { mode: 0o600 }); fs.renameSync(tmp, file); }
   save(job) { this.write(this.file(job.id, 'job'), job); }
-  serialize(action) { const next = this.queue.then(action); this.queue = next.catch(() => {}); return next; }
-  sync(payload) { return this.serialize(() => this.update(payload)); }
+  // One operation at a time: membership, sends and stops read the same state.
+  serialize(action, name = 'operation') {
+    const next = this.queue.then(async () => {
+      const running = { name, startedAt: this.now() };
+      this.running = running;
+      try { return await action(); } finally { if (this.running === running) this.running = null; }
+    });
+    this.queue = next.catch(() => {});
+    return next;
+  }
+  sync(payload) { return this.serialize(() => this.update(payload), 'sync'); }
+  // Why the roster is stale: its age, and what holds the queue if anything.
+  staleness() {
+    const now = this.now(), age = this.updatedAt ? Math.round((now - this.updatedAt) / 1000) : null;
+    const busy = this.running ? `; ${this.running.name} has run for ${Math.round((now - this.running.startedAt) / 1000)}s` : '';
+    const slow = this.lastSlow && now - this.lastSlow.at < 10 * 60 * 1000 ? `; last slow refresh ${this.lastSlow.ms}ms: ${this.lastSlow.steps.join(', ')}` : '';
+    return `${age === null ? 'never refreshed' : `last refresh ${age}s ago`}${busy}${slow}`;
+  }
   async update({ groups = [], frames = [], chatJobs = [] } = {}) {
+    // Step times, reported when a refresh is slow enough for the roster to go stale.
+    const startedAt = this.now(), steps = [];
+    let stepAt = startedAt;
+    const step = name => { const at = this.now(); steps.push(`${name} ${at - stepAt}ms`); stepAt = at; };
     // Polling membership uses the host's event-fed metadata cache. Repeated
     // remote get calls queue behind shell launches on the host connection.
     const manager = this.manager();
     const inventory = typeof manager.list === 'function' ? await manager.list() : null;
     const liveById = inventory ? new Map(inventory.map(item => [item.id, item])) : null;
+    step('host list');
     this.groups = new Map();
     for (const group of groups.slice(0, 100)) {
       if (!safeId(group.id) || !path.isAbsolute(group.cwd || '')) continue;
@@ -145,8 +173,11 @@ class TerminalCollaboration {
         ...frame, pid: member.pid, text: frame.text.slice(-24000), readinessText: typeof frame.readinessText === 'string' ? frame.readinessText.slice(-24000) : undefined, at: this.now(),
       });
     }
+    step('members');
     const snapshot = await scanProcesses(this.monitor);
+    step('process scan');
     const activity = await this.activity.observe([...currentMembers.values()], this.frames, snapshot);
+    step(`activity (${currentMembers.size} terminals)`);
     for (const record of this.restoredConnections.splice(0)) {
       const member = [...this.groups.values()].flatMap(group => group.members).find(item => item.id === record.id && item.creationId === record.creationId && item.pid === record.pid);
       const child = member && exactProcess({ ...member, status: 'running' }, snapshot);
@@ -171,9 +202,15 @@ class TerminalCollaboration {
     for (const group of this.groups.values()) for (const member of group.members) {
       if (!this.connected.has(member.id)) await this.connectNow(group.id, member.id);
     }
+    step('access files');
     this.updatedAt = this.now();
     await this.control?.start();
     await this.poll();
+    step(`jobs (${this.jobs.size})`);
+    if (this.now() - startedAt > SLOW_SYNC_MS) {
+      this.lastSlow = { at: this.now(), ms: this.now() - startedAt, steps };
+      try { this.onSlow(this.lastSlow); } catch { /* reporting must not break the refresh */ }
+    }
     // The chat pane still waits for these replies; keep their jobs.
     this.pinnedJobIds = new Set((Array.isArray(chatJobs) ? chatJobs : []).slice(0, 100).map(request => request?.id).filter(id => typeof id === 'string'));
     this.pruneJobs();
@@ -305,7 +342,7 @@ class TerminalCollaboration {
       catch (error) { Object.assign(job, { state: error.deliveryState === 'unknown' ? 'interrupted' : 'failed', error: String(error.message || error) }); }
       this.save(job);
       return { ok: job.state === 'running', job };
-    });
+    }, 'chatSend');
   }
   chatRespond(payload) {
     return this.serialize(async () => {
@@ -322,7 +359,7 @@ class TerminalCollaboration {
       const deliveryId = `chat-approval:${require('crypto').createHash('sha256').update(JSON.stringify([targetId, targetCreationId, targetProviderPid, fingerprint, choiceId])).digest('hex')}`;
       await this.manager().respond(targetId, choice.key, { deliveryId, expectedOutputSequence: target.frame.outputSequence });
       return { ok: true, requiresText: choice.requiresText === true };
-    });
+    }, 'chatRespond');
   }
   // The user's explicit stop for the request they sent from a chat pane. A
   // working provider redraws constantly, so this sends one Escape guarded by
@@ -345,7 +382,7 @@ class TerminalCollaboration {
       else await this.manager().respond(targetId, 'Escape', { deliveryId: `chat-stop:${randomUUID()}` });
       for (const job of running) { Object.assign(job, { state: 'stopped', error: '', finishedAt: this.now() }); this.save(job); }
       return { ok: true, stopped: running.map(job => job.id) };
-    });
+    }, 'chatStop');
   }
   // A new Claude or Codex terminal in a panel, asked for from the phone page
   // (same Tailscale user). Same path as `whitebox new-terminal`: the panel
@@ -371,9 +408,9 @@ class TerminalCollaboration {
       this.save(job);
       if (job.state === 'failed') throw new Error(job.error);
       return { id, surfaceId: job.targetId, panel: group.name, provider };
-    });
+    }, 'remoteCreate');
   }
-  connect(groupId, sourceId) { return this.serialize(() => this.connectNow(groupId, sourceId)); }
+  connect(groupId, sourceId) { return this.serialize(() => this.connectNow(groupId, sourceId), 'connect'); }
   async connectNow(groupId, sourceId) {
     const { member } = this.member(groupId, sourceId);
     const connection = this.connected.get(sourceId) || { groupId, creationId: member.creationId, pid: member.pid, providerPid: member.providerPid, token: randomUUID(), connectedAt: this.now(), state: 'connected' };
@@ -417,7 +454,7 @@ class TerminalCollaboration {
         const group = this.groups.get(job.groupId);
         if (job.origin === 'phone' ? !group : !group?.members.some(member => member.id === job.sourceId)) throw new Error('생성 요청을 보낸 터미널이 패널에서 이동했습니다.');
         if (!group.members.some(member => member.id === live.id && member.creationId === live.creationId)) {
-          if (this.now() - job.createdAt > 30000) throw new Error('새 터미널의 패널 연결을 확인하지 못했습니다. 자동 재시작하지 않습니다.');
+          if (this.now() - job.createdAt > NEW_TERMINAL_ADOPT_MS) throw new Error('새 터미널의 패널 연결을 확인하지 못했습니다. 자동 재시작하지 않습니다.');
           continue;
         }
         // Persist the launch boundary before writing. Restart must never replay
@@ -471,6 +508,7 @@ class TerminalCollaboration {
         const working = native.available && native.state === 'working' || !screenReady || Boolean(prompt);
         const idle = !working && (!native.available || native.inputWaiting !== false);
         if (evidence) Object.assign(job, { state: 'completed', answer: evidence, finishedAt: now });
+        else if (abortedHere && native.failed) Object.assign(job, { state: 'interrupted', error: 'AI가 답 없이 작업을 끝냈어요(오류나 사용량 한도). 터미널에서 확인해 주세요. 자동 재전송하지 않았어요.', finishedAt: now });
         else if (abortedHere) Object.assign(job, job.operation === 'chat' ? { state: 'stopped', error: '', finishedAt: now }
           : { state: 'interrupted', error: '상대 터미널에서 작업이 중단됐습니다. 자동 재전송하지 않습니다.', finishedAt: now });
         else if (working) { job.progressAt = now; delete job.idleSince; }
@@ -489,4 +527,4 @@ class TerminalCollaboration {
     }
   }
 }
-module.exports = { TerminalCollaboration, RETAINED_FINISHED_JOBS, FINISHED_JOB_GRACE_MS };
+module.exports = { SLOW_SYNC_MS, TerminalCollaboration, RETAINED_FINISHED_JOBS, FINISHED_JOB_GRACE_MS };

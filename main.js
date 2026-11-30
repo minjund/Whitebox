@@ -2799,6 +2799,7 @@ function registerIpcHandlers() {
       // collaboration; separate instances re-read the same logs twice.
       monitor: terminalReview.monitor, completion: terminalReview.completion,
       backgroundSnapshot: () => lastSnapshot,
+      onSlow: ({ ms, steps }) => reportRecoverableError('collaboration-slow', new Error(`panel refresh took ${ms}ms: ${steps.join(', ')}`)),
       createTerminal: options => require('./bin/panel-provider').createWorkspaceTerminal(terminalManager, options, path.join(bridgeHome, '.whitebox', 'bin')),
       onTerminalClosed: terminal => {
         terminalReview?.forget(terminal.id);

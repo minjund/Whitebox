@@ -3,6 +3,14 @@
 Notable user-facing changes are documented here. Release tags and generated
 GitHub release notes remain the authoritative version history.
 
+## 2.7.1 - 2026-11-30
+
+- Lighter with many terminals: an AI's session log is read in 1 MB slices and at most three at a time (a first read held up to ~100 MB per log at once, for every AI terminal together); panels not on view refresh their screens every 4 s and their task titles every 10 s instead of every second.
+- A new terminal may take up to 90 s to join its panel before its AI is not started (a busy app could miss the 30 s limit, so `whitebox new-terminal` and the phone's [+ New session] opened a shell with no AI).
+- When the panel roster is stale, `whitebox` commands now say how old it is, which operation holds the queue and the step times of the last slow refresh.
+- Codex: a turn that ended on an error (usage limit, stream failure) is no longer shown as working until the next request; plan approval ("Implement this plan?") and MCP tool approvals count as waiting for you (phone "needs you" notifications); `npx @openai/codex` is followed to the process that writes the log; a subagent's extra log no longer unbinds the chat.
+- Codex chat: injected AGENTS.md / environment context, interrupt and `!` shell notes are no longer shown as your messages; code-mode tool rows show the command or files instead of raw JavaScript; more footer rows are recognised as an empty input box.
+
 ## 2.7.0 - 2026-11-27
 
 - Phone notifications: tap [Notify me] on the phone page and the phone is told when an AI finishes the work you gave it or stops to wait for your answer, even with the page closed. Tapping a notification opens that chat. A chat open on the phone is not notified. Notifications go through the browser's push service (Google's for Chrome on Android) encrypted for that phone; it can see when one is sent but not what it says. Settings › Remote lists the phones that get notifications and turns each off.

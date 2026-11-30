@@ -1678,13 +1678,30 @@
     collaborationSync = syncCollaborationNow().finally(() => { collaborationSync = null; });
     return collaborationSync;
   }
+  // Screens of panes not on view are read every few seconds instead of every
+  // second: a working AI repaints constantly and each read copies up to 400
+  // rows. Under 5 s keeps them inside main's activity and readiness windows.
+  const HIDDEN_FRAME_MS = 4000, HIDDEN_REVIEW_MS = 10000;
+  const frameReadAt = new Map(), reviewReadAt = new Map();
+  function framesDue() {
+    const due = new Set(layout.ids(canvasLayout()));
+    if (activeId()) due.add(activeId());
+    // A terminal another AI or the chat is talking to must stay current.
+    for (const job of collaborationJobs) if (!['completed', 'failed', 'interrupted', 'stopped'].includes(job.state)) { due.add(job.targetId); due.add(job.sourceId); }
+    for (const id of chat.busyTargets?.() || []) due.add(id);
+    return due;
+  }
   async function syncCollaborationNow() {
     if (!api.terminalCollaboration) return;
     const capturedFrames = [];
+    const due = framesDue(), readAt = Date.now();
+    for (const id of frameReadAt.keys()) if (!panes.has(id)) frameReadAt.delete(id);
     let sliceStarted = performance.now();
     for (const id of [...panes.keys()]) {
       const session = sessions.get(id);
       if (!session || trashed(id) || !panes.has(id)) continue;
+      if (!due.has(id) && readAt - (frameReadAt.get(id) || 0) < HIDDEN_FRAME_MS) continue;
+      frameReadAt.set(id, readAt);
       capturedFrames.push({ id, creationId: session.creationId, ...terminal.readTerminalSnapshot(id) });
       // A cold screen scan can cost a frame. Let input and paints run between
       // terminals; each individual snapshot remains an atomic observation.
@@ -1782,9 +1799,15 @@
         $('#wbCollaborationStatus').textContent = `${t('협업 연결 확인 필요')}: ${String(error.message || error)}`;
       }
       const ids = manualTarget ? [manualTarget.id] : force ? [activeId()] : [...panes.keys()];
+      // Panes not on view are observed every 10 s rather than every 2.5 s;
+      // each observation asks the terminal host and the process table again.
+      const due = manualTarget || force ? null : framesDue(), observedAt = Date.now();
+      for (const id of reviewReadAt.keys()) if (!panes.has(id)) reviewReadAt.delete(id);
       for (const id of ids) {
         const session = sessions.get(id);
         if (!session || trashed(id) || session.status !== 'running') continue;
+        if (due && !due.has(id) && observedAt - (reviewReadAt.get(id) || 0) < HIDDEN_REVIEW_MS) continue;
+        reviewReadAt.set(id, observedAt);
         if (manualTarget && session.creationId !== manualTarget.creationId) continue;
         if (!session.creationId) {
           reviews.set(id, { state: 'unbound', message: t('이전 터미널에는 검토 연결 식별자가 없습니다. 새 터미널을 열면 이해·검토가 연결됩니다.') });

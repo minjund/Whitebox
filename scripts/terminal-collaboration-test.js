@@ -261,7 +261,7 @@ const { completedTurn, completionStamp, inputReady } = require('../src/terminalR
   await assert.rejects(control(['new-terminal','rm -rf','--source','terminal:creator'],creationOptions),/Usage/);
   await assert.rejects(control(['new-terminal','codex','--source','terminal:outside'],creationOptions),/inside a panel/);
   const late=await control(['new-terminal','codex','--source','terminal:creator'],creationOptions);
-  creationClock+=31000; await creator.sync(creationPayload(false));
+  creationClock+=91000; await creator.sync(creationPayload(false));
   assert.equal(creator.jobs.get(late.jobs[0].id).state,'failed','adoption timeout cannot count as launch success');
   await creator.sync(creationPayload()); assert.equal(launches.length,3,'late adoption never replays timed-out launch');
   launchUnknown=true;
