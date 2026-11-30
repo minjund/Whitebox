@@ -6,6 +6,7 @@ const os = require('os');
 const { EventEmitter } = require('events');
 const { cachedClaudeHomes } = require('./claudeHomes');
 const { detachedPrefix } = require('./detachedString');
+const { withoutCodexContext } = require('./terminalReviewTurns');
 const {
   providerList,
   modelContextWindow,
@@ -330,7 +331,10 @@ function codexContentText(content) {
 }
 
 function codexVisibleUserText(value) {
-  const raw = compactText(value, 12000);
+  // Codex adds AGENTS.md, environment, Esc and `!cmd` context as user rows;
+  // only the words around it were typed. Removed before the size cut so a
+  // long AGENTS.md cannot leave its tail behind.
+  const raw = compactText(withoutCodexContext(asText(value)), 12000);
   if (!raw) return '';
   const objective = raw.match(/<(?:untrusted_)?objective>\s*([\s\S]*?)\s*<\/(?:untrusted_)?objective>/i);
   if (objective) return compactText(objective[1], 6000);

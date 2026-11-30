@@ -1673,18 +1673,53 @@
     return synced && synced.creationId === session.creationId && performance.now() - synced.at < SYNCED_SCREEN_MS
       ? synced.text : terminal.readTerminal(id);
   }
+  // A refresh that never settles (a pane mount or a request that does not
+  // answer) used to stop every later one: the roster went stale for good and
+  // the phone said the computer was not ready. After SYNC_STALL_MS a new
+  // refresh starts; the old one's late result is dropped, and main is told
+  // which step it was stuck on.
+  const SYNC_STALL_MS = 15000;
+  let collaborationGeneration = 0, collaborationSyncStartedAt = 0, collaborationStep = '', collaborationStall = null;
   function syncCollaboration() {
-    if (collaborationSync) return collaborationSync;
-    collaborationSync = syncCollaborationNow().finally(() => { collaborationSync = null; });
-    return collaborationSync;
+    const age = performance.now() - collaborationSyncStartedAt;
+    if (collaborationSync && age < SYNC_STALL_MS) return collaborationSync;
+    if (collaborationSync) {
+      collaborationStall = { step: collaborationStep, ms: Math.round(age), at: Date.now() };
+      console.warn(`[Whitebox:collaboration-stall] panel refresh stuck at ${collaborationStep} for ${Math.round(age)}ms; starting a new one`);
+    }
+    const generation = ++collaborationGeneration;
+    collaborationSyncStartedAt = performance.now();
+    const run = syncCollaborationNow(generation).finally(() => { if (collaborationSync === run) collaborationSync = null; });
+    collaborationSync = run;
+    return run;
   }
-  async function syncCollaborationNow() {
+  const withinMs = (promise, ms) => Promise.race([promise, new Promise(resolve => setTimeout(resolve, ms))]);
+  // Screens of panes not on view are read every few seconds instead of every
+  // second: a working AI repaints constantly and each read copies up to 400
+  // rows. Under 5 s keeps them inside main's activity and readiness windows.
+  const HIDDEN_FRAME_MS = 4000, HIDDEN_REVIEW_MS = 10000;
+  const frameReadAt = new Map(), reviewReadAt = new Map();
+  function framesDue() {
+    const due = new Set(layout.ids(canvasLayout()));
+    if (activeId()) due.add(activeId());
+    // A terminal another AI or the chat is talking to must stay current.
+    for (const job of collaborationJobs) if (!['completed', 'failed', 'interrupted', 'stopped'].includes(job.state)) { due.add(job.targetId); due.add(job.sourceId); }
+    for (const id of chat.busyTargets?.() || []) due.add(id);
+    return due;
+  }
+  async function syncCollaborationNow(generation = collaborationGeneration) {
     if (!api.terminalCollaboration) return;
+    const current = () => generation === collaborationGeneration;
+    collaborationStep = 'screens';
     const capturedFrames = [];
+    const due = framesDue(), readAt = Date.now();
+    for (const id of frameReadAt.keys()) if (!panes.has(id)) frameReadAt.delete(id);
     let sliceStarted = performance.now();
     for (const id of [...panes.keys()]) {
       const session = sessions.get(id);
       if (!session || trashed(id) || !panes.has(id)) continue;
+      if (!due.has(id) && readAt - (frameReadAt.get(id) || 0) < HIDDEN_FRAME_MS) continue;
+      frameReadAt.set(id, readAt);
       capturedFrames.push({ id, creationId: session.creationId, ...terminal.readTerminalSnapshot(id) });
       // A cold screen scan can cost a frame. Let input and paints run between
       // terminals; each individual snapshot remains an atomic observation.
@@ -1704,7 +1739,11 @@
     // Up to 24 KB of screen text per pane: resend it only when it changed (or
     // on the tracker's freshness beat); an unchanged pane sends a marker.
     const delta = collaborationFrames?.prepare(frames, new Map(frames.map(frame => [frame.id, `${sessions.get(frame.id)?.pid ?? ''}`])));
-    const result = await api.terminalCollaboration({ operation: 'sync', groups, frames: delta ? delta.frames : frames, chatJobs: chat.pendingJobs() });
+    collaborationStep = 'main';
+    const stalled = collaborationStall;
+    const result = await api.terminalCollaboration({ operation: 'sync', groups, frames: delta ? delta.frames : frames, chatJobs: chat.pendingJobs(), stalled });
+    if (!current()) return;
+    if (stalled === collaborationStall) collaborationStall = null;
     delta?.commit();
     workStates.clear(); aiMembers.clear();
     let usageChanged = false;
@@ -1726,11 +1765,15 @@
       if (job.terminal && !handledCollaborations.has(`new:${job.id}`)) {
         const owner = panelOwner(job.groupId);
         const panel = owner?.tabs.find(item => item.id === job.groupId);
+        collaborationStep = 'new-terminal';
         const live = await api.terminalGet(job.terminal.id, false);
+        if (!current()) return;
         if (panel && live && live.creationId === job.terminal.creationId) {
           if (!owner.tabs.some(item => layout.ids(item.layout).includes(live.id))) {
             detachFromLayout(live.id);
-            rememberSession(live); await ensurePane(live);
+            // Mounting can wait on the terminal's replay; never hold the refresh for it.
+            rememberSession(live); await withinMs(ensurePane(live), 5000);
+            if (!current()) return;
             const target = panel.activePane || layout.ids(panel.layout)[0], view = panel.viewLayout || panel.layout;
             panel.layout = layout.split(panel.layout, target, live.id);
             panel.viewLayout = layout.split(view, layout.ids(view).includes(target) ? target : layout.ids(view)[0], live.id);
@@ -1777,14 +1820,20 @@
   async function captureReviewsNow(force, manualTarget) {
     reviewBusy = true;
     try {
-      try { await syncCollaboration(); } catch (error) {
+      try { await withinMs(syncCollaboration(), SYNC_STALL_MS); } catch (error) {
         $('#wbCollaborationStatus').hidden = false;
         $('#wbCollaborationStatus').textContent = `${t('협업 연결 확인 필요')}: ${String(error.message || error)}`;
       }
       const ids = manualTarget ? [manualTarget.id] : force ? [activeId()] : [...panes.keys()];
+      // Panes not on view are observed every 10 s rather than every 2.5 s;
+      // each observation asks the terminal host and the process table again.
+      const due = manualTarget || force ? null : framesDue(), observedAt = Date.now();
+      for (const id of reviewReadAt.keys()) if (!panes.has(id)) reviewReadAt.delete(id);
       for (const id of ids) {
         const session = sessions.get(id);
         if (!session || trashed(id) || session.status !== 'running') continue;
+        if (due && !due.has(id) && observedAt - (reviewReadAt.get(id) || 0) < HIDDEN_REVIEW_MS) continue;
+        reviewReadAt.set(id, observedAt);
         if (manualTarget && session.creationId !== manualTarget.creationId) continue;
         if (!session.creationId) {
           reviews.set(id, { state: 'unbound', message: t('이전 터미널에는 검토 연결 식별자가 없습니다. 새 터미널을 열면 이해·검토가 연결됩니다.') });
@@ -2174,14 +2223,14 @@
     // so a PID published while startup panes were created was dropped. Every
     // later PID event is delivered; read the earlier ones once.
     reconcileMissingPids().then(() => { refreshPaneChrome(); renderInstances(); }).catch(error => report(error, 'terminal-pid'));
-    let panelSyncBusy = false;
     setInterval(() => {
       // A completed sync renders the chrome and sidebar itself; render here
       // only for time-based state while a slow sync is in flight or failed.
       const renderTimedState = () => { refreshPaneChrome(); renderInstances(); };
-      if (panelSyncBusy || !api.terminalCollaboration) { renderTimedState(); return; }
-      panelSyncBusy = true;
-      syncCollaboration().catch(error => { renderTimedState(); report(error, 'collaboration'); }).finally(() => { panelSyncBusy = false; });
+      if (!api.terminalCollaboration) { renderTimedState(); return; }
+      // While a refresh runs, only redraw; past SYNC_STALL_MS syncCollaboration starts a new one.
+      if (collaborationSync && performance.now() - collaborationSyncStartedAt < SYNC_STALL_MS) { renderTimedState(); return; }
+      syncCollaboration().catch(error => { renderTimedState(); report(error, 'collaboration'); });
     }, 1000);
     setInterval(() => captureReviews(), 2500);
     setInterval(() => { if (reviews.get(activeId())?.state === 'reviewing' || reviews.get(activeId())?.retryAt > Date.now()) renderChatState(); }, 1000);

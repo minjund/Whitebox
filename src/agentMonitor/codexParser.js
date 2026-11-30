@@ -5,6 +5,7 @@ const { workspaceRootsFromEnvironment } = require('../attentionProject');
 const { finalizedActivityState, observeActivity, activityAfterToolResult } = require('./activityState');
 const { createCodexCollaboration } = require('./codexCollaboration');
 const { createExecutionTracker, reconcileExecutionActivities } = require('./executionActivity');
+const { codeModeCalls, clipToolText } = require('./codexCodeMode');
 const { structuredInputRequest, structuredInputRequestText } = require('./responseIntent');
 const {
   stageComprehensionCandidate,
@@ -518,16 +519,20 @@ function createCodexParser(dependencies) {
         : (collaborationMessageProtected
           ? protectedToolText
           : compactText(args.message || args.target || '', 1000)))
-      : compactText(payload.arguments || payload.input, 1000);
-    addMessage(session, {
-      id: callId,
+      : clipToolText(compactText(payload.arguments || payload.input, Number.MAX_SAFE_INTEGER), 1000, '…');
+    // A code-mode cell is listed as the calls it makes (see codexCodeMode).
+    const script = !collaborationTool && name === 'exec' && typeof payload.input === 'string' && !/^\s*\{/u.test(payload.input);
+    const calls = script ? codeModeCalls(payload.input) : [];
+    const rows = calls.length ? calls.map(call => ({ title: call.name, text: clipToolText(call.text, 1000, '…') })) : [{ title: name, text: toolText }];
+    rows.forEach((item, index) => addMessage(session, {
+      id: index ? `${callId}:${index}` : callId,
       role: 'tool',
       type: 'tool',
-      title: name,
-      text: toolText,
+      title: item.title,
+      text: item.text,
       status: payload.status || 'started',
       timestamp: row.timestamp,
-    });
+    }));
     addLifecycle(session, {
       id: callId,
       type: collaborationTool ? 'collaboration' : 'tool',

@@ -90,6 +90,7 @@
     search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.6-3.6"/>',
     agent: '<rect x="4" y="8" width="16" height="12" rx="2"/><path d="M12 8V4M9 13v2M15 13v2"/>',
     other: '<path d="M14 6.5a4 4 0 0 0 5 5l-8 8a2 2 0 0 1-3-3l8-8z"/>',
+    wait: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
     summary: '<path d="M8 6h13M8 12h13M8 18h13M3.5 6h.01M3.5 12h.01M3.5 18h.01"/>',
     chevron: '<path d="m9 6 6 6-6 6"/>',
     copy: '<rect x="8" y="8" width="13" height="13" rx="2"/><path d="M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3"/>',
@@ -109,8 +110,13 @@
   }
   const fmt = (key, count) => t(key).replace('{n}', String(count));
   // What a tool call did and on what, from its name and recorded input.
+  // Codex rows are the calls themselves (a code-mode cell is split into its
+  // calls by the parser); `exec` alone is a cell that called no tool.
   function toolKind(tool) {
     const name = String(tool.title || '').toLowerCase();
+    // Polling a command that is already running, not new work.
+    if (name === 'write_stdin' || name === 'wait') return 'wait';
+    if (name === 'exec') return 'other';
     if (/^(bash|shell|exec|exec_command|local_shell|command|run_command|terminal)/u.test(name)) return 'shell';
     if (/^(read|view|cat|notebookread|open_file)/u.test(name)) return 'read';
     if (/^(edit|write|multiedit|apply_patch|notebookedit|str_replace|create_file|update_file)/u.test(name)) return 'edit';
@@ -118,12 +124,17 @@
     if (/^(task|agent|subagent)/u.test(name)) return 'agent';
     return 'other';
   }
+  // The files a patch (Codex apply_patch) adds, changes or deletes.
+  const patchFiles = text => [...new Set([...String(text || '').matchAll(/^\*\*\* (?:Update|Add|Delete) File: (.+)$/gmu)].map(match => match[1].trim()))];
   function toolDetail(tool) {
     const text = String(tool.text || '').trim();
+    if (toolKind(tool) === 'wait') return '';
+    const files = patchFiles(text);
+    if (files.length) return files.join(', ');
     try {
       const value = JSON.parse(text);
       if (value && typeof value === 'object') {
-        const pick = ['command', 'file_path', 'path', 'pattern', 'query', 'url', 'description', 'prompt'].map(key => value[key]).find(item => typeof item === 'string' && item.trim());
+        const pick = ['command', 'cmd', 'file_path', 'path', 'pattern', 'query', 'url', 'description', 'prompt'].map(key => value[key]).find(item => typeof item === 'string' && item.trim());
         return (pick || Object.values(value).find(item => typeof item === 'string') || '').split('\n')[0];
       }
     } catch { /* plain text input */ }
@@ -135,7 +146,10 @@
     let commands = 0, searches = 0, other = 0;
     for (const tool of tools) {
       const kind = toolKind(tool);
-      if (kind === 'edit') edited.add(toolDetail(tool));
+      if (kind === 'wait') continue;
+      const files = kind === 'edit' ? patchFiles(tool.text) : [];
+      if (files.length) for (const file of files) edited.add(file);
+      else if (kind === 'edit') edited.add(toolDetail(tool));
       else if (kind === 'read') read.add(toolDetail(tool));
       else if (kind === 'shell') commands += 1;
       else if (kind === 'search') searches += 1;
@@ -163,7 +177,7 @@
       if (group.length === 1) parts.push(toolHtml(id, row));
       else {
         const key = `group:${row.id}`, expanded = isOpen(id, key);
-        parts.push(`<div class="wb-chat-work">${disclosure(key, expanded, toolKind(group.at(-1)), workLabel(group))}${expanded ? `<div class="wb-chat-rail">${group.map(tool => toolHtml(id, tool)).join('')}</div>` : ''}</div>`);
+        parts.push(`<div class="wb-chat-work">${disclosure(key, expanded, toolKind(group.at(-1)), workLabel(group) || t('작업 자세히 보기'))}${expanded ? `<div class="wb-chat-rail">${group.map(tool => toolHtml(id, tool)).join('')}</div>` : ''}</div>`);
       }
       index = end;
     }

@@ -9,6 +9,28 @@ const { detectPendingPrompt } = require('../renderer/terminal-prompt');
 const { isStartupRequest } = require('./terminalReviewTurns');
 const { shellActivity } = require('./terminalProgress');
 const executeFile = promisify(execFile);
+const OBSERVE_CONCURRENCY = 3;
+
+// `npx @openai/codex` runs node, then node again, then the native binary that
+// owns the session log. A package-runner root is followed down to the deepest
+// process of the same AI; an AI binary at the root is kept as is.
+const LAUNCHERS = new Set(['node', 'npx', 'npm', 'pnpm', 'bun', 'bunx']);
+function nativeAgent(root, providers) {
+  let current = root;
+  while (LAUNCHERS.has(String(current.name || '').split('/').pop())) {
+    const next = providers.find(row => row.provider === current.provider && row.ancestorPids?.[0] === current.pid)
+      || providers.find(row => row.provider === current.provider && row.ancestorPids?.includes(current.pid));
+    if (!next) break;
+    current = next;
+  }
+  return current;
+}
+
+async function eachLimited(items, limit, task) {
+  let next = 0;
+  const worker = async () => { while (next < items.length) await task(items[next++]); };
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
+}
 
 // Presentation only: these observations never authorize input or declare a task
 // successfully completed. Silence and the shell's existence are not work signals.
@@ -16,9 +38,11 @@ const executeFile = promisify(execFile);
 // inside its boxed composer ("│ ❯ │"). Claude and Codex use "❯"/"›".
 const PROMPT_ROW = { gemini: /^ ?[>*!] /u, grok: /^\s*(?:│\s?)?[❯›]/u };
 // Approval dialogs: Gemini "Allow execution of [Shell]?" / "Apply this change?"
-// with "● 1. Allow once"; Grok "Allow command?" with "Yes, proceed".
+// with "● 1. Allow once"; Grok "Allow command?" with "Yes, proceed"; Codex
+// "Implement this plan?" with "1. Yes, implement this plan" and its MCP tool
+// approval "Allow <server> to run tool "x"?".
 // Gemini draws the dialog inside its bordered tool box ("│ … │").
-const DIALOG_TITLE = /(?:^|\n)\s*(?:│\s*)?(?:allow [^\n?│]{1,80}\?|apply this change\?|do you want to proceed\?)[ \t]*(?:│[ \t]*)?(?=\n|$)/iu;
+const DIALOG_TITLE = /(?:^|\n)\s*(?:│\s*)?(?:allow [^\n?│]{1,120}\?|apply this change\?|do you want to proceed\?|implement this plan\?)[ \t]*(?:│[ \t]*)?(?=\n|$)/iu;
 function providerActivity({ text = '', native = {}, provider = '' } = {}) {
   const lines = String(text).trimEnd().split('\n');
   const tail = lines.slice(-20);
@@ -29,7 +53,7 @@ function providerActivity({ text = '', native = {}, provider = '' } = {}) {
   if (detectPendingPrompt(screen)
     || /(?:would you like to|do you want to|allow this|waiting for (?:approval|permission)|press (?:enter|return) to (?:continue|confirm))/iu.test(screen)
       && tail.some(line => /^\s*[❯›●]?\s*\d+[.)]\s*(?:Yes|No|Allow|Deny|Proceed)\b/iu.test(line))
-    || DIALOG_TITLE.test(screen) && tail.some(line => /^\s*(?:│\s*)?(?:[❯›●>]\s*)?(?:\d+[.)]\s*)?(?:Yes, proceed|Allow once)\b/iu.test(line))
+    || DIALOG_TITLE.test(screen) && tail.some(line => /^\s*(?:│\s*)?(?:[❯›●>]\s*)?(?:(?:\d+[.)]\s*)?(?:Yes, proceed|Allow once)|\d+[.)]\s*(?:Yes|Allow|Approve))\b/iu.test(line))
     // Grok Build's open question to the user ("◆ Waiting on answers for …").
     || tail.slice(-6).some(line => /^\s*\S?\s*Waiting on answers for\b/u.test(line))) return 'waiting';
   let busy = -1, finished = -1, prompt = -1;
@@ -154,13 +178,15 @@ class TerminalActivity {
     const result = new Map();
     const backgroundSnapshot = this.backgroundSnapshot();
     const workSince = new Map();
-    await Promise.all(members.map(async member => {
+    // At most three terminals at a time: a first observation reads up to 32 MB
+    // of each AI's log, and twenty at once left hundreds of MB of garbage.
+    await eachLimited(members, OBSERVE_CONCURRENCY, async member => {
       const frame = frames.get(member.id);
       const shell = rows.find(row => row.pid === member.pid);
       const inSession = row => row.pid === member.pid || row.ancestorPids?.includes(member.pid);
       const providers = (available ? rows.filter(row => ['claude', 'codex', 'gemini', 'grok'].includes(row.provider) && !utilityProcess(row)) : fallbackSnapshot.processes || []).filter(inSession);
       const roots = providers.filter(row => !providers.some(other => row.ancestorPids?.includes(other.pid)));
-      const child = roots.length === 1 ? roots[0] : null;
+      const child = roots.length === 1 ? nativeAgent(roots[0], providers) : null;
       let state = 'unknown', completed = false, requestId = '', providerPid = child?.pid || 0;
       let usage = null, conversationId = '', usageStatus = roots.length === 0 ? 'none' : 'unavailable';
       const native = child ? await this.completion.observe(child) : {};
@@ -208,7 +234,7 @@ class TerminalActivity {
         ...(backgroundWait ? { backgroundWait } : {}), providerPid,
         provider: child?.provider || '', usage, conversationId, usageStatus, ...(model ? { model } : {}), ...(effort ? { effort } : {}),
         background: { count: background.length, items: background.slice(0, 32) }, creationId: member.creationId, pid: member.pid });
-    }));
+    });
     this.workSince = workSince;
     return result;
   }

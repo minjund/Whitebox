@@ -9,6 +9,9 @@ const runFile = promisify(execFile);
 const { ReviewEvidenceIndex } = require('./terminalReviewEvidence');
 const { selectRefined } = require('./terminalReviewSelectionCoverage');
 const MAX_READ = 2 * 1024 * 1024;
+// How much of a log's end the first read covers, and the slice it is read in.
+const FIRST_READ = 32 * 1024 * 1024;
+const READ_SLICE = 1024 * 1024;
 const { addCall, addResult, toolEvidence } = require('./terminalReviewTools');
 const { archiveRequest, recordAnswer, reviewContext, assistantUpdates } = require('./terminalReviewContext');
 const { acknowledgement } = require('./terminalReviewPolicy');
@@ -93,7 +96,7 @@ function applyCodexRow(state, row) {
   if (row.type === 'event_msg' && event.type === 'task_started') {
     const continuationParent = state.awaitingResponse ? state.rootRequestId || state.requestId : '';
     archiveRequest(state);
-    Object.assign(state, { continuationParent, aborted: false, awaitingResponse: false, turnId: event.turn_id, request: '', requestId: '', requestAt: at, answer: '', complete: false, tools: [], toolsOmitted: 0, updates: [], updatesOmitted: 0 });
+    Object.assign(state, { continuationParent, aborted: false, failed: false, awaitingResponse: false, turnId: event.turn_id, request: '', requestId: '', requestAt: at, answer: '', complete: false, tools: [], toolsOmitted: 0, updates: [], updatesOmitted: 0 });
   } else if (row.type === 'response_item' && event.type === 'message' && event.role === 'user' && state.turnId) {
     const request = textContent(event.content);
     if (request && !isNonTaskRequest(request)) Object.assign(state, { request, requestId: state.turnId, rootRequestId: state.continuationParent && acknowledgement(request) ? state.continuationParent : state.turnId, requestAt: at, answer: '', complete: false });
@@ -104,6 +107,10 @@ function applyCodexRow(state, row) {
     state.awaitingResponse = state.tools?.some(tool => /^(?:AskUserQuestion|request_user_input)$/u.test(tool.name) && tool.status === 'called') || /(?:승인|허용|진행|선택|어느|어떤).{0,80}[?？]\s*$/u.test(state.answer) || /(?:shall I|may I|which option).{0,80}\?\s*$/iu.test(state.answer);
     state.completedAt = at;
     state.complete = Boolean(event.last_agent_message && state.answer && at >= state.requestAt);
+    // A turn that ended on an error (usage limit, stream failure) is logged as
+    // complete with no final message. It is over: without this the terminal
+    // stayed "working" until the next request.
+    if (!event.last_agent_message) Object.assign(state, { aborted: true, failed: true });
   } else if (row.type === 'event_msg' && ['turn_aborted', 'task_aborted'].includes(event.type)) {
     if (event.turn_id && event.turn_id !== state.turnId) return;
     state.complete = false;
@@ -128,7 +135,7 @@ function project(state, idle = true) {
   const evidence = state.requestId && state.answer ? `USER:\n${request}\n\nASSISTANT (${completed ? 'completed answer' : 'current report'}):\n${bounded(state.answer, 16000)}` : '';
   return { available: true, inputWaiting: idle, state: state.aborted ? 'interrupted' : completed ? 'completed' : idle ? 'unconfirmed' : 'working',
     request, requestId: state.requestId, rootRequestId: state.rootRequestId || state.requestId,
-    requestAt: state.requestAt, completedAt: state.completedAt, awaitingResponse: Boolean(state.awaitingResponse),
+    requestAt: state.requestAt, completedAt: state.completedAt, awaitingResponse: Boolean(state.awaitingResponse), failed: Boolean(state.failed),
     absorbed: (state.absorbed || []).map(item => ({ text: item.text, at: item.at })),
     model: state.model || '', effort: state.effort || '',
     tools: toolEvidence(state), context: reviewContext(state), updates: assistantUpdates(state),
@@ -152,32 +159,48 @@ class TerminalReviewCompletion {
     let record = this.logs.get(file);
     if (record && record.size === stat.size && record.mtime === stat.mtimeMs) return record.state;
     const continuation = record && record.ino === stat.ino && stat.size > record.size && stat.size - record.size <= MAX_READ && record.sessionId === sessionId;
-    const start = continuation ? Math.max(record.size, stat.size - MAX_READ) : Math.max(0, stat.size - 32 * 1024 * 1024);
+    const start = continuation ? Math.max(record.size, stat.size - MAX_READ) : Math.max(0, stat.size - FIRST_READ);
     if (!continuation) this.evidence.reset(file);
+    const state = continuation ? { ...record.state } : {};
+    if (!continuation) state.tokenHistoryPartial = start > 0;
+    // Read in slices and parse line by line. A first read covers up to 32 MB;
+    // turning it into one string (and an array of lines) cost ~100 MB per log
+    // at once, for every AI terminal in the same sync, and the process kept
+    // that memory afterwards.
+    let pending = continuation ? record.carry : Buffer.alloc(0);
+    let offset = continuation ? record.size - record.carry.length : start;
+    let skipFirst = start > 0 && !continuation;
+    const consume = data => {
+      let at = 0;
+      if (skipFirst) {
+        const newline = data.indexOf(10);
+        if (newline < 0) { offset += data.length; return Buffer.alloc(0); }
+        at = newline + 1; offset += at; skipFirst = false;
+      }
+      for (let newline = data.indexOf(10, at); newline >= 0; at = newline + 1, newline = data.indexOf(10, at)) {
+        const bytes = data.subarray(at, newline), rowOffset = offset; offset += bytes.length + 1;
+        let row; try { row = JSON.parse(bytes.toString('utf8')); } catch { continue; }
+        if (provider === 'claude') applyClaudeRow(state, row, sessionId); else applyCodexRow(state, row);
+        this.evidence.add(file, stat, provider, sessionId, state.requestId, row, rowOffset, bytes);
+      }
+      return data.subarray(at);
+    };
     const handle = await fs.open(file, 'r');
-    let bytes;
     try {
-      bytes = Buffer.alloc(stat.size - start);
-      const { bytesRead } = await handle.read(bytes, 0, bytes.length, start);
-      if (bytesRead !== bytes.length) throw new Error('Conversation changed while reading');
+      for (let position = start; position < stat.size;) {
+        const chunk = Buffer.alloc(Math.min(READ_SLICE, stat.size - position));
+        const { bytesRead } = await handle.read(chunk, 0, chunk.length, position);
+        if (bytesRead !== chunk.length) throw new Error('Conversation changed while reading');
+        position += bytesRead;
+        pending = consume(pending.length ? Buffer.concat([pending, chunk]) : chunk);
+      }
       const after = await handle.stat();
       if (after.ino !== stat.ino || after.size !== stat.size || after.mtimeMs !== stat.mtimeMs) throw new Error('Conversation changed while reading');
     }
     finally { await handle.close(); }
-    let data = continuation ? Buffer.concat([record.carry, bytes]) : bytes;
-    let offset = continuation ? record.size - record.carry.length : start;
-    if (start > 0 && !continuation) { const skip = data.indexOf(10) + 1; offset += skip; data = data.subarray(skip); }
-    const boundary = data.lastIndexOf(10);
-    const carry = Buffer.from(data.subarray(boundary + 1));
-    const lines = data.subarray(0, boundary + 1).toString('utf8').split('\n');
-    const state = continuation ? { ...record.state } : {};
-    if (!continuation) state.tokenHistoryPartial = start > 0;
-    for (const line of lines) {
-      const bytes = Buffer.from(line, 'utf8'), rowOffset = offset; offset += bytes.length + 1;
-      let row; try { row = JSON.parse(line); } catch { continue; }
-      if (provider === 'claude') applyClaudeRow(state, row, sessionId); else applyCodexRow(state, row);
-      this.evidence.add(file, stat, provider, sessionId, state.requestId, row, rowOffset, bytes);
-    }
+    // The unfinished last line waits for the next read; copy it so the slice it
+    // came from can be freed.
+    const carry = Buffer.from(pending);
     state.source = { file, requestId: state.requestId, fingerprint: this.evidence.manifest(file, state.requestId).fingerprint, skippedBytes: continuation ? record?.state?.source?.skippedBytes || 0 : start };
     record = { size: stat.size, mtime: stat.mtimeMs, ino: stat.ino, carry, state, sessionId };
     this.logs.set(file, record);
@@ -271,6 +294,10 @@ class TerminalReviewCompletion {
           // holds none open. A log this exact process (pid + start time) was
           // seen owning stays its log until it is seen holding a different one.
           if (files.length === 0 && owned) owned.checkedAt = Date.now();
+          // A Codex subagent keeps its own rollout open in the same process. The
+          // log already seen as this process's own stays its log while it is
+          // still among them; a first look at several is still ambiguous.
+          else if (files.length > 1 && owned && files.includes(owned.file)) owned.checkedAt = Date.now();
           else if (files.length !== 1) return { available: false };
           else owned = { file: files[0], checkedAt: Date.now() };
           this.paths.set(key, owned);

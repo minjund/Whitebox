@@ -51,7 +51,7 @@ class TerminalPanelControl {
     if (matches.length !== 1) throw new Error('Run whitebox inside a panel terminal, or select an exact --source terminal ID.');
     const { group, member } = matches[0], live = await c.manager().get(member.id, false);
     if (!live || live.creationId !== member.creationId || live.pid !== member.pid || live.status !== 'running') throw new Error('Source terminal session changed');
-    if (!c.updatedAt || c.now() - c.updatedAt > 10000) throw new Error('Panel membership is stale. Wait for Whitebox to refresh.');
+    if (!c.updatedAt || c.now() - c.updatedAt > 10000) throw new Error(`Panel membership is stale (${c.staleness?.() || 'not refreshed'}). Wait for Whitebox to refresh.`);
     return { group, member };
   }
   // Phone access (whitebox phone / whitebox connect over SSH). The person who
@@ -59,7 +59,7 @@ class TerminalPanelControl {
   // to a source terminal. The CLI refuses to run inside a Whitebox terminal.
   remotePanels() {
     const c = this.owner;
-    if (!c.updatedAt || c.now() - c.updatedAt > 30000) throw new Error('Whitebox screen is not ready. Check that the app is open.');
+    if (!c.updatedAt || c.now() - c.updatedAt > 30000) throw new Error(`Whitebox screen is not ready (${c.staleness?.() || 'not refreshed'}). Check that the app is open.`);
     return [...c.groups.values()];
   }
   async remoteMember(params) {
