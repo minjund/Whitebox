@@ -3,6 +3,12 @@
 Notable user-facing changes are documented here. Release tags and generated
 GitHub release notes remain the authoritative version history.
 
+## 2.9.0 - 2026-12-01
+
+- Chat from the first conversation: a chat (desktop and phone) scrolls back to the first conversation in its terminal. Earlier rows load as the chat reaches the top, 150 at a time, and the reader stays in place; the 8 MB / 150-row limits are gone. Transcripts the same terminal used before (/clear, a restarted Claude or Codex) follow behind a "new conversation" line; Whitebox records each terminal's transcripts from this version on (terminal-logs.json), so ones from before the update are not linked.
+- Phone page: several computers. The list shows this user's other computers in the tailnet whose Whitebox phone page is on; tapping one opens that computer's page (it admits the phone by the same Tailscale-user rule). A computer checking for the page is not listed as a connected phone.
+- Release workflow: the workspace check waits for a new terminal's shell PID before using it (Windows runners read null right after creation).
+
 ## 2.8.0 - 2026-11-30
 
 - Mixed split view: when terminals from more than one project share the screen, each terminal header starts with its project (the sidebar's initial square and the name in bold), then the task title. The panel colour still washes the header.

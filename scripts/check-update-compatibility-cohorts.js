@@ -138,6 +138,7 @@ function cohortList(manifest) {
     { version: '2.5.0', size: 98273597, sha256: '16fceecb971ca36f592ab2f5a404fb61fff28288b6812c6f3f2d207132342f58' },
     { version: '2.6.0', size: 98288285, sha256: '87644b2a639bf5c28b1aab2c5756e5a5bd7d23ab13278965755f0bee582a0603' },
     { version: '2.7.0', size: 98265768, sha256: 'fffc71100218f7733518a48dcfd0aea815d2892a974161db1b1dbf3f2d5a411c' },
+    { version: '2.7.1', size: 98295444, sha256: 'af51c00bc07f295120cd1708188318f1ed9e2b576935c14199d36f7397577a95' },
     { version: '2.0.25', size: 95449830, sha256: '22249060312e6a898732064a797c9552fbe7feddc44cb0982763557178e90ff0' },
     { version: '2.0.24', size: 95479224, sha256: '1cdce7314bde60ccbb27e9d85ae736d4877aba9dd714b41c03b4a409debb0f71' },
     { version: '2.0.23', size: 95443711, sha256: '4f7625265316ea1df921a8af6ea9fd550b28fe63bb421c974c4592ff2a77f928' },
