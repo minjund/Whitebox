@@ -3,6 +3,12 @@
 Notable user-facing changes are documented here. Release tags and generated
 GitHub release notes remain the authoritative version history.
 
+## 2.8.0 - 2026-11-30
+
+- Mixed split view: when terminals from more than one project share the screen, each terminal header starts with its project (the sidebar's initial square and the name in bold), then the task title. The panel colour still washes the header.
+- Sidebar: hovering a project shows "+ 새 패널" (the same chip as a panel's "+ 터미널") and the trash button side by side where its count is; the trash button no longer covers the count. They appear 0.35 s into a hover so a quick click or long press still selects or moves the project, and a long press on the chip moves the project too. The "새 패널" row at the end of each project appears only while a terminal is dragged.
+- Chat: rows Claude Code logs from the raw API request (system reminders, other sessions' messages) are no longer shown as your messages; the chat reads the last 8 MB of a conversation (was 2 MB), so earlier requests, including ones typed in the terminal, stay visible; cancelling a waiting message puts it back in the composer; a message no longer waits on "checking the terminal" for a panel refresh under 5 s old.
+
 ## 2.7.1 - 2026-11-30
 
 - The phone no longer gets stuck on "Whitebox on the computer is not ready" (and `whitebox` commands on "Panel membership is stale") after one panel refresh in the window never finished: a refresh stuck for 15 s is replaced by a new one, a new terminal's mount no longer holds it, and the stale message says which step it was stuck on.
