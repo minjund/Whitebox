@@ -16,7 +16,8 @@ const promptPatterns = {
 };
 const promptFor = provider => promptPatterns[provider] || promptPattern;
 // An empty input box shows the provider's own placeholder, not a draft.
-const placeholderPattern = /^(?:Ask Codex to do anything|Try ".*"|Summarize recent commits|Find and fix a bug in @filename|Type your message or @path\/to\/file|Build anything)[.…]*$/u;
+// Codex shows "Ask a follow-up question" in a /side conversation.
+const placeholderPattern = /^(?:Ask Codex to do anything|Ask a follow-up question|Try ".*"|Summarize recent commits|Find and fix a bug in @filename|Type your message or @path\/to\/file|Build anything)[.…]*$/u;
 // Claude's live status line is a spinner glyph, a verb ending in an ellipsis
 // and the elapsed time: "✢ Nucleating… (1m 1s · ↓ 4.0k tokens · thought for 3s)".
 // Current Claude Code shows no "esc to interrupt" while it works.
@@ -107,7 +108,20 @@ function sameSlashCommand(recorded, sent) {
   const words = value => value.replace(/<\/?pasted_content(?:\s+id="[^"]*")?\s*>/gu, '').replace(/\s+/gu, ' ').trim();
   return name && words(a.args) === words(b.args);
 }
-function isNonTaskRequest(request) { return isStartupRequest(request) || isContinuationSummary(request); }
+// Context Codex writes into the user's side of a turn: the AGENTS.md
+// instructions, the environment, the notice after Esc stops a turn and the
+// record of a `!cmd` shell run. None of it was typed as a request. A block is
+// only recognised at the start of a line with its own envelope, so a request
+// that merely mentions AGENTS.md stays; a block cut off by a size limit runs
+// to the end.
+const CODEX_CONTEXT = /(^|\n)[ \t]*(?:# AGENTS\.md instructions for [^\n]*\n\s*<INSTRUCTIONS>[\s\S]*?(?:<\/INSTRUCTIONS>|$)|<(environment_context|turn_aborted|user_shell_command)>[\s\S]*?(?:<\/\2>|$))/gu;
+function withoutCodexContext(text) {
+  const value = String(text || '');
+  if (!/<(?:INSTRUCTIONS|environment_context|turn_aborted|user_shell_command)>/u.test(value)) return value;
+  return value.replace(CODEX_CONTEXT, '$1').replace(/\n{3,}/gu, '\n\n').trim();
+}
+const isCodexContext = request => /\S/u.test(String(request || '')) && !withoutCodexContext(request).trim();
+function isNonTaskRequest(request) { return isStartupRequest(request) || isContinuationSummary(request) || isCodexContext(request); }
 
 function submittedPrompt(screen, provider) {
   const promptPattern = promptFor(provider);
@@ -214,7 +228,12 @@ function currentTurnEvidence(screen, request, provider) {
   return answer ? `USER:\n${request}\nASSISTANT (current report):\n${answer}` : '';
 }
 
-const CODEX_STATUS_ROW = /^\s*[\w.:-]+(?:\s+(?:none|minimal|low|medium|high|xhigh|max))?\s+·\s+(?:~|\/|[A-Za-z]:\\)/u;
+// Codex's status row: the model, its effort when set, optional short items
+// such as "Fast", then the folder ("gpt-6.2-sol · Fast · ~/project").
+const CODEX_STATUS_ROW = /^\s*[\w.:-]+(?:\s+(?:none|minimal|low|medium|high|xhigh|max))?(?:\s+·\s+[A-Za-z][\w-]*(?: [\w-]+){0,2}){0,3}\s+·\s+(?:~|\/|[A-Za-z]:\\)/u;
+// Codex footer rows below an empty composer: the key hint shown after one Esc
+// ("esc again to edit previous message") and the /goal status ("Pursuing goal · 3m").
+const CODEX_FOOTER_ROW = /^\s*(?:\S+(?: again)? to edit previous message|(?:Pursuing goal|Goal (?:paused|unmet|achieved))(?:\s+[·(]|$))/u;
 function inputReady(screen, provider) {
   if (!finishedPattern[provider]) return false;
   const promptPattern = promptFor(provider);
@@ -257,7 +276,7 @@ function inputReady(screen, provider) {
   // write the model in lower case: "gpt-6.2-sol high · ~/project".
   return !lines.slice(index + 1).some(line => /^\s{2,}\S/u.test(line)
     && !/^\s*(?:[─━│←?⚠⏵]|\[(?:Fable|Opus|Sonnet|Haiku|GPT)|Context\b|\d+% context|GPT-|.*for shortcuts)/u.test(line)
-    && !CODEX_STATUS_ROW.test(line));
+    && !CODEX_STATUS_ROW.test(line) && !CODEX_FOOTER_ROW.test(line));
 }
 function readinessText(buffer) {
   const start = Math.max(0, buffer.length - 400);
@@ -308,7 +327,7 @@ function terminalName(tasks, preview) {
   return line.length > 80 ? `${line.slice(0, 79)}…` : line;
 }
 
-const api = { terminalName, currentTurnEvidence, submittedPrompt, completedTurn, completionStamp, inputReady, readinessText, isStartupRequest, isSlashCommand, isContinuationSummary, isNonTaskRequest, readableRequest, conversationReset, sameSlashCommand };
+const api = { terminalName, currentTurnEvidence, submittedPrompt, completedTurn, completionStamp, inputReady, readinessText, isStartupRequest, isSlashCommand, isContinuationSummary, isNonTaskRequest, readableRequest, conversationReset, sameSlashCommand, withoutCodexContext };
 if (typeof module !== 'undefined') module.exports = api;
 else window.WhiteboxTerminalReviewTurns = api;
 

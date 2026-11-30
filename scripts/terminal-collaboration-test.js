@@ -105,6 +105,16 @@ const { completedTurn, completionStamp, inputReady } = require('../src/terminalR
   assert.equal(inputReady(codexIdle.replace('~/Desktop', 'C:\\Users'), 'codex'), true, 'a Windows folder in the status row is ready too');
   assert.equal(inputReady(codexIdle.replace('Ask Codex to do anything', 'fix the login'), 'codex'), false, 'a real draft still blocks');
   assert.equal(inputReady(codexIdle.replace('\n \n', '\n  and also the tests\n'), 'codex'), false, 'a wrapped draft row still blocks');
+  // Codex 0.160 rows under an empty composer that are not a draft.
+  const codexEmpty = row => `› Ask Codex to do anything\n \n${row}\n  ? for shortcuts`;
+  assert.equal(inputReady(codexIdle.replace('Ask Codex to do anything', 'Ask a follow-up question'), 'codex'), true, 'the /side placeholder is an empty composer');
+  assert.equal(inputReady(codexEmpty('  esc again to edit previous message'), 'codex'), true, 'the hint after one Esc is not a draft');
+  assert.equal(inputReady(codexEmpty('  gpt-6.2-sol · Fast · ~/project'), 'codex'), true, 'a status row with no effort and an extra item is ready');
+  assert.equal(inputReady(codexEmpty('  gpt-6.2-sol high · Fast · ~/project'), 'codex'), true);
+  assert.equal(inputReady(codexEmpty('  Pursuing goal · 3m'), 'codex'), true, 'the /goal status row is not a draft');
+  assert.equal(inputReady(codexEmpty('  GPT-6.1-Sol high · ~/Desktop/ubion/project/Whitebox'), 'codex'), true);
+  assert.equal(inputReady(codexEmpty('  esc again to edit previous message').replace('Ask Codex to do anything', 'fix the login'), 'codex'), false, 'a typed draft still blocks beside the hint');
+  assert.equal(inputReady(codexEmpty('  please pursue the goal · then ship'), 'codex'), false, 'a wrapped draft that looks like a footer still blocks');
   const fixtureIdle = 'SUMMARY_READY 8228\n› Ask Codex to do anything\n  GPT-6 · fixture';
   assert.equal(inputReady(fixtureIdle + '\n'.repeat(26), 'codex'), true, 'empty rows under the prompt (a cleared Windows ConPTY window) do not count as content');
   assert.equal(inputReady(fixtureIdle + '\n'.repeat(5) + 'late output\n'.repeat(14), 'codex'), false, 'real output far below the prompt still means it is not the current input');

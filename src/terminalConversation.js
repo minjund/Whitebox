@@ -8,6 +8,7 @@
 const fs = require('fs');
 const { exactProcess } = require('./terminalReview');
 const { scanProcesses } = require('./processMonitor');
+const { clipToolText } = require('./agentMonitor/codexCodeMode');
 
 const CHAT_PROVIDERS = new Set(['claude', 'codex']);
 const TAIL_BYTES = 2 * 1024 * 1024;
@@ -43,7 +44,8 @@ function chatRows(messages) {
     rows.push({
       id: String(message.id || rows.length),
       role: message.role,
-      text: message.role === 'tool' ? text.slice(0, 600) : text,
+      // A long patch keeps its file lines so the chat can count every file.
+      text: message.role === 'tool' ? clipToolText(text, 600) : text,
       title: message.role === 'tool' ? String(message.title || '').slice(0, 80) : '',
       timestamp: message.timestamp || '',
     });
