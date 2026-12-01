@@ -200,3 +200,4 @@
 
 #terminalWorkspace .wb-group-row[data-drop-direction=group]{border-color:var(--clean-accent);background:color-mix(in srgb,var(--clean-accent) 12%,var(--clean-surface))}
 #terminalWorkspace .wb-group-row[data-drop-direction=group]:after{content:attr(data-drop-label);position:absolute;right:30px;top:50%;transform:translateY(-50%);padding:1px 7px;border-radius:5px;background:var(--clean-accent);color:var(--clean-surface);font-size:10px;pointer-events:none}
+#terminalWorkspace .wb-sidebar .wb-panel-group[data-drop-direction=join]:after{content:attr(data-drop-label);position:absolute;right:6px;top:4px;padding:1px 7px;border-radius:5px;background:var(--clean-accent);color:var(--clean-surface);font-size:10px;pointer-events:none;z-index:2}

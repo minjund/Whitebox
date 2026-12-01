@@ -891,8 +891,22 @@ app.whenReady().then(async () => {
     await evaluate(`document.querySelector('[data-instance="${first.id}"]').click()`);
     assert.equal(await evaluate(`Boolean(document.querySelector('#wbCanvas [data-terminal-id="${first.id}"]'))`),true,'sidebar selection opens its panel from an empty project');
     assert.equal(await drag(second.id, `[data-drop-panel="${originalPanel}"]`), true);
-    assert.equal(await evaluate('WhiteboxWorkspace.getState().spaces[0].tabs.length'), 2, 'placement does not merge panel membership');
-    assert.equal(await evaluate('document.querySelectorAll("#wbCanvas .wb-pane").length'), 2);
+    // A terminal let go on a panel in the sidebar moves into it: same roster for the panel tools, same colour.
+    assert.equal(await evaluate('WhiteboxWorkspace.getState().spaces[0].tabs.length'), 1, 'a sidebar panel drop moves the terminal into that panel');
+    assert.equal(await evaluate(`document.querySelector('[data-drop-panel="${originalPanel}"]').contains(document.querySelector('[data-instance="${second.id}"]'))`), true, 'the sidebar lists it under its new panel');
+    assert.equal(await evaluate('document.querySelectorAll("#wbCanvas .wb-pane").length'), 2, 'the moved terminal is shown beside the panel\'s terminal');
+    assert.equal(await evaluate(`document.querySelector('#wbCanvas [data-terminal-id="${second.id}"]').style.getPropertyValue('--wb-panel-color') === document.querySelector('[data-drop-panel="${originalPanel}"]').style.getPropertyValue('--wb-panel-color')`), true, 'the moved terminal takes the panel colour');
+    {
+      let shared = false;
+      for (let attempt = 0; attempt < 50 && !shared; attempt += 1) {
+        shared = Boolean(collaborationPayload?.groups?.some(group => group.id === originalPanel && [first.id, second.id].every(id => group.members.some(member => member.id === id))));
+        if (!shared) await new Promise(resolve => setTimeout(resolve, 200));
+      }
+      assert.ok(shared, 'the panel tools roster puts the moved terminal with the panel\'s terminals');
+    }
+    // Back to its own panel so the cross-panel checks below start from two panels.
+    await evaluate(`document.querySelector('[data-arrange-instance="${second.id}"]').click(); document.querySelector('#wbMoveTarget').value='owner:${originalOwner}'; document.querySelector('[data-action="detach-panel"]').click()`);
+    assert.equal(await evaluate('WhiteboxWorkspace.getState().spaces[0].tabs.length'), 2);
     await drag(second.id, `#wbCanvas [data-terminal-id="${first.id}"]`, .5, .1);
     assert.equal(await evaluate('WhiteboxWorkspace.getState().spaces[0].viewLayout.axis'), 'column', 'a terminal dropped on the top edge is stacked, not put beside its target');
     assert.equal(await evaluate('WhiteboxWorkspace.getState().spaces[0].viewLayout.first.id'), second.id, 'top edge places it above the target without changing membership');
@@ -945,6 +959,9 @@ app.whenReady().then(async () => {
             bottomRows: [...document.querySelectorAll('#wbSpaces .wb-new-panel-drop')].filter(node => getComputedStyle(node).display !== 'none').length };
         })()`);
         assert.deepEqual({ ...hover, height: Math.round(hover.height) }, { add: true, trash: true, meta: false, label: '새 패널', apart: true, height: Math.round(row.h), bottomRows: 0 }, 'project hover shows "+ 새 패널" and trash side by side, row height unchanged');
+        // The chip lies over the end of a long name: an opaque fill keeps the name from showing through.
+        const chipFill = await evaluate(`getComputedStyle(document.querySelector('#wbSpaces .wb-space-row .wb-project-add')).backgroundColor`);
+        assert.ok(!/\/\s*0?\.\d|rgba\(/u.test(chipFill), 'the "+ 새 패널" chip fill is opaque: ' + chipFill);
         fs.writeFileSync(path.join(os.tmpdir(), 'whitebox-project-hover.png'), (await win.webContents.capturePage()).toPNG());
         await win.webContents.debugger.sendCommand('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 900, y: 600 });
         await new Promise(resolve => setTimeout(resolve, 100));

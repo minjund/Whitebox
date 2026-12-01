@@ -240,6 +240,7 @@
   ["분할 풀기", "Ungroup", "取消分组"],
   ["터미널은 그대로", "terminals stay", "终端保留"],
   ["그룹 관리", "group options", "分组选项"],
+  ["이 패널로 옮기기", "Move into this panel", "移入此面板"],
   ["그룹에 추가", "Add to group", "添加到分组"],
   ["확인할 답", "Answers to check", "待查看的回答"],
   ["확인할 답이 있는 터미널로 차례로 이동", "Go to the next terminal with an answer to check", "依次前往有待查看回答的终端"],
