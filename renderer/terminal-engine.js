@@ -21,6 +21,53 @@
     return initialization;
   }
 
+  // Moving the window to another display (Retina 2x <-> external 1x) changes
+  // devicePixelRatio. Chromium does not always report it: once the window has
+  // been resized, the resolution media query and window resize events can stay
+  // silent while the ratio changes, and a canvas drawn for the old ratio is
+  // stretched and blurry until the pane happens to resize. One shared watcher
+  // takes every hint it gets and also compares the ratio twice a second.
+  const pixelRatioWatch = {
+    terminals: new Set(),
+    timer: 0,
+    query: null,
+    check() {
+      for (const terminal of [...pixelRatioWatch.terminals]) terminal.applyPixelRatio();
+    },
+    arm() {
+      pixelRatioWatch.query?.removeEventListener('change', pixelRatioWatch.onQuery);
+      pixelRatioWatch.query = typeof window.matchMedia === 'function'
+        ? window.matchMedia(`(resolution: ${window.devicePixelRatio || 1}dppx)`) : null;
+      pixelRatioWatch.query?.addEventListener('change', pixelRatioWatch.onQuery);
+    },
+    onQuery() { pixelRatioWatch.check(); pixelRatioWatch.arm(); },
+    onHint() { pixelRatioWatch.check(); },
+    add(terminal) {
+      pixelRatioWatch.terminals.add(terminal);
+      if (pixelRatioWatch.timer) return;
+      pixelRatioWatch.arm();
+      window.addEventListener('resize', pixelRatioWatch.onHint);
+      window.addEventListener('focus', pixelRatioWatch.onHint);
+      document.addEventListener('visibilitychange', pixelRatioWatch.onHint);
+      pixelRatioWatch.timer = setInterval(() => {
+        // Re-arm when the ratio moved without an event so the next change reports again.
+        if (pixelRatioWatch.query && !pixelRatioWatch.query.matches) pixelRatioWatch.arm();
+        pixelRatioWatch.check();
+      }, 500);
+    },
+    delete(terminal) {
+      pixelRatioWatch.terminals.delete(terminal);
+      if (pixelRatioWatch.terminals.size || !pixelRatioWatch.timer) return;
+      clearInterval(pixelRatioWatch.timer);
+      pixelRatioWatch.timer = 0;
+      pixelRatioWatch.query?.removeEventListener('change', pixelRatioWatch.onQuery);
+      pixelRatioWatch.query = null;
+      window.removeEventListener('resize', pixelRatioWatch.onHint);
+      window.removeEventListener('focus', pixelRatioWatch.onHint);
+      document.removeEventListener('visibilitychange', pixelRatioWatch.onHint);
+    },
+  };
+
   const ANSI_NAMES = ['black', 'red', 'green', 'yellow', 'blue', 'magenta', 'cyan', 'white', 'brightBlack',
     'brightRed', 'brightGreen', 'brightYellow', 'brightBlue', 'brightMagenta', 'brightCyan', 'brightWhite'];
   const COLOR_QUERY = /\x1b\](\d+);([^\x07\x1b]*)(\x07|\x1b\\)|\x1b\[\?996n/g;
@@ -490,17 +537,42 @@
       return true;
     }
     watchPixelRatio() {
-      if (this.pixelRatioQuery || typeof window.matchMedia !== 'function') return;
-      const listen = () => {
-        this.pixelRatioQuery = window.matchMedia(`(resolution: ${window.devicePixelRatio || 1}dppx)`);
-        this.pixelRatioQuery.addEventListener('change', this.onPixelRatioChange, { once: true });
+      this.roundCanvasToDevicePixels();
+      pixelRatioWatch.add(this);
+    }
+    // Called by the shared watcher; cheap when the ratio is unchanged.
+    applyPixelRatio() {
+      if (this.disposed || !this.syncPixelRatio()) return;
+      this.refresh();
+      // Cells were remeasured for the new ratio, so the grid may fit
+      // a different number of columns in the same pane.
+      for (const addon of this.addons) if (addon instanceof FitAddon) addon.fit();
+      this.alignToDevicePixels();
+    }
+    // Pinned 0.4.6 sets canvas.width = cssWidth * ratio, which truncates.
+    // With a fractional ratio (Windows 125/150 %, zoom) cssWidth * ratio is
+    // 1923.9999..., the bitmap loses a device pixel and is stretched to fit.
+    roundCanvasToDevicePixels() {
+      const renderer = this.renderer;
+      if (!renderer || renderer.whiteboxRounded) return;
+      if (typeof renderer.resize !== 'function' || !renderer.canvas || !renderer.ctx || !renderer.metrics) {
+        throw new Error('Ghostty renderer sizing API changed');
+      }
+      renderer.whiteboxRounded = true;
+      // Same steps as the pinned renderer's resize(), with the bitmap rounded.
+      renderer.resize = function roundedResize(cols, rows) {
+        const ratio = this.devicePixelRatio || 1, canvas = this.canvas, ctx = this.ctx;
+        const cssWidth = cols * this.metrics.width, cssHeight = rows * this.metrics.height;
+        canvas.style.width = `${cssWidth}px`;
+        canvas.style.height = `${cssHeight}px`;
+        canvas.width = Math.round(cssWidth * ratio);
+        canvas.height = Math.round(cssHeight * ratio);
+        ctx.scale(ratio, ratio);
+        ctx.textBaseline = 'alphabetic';
+        ctx.textAlign = 'left';
+        ctx.fillStyle = this.theme.background;
+        ctx.fillRect(0, 0, cssWidth, cssHeight);
       };
-      this.onPixelRatioChange = () => {
-        if (this.disposed) return;
-        if (this.syncPixelRatio()) { this.refresh(); this.alignToDevicePixels(); }
-        listen();
-      };
-      listen();
     }
     alignToDevicePixels() {
       const canvas = this.renderer?.getCanvas?.();
@@ -622,7 +694,7 @@
     dispose() {
       if (this.disposed) return;
       this.disposed = true;
-      this.pixelRatioQuery?.removeEventListener('change', this.onPixelRatioChange);
+      pixelRatioWatch.delete(this);
       this.textSnapshot = null;
       for (const addon of this.addons) addon.dispose();
       this.addons = [];

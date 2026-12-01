@@ -109,9 +109,37 @@ app.whenReady().then(async () => {
       win.webContents.setZoomFactor(factor);
       const zoomed = await sharpness();
       assert.equal(zoomed.rendererRatio, zoomed.ratio, `zoom ${factor}: renderer follows devicePixelRatio`);
-      assert(Math.abs(zoomed.bitmap - zoomed.expected) <= 1, `zoom ${factor}: canvas bitmap ${zoomed.bitmap} maps 1:1 to ${zoomed.expected} device pixels`);
+      assert.equal(zoomed.bitmap, zoomed.expected, `zoom ${factor}: canvas bitmap ${zoomed.bitmap} maps 1:1 to ${zoomed.expected} device pixels`);
     }
     console.log('PASS: terminal canvas stays sharp after zoom changes the device pixel ratio');
+
+    // Moving the window between a small 1x monitor and a Retina 2x one. After
+    // the window has been resized once, Chromium can change devicePixelRatio
+    // with no resolution media query or resize event, and nothing calls fit().
+    // The terminal must still redraw for the new ratio on its own.
+    const display = win.webContents.debugger;
+    display.attach('1.3');
+    try {
+      const settle = () => evaluate(async () => {
+        await new Promise(resolve => setTimeout(resolve, 1200));
+        const canvas = term.renderer.getCanvas(), ratio = window.devicePixelRatio, rect = canvas.getBoundingClientRect();
+        return { ratio, rendererRatio: term.renderer.devicePixelRatio, bitmap: [canvas.width, canvas.height],
+          shown: [Math.round(rect.width * ratio * 100) / 100, Math.round(rect.height * ratio * 100) / 100] };
+      });
+      const steps = [{ width: 1000, height: 600, deviceScaleFactor: 1 }, { width: 900, height: 560, deviceScaleFactor: 1 },
+        { width: 900, height: 560, deviceScaleFactor: 2 }, { width: 900, height: 560, deviceScaleFactor: 1 },
+        { width: 900, height: 560, deviceScaleFactor: 2 }, { width: 900, height: 560, deviceScaleFactor: 1.5 }];
+      for (const step of steps) {
+        await display.sendCommand('Emulation.setDeviceMetricsOverride', { ...step, mobile: false });
+        const seen = await settle();
+        const label = `${step.width}x${step.height} @${step.deviceScaleFactor}x`;
+        assert.equal(seen.ratio, step.deviceScaleFactor, `${label}: emulated ratio applied`);
+        assert.equal(seen.rendererRatio, seen.ratio, `${label}: renderer follows the display ratio without a resize`);
+        assert.deepEqual(seen.bitmap, seen.shown, `${label}: canvas bitmap maps 1:1 to the device pixels it covers`);
+      }
+      await display.sendCommand('Emulation.clearDeviceMetricsOverride');
+    } finally { display.detach(); }
+    console.log('PASS: terminal canvas redraws when the window moves between 1x and 2x displays with no resize event');
 
     const vt = await evaluate(async () => {
       await write('한글😀 ABC\x1b[31m RED\x1b[0m');

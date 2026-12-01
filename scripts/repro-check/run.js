@@ -279,6 +279,8 @@ function makeApi(ctx, cdp, shots) {
     click: sel => ev(s => { const el = document.querySelector(s); if (!el) return false; el.click(); return true; }, sel),
     fill: (sel, text) => ev((s, v) => { const el = document.querySelector(s); if (!el) return false; el.value = v; el.dispatchEvent(new Event('input', { bubbles: true })); return true; }, sel, text),
     text: sel => ev(s => { const el = document.querySelector(s); return el ? el.textContent : null; }, sel),
+    // Raw CDP for what the page cannot do itself, e.g. Emulation (display scale).
+    cdp: async (method, params = {}) => { await ensure(); return cdp.send(method, params); },
     visible: sel => ev(s => { const el = document.querySelector(s); return Boolean(el && el.getClientRects().length > 0 && !el.closest('[hidden]')); }, sel),
     shot: async name => {
       try {
