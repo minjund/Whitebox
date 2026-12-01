@@ -1011,12 +1011,36 @@
     const owner = ownerId ? owners().find(item => item.id === ownerId) : panelOwner(panelId);
     const destination = owner?.tabs.find(item => item.id === panelId);
     if (!source || !owner || (!ownerId && !destination)) return;
+    if (join) {
+      // Joining splits beside one of the destination's own terminals.
+      const own = layout.ids(destination?.layout).filter(item => item !== id);
+      if (!own.length) return;
+      if (!own.includes(targetId)) targetId = own.includes(destination.activePane) ? destination.activePane : own[0];
+      // The panel's terminal is already on screen (also another project's, in a shared
+      // view): change the membership only and keep the screen as it is.
+      const shown = layout.ids(canvasLayout());
+      if (shown.includes(targetId)) {
+        rememberCanvas();
+        detachFromLayout(id, true);
+        const place = (view) => (chosen ? layout.drop : layout.split)(view, targetId, id,
+          ['up', 'down'].includes(direction) ? 'column' : 'row', ['left', 'up'].includes(direction));
+        destination.layout = place(destination.layout);
+        destination.activePane = id; destination.collapsed = false;
+        if (!shown.includes(id) || chosen) space().viewLayout = place(layout.remove(canvasLayout(), id));
+        rememberCanvas(); space().activeSurface = id;
+        expanded = false; root.classList.remove('terminal-expanded');
+        renderLayout();
+        return;
+      }
+    }
     rememberCanvas();
     if (destination && (owner !== space() || !layout.ids(canvasLayout(owner)).includes(targetId || destination.activePane))) {
       rememberCanvas(owner); owner.activeTab = destination.id; owner.viewLayout = destination.viewLayout || destination.layout;
     }
     if (destination) {
-      const candidates = layout.ids(canvasLayout(owner)).filter(item => item !== id);
+      let candidates = layout.ids(canvasLayout(owner)).filter(item => item !== id);
+      // The joined panel's terminal may be off a group's screen: show the panel itself.
+      if (join && !candidates.includes(targetId)) { owner.viewLayout = destination.layout; candidates = layout.ids(canvasLayout(owner)).filter(item => item !== id); }
       targetId ||= candidates.includes(destination.activePane) ? destination.activePane : candidates[0];
       if (!candidates.includes(targetId)) return;
     } else if (sourceOwner === owner && layout.ids(source.layout).length === 1) {
@@ -1067,10 +1091,14 @@
     if (draggingPanelId && (target.dataset.dropOwner || target.dataset.dropPanel)) return null;
     if (target.dataset.dropOwner) return { node: target, ownerId: target.dataset.dropOwner, direction: 'new' };
     if (target.dataset.dropPanel) {
+      // A terminal let go on a panel in the sidebar moves into that panel: it joins the
+      // panel's AI roster (the whitebox_panel tools) and takes its colour. Arranging on
+      // the screen without changing panels is what drops on the canvas do.
       const panelId = target.dataset.dropPanel;
       const members = layout.ids(panelOwner(panelId)?.tabs.find(panel => panel.id === panelId)?.layout);
+      if (!members.length || members.includes(draggingId)) return null;
       const targetId = layout.ids(canvasLayout()).find(id => id !== draggingId && members.includes(id));
-      return { node: target, panelId: targetId ? tab()?.id : panelId, targetId, direction: 'right' };
+      return { node: target, panelId, targetId, direction: 'join', join: true };
     }
     if (target.id === 'wbCanvas') {
       const sourceIds = draggingPanelId
@@ -1124,7 +1152,7 @@
     const target = pointerDropTarget(event);
     if (target) {
       target.node.dataset.dropDirection = target.direction;
-      target.node.dataset.dropLabel = t({ new: '새 패널로 분리', left: '왼쪽에 배치', right: '오른쪽에 배치', up: '위에 배치', down: '아래에 배치', group: '그룹에 추가' }[target.direction]);
+      target.node.dataset.dropLabel = t({ new: '새 패널로 분리', left: '왼쪽에 배치', right: '오른쪽에 배치', up: '위에 배치', down: '아래에 배치', group: '그룹에 추가', join: '이 패널로 옮기기' }[target.direction]);
     }
     event.preventDefault();
   });
@@ -1191,7 +1219,7 @@
     event.preventDefault(); event.dataTransfer.dropEffect = 'move';
     event.stopPropagation();
     target.node.dataset.dropDirection = target.direction;
-    target.node.dataset.dropLabel = t({ new: '새 패널로 분리', left: '왼쪽에 배치', right: '오른쪽에 배치', up: '위에 배치', down: '아래에 배치', group: '그룹에 추가' }[target.direction]);
+    target.node.dataset.dropLabel = t({ new: '새 패널로 분리', left: '왼쪽에 배치', right: '오른쪽에 배치', up: '위에 배치', down: '아래에 배치', group: '그룹에 추가', join: '이 패널로 옮기기' }[target.direction]);
   }, true);
   root.addEventListener('dragleave', event => { if (!event.target.contains(event.relatedTarget)) clearDrop(); });
   root.addEventListener('drop', event => {
