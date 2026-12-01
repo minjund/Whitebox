@@ -135,7 +135,10 @@ app.whenReady().then(async () => {
         const label = `${step.width}x${step.height} @${step.deviceScaleFactor}x`;
         assert.equal(seen.ratio, step.deviceScaleFactor, `${label}: emulated ratio applied`);
         assert.equal(seen.rendererRatio, seen.ratio, `${label}: renderer follows the display ratio without a resize`);
-        assert.deepEqual(seen.bitmap, seen.shown, `${label}: canvas bitmap maps 1:1 to the device pixels it covers`);
+        // Layout sizes are in 1/64 CSS px, so a 1352 px bitmap can cover 1351.99 device px.
+        // A truncated bitmap is a whole pixel short and still fails.
+        seen.bitmap.forEach((size, axis) => assert(Math.abs(size - seen.shown[axis]) < 0.5,
+          `${label}: canvas bitmap ${seen.bitmap.join('x')} maps 1:1 to the ${seen.shown.join('x')} device pixels it covers`));
       }
       await display.sendCommand('Emulation.clearDeviceMetricsOverride');
     } finally { display.detach(); }
