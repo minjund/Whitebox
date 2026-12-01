@@ -80,7 +80,7 @@ module.exports = {
 };
 ```
 
-`page`: `eval(fn, ...args)`, `waitFor(fn, label, ms, ...args)`, `click(selector)`,
+`page`: `eval(fn, ...args)`, `waitFor(fn, label, ms, ...args)`, `click(selector)`, `cdp(method, params)`,
 `fill(selector, text)`, `text(selector)`, `visible(selector)`, `shot(name)`.
 
 `ctx`: `newShell()`, `newClaude({ model, args })`, `type(id, text)`, `enter(id)`,

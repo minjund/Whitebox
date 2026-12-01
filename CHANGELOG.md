@@ -3,6 +3,11 @@
 Notable user-facing changes are documented here. Release tags and generated
 GitHub release notes remain the authoritative version history.
 
+## 2.9.2 - 2026-12-01
+
+- Terminal: stays sharp when the window moves between a 1x monitor and a Retina 2x one. After the window had been resized once, the display scale could change with no event and the terminal kept the picture drawn for the old scale, stretched and blurry, until its pane resized. The scale is now also checked twice a second; on a change every terminal redraws and refits its columns.
+- Terminal: at fractional scales (Windows 125/150 %, zoom) the canvas no longer loses a device pixel and stretches.
+
 ## 2.9.1 - 2026-12-01
 
 - Sidebar: a terminal let go on another panel in the sidebar now moves into that panel. It joins that panel's roster for the panel tools (`whitebox_panel`, list/ask) and takes its colour; the drop shows "이 패널로 옮기기". Drops on the screen still only arrange it there. When the panel's terminal is already on screen (also in a shared view of two projects) the screen is kept.
