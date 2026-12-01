@@ -3,6 +3,11 @@
 Notable user-facing changes are documented here. Release tags and generated
 GitHub release notes remain the authoritative version history.
 
+## 2.9.1 - 2026-12-01
+
+- Sidebar: a terminal let go on another panel in the sidebar now moves into that panel. It joins that panel's roster for the panel tools (`whitebox_panel`, list/ask) and takes its colour; the drop shows "이 패널로 옮기기". Drops on the screen still only arrange it there. When the panel's terminal is already on screen (also in a shared view of two projects) the screen is kept.
+- Sidebar: the "+ 새 패널" chip on a project row has an opaque fill. On a long project name the name's letters showed through the chip.
+
 ## 2.9.0 - 2026-12-01
 
 - Chat from the first conversation: a chat (desktop and phone) scrolls back to the first conversation in its terminal. Earlier rows load as the chat reaches the top, 150 at a time, and the reader stays in place; the 8 MB / 150-row limits are gone. Transcripts the same terminal used before (/clear, a restarted Claude or Codex) follow behind a "new conversation" line; Whitebox records each terminal's transcripts from this version on (terminal-logs.json), so ones from before the update are not linked.
