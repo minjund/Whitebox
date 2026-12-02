@@ -211,13 +211,21 @@ class TerminalConversation {
     const child = exactProcess(live, await scanProcesses(this.monitor));
     if (!child || !CHAT_PROVIDERS.has(child.provider)) return { available: false, reason: 'provider', provider: child?.provider || '' };
     const observed = await this.completion.observe(child);
-    const file = observed?.source?.file;
-    if (!file) return { available: false, reason: 'log', provider: child.provider };
-    const stat = await fs.promises.stat(file).catch(() => null);
-    if (!stat?.isFile()) return { available: false, reason: 'log', provider: child.provider };
-    this.current.set(`${id}|${creationId}`, { file, provider: child.provider });
-    this.logs?.remember({ id, creationId, provider: child.provider, file });
-    const next = `${child.provider}:${child.pid}:${stat.mtimeMs}:${stat.size}`;
+    let file = observed?.source?.file || '';
+    let stat = file ? await fs.promises.stat(file).catch(() => null) : null;
+    if (stat?.isFile()) {
+      this.current.set(`${id}|${creationId}`, { file, provider: child.provider });
+      this.logs?.remember({ id, creationId, provider: child.provider, file });
+    } else {
+      // The AI's own log can be out of sight for a while: Claude rewrites its
+      // session file, an idle Codex holds no log open (after Whitebox restarts
+      // too). The transcript this same terminal's AI wrote last stands in.
+      const last = this.transcripts(id, creationId).find(item => item.provider === child.provider);
+      stat = last ? await fs.promises.stat(last.file).catch(() => null) : null;
+      if (!stat?.isFile()) return { available: false, reason: 'log', provider: child.provider };
+      file = last.file;
+    }
+    const next = `${child.provider}:${child.pid}:${fileKey(file)}:${stat.mtimeMs}:${stat.size}`;
     const base = { available: true, provider: child.provider, providerPid: child.pid, revision: next, working: observed.available && observed.state === 'working' };
     if (revision === next) return { ...base, unchanged: true };
     const part = this.live(child.provider, file, stat);

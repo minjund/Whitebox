@@ -56,6 +56,7 @@ button { font: inherit; color: inherit; }
 .dot.working { background: var(--working); box-shadow: 0 0 0 3px rgba(106,168,255,.18); }
 .dot.waiting { background: var(--waiting); box-shadow: 0 0 0 3px rgba(242,184,75,.2); }
 .dot.done { background: var(--done); }
+.dot.unknown { background: transparent; box-shadow: inset 0 0 0 2px var(--idle); }
 .empty { color: var(--muted); text-align: center; margin: 48px 24px; }
 .icon { background: none; border: 0; font-size: 28px; line-height: 1; padding: 0 6px 2px 0; }
 .title { flex: 1; min-width: 0; display: flex; flex-direction: column; }
@@ -95,3 +96,7 @@ button { font: inherit; color: inherit; }
 .computers .computer { flex: none; display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 12px; border: 1px solid var(--line); border-radius: 999px; color: inherit; text-decoration: none; font-size: 13px; white-space: nowrap; }
 .computers .computer[aria-current="page"] { border-color: var(--working); font-weight: 600; }
 .computers .computer::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--done, #3fb950); }
+/* Seen before but not answering now: still there to tap, greyed. */
+.computers .computer.is-off { color: var(--muted); }
+.computers .computer.is-off::before { background: var(--idle); }
+.computers .computer.is-unknown::before { background: transparent; box-shadow: inset 0 0 0 1.5px var(--idle); }

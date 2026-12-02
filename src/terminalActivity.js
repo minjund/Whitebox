@@ -197,11 +197,14 @@ class TerminalActivity {
       const background = child ? conversationBackground(native, child, backgroundSnapshot, this.now(), available ? rows : [])
         : available && !providers.length ? shellBackground(rows, shell) : [];
       if (native.available && native.usage) { usage = native.usage; conversationId = native.conversationId || ''; usageStatus = 'observed'; }
-      if (child && (!frame || frame.creationId === member.creationId && this.now() - frame.at < 5000)) {
+      // A screen older than a few seconds no longer says what the AI does now.
+      const screenFrame = frame && frame.creationId === member.creationId && this.now() - frame.at < 5000 ? frame : null;
+      if (child) {
         if (native.available && native.requestId) { requestId = native.requestId; providerPid = child.pid; }
-        // Unopened restored panels have no renderer buffer. Exact native
-        // process/turn evidence still describes their activity independently.
-        state = frame ? providerActivity({ text: frame.readinessText ?? frame.text, native, provider: child.provider })
+        // Unopened restored panels have no renderer buffer, and a pane off
+        // screen can miss a refresh. Exact native process/turn evidence still
+        // describes their activity independently.
+        state = screenFrame ? providerActivity({ text: screenFrame.readinessText ?? screenFrame.text, native, provider: child.provider })
           : !native.available ? 'unknown'
             : native.inputWaiting || ['completed', 'interrupted'].includes(native.state) ? 'idle'
               : native.state === 'working' && native.requestId ? 'working' : 'unknown';
@@ -219,8 +222,8 @@ class TerminalActivity {
       // Live, model-free description of the current step for working AIs (and
       // the step an approval prompt is holding).
       const live = ['working', 'waiting'].includes(state);
-      const screen = !child || !frame ? null : state === 'working' ? screenProgress(frame.readinessText ?? frame.text, child.provider)
-        : state === 'waiting' ? screenWaiting(frame.readinessText ?? frame.text, child.provider) : null;
+      const screen = !child || !screenFrame ? null : state === 'working' ? screenProgress(screenFrame.readinessText ?? screenFrame.text, child.provider)
+        : state === 'waiting' ? screenWaiting(screenFrame.readinessText ?? screenFrame.text, child.provider) : null;
       const progress = live ? screen || (native.available && native.progress ? native.progress : null) : null;
       const sinceKey = `${member.id}:${member.creationId}:${child?.pid || 0}`;
       if (live && child) workSince.set(sinceKey, this.workSince.get(sinceKey) ?? this.now());

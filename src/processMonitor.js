@@ -426,14 +426,21 @@ function selectAgentProcesses(rows, options = {}) {
     if (!byParent.has(item.parentPid)) byParent.set(item.parentPid, []);
     byParent.get(item.parentPid).push(item);
   }
+  // A launcher (an npm node script) starts the real CLI of the same kind and
+  // mode below it. A native claude or codex binary is the CLI itself, and an
+  // interactive AI that runs a one-shot `claude -p` or `codex exec` as a tool
+  // is no launcher either: it stays the AI of its terminal.
   const hasProviderDescendant = item => {
+    if (executableName(item) !== 'node') return false;
+    const mode = processInteractionMode(item, item.provider);
     const queue = [item.pid];
     const seen = new Set(queue);
     while (queue.length) {
       const pid = queue.shift();
       for (const child of byParent.get(pid) || []) {
         if (seen.has(child.pid)) continue;
-        if (child.provider === item.provider && !utilityProcess(child)) return true;
+        if (child.provider === item.provider && !utilityProcess(child)
+          && !(mode === 'interactive' && processInteractionMode(child, child.provider) === 'batch')) return true;
         seen.add(child.pid);
         queue.push(child.pid);
       }
@@ -469,6 +476,16 @@ function selectAgentProcesses(rows, options = {}) {
     interactionMode: processInteractionMode(item, item.provider),
     forkArguments: item.provider === 'codex' ? exactCodexForkArguments(item) : [],
   })).sort((a, b) => a.provider.localeCompare(b.provider) || a.pid - b.pid);
+}
+
+// The executable's file name, lower case and without .exe. macOS ps can cut the
+// name column short; the command line's first token is used when it agrees.
+function executableName(processInfo = {}) {
+  const raw = String(processInfo.name || processInfo.Name || '').toLowerCase().replace(/\\/g, '/');
+  const args = String(processInfo.commandLine || processInfo.CommandLine || processInfo.args || '').toLowerCase().replace(/\\/g, '/');
+  const first = args.match(/^(?:"([^"]+)"|'([^']+)'|(\S+))/u);
+  const executable = first?.[1] || first?.[2] || first?.[3] || '';
+  return (raw.startsWith('/') && executable.startsWith(raw) ? executable : raw).split('/').pop().replace(/\.exe$/u, '');
 }
 
 function utilityProcess(processInfo = {}) {
