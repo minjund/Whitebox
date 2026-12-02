@@ -3,6 +3,13 @@
 Notable user-facing changes are documented here. Release tags and generated
 GitHub release notes remain the authoritative version history.
 
+## 2.9.3 - 2026-12-02
+
+- Phone and chat: a Claude that runs another AI as a tool (`claude -p`, `codex exec`, a test Whitebox) is no longer lost. The outer Claude was taken for a launcher of the inner one, or the terminal looked like it had two AIs, so the phone showed it as idle or off and said its conversation log was not found. The outermost AI in a terminal is now its AI.
+- Phone and chat: when the AI's own log is out of sight for a moment (Claude rewriting its session file, an idle Codex after Whitebox restarts), the transcript that terminal used last is read instead of "log not found". One missed look no longer turns the phone chat off.
+- Terminal state: a pane whose screen missed a refresh takes its state from the AI's own log instead of "unknown"; the phone shows a state it cannot tell as "확인 중", never as idle.
+- Phone: the computer bar stays. A computer that stops answering is listed as not connected, and while this computer cannot be reached the phone still lists the others, so another computer can be opened.
+
 ## 2.9.2 - 2026-12-01
 
 - Terminal: stays sharp when the window moves between a 1x monitor and a Retina 2x one. After the window had been resized once, the display scale could change with no event and the terminal kept the picture drawn for the old scale, stretched and blurry, until its pane resized. The scale is now also checked twice a second; on a change every terminal redraws and refits its columns.
