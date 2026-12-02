@@ -420,6 +420,37 @@ function registerNativeProcessTests(context) {
     assert.ok(processes[0].ancestorPids.includes(400));
   });
 
+  test('도구로 claude -p·codex exec를 돌리는 Claude도 그 터미널의 AI로 남는다', () => {
+    const now = Date.parse('2026-12-02T10:00:00Z');
+    const rows = posixProcessRows([
+      '600 1 01:00 zsh /bin/zsh -l',
+      '601 600 00:59 claude /Users/me/.local/bin/claude --settings {}',
+      '602 601 00:20 zsh /bin/zsh -c claude -p "한 줄로 답해"',
+      '603 602 00:20 claude /Users/me/.local/bin/claude -p 한 줄로 답해',
+      '604 601 00:10 zsh /bin/zsh -c codex exec "테스트"',
+      '605 604 00:10 node node /usr/local/bin/codex exec 테스트',
+      '606 605 00:10 codex /usr/local/bin/codex exec 테스트',
+    ].join('\n'), now);
+    const processes = selectAgentProcesses(rows, { providerResolver: providerFromPosixProcess, environment: 'macos' });
+    assert.deepStrictEqual(processes.map(item => [item.provider, item.pid, item.interactionMode]),
+      [['claude', 601, 'interactive'], ['claude', 603, 'batch'], ['codex', 606, 'batch']],
+      'a one-shot run below an interactive AI does not make that AI a launcher; the npm launcher of codex exec still collapses');
+    const { exactProcess } = require('../../src/terminalReview');
+    assert.equal(exactProcess({ pid: 600, status: 'running' }, { available: true, processes })?.pid, 601, 'the outermost AI is the terminal\'s AI');
+    // An interactive Claude started under it (a test Whitebox, a worker): the native outer CLI is no launcher.
+    const inner = selectAgentProcesses(posixProcessRows([
+      '800 1 01:00 zsh /bin/zsh -l',
+      '801 800 00:59 claude /Users/me/.local/bin/claude',
+      '802 801 00:30 Electron /tmp/test/Electron .',
+      '803 802 00:20 zsh /bin/zsh -l',
+      '804 803 00:20 claude /Users/me/.local/bin/claude --model haiku',
+    ].join('\n'), now), { providerResolver: providerFromPosixProcess, environment: 'macos' });
+    assert.deepStrictEqual(inner.map(item => item.pid), [801, 804]);
+    assert.equal(exactProcess({ pid: 800, status: 'running' }, { available: true, processes: inner })?.pid, 801);
+    const side = [{ pid: 701, ancestorPids: [700], provider: 'claude' }, { pid: 702, ancestorPids: [700], provider: 'codex' }];
+    assert.equal(exactProcess({ pid: 700, status: 'running' }, { available: true, processes: side }), null, 'two AIs side by side stay ambiguous');
+  });
+
   test('외부 브리지는 같은 시각의 CLI 기록에만 연결하고 Codex 데스크톱과 섞지 않는다', () => {
     const now = Date.parse('2026-07-14T10:00:00Z');
     const prompt = '새 PTY에서만 보낸 질문';

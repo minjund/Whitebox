@@ -126,8 +126,11 @@ function mergeTasks(previous, incoming) {
 // Never infer ownership from cwd, title, model, or the most recent conversation.
 function exactProcess(session, snapshot) {
   if (!snapshot.available || !session?.pid || session.status !== 'running') return null;
-  const matches = snapshot.processes.filter(item => item.pid === session.pid
+  const inSession = snapshot.processes.filter(item => item.pid === session.pid
     || item.ancestorPids?.includes(session.pid));
+  // An AI that runs another AI as a tool (`codex exec`, `claude -p`) is still
+  // the terminal's AI: only the outermost one counts. Two side by side stay ambiguous.
+  const matches = inSession.filter(item => !inSession.some(other => other !== item && item.ancestorPids?.includes(other.pid)));
   // Gemini and Grok have no process-owned log here; their turns are read from
   // the screen with each CLI's own prompt, spinner and finish markers.
   if (matches.length !== 1 || !['claude', 'codex', 'gemini', 'grok'].includes(matches[0].provider)) return null;

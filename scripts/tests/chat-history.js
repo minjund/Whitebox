@@ -103,6 +103,39 @@ function claudeLog(file, label, turns, from = 0) {
     if (process.platform !== 'win32') assert.equal(fs.statSync(path.join(dir, 'terminal-logs.json')).mode & 0o777, 0o600);
     assert.equal(logs.remember({ id: '../x', creationId: 'a', provider: 'claude', file: first }), false);
     assert.equal(logs.remember({ id: 'terminal:b', creationId: 'a', provider: 'claude', file: 'relative.jsonl' }), false);
-    console.log(`PASS chat history: ranged reads share and lose no line, newest 150 first, ${calls} reads back to the first conversation across /clear with one divider, from-row live reads, foreign cursors refused, list saved 0600`);
+
+    // The AI's own log out of sight for a while (Claude rewriting its session
+    // file, an idle Codex holding none open): the terminal's last transcript stands in.
+    current = '';
+    const unseen = await reader.read({ id: live.id, creationId: live.creationId, limit: 150 });
+    assert.equal(unseen.available, true, 'a terminal whose AI wrote a transcript before is not "log not found"');
+    assert.equal(unseen.messages.at(-1).text, '나중 요청', 'its latest transcript is read');
+    assert.deepEqual(logs.files(live.id, live.creationId).map(item => item.file), [first, second], 'a stand-in read is not remembered again');
+    const fresh = new TerminalConversation({
+      manager: () => ({ get: async id => (id === live.id ? live : null) }),
+      monitor: { scan: () => ({ available: true, processes: [{ pid: 20, ancestorPids: [10], provider: 'claude' }] }) },
+      completion: { observe: async () => ({ available: false }) },
+      logs: new TerminalLogHistory({ file: path.join(dir, 'fresh-logs.json') }),
+    });
+    assert.equal((await fresh.read({ id: live.id, creationId: live.creationId })).reason, 'log', 'an AI with no transcript at all still says so');
+
+    // The AI runs another AI as a tool (`codex exec`, `claude -p`): the outer one is still the terminal's AI.
+    current = second;
+    const observed = [];
+    const nested = new TerminalConversation({
+      manager: () => ({ get: async id => (id === live.id ? live : null) }),
+      monitor: { scan: () => ({ available: true, processes: [
+        { pid: 20, ancestorPids: [10], provider: 'claude' },
+        { pid: 30, ancestorPids: [25, 20, 10], provider: 'codex' },
+        { pid: 40, ancestorPids: [35, 20, 10], provider: 'claude' }] }) },
+      completion: { observe: async child => { observed.push(child.pid); return { available: true, state: 'working', source: { file: current } }; } },
+      logs,
+    });
+    const busy = await nested.read({ id: live.id, creationId: live.creationId, limit: 150 });
+    assert.equal(busy.available, true, 'a child AI does not hide the conversation');
+    assert.equal(busy.providerPid, 20, 'messages go to the outer AI, not the tool it runs');
+    assert.equal(busy.working, true);
+    assert.deepEqual(observed, [20]);
+    console.log(`PASS chat history: ranged reads share and lose no line, newest 150 first, ${calls} reads back to the first conversation across /clear with one divider, from-row live reads, foreign cursors refused, list saved 0600; the last transcript stands in while the AI's log is out of sight; an AI running another AI as a tool stays the terminal's AI`);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 })().catch(error => { console.error(error); process.exit(1); });

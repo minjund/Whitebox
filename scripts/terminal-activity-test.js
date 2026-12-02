@@ -61,9 +61,19 @@ const { TerminalActivity, providerActivity } = require('../src/terminalActivity'
   native = { ...completed, state: 'working', requestId: 'next-request', inputWaiting: false };
   assert.equal((await reader.observe([member], new Map())).get('shell').state, 'working');
   native = completed;
-  frames.get('shell').creationId = 'replacement'; assert.equal(await state(), 'unknown', 'stale screen identity is rejected');
+  // A screen of another process or one left seconds behind (a pane off view
+  // missing a refresh) says nothing; the exact AI's own log still does, so the
+  // phone never calls a working AI idle for want of a fresh screen.
+  frames.get('shell').creationId = 'replacement'; frames.get('shell').text = '✻ Working… (esc to interrupt)';
+  assert.equal(await state(), 'idle', 'stale screen identity is rejected; native completion stands');
   frames.get('shell').creationId = 'epoch'; frames.get('shell').at = 0;
-  assert.equal(await state(), 'unknown', 'stale screens cannot claim work or readiness');
+  assert.equal(await state(), 'idle', 'a stale screen cannot claim work');
+  native = { ...completed, state: 'working', requestId: 'stale-screen-turn', inputWaiting: false }; frames.get('shell').text = '❯ ';
+  assert.equal(await state(), 'working', 'a stale screen cannot claim readiness over a working native turn');
+  assert.equal((await reader.observe([member], frames)).get('shell').progress?.phase === 'screen', false, 'no step is read off a stale screen');
+  native = { available: false };
+  assert.equal(await state(), 'unknown', 'with neither a fresh screen nor native evidence the state stays unknown');
+  native = completed; frames.get('shell').text = '❯ ';
   const failed = new TerminalActivity({ execute: async () => { throw new Error('probe unavailable'); } });
   assert.equal((await failed.observe([member], new Map())).get('shell').state, 'unknown');
   const tokenMembers = [member, { id: 'other', creationId: 'other-epoch', pid: 200 }];

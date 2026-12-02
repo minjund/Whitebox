@@ -20,6 +20,8 @@ const STRINGS = {
   '답을 기다림': ['Waiting for you', '等待回复'],
   '끝남': ['Done', '完成'],
   '쉬는 중': ['Idle', '空闲'],
+  '확인 중': ['Checking', '确认中'],
+  '연결 안 됨': ['Not connected', '未连接'],
   '열린 Claude·Codex 터미널이 없어요.': ['No Claude or Codex terminals are open.', '没有打开的 Claude 或 Codex 终端。'],
   '컴퓨터의 Whitebox 화면이 준비되지 않았어요. 앱이 켜져 있는지 확인하세요.': ['Whitebox on the computer is not ready. Check that the app is open.', '电脑上的 Whitebox 尚未就绪，请确认应用已打开。'],
   '컴퓨터에 연결할 수 없어요. Whitebox와 Tailscale이 켜져 있는지 확인하세요. 다시 시도하는 중…': ['Cannot reach the computer. Check that Whitebox and Tailscale are on. Retrying…', '无法连接电脑。请确认 Whitebox 和 Tailscale 已打开。正在重试…'],
@@ -80,7 +82,6 @@ const STRINGS = {
   '알림을 켜지 못했어요': ['Could not turn on notifications', '未能开启通知'],
   '푸시 서버가 답하지 않아요. 잠시 뒤 다시 눌러 보세요.': ['The push service did not answer. Try again in a moment.', '推送服务没有响应，请稍后再试。'],
   '알림을 껐어요. 다시 누르면 켜져요.': ['Turned off. Tap again to turn on.', '已关闭。再次点按即可开启。'],
-  '이 터미널의 대화 기록을 아직 찾지 못했어요. 메시지는 보낼 수 있어요.': ["This terminal's conversation log was not found yet. You can still send a message.", '尚未找到此终端的对话记录，但仍可发送消息。'],
   // chat-render.js
   '파일 {n}개 편집': ['Files edited: {n}', '编辑了 {n} 个文件'],
   '명령 {n}개 실행': ['Commands run: {n}', '运行了 {n} 条命令'],
@@ -105,7 +106,9 @@ function stateOf(terminal) {
   if (state === 'working' || state === 'running') return { kind: 'working', label: t('작업 중') };
   if (/wait|input|question|permission|needs/.test(state)) return { kind: 'waiting', label: t('답을 기다림') };
   if (state === 'completed' || state === 'done') return { kind: 'done', label: t('끝남') };
-  return { kind: 'idle', label: t('쉬는 중') };
+  if (state === 'idle') return { kind: 'idle', label: t('쉬는 중') };
+  // The computer could not tell this time; never call that idle.
+  return { kind: 'unknown', label: t('확인 중') };
 }
 
 async function api(path, body) {
@@ -133,22 +136,50 @@ function reloadOnce() {
 
 // --- Computers: this user's other computers whose Whitebox phone page answers.
 // Tapping one opens that computer's own page (it admits the phone itself).
+// The bar stays when a computer stops answering: one seen before stays listed
+// as not connected, and while this computer cannot be reached the phone still
+// shows the ones it knew, so another computer can be opened.
+const COMPUTERS_KEY = 'wb-computers', COMPUTER_KEEP_MS = 30 * 24 * 60 * 60 * 1000;
+const computerUrl = url => /^https?:\/\/[^/]+$/u.test(String(url || ''));
 let computersTimer = 0;
+function knownComputers() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(COMPUTERS_KEY) || '{}');
+    return { self: String(saved.self || ''), computers: (Array.isArray(saved.computers) ? saved.computers : [])
+      .filter(item => item && computerUrl(item.url) && typeof item.name === 'string' && Date.now() - Number(item.seen) < COMPUTER_KEEP_MS) };
+  } catch { return { self: '', computers: [] }; }
+}
 async function loadComputers() {
-  let result;
-  try { result = await api('/api/computers'); } catch { return; }
-  const nav = $('#computers'), others = result?.computers || [];
+  const known = knownComputers();
+  let result = null;
+  try { result = await api('/api/computers'); } catch {}
+  const answering = (result?.computers || []).filter(item => computerUrl(item.url) && item.name);
+  const now = Date.now();
+  // The same computer by name; its newest address wins.
+  const byName = new Map(known.computers.map(item => [item.name, { ...item, on: false }]));
+  for (const item of answering) byName.set(item.name, { name: item.name, url: item.url, seen: now, on: true });
+  const self = result?.self?.name || known.self;
+  if (self) byName.delete(self);
+  const computers = [...byName.values()].sort((a, b) => a.name.localeCompare(b.name));
+  if (result) {
+    try { localStorage.setItem(COMPUTERS_KEY, JSON.stringify({ self, computers: computers.map(({ name, url, seen }) => ({ name, url, seen })) })); } catch {}
+  }
+  const nav = $('#computers');
   nav.replaceChildren();
-  nav.hidden = !others.length;
-  if (!others.length) return;
-  const here = document.createElement('span');
-  here.className = 'computer'; here.setAttribute('aria-current', 'page');
-  here.textContent = result.self?.name || t('이 컴퓨터');
+  nav.hidden = !computers.length;
+  if (!computers.length) return;
+  // on: answering, off: not answering, null: unknown (this computer could not ask).
+  const chip = (element, name, on) => {
+    element.className = on === null ? 'computer is-unknown' : on ? 'computer' : 'computer is-off';
+    element.textContent = on === false ? `${name} · ${t('연결 안 됨')}` : name;
+    return element;
+  };
+  const here = chip(document.createElement('span'), self || t('이 컴퓨터'), Boolean(result));
+  here.setAttribute('aria-current', 'page');
   nav.append(here);
-  for (const computer of others) {
-    if (!/^https?:\/\/[^/]+$/u.test(String(computer.url || ''))) continue;
-    const link = document.createElement('a');
-    link.className = 'computer'; link.href = computer.url; link.textContent = computer.name;
+  for (const computer of computers) {
+    const link = chip(document.createElement('a'), computer.name, result ? computer.on : null);
+    link.href = computer.url;
     link.title = t('{c}의 Whitebox 열기').replace('{c}', computer.name);
     nav.append(link);
   }
@@ -269,6 +300,9 @@ function showList() {
 
 // --- Chat
 let current = null, view = null, pollTimer = 0, polling = false, flushing = false, queue = [], lastHtml = '', pinned = true;
+// Looks in a row that found no AI before the chat says it is off.
+const OFF_AFTER = 3;
+let misses = 0;
 const WAIT = { working: '앞 작업이 끝나면 보낼게요', previous: '앞 작업이 끝나면 보낼게요', draft: '쓰던 글이 입력창에 있어서 기다려요',
   prompt: 'AI의 질문에 먼저 답해 주세요', screen: '터미널 상태를 확인하는 중이에요', connection: '터미널 상태를 확인하는 중이에요' };
 // crypto.randomUUID needs a secure context; the page is plain http until the tailnet has HTTPS.
@@ -282,7 +316,7 @@ const same = (a, b) => String(a || '').replace(/\s+/gu, ' ').trim() === String(b
 
 function openChat(target) {
   clearInterval(listTimer); clearInterval(computersTimer);
-  current = target; view = null; queue = []; lastHtml = ''; pinned = true;
+  current = target; view = null; queue = []; lastHtml = ''; pinned = true; misses = 0;
   $('#list').hidden = true;
   $('#chat').hidden = false;
   $('#chatTitle').textContent = target.title;
@@ -312,15 +346,20 @@ async function poll() {
       // The AI runs but its log is not there yet (a fresh session): it can be written to.
       view = { ...(view || {}), messages: view?.messages || [], off: false, starting: false, fresh: Boolean(target.startedAt), working: result.state === 'working',
         state: result.state, question: result.question || '', creationId: result.creationId, provider: result.provider, providerPid: result.providerPid, revision: '',
-        error: view?.messages?.length || target.startedAt ? '' : t('이 터미널의 대화 기록을 아직 찾지 못했어요. 메시지는 보낼 수 있어요.') };
+        // The computer falls back to the terminal's earlier transcripts, so no log at all means no conversation yet.
+        error: '' };
+      misses = 0;
     } else if (starting) {
       // A session just asked for from the phone: its AI is still starting.
       view = { messages: [], off: false, starting: true, working: false, state: '', question: '', error: '' };
+    } else if (!result.available && result.reason !== 'session' && view && !view.off && ++misses < OFF_AFTER) {
+      // One look that missed the AI (a process list caught mid-change) does not turn the chat off.
     } else if (!result.available) {
       // The AI exited or the terminal closed: keep what was read, read-only.
       view = { ...(view || { messages: [] }), off: true, working: false, state: '', question: '',
         error: view?.messages?.length ? '' : t('이 터미널의 대화 기록을 아직 찾지 못했어요.') };
     } else {
+      misses = 0;
       const base = { off: false, error: '', working: result.working || result.state === 'working', state: result.state, question: result.question || '',
         creationId: result.creationId, provider: result.provider, providerPid: result.providerPid, revision: result.revision };
       if (result.unchanged && view) view = { ...view, ...base };
