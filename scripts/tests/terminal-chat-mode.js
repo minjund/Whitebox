@@ -220,7 +220,8 @@ async function run({ evaluate, waitFor, manager, win, fixture }) {
   console.log('PASS chat pane: switching to chat opens at the latest message');
   // Off screen for a moment (another panel or view), resized narrower, or shown again: the log stays at the latest message.
   const paneNode = `document.querySelector(${q(pane)})`;
-  const park = `(() => { const node = ${paneNode}, parent = node.parentNode, next = node.nextSibling; document.querySelector('#wbParking').append(node); window.__wbBack = () => parent.insertBefore(node, next); return true; })()`;
+  // A wheel just before the switch: the position reset of showing the log again must not count as the reader's scroll.
+  const park = `(() => { ${chatLog}.dispatchEvent(new WheelEvent('wheel')); const node = ${paneNode}, parent = node.parentNode, next = node.nextSibling; document.querySelector('#wbParking').append(node); window.__wbBack = () => parent.insertBefore(node, next); return true; })()`;
   await evaluate(park); await evaluate(`new Promise(resolve => setTimeout(resolve, 200)).then(() => window.__wbBack())`);
   assert.ok(await evaluate(`new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))).then(() => ${atEnd})`), `a pane parked by a panel switch comes back at the latest message: ${await evaluate(`JSON.stringify({ fromBottom: Math.round(${chatLog}.scrollHeight - ${chatLog}.clientHeight - ${chatLog}.scrollTop), top: ${chatLog}.scrollTop, height: ${chatLog}.clientHeight, pinned: ${chatLog}.closest('.wb-chat').dataset.pinned, kept: ${chatLog}.closest('.wb-chat').dataset.fromBottom })`)}`);
   await evaluate(`${paneNode}.style.width = '300px'; true`);

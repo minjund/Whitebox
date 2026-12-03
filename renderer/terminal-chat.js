@@ -18,6 +18,7 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
   const loading = new Set(), flushing = new Set();
   const nodes = new Map();          // id -> chat element inside the pane
   const watchers = new Map();       // id -> ResizeObserver keeping the log's place
+  const placed = new Map();         // id -> the element the pane was last laid out in
   const attachments = new Map();    // id -> files picked, pasted or dropped, not sent yet
   const MAX_FILES = 10, MAX_FILE_BYTES = 20 * 1024 * 1024;
   const CHAT_ICONS = {
@@ -177,13 +178,16 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
     // scrolled to the top, and a resize or re-wrap moves scrollTop without the
     // reader; those are put back from the kept place instead.
     const log = node.querySelector('.wb-chat-log');
-    let touchedAt = 0;
-    const touched = () => { touchedAt = performance.now(); };
+    // A gesture counts only for the showing of the log it was made in: showing the
+    // log again (a panel switch, the chat toggle) resets its position, and that
+    // reset must not be read as the reader's scroll.
+    let touchedAt = 0, touchedShow = '';
+    const touched = () => { touchedAt = performance.now(); touchedShow = node.dataset.show || ''; };
     for (const type of ['wheel', 'touchmove', 'pointerdown', 'keydown']) log.addEventListener(type, touched, { passive: true });
     log.addEventListener('scroll', () => {
       // A scroll while hidden is the lost position, never the reader.
       if (!log.clientHeight) { touchedAt = 0; return; }
-      if (performance.now() - touchedAt > 1000) { keepPlace(node); return; }
+      if (performance.now() - touchedAt > 1000 || touchedShow !== (node.dataset.show || '')) { keepPlace(node); return; }
       const fromBottom = log.scrollHeight - log.clientHeight - log.scrollTop;
       node.dataset.pinned = String(fromBottom < 48);
       node.dataset.fromBottom = String(Math.max(0, fromBottom));
@@ -195,7 +199,7 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
     // position reset that comes with showing it is not taken as their scroll.
     let shownHeight = log.clientHeight;
     const watcher = new ResizeObserver(() => {
-      if (!shownHeight && log.clientHeight) touchedAt = 0;
+      if (!shownHeight !== !log.clientHeight) newShow(node);
       shownHeight = log.clientHeight;
       keepPlace(node);
     });
@@ -204,6 +208,7 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
     nodes.set(id, node);
     return node;
   }
+  function newShow(node) { node.dataset.show = String(Number(node.dataset.show || 0) + 1); }
   function keepPlace(node) {
     const log = node.querySelector('.wb-chat-log');
     if (!log?.clientHeight) return;
@@ -513,13 +518,16 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
         if (!node) continue;
         // Switching to chat opens at the latest message. A hidden log also
         // loses its scroll position, so a log the user left at the bottom stays there.
-        if (node.hidden || node.dataset.shown !== 'true') node.dataset.pinned = 'true';
+        if (node.hidden || node.dataset.shown !== 'true') { node.dataset.pinned = 'true'; newShow(node); }
+        // Laid out again (a panel switch parks every pane and puts it back): a new showing too.
+        else if (placed.get(id) !== pane.node.parentElement) newShow(node);
+        placed.set(id, pane.node.parentElement);
         node.hidden = false; node.dataset.shown = 'true';
         node.style.top = `${pane.node.querySelector(':scope > header')?.offsetHeight || 40}px`;
         if (!views.has(id)) load(id);
         renderPane(id);
         keepPlace(node); requestAnimationFrame(() => keepPlace(node));
-      } else if (nodes.get(id)) { nodes.get(id).hidden = true; delete nodes.get(id).dataset.shown; }
+      } else if (nodes.get(id)) { if (!nodes.get(id).hidden) newShow(nodes.get(id)); nodes.get(id).hidden = true; delete nodes.get(id).dataset.shown; }
     }
     renderMode();
   }
@@ -565,7 +573,7 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
       return [...queues].flatMap(([id, queue]) => queue.filter(item => ['sending', 'sent'].includes(item.state))
         .map(item => ({ id: item.id, targetId: id, targetCreationId: item.targetCreationId, targetProviderPid: item.targetProviderPid, targetProvider: item.targetProvider })));
     },
-    forget(id) { clearFiles(id); modes.delete(id); queues.delete(id); views.delete(id); commands.delete(id); menus.delete(id); watchers.get(id)?.disconnect(); watchers.delete(id); nodes.get(id)?.remove(); nodes.delete(id); },
+    forget(id) { clearFiles(id); modes.delete(id); queues.delete(id); views.delete(id); commands.delete(id); menus.delete(id); watchers.get(id)?.disconnect(); watchers.delete(id); placed.delete(id); nodes.get(id)?.remove(); nodes.delete(id); },
     // Only the chosen view is kept; typed messages are never resent after a restart.
     serialize() { return [...modes].map(([id, value]) => ({ id, creationId: value.creationId, mode: value.mode })); },
     restore(saved) {
