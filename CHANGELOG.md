@@ -3,6 +3,14 @@
 Notable user-facing changes are documented here. Release tags and generated
 GitHub release notes remain the authoritative version history.
 
+## 2.9.4 - 2026-12-03
+
+- Chat: a message over 8000 characters is sent. It stayed in the composer, with a notice only at the top of the window; the desktop and phone chat now take up to 60000 characters.
+- Chat: a terminal whose first message was a long chat message is named by its words, not `<pasted_content id="…">`.
+- Performance: a terminal pane without the input no longer redraws itself twice a second for its blink timer (its cursor stays hidden, as before). With four idle Claude terminals the window's own CPU halved and the GPU process dropped by about 70 %.
+- Performance: while an AI writes, the chat reads only the new lines of its transcript for messages typed mid-turn instead of rescanning up to 16 MB each time.
+- Release: the Intel Mac update check runs beside the Apple silicon one instead of inside the build, so a release and PR checks finish sooner. No check was removed.
+
 ## 2.9.3 - 2026-12-02
 
 - Phone and chat: a Claude that runs another AI as a tool (`claude -p`, `codex exec`, a test Whitebox) is no longer lost. The outer Claude was taken for a launcher of the inner one, or the terminal looked like it had two AIs, so the phone showed it as idle or off and said its conversation log was not found. The outermost AI in a terminal is now its AI.

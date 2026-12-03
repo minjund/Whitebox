@@ -1,6 +1,6 @@
 {
   "name": "whitebox-ai",
-  "version": "2.9.3",
+  "version": "2.9.4",
   "description": "A terminal workspace that connects every AI task to its own understanding and review.",
   "main": "main.js",
   "author": "wincube AX",
