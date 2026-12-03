@@ -181,7 +181,8 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
     const touched = () => { touchedAt = performance.now(); };
     for (const type of ['wheel', 'touchmove', 'pointerdown', 'keydown']) log.addEventListener(type, touched, { passive: true });
     log.addEventListener('scroll', () => {
-      if (!log.clientHeight) return;
+      // A scroll while hidden is the lost position, never the reader.
+      if (!log.clientHeight) { touchedAt = 0; return; }
       if (performance.now() - touchedAt > 1000) { keepPlace(node); return; }
       const fromBottom = log.scrollHeight - log.clientHeight - log.scrollTop;
       node.dataset.pinned = String(fromBottom < 48);
@@ -190,7 +191,14 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
       if (log.scrollTop < 160 && views.get(id)?.history?.older) loadOlder(id);
     }, { passive: true });
     // A pane shown again, resized, or re-wrapped goes back to the reader's place.
-    const watcher = new ResizeObserver(() => keepPlace(node));
+    // Shown again after being hidden: the reader's last gesture is over, so the
+    // position reset that comes with showing it is not taken as their scroll.
+    let shownHeight = log.clientHeight;
+    const watcher = new ResizeObserver(() => {
+      if (!shownHeight && log.clientHeight) touchedAt = 0;
+      shownHeight = log.clientHeight;
+      keepPlace(node);
+    });
     watcher.observe(log);
     watchers.set(id, watcher);
     nodes.set(id, node);
