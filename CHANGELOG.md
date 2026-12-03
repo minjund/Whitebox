@@ -3,6 +3,13 @@
 Notable user-facing changes are documented here. Release tags and generated
 GitHub release notes remain the authoritative version history.
 
+## 2.10.0 - 2026-12-03
+
+- Chat: above the composer, how full the conversation's context is and the 5-hour and weekly limits with the time to their reset, for Claude and Codex. Context comes from the conversation's own log; Claude's limits from the account's usage (read at most once a minute), Codex's from the limits its own log recorded.
+- Chat: a Claude reply that has ended is no longer shown as "작업 중" when a Stop hook ran and a background shell is still open. The hook's own record sat between the answer and the turn end, so the end was never seen.
+- Chat: a message that reached the AI is no longer marked "보내지 못했어요 · AI 세션이 종료되거나 바뀌었습니다" because one process scan missed the AI. Only a different AI process, or one gone for 30 s, ends it.
+- Chat: the log keeps its place (the latest message, or where the reader scrolled to) through panel switches, a terminal added beside it, window or split resizes and a locked screen coming back, and it no longer scrolls sideways.
+
 ## 2.9.4 - 2026-12-03
 
 - Chat: a message over 8000 characters is sent. It stayed in the composer, with a notice only at the top of the window; the desktop and phone chat now take up to 60000 characters.
