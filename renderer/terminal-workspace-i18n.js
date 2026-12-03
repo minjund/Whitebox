@@ -314,7 +314,7 @@
   ["AI가 터미널에서 답을 기다려요. 터미널에서 답해 주세요.", "The AI is waiting for an answer in the terminal. Answer it there.", "AI 正在终端中等待回答。请在终端中回答。"],
   ["AI 세션이 바뀌어서 보내지 않았어요.", "The AI session changed, so it was not sent.", "AI 会话已变更，未发送。"],
   ["터미널을 확인해 주세요.", "Check the terminal.", "请检查终端。"],
-  ["메시지가 너무 길어요. 8000자 이하로 나눠 보내 주세요.", "The message is too long. Send it in parts of 8000 characters or fewer.", "消息过长。请分成 8000 字以内发送。"],
+  ["메시지가 너무 길어요. 60000자 이하로 나눠 보내 주세요.", "The message is too long. Send it in parts of 60000 characters or fewer.", "消息过长。请分成 60000 字以内发送。"],
   ["이 터미널의 AI를 아직 확인하지 못했어요. 잠시 뒤 다시 보내 주세요.", "The AI in this terminal is not confirmed yet. Send again shortly.", "尚未确认此终端中的 AI。请稍后再发送。"],
   ["보낼 메시지가 너무 많이 쌓였어요.", "Too many messages are waiting.", "等待发送的消息过多。"],
   ['로컬 작업 공간', 'Local workspace', '本地工作区'],

@@ -40,7 +40,8 @@ const { EventEmitter } = require('events');
 
 const PORT = 7790;
 const PORT_TRIES = 10;
-const MAX_BODY = 64 * 1024;
+// A chat message of up to 60000 characters (Korean is 3 bytes each) fits.
+const MAX_BODY = 256 * 1024;
 const CHAT_PROVIDERS = new Set(['claude', 'codex']);
 // The phone gets the latest 150 rows first and earlier ones as it scrolls back
 // (/api/chat/older), to the first conversation in the terminal.

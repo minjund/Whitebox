@@ -31,6 +31,9 @@ const { TerminalCollaboration } = require('../src/terminalCollaboration');
     assert.equal(writes[0].data, '\x1b[200~안녕\n다음 줄\x1b[201~\r');
     assert.equal((await c.chatSend(pending)).job.id, sent.job.id); assert.equal(writes.length, 1);
     await assert.rejects(c.chatSend({ ...pending, message: 'different' }), /식별자/);
+    // A long message goes (the transcript's 8000-character record is matched by its start); past 60000 it does not.
+    await assert.rejects(c.chatSend(request('가'.repeat(60001))), /올바른 채팅 요청/);
+    assert.equal(writes.length, 1);
     session.outputSequence++; text = '› 안녕\n다음 줄\n• 답변입니다\nWorked for 2s • 3:40 PM\n› Ask Codex to do anything'; await sync();
     assert.equal(c.jobs.get(pending.id).state, 'completed');
     const slash = request('/compact');

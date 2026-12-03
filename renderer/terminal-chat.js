@@ -294,7 +294,7 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
       finally { form.classList.remove('is-saving'); }
       clearFiles(id);
     }
-    if (text.length > 8000) { context.report(t('메시지가 너무 길어요. 8000자 이하로 나눠 보내 주세요.'), id); return; }
+    if (text.length > 60000) { context.report(t('메시지가 너무 길어요. 60000자 이하로 나눠 보내 주세요.'), id); return; }
     const m = member(id), s = session(id);
     if (!supported(id)) { context.report(t('이 터미널의 AI를 아직 확인하지 못했어요. 잠시 뒤 다시 보내 주세요.'), id); return; }
     const queue = queues.get(id) || [];
