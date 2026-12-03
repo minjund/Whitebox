@@ -17,7 +17,7 @@ const { archiveRequest, recordAnswer, reviewContext, assistantUpdates } = requir
 const { acknowledgement } = require('./terminalReviewPolicy');
 const { bounded } = require('./terminalReviewBudget');
 const { detachedPrefix } = require('./detachedString');
-const { observeClaudeUsage, observeCodexUsage, tokenUsage } = require('./terminalTokenUsage');
+const { observeClaudeUsage, observeCodexUsage, tokenUsage, contextUsage, limitUsage } = require('./terminalTokenUsage');
 const { isNonTaskRequest, readableRequest } = require('./terminalReviewTurns');
 const { currentProgress, turnStats, observeNotice } = require('./terminalProgress');
 const { cachedClaudeHomes } = require('./claudeHomes');
@@ -85,6 +85,11 @@ function applyClaudeRow(state, row, sessionId) {
     // `shell`. Require its linked turn-end record, not just a quiet shell.
     if (row.subtype === 'stop_hook_summary') state.completedTail = row.uuid;
     else if (row.subtype === 'turn_duration') state.turnFinishedAt = at;
+  } else if (row.type === 'attachment' && /^hook_/u.test(row.attachment?.type || '') && state.complete && state.completedTail
+    && row.parentUuid === state.completedTail && row.uuid && at >= state.completedAt) {
+    // A Stop hook's own record (hook_success) sits between the answer and
+    // stop_hook_summary; the linked turn end runs through it.
+    state.completedTail = row.uuid;
   }
 }
 
@@ -139,7 +144,7 @@ function project(state, idle = true) {
     absorbed: (state.absorbed || []).map(item => ({ text: item.text, at: item.at })),
     model: state.model || '', effort: state.effort || '',
     tools: toolEvidence(state), context: reviewContext(state), updates: assistantUpdates(state),
-    usage: tokenUsage(state), partialEvidence: evidence, evidence: completed ? evidence : '',
+    usage: tokenUsage(state), context: contextUsage(state), limits: limitUsage(state), partialEvidence: evidence, evidence: completed ? evidence : '',
     progress: idle ? null : currentProgress(state), turn: idle ? null : turnStats(state) };
 }
 

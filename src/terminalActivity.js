@@ -236,10 +236,12 @@ class TerminalActivity {
       const backgroundWait = Boolean(child && background.length && native.available && state !== 'waiting'
         && (native.inputWaiting || ['completed', 'interrupted'].includes(native.state)));
       const model = native.available && typeof native.model === 'string' ? native.model : '';
+      // How full the conversation's context is, and Codex's limits as its own log saw them.
+      const context = native.available && native.context ? native.context : null, limits = native.available && native.limits ? native.limits : null;
       const effort = native.available && typeof native.effort === 'string' ? native.effort : '';
       result.set(member.id, { state, completed, ...(requestId ? { requestId } : {}), ...(progress ? { progress } : {}), ...(turn ? { turn } : {}),
         ...(backgroundWait ? { backgroundWait } : {}), providerPid,
-        provider: child?.provider || '', usage, conversationId, usageStatus, ...(model ? { model } : {}), ...(effort ? { effort } : {}),
+        provider: child?.provider || '', usage, conversationId, usageStatus, ...(context ? { context } : {}), ...(limits ? { limits } : {}), ...(model ? { model } : {}), ...(effort ? { effort } : {}),
         background: { count: background.length, items: background.slice(0, 32) }, creationId: member.creationId, pid: member.pid });
     });
     this.workSince = workSince;

@@ -113,6 +113,20 @@ module.exports = async function completionChecks() {
     await fs.appendFile(log, ' '.repeat(2 * 1024 * 1024) + '\n' + JSON.stringify(answer(100000)) + '\n');
     assert.equal((await reader.observe(child)).state, 'completed', 'a large append is rescanned within the 32 MiB cap without discarding request ownership');
     assert.equal((await reader.observe(child)).source.skippedBytes, 0);
+    // Claude's context: the last reply's whole prompt, gone after a compaction until the next reply.
+    await append([{ ...answer(100500), message: { role: 'assistant', model: 'claude-opus-5-5', stop_reason: 'end_turn', content: [{ type: 'text', text: '완료했습니다.' }], usage: { input_tokens: 2, cache_read_input_tokens: 213000, cache_creation_input_tokens: 998, output_tokens: 10 } } }]);
+    assert.deepEqual((({ used, window, percent }) => ({ used, window, percent }))((await reader.observe(child)).context), { used: 214000, window: 1000000, percent: 21.4 }, 'Claude context counts fresh, cached and newly cached input against the model window');
+    await append([{ type: 'system', subtype: 'compact_boundary', sessionId, uuid: 'compact', timestamp: stamp(100600) }]);
+    assert.equal((await reader.observe(child)).context, null, 'after a compaction the old size is not shown');
+    // A Stop hook writes its own record between the answer and stop_hook_summary.
+    await append([user('hooked', 110000), answer(111000),
+      { type: 'attachment', sessionId, uuid: 'stop-hook', parentUuid: 'answer-111000', timestamp: stamp(111100), attachment: { type: 'hook_success', hookEvent: 'Stop' } },
+      { type: 'system', subtype: 'stop_hook_summary', sessionId, uuid: 'hook-summary-2', parentUuid: 'stop-hook', timestamp: stamp(111200) },
+      { type: 'system', subtype: 'turn_duration', sessionId, uuid: 'duration-2', parentUuid: 'hook-summary-2', timestamp: stamp(111300) }]);
+    await setMeta({ status: 'shell', statusUpdatedAt: start + 111400 });
+    assert.equal((await reader.observe(child)).state, 'completed', 'a Stop hook record between the answer and the turn end keeps the chain');
+    await append([{ type: 'attachment', sessionId, uuid: 'other-attachment', parentUuid: 'unrelated', timestamp: stamp(111500), attachment: { type: 'hook_success' } }]);
+    assert.equal((await reader.observe(child)).state, 'completed', 'an unlinked hook record changes nothing');
 
     const codexLog = path.join(codexHome, 'sessions/2026/10/21/rollout-test.jsonl');
     await fs.mkdir(path.dirname(codexLog), { recursive: true });
@@ -135,6 +149,13 @@ module.exports = async function completionChecks() {
     assert.equal((await codexReader.observe(codex)).tools.items[0].status, 'returned');
     await fs.appendFile(codexLog, JSON.stringify(event('event_msg', { type: 'task_started', turn_id: 'turn-2' }, 4000)) + '\n');
     assert.equal((await codexReader.observe(codex)).state, 'working');
+    // Context and limits as Codex's own log records them.
+    await fs.appendFile(codexLog, JSON.stringify(event('event_msg', { type: 'token_count', info: { total_token_usage: { input_tokens: 90000, cached_input_tokens: 0, output_tokens: 500, reasoning_output_tokens: 0, total_tokens: 90500 },
+      last_token_usage: { input_tokens: 47500, cached_input_tokens: 0, output_tokens: 100, reasoning_output_tokens: 0, total_tokens: 47600 }, model_context_window: 475000 },
+      rate_limits: { primary: { used_percent: 12, window_minutes: 300, resets_at: 1900000000 }, secondary: { used_percent: 35, window_minutes: 10080, resets_at: 1900500000 }, plan_type: 'pro' } }, 4100)) + '\n');
+    const codexSeen = await codexReader.observe(codex);
+    assert.deepEqual([codexSeen.context.used, codexSeen.context.window, codexSeen.context.percent], [47500, 475000, 10], 'Codex context is the last prompt against its own window');
+    assert.deepEqual([codexSeen.limits.shortWindow.usedPercent, codexSeen.limits.weekly.usedPercent, codexSeen.limits.plan], [12, 35, 'pro'], 'Codex limits come from its own log');
     const ambiguous = new TerminalReviewCompletion({ codexHome, platform: 'darwin', execute: async () => ({ stdout: `n${codexLog}\nn${codexLog.replace('test', 'other')}\n` }) });
     assert.equal((await ambiguous.observe(codex)).available, false, 'ambiguous open logs cannot bind another conversation');
     // Reconnecting while an owned request is running must observe its future

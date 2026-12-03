@@ -23,8 +23,11 @@ function createFixture({ manager, profile, root }) {
     monitor: { scan: () => ({ available: true, processes: [...processes].map(([id, pid]) => ({ pid, ancestorPids: [manager.get(id)?.pid], provider: providers.get(id) || 'codex' })) }) },
     activity: { observe: async (members, frames) => new Map(members.map(member => {
       const text = frames.get(member.id)?.text || '';
+      // The context and limits a Codex log records; a weekly window already reset shows 0%.
+      const usage = processes.has(member.id) && (providers.get(member.id) || 'codex') === 'codex' ? { context: { used: 42000, window: 100000, percent: 42 },
+        limits: { shortWindow: { usedPercent: 12, resetsAt: new Date(Date.now() + 3 * 3600000 + 20 * 60000).toISOString() }, weekly: { usedPercent: 37, resetsAt: new Date(Date.now() - 60000).toISOString() } } } : {};
       return [member.id, { provider: processes.has(member.id) ? providers.get(member.id) || 'codex' : '', providerPid: processes.get(member.id) || 0,
-        state: providerActivity({ text }) }];
+        state: providerActivity({ text }), ...usage }];
     })) },
   });
   let conversationReads = 0, longHistory = false, bump = 0;
@@ -209,12 +212,37 @@ async function run({ evaluate, waitFor, manager, win, fixture }) {
   const chatLog = `document.querySelector(${q(`${pane} .wb-chat-log`)})`;
   const atEnd = `(${chatLog}.scrollHeight > ${chatLog}.clientHeight * 2 && ${chatLog}.scrollHeight - ${chatLog}.scrollTop - ${chatLog}.clientHeight < 4)`;
   await waitFor(`(${chatLog}?.textContent || '').includes('LONG_40') && ${atEnd}`, 'a longer transcript keeps the chat at the latest message', 15000);
-  await evaluate(`${chatLog}.scrollTop = 0; ${chatLog}.dispatchEvent(new Event('scroll')); true`);
+  await evaluate(`${chatLog}.dispatchEvent(new WheelEvent('wheel')); ${chatLog}.scrollTop = 0; ${chatLog}.dispatchEvent(new Event('scroll')); true`);
   await evaluate(`document.querySelector(${q(`${pane} [data-chat-terminal]`)}).click()`);
   await waitFor(`!document.querySelector(${q(pane)}).classList.contains('is-chat')`, 'back to the terminal');
   await evaluate(`document.querySelector(${q(`${pane} [data-chat-terminal]`)}).click()`);
   await waitFor(`document.querySelector(${q(pane)}).classList.contains('is-chat') && ${atEnd}`, 'switching to chat shows the latest message at the bottom');
   console.log('PASS chat pane: switching to chat opens at the latest message');
+  // Off screen for a moment (another panel or view), resized narrower, or shown again: the log stays at the latest message.
+  const paneNode = `document.querySelector(${q(pane)})`;
+  // A wheel just before the switch, then the real re-layout ("넓게 보기" twice parks every
+  // pane and puts it back): showing the log again must not count as the reader's scroll.
+  const expand = `document.querySelector(${q(`${pane} [data-expand-terminal]`)}).click()`;
+  const park = `(() => { ${chatLog}.dispatchEvent(new WheelEvent('wheel')); ${expand}; return true; })()`;
+  await evaluate(park); await evaluate(`new Promise(resolve => setTimeout(resolve, 200)).then(() => { ${expand}; return true; })`);
+  assert.ok(await evaluate(`new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))).then(() => ${atEnd})`), `a pane parked by a panel switch comes back at the latest message: ${await evaluate(`JSON.stringify({ fromBottom: Math.round(${chatLog}.scrollHeight - ${chatLog}.clientHeight - ${chatLog}.scrollTop), top: ${chatLog}.scrollTop, height: ${chatLog}.clientHeight, pinned: ${chatLog}.closest('.wb-chat').dataset.pinned, kept: ${chatLog}.closest('.wb-chat').dataset.fromBottom })`)}`);
+  await evaluate(`${paneNode}.style.width = '300px'; true`);
+  assert.ok(await evaluate(`new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))).then(() => ${atEnd})`), `a narrower pane (the text re-wraps) stays at the latest message: ${await evaluate(`JSON.stringify({ fromBottom: Math.round(${chatLog}.scrollHeight - ${chatLog}.clientHeight - ${chatLog}.scrollTop), top: ${chatLog}.scrollTop, height: ${chatLog}.clientHeight, pinned: ${chatLog}.closest('.wb-chat').dataset.pinned, kept: ${chatLog}.closest('.wb-chat').dataset.fromBottom })`)}`);
+  await evaluate(`${paneNode}.style.width = ''; document.dispatchEvent(new Event('visibilitychange')); true`);
+  assert.ok(await evaluate(`new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))).then(() => ${atEnd})`), `a wider pane again stays at the latest message: ${await evaluate(`JSON.stringify({ fromBottom: Math.round(${chatLog}.scrollHeight - ${chatLog}.clientHeight - ${chatLog}.scrollTop), top: ${chatLog}.scrollTop, height: ${chatLog}.clientHeight, pinned: ${chatLog}.closest('.wb-chat').dataset.pinned, kept: ${chatLog}.closest('.wb-chat').dataset.fromBottom })`)}`);
+  // A reader higher up keeps their place through the same changes.
+  const place = await evaluate(`(() => { const log = ${chatLog}; log.dispatchEvent(new WheelEvent('wheel')); log.scrollTop = Math.round((log.scrollHeight - log.clientHeight) / 2); log.dispatchEvent(new Event('scroll')); return log.scrollHeight - log.clientHeight - log.scrollTop; })()`);
+  await new Promise(resolve => setTimeout(resolve, 100));
+  await evaluate(park); await evaluate(`new Promise(resolve => setTimeout(resolve, 200)).then(() => { ${expand}; return true; })`);
+  assert.ok(await evaluate(`new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))).then(() => Math.abs(${chatLog}.scrollHeight - ${chatLog}.clientHeight - ${chatLog}.scrollTop - ${place}) < 3)`), 'a reader higher up returns to the same place after a panel switch');
+  assert.equal(await evaluate(`getComputedStyle(${chatLog}).overflowX`), 'hidden', 'the chat log never scrolls sideways');
+  assert.ok(await evaluate(`${chatLog}.scrollWidth <= ${chatLog}.clientWidth + 1`), 'nothing in the chat log is wider than the log');
+  await evaluate(`${chatLog}.dispatchEvent(new WheelEvent('wheel')); ${chatLog}.scrollTop = ${chatLog}.scrollHeight; ${chatLog}.dispatchEvent(new Event('scroll')); true`);
+  await waitFor(atEnd, 'back at the latest message');
+  // Above the composer: the conversation's context and the 5-hour and weekly limits.
+  const usageLine = `document.querySelector(${q(`${pane} .wb-chat-usage`)})`;
+  await waitFor(`${usageLine} && !${usageLine}.hidden && /^(컨텍스트 42% · 5시간 12% \\(3시간 (19|20)분 뒤 초기화\\) · 주간 0%|Context 42% · 5h 12% \\(resets in 3h (19|20)m\\) · Weekly 0%)$/.test(${usageLine}.textContent)`, 'the usage line shows context, the 5-hour and the weekly limit');
+  console.log('PASS chat pane: a panel switch, a resize or a returning window keeps the reader\'s place; no sideways scroll; usage above the composer');
 
   // Reading back: reading at the top above already brought in the earlier rows
   // above (page 1); they stay across a refresh (asked from the first live row),
@@ -227,7 +255,7 @@ async function run({ evaluate, waitFor, manager, win, fixture }) {
   for (let attempt = 0; fixture.conversationReads < reads + 2 && attempt < 100; attempt += 1) await new Promise(resolve => setTimeout(resolve, 100));
   assert.ok(fixture.conversationReads >= reads + 2, 'the chat read the changed conversation');
   await waitFor(`(${chatLog}?.textContent || '').includes('EARLY_1') && (${chatLog}?.textContent || '').includes('LONG_40')`, 'earlier rows survive a refresh');
-  await evaluate(`${chatLog}.scrollTop = 0; ${chatLog}.dispatchEvent(new Event('scroll')); true`);
+  await evaluate(`${chatLog}.dispatchEvent(new WheelEvent('wheel')); ${chatLog}.scrollTop = 0; ${chatLog}.dispatchEvent(new Event('scroll')); true`);
   await waitFor(`(${chatLog}?.textContent || '').includes('START_REQUEST') && Boolean(${chatLog}.querySelector('.wb-chat-divider')) && Boolean(${chatLog}.querySelector('[data-chat-older-state=start]'))`, 'back to the first conversation, a divider and the start mark');
   assert.ok(await evaluate(`${chatLog}.scrollTop`) > 40, 'rows added above keep the reader where they were');
   assert.deepEqual(fixture.olderCalls, ['page-1', 'page-2'], 'each page is asked once');

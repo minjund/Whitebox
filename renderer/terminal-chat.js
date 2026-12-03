@@ -17,6 +17,8 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
   const views = new Map();          // id -> { creationId, revision, messages, truncated, working, error }
   const loading = new Set(), flushing = new Set();
   const nodes = new Map();          // id -> chat element inside the pane
+  const watchers = new Map();       // id -> ResizeObserver keeping the log's place
+  const placed = new Map();         // id -> the element the pane was last laid out in
   const attachments = new Map();    // id -> files picked, pasted or dropped, not sent yet
   const MAX_FILES = 10, MAX_FILE_BYTES = 20 * 1024 * 1024;
   const CHAT_ICONS = {
@@ -97,6 +99,7 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
   function chatNode(id) {
     let node = nodes.get(id);
     if (node?.isConnected) return node;
+    watchers.get(id)?.disconnect();
     const pane = context.panes().get(id);
     if (!pane) return null;
     node = document.createElement('div');
@@ -105,7 +108,7 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
     // The composer follows affectUI's free parts: a 14px card with a 1px ring, a Text Area
     // (13.5px / 20px, growing with the text) and 32px icon buttons. Files and images ride
     // above the text; they reach the AI as file paths it can open.
-    node.innerHTML = `<div class="wb-chat-log" role="log" aria-live="polite" tabindex="0"></div><div class="wb-chat-notice" hidden></div><form class="wb-chat-composer is-rich"><div class="wb-chat-slash" role="listbox" aria-label="${esc(t('명령과 스킬'))}" hidden></div><div class="wb-chat-files" hidden></div><textarea rows="1" aria-label="${esc(t('AI에게 보낼 메시지'))}" placeholder="${esc(t('AI에게 보낼 메시지 · / 명령·스킬'))}"></textarea><div class="wb-chat-bar"><button type="button" class="wb-chat-tool" data-chat-attach title="${esc(t('파일·이미지 첨부'))}" aria-label="${esc(t('파일·이미지 첨부'))}">${CHAT_ICONS.plus}</button><button type="button" class="wb-chat-tool" data-chat-slash-open title="${esc(t('명령·스킬'))}" aria-label="${esc(t('명령·스킬'))}">${CHAT_ICONS.slash}</button><span class="wb-chat-hint">${esc(t('이미지는 끌어 놓거나 붙여 넣어도 돼요'))}</span><span class="wb-chat-spacer"></span><button type="button" class="wb-chat-force" title="${esc(forceTitle)}" hidden>${CHAT_ICONS.stop}<span>${esc(t('멈추고 보내기'))}</span></button><button type="submit" class="wb-chat-send" title="${esc(t('보내기'))} (Enter)">${CHAT_ICONS.up}<span class="wb-chat-sr">${esc(t('보내기'))}</span></button></div><input type="file" multiple hidden data-chat-file-input></form><div class="wb-chat-drop" hidden>${esc(t('여기에 놓으면 첨부돼요'))}</div>`;
+    node.innerHTML = `<div class="wb-chat-log" role="log" aria-live="polite" tabindex="0"></div><div class="wb-chat-notice" hidden></div><div class="wb-chat-usage" hidden></div><form class="wb-chat-composer is-rich"><div class="wb-chat-slash" role="listbox" aria-label="${esc(t('명령과 스킬'))}" hidden></div><div class="wb-chat-files" hidden></div><textarea rows="1" aria-label="${esc(t('AI에게 보낼 메시지'))}" placeholder="${esc(t('AI에게 보낼 메시지 · / 명령·스킬'))}"></textarea><div class="wb-chat-bar"><button type="button" class="wb-chat-tool" data-chat-attach title="${esc(t('파일·이미지 첨부'))}" aria-label="${esc(t('파일·이미지 첨부'))}">${CHAT_ICONS.plus}</button><button type="button" class="wb-chat-tool" data-chat-slash-open title="${esc(t('명령·스킬'))}" aria-label="${esc(t('명령·스킬'))}">${CHAT_ICONS.slash}</button><span class="wb-chat-hint">${esc(t('이미지는 끌어 놓거나 붙여 넣어도 돼요'))}</span><span class="wb-chat-spacer"></span><button type="button" class="wb-chat-force" title="${esc(forceTitle)}" hidden>${CHAT_ICONS.stop}<span>${esc(t('멈추고 보내기'))}</span></button><button type="submit" class="wb-chat-send" title="${esc(t('보내기'))} (Enter)">${CHAT_ICONS.up}<span class="wb-chat-sr">${esc(t('보내기'))}</span></button></div><input type="file" multiple hidden data-chat-file-input></form><div class="wb-chat-drop" hidden>${esc(t('여기에 놓으면 첨부돼요'))}</div>`;
     pane.node.querySelector('.wb-terminal-mount').after(node);
     const input = node.querySelector('textarea');
     const menu = slashMenu({ input, box: node.querySelector('.wb-chat-slash'), load: () => slashCommands(id) });
@@ -170,15 +173,94 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
         renderPane(id);
       }
     });
-    // Whether the reader is at the latest message; a hidden log reads as scrolled to the top.
+    // Where the reader is: at the latest message (pinned) or a distance from the bottom.
+    // Only the reader's own scrolling moves it. A hidden or parked log reads as
+    // scrolled to the top, and a resize or re-wrap moves scrollTop without the
+    // reader; those are put back from the kept place instead.
     const log = node.querySelector('.wb-chat-log');
+    // A gesture counts only for the showing of the log it was made in: showing the
+    // log again (a panel switch, the chat toggle) resets its position, and that
+    // reset must not be read as the reader's scroll.
+    let touchedAt = 0, touchedShow = '';
+    const touched = () => { touchedAt = performance.now(); touchedShow = node.dataset.show || ''; };
+    for (const type of ['wheel', 'touchmove', 'pointerdown', 'keydown']) log.addEventListener(type, touched, { passive: true });
     log.addEventListener('scroll', () => {
-      if (log.clientHeight) node.dataset.pinned = String(log.scrollHeight - log.scrollTop - log.clientHeight < 48);
+      // A scroll while hidden is the lost position, never the reader.
+      if (!log.clientHeight) { touchedAt = 0; return; }
+      if (performance.now() - touchedAt > 1000 || touchedShow !== (node.dataset.show || '')) { keepPlace(node); return; }
+      const fromBottom = log.scrollHeight - log.clientHeight - log.scrollTop;
+      node.dataset.pinned = String(fromBottom < 48);
+      node.dataset.fromBottom = String(Math.max(0, fromBottom));
       // Near the top: the earlier rows come in above, and the view stays where it is.
-      if (log.clientHeight && log.scrollTop < 160 && views.get(id)?.history?.older) loadOlder(id);
+      if (log.scrollTop < 160 && views.get(id)?.history?.older) loadOlder(id);
     }, { passive: true });
+    // A pane shown again, resized, or re-wrapped goes back to the reader's place.
+    // Shown again after being hidden: the reader's last gesture is over, so the
+    // position reset that comes with showing it is not taken as their scroll.
+    let shownHeight = log.clientHeight;
+    const watcher = new ResizeObserver(() => {
+      if (!shownHeight !== !log.clientHeight) newShow(node);
+      shownHeight = log.clientHeight;
+      keepPlace(node);
+    });
+    watcher.observe(log);
+    watchers.set(id, watcher);
     nodes.set(id, node);
     return node;
+  }
+  function newShow(node) { node.dataset.show = String(Number(node.dataset.show || 0) + 1); }
+  function keepPlace(node) {
+    const log = node.querySelector('.wb-chat-log');
+    if (!log?.clientHeight) return;
+    const end = log.scrollHeight - log.clientHeight;
+    const top = node.dataset.pinned !== 'false' ? end : Math.max(0, end - Number(node.dataset.fromBottom || 0));
+    if (Math.abs(log.scrollTop - top) >= 1) log.scrollTop = top;
+  }
+
+  // Usage above the composer: this conversation's context (from its own log) and the
+  // account's 5-hour and weekly limits (Claude: the account's usage, read at most once
+  // a minute; Codex: the limits its own log last recorded).
+  let account = null, accountAt = 0, accountLoading = false;
+  function refreshAccount() {
+    if (accountLoading || Date.now() - accountAt < 60000 || typeof api.providerUsage !== 'function') return;
+    accountLoading = true;
+    Promise.resolve(api.providerUsage()).then(result => { account = result || null; }).catch(() => {})
+      .finally(() => { accountLoading = false; accountAt = Date.now(); for (const id of nodes.keys()) renderUsage(id); });
+  }
+  function resetText(at) {
+    const left = Date.parse(at) - Date.now();
+    if (!Number.isFinite(left) || left <= 0) return '';
+    const minutes = Math.ceil(left / 60000), hours = Math.floor(minutes / 60), days = Math.floor(hours / 24);
+    if (days >= 1) return t('{days}일 뒤 초기화').replace('{days}', String(days));
+    if (hours >= 1) return t('{hours}시간 {minutes}분 뒤 초기화').replace('{hours}', String(hours)).replace('{minutes}', String(minutes % 60));
+    return t('{minutes}분 뒤 초기화').replace('{minutes}', String(minutes));
+  }
+  function limitText(label, value) {
+    if (!value || !Number.isFinite(Number(value.usedPercent))) return '';
+    // A window whose reset time has passed starts over.
+    const passed = value.resetsAt && Date.parse(value.resetsAt) <= Date.now();
+    const reset = passed ? '' : resetText(value.resetsAt);
+    return `${t(label)} ${passed ? 0 : Math.round(Number(value.usedPercent))}%${reset ? ` (${reset})` : ''}`;
+  }
+  function usageText(id) {
+    const m = member(id), activity = m?.activity || {};
+    const parts = [];
+    if (activity.context && Number.isFinite(Number(activity.context.percent))) parts.push(`${t('컨텍스트')} ${Math.round(Number(activity.context.percent))}%`);
+    const limits = m?.provider === 'codex' ? activity.limits || account?.providers?.codex : m?.provider === 'claude' ? account?.providers?.claude : null;
+    if (limits && limits.available !== false) {
+      const short = limitText('5시간', limits.shortWindow), weekly = limitText('주간', limits.weekly);
+      if (short) parts.push(short);
+      if (weekly) parts.push(weekly);
+    }
+    return parts.join(' · ');
+  }
+  function renderUsage(id) {
+    const node = nodes.get(id), line = node?.querySelector('.wb-chat-usage');
+    if (!line || node.hidden) return;
+    const text = usageText(id);
+    line.hidden = !text;
+    if (line.textContent !== text) line.textContent = text;
+    line.title = t('이 대화가 쓰는 컨텍스트와 계정의 사용 한도');
   }
 
   function renderPane(id) {
@@ -186,19 +268,20 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
     if (!node || node.hidden) return;
     const log = node.querySelector('.wb-chat-log'), html = logHtml(id);
     if (node.dataset.html !== html) {
-      const atBottom = node.dataset.pinned !== 'false' || !node.dataset.html;
-      // Rows added above keep the reader's place: hold the distance from the bottom.
-      const fromBottom = log.scrollHeight - log.scrollTop, keep = node.dataset.prepend === 'true';
-      delete node.dataset.prepend;
+      if (!node.dataset.html) node.dataset.pinned = 'true';
+      // Rows added above keep the reader's place: the kept distance from the bottom.
+      const watcher = watchers.get(id), old = log.firstElementChild;
+      if (old) watcher?.unobserve(old);
       log.innerHTML = `<div class="wb-chat-column">${html}</div>`; node.dataset.html = html;
+      // The content's own height (fonts, opened previews, re-wrap) keeps the place too.
+      watcher?.observe(log.firstElementChild);
       // A request taller than the preview shows a fade and "더 보기" (Paseo's MessagePreview).
       for (const preview of log.querySelectorAll('[data-chat-preview]')) {
         const more = preview.scrollHeight > 241 || preview.classList.contains('is-open') && preview.scrollHeight > 240;
         preview.classList.toggle('has-more', more);
         preview.nextElementSibling.hidden = !more;
       }
-      if (atBottom && !keep) log.scrollTop = log.scrollHeight;
-      else if (keep) log.scrollTop = log.scrollHeight - fromBottom;
+      keepPlace(node);
     }
     node.querySelector('.wb-chat-force').hidden = !working(id);
     const prompt = window.WhiteboxTerminalPrompts?.detectPendingPrompt(context.readTerminal(id) || '');
@@ -208,6 +291,7 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
       const markup = `<span>${esc(t('AI가 터미널에서 답을 기다려요. 터미널에서 답해 주세요.'))}</span><button type="button" data-chat-terminal-view>${esc(t('터미널로 보기'))}</button>`;
       if (notice.innerHTML !== markup) notice.innerHTML = markup;
     }
+    refreshAccount(); renderUsage(id);
   }
 
   // The "/" list of this terminal's AI, read again after 30 s or a new AI process.
@@ -387,8 +471,6 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
     if (!current || current.creationId !== s.creationId) return;
     const history = failed ? { ...current.history, loading: false, error: 'failed' } : chatRender.history.earlier(current.history, page);
     views.set(id, { ...current, history, messages: chatRender.history.messages(history) });
-    const node = nodes.get(id);
-    if (node && !failed) node.dataset.prepend = 'true';
     renderPane(id);
   }
 
@@ -436,19 +518,18 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
         if (!node) continue;
         // Switching to chat opens at the latest message. A hidden log also
         // loses its scroll position, so a log the user left at the bottom stays there.
-        if (node.hidden || node.dataset.shown !== 'true') node.dataset.pinned = 'true';
+        if (node.hidden || node.dataset.shown !== 'true') { node.dataset.pinned = 'true'; newShow(node); }
+        // Laid out again (a panel switch parks every pane and puts it back): a new showing too.
+        else if (placed.get(id) !== pane.node.parentElement) newShow(node);
+        placed.set(id, pane.node.parentElement);
         node.hidden = false; node.dataset.shown = 'true';
         node.style.top = `${pane.node.querySelector(':scope > header')?.offsetHeight || 40}px`;
         if (!views.has(id)) load(id);
         renderPane(id);
-        if (node.dataset.pinned !== 'false') scrollToEnd(node);
-      } else if (nodes.get(id)) { nodes.get(id).hidden = true; delete nodes.get(id).dataset.shown; }
+        keepPlace(node); requestAnimationFrame(() => keepPlace(node));
+      } else if (nodes.get(id)) { if (!nodes.get(id).hidden) newShow(nodes.get(id)); nodes.get(id).hidden = true; delete nodes.get(id).dataset.shown; }
     }
     renderMode();
-  }
-  function scrollToEnd(node) {
-    const log = node.querySelector('.wb-chat-log'), end = () => { log.scrollTop = log.scrollHeight; };
-    end(); requestAnimationFrame(end);
   }
 
   root.addEventListener('click', event => {
@@ -463,6 +544,10 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
   setInterval(() => {
     for (const id of context.visibleIds()) if (isChat(id)) load(id);
   }, POLL_MS);
+  // Back from a locked screen or another app: every shown log returns to the reader's place.
+  const keepAll = () => requestAnimationFrame(() => { for (const node of nodes.values()) if (!node.hidden) keepPlace(node); });
+  if (typeof document !== 'undefined') document.addEventListener('visibilitychange', () => { if (!document.hidden) keepAll(); });
+  if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') window.addEventListener('focus', keepAll);
 
   return {
     render, isChat, focus,
@@ -488,7 +573,7 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
       return [...queues].flatMap(([id, queue]) => queue.filter(item => ['sending', 'sent'].includes(item.state))
         .map(item => ({ id: item.id, targetId: id, targetCreationId: item.targetCreationId, targetProviderPid: item.targetProviderPid, targetProvider: item.targetProvider })));
     },
-    forget(id) { clearFiles(id); modes.delete(id); queues.delete(id); views.delete(id); commands.delete(id); menus.delete(id); nodes.get(id)?.remove(); nodes.delete(id); },
+    forget(id) { clearFiles(id); modes.delete(id); queues.delete(id); views.delete(id); commands.delete(id); menus.delete(id); watchers.get(id)?.disconnect(); watchers.delete(id); placed.delete(id); nodes.get(id)?.remove(); nodes.delete(id); },
     // Only the chosen view is kept; typed messages are never resent after a restart.
     serialize() { return [...modes].map(([id, value]) => ({ id, creationId: value.creationId, mode: value.mode })); },
     restore(saved) {

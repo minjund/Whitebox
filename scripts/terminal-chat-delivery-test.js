@@ -76,6 +76,11 @@ const { TerminalCollaboration } = require('../src/terminalCollaboration');
     const monitor = c.monitor; c.monitor = { scan: () => ({ available: false, processes: [] }) };
     assert(!(await c.sync({ ...roster, chatJobs: [old] })).jobs.some(job => job.id === old.id && job.state === 'interrupted'), 'unavailable process observation cannot declare a replaced provider');
     c.monitor = monitor;
+    // A scan that runs but misses the AI once must not mark a delivered message "not sent".
+    hasProvider = false;
+    assert.equal((await c.sync({ ...roster, chatJobs: [old] })).jobs.find(job => job.id === old.id)?.answer, 'old result', 'one scan without the AI keeps the delivered message');
+    hasProvider = true;
+    assert.equal((await c.sync({ ...roster, chatJobs: [old] })).jobs.find(job => job.id === old.id).answer, 'old result', 'the same AI seen again keeps it');
     assert.equal(writes.length, writeCount, 'status lookups never send or replay input');
     text = '› \n• Working (esc to interrupt)'; session.outputSequence++; await sync();
     const immediate = { ...request('send while busy'), sendNow: true };
