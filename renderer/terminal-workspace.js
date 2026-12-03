@@ -833,7 +833,7 @@
   // log (no model call). Picking one opens it alone on the screen.
   const reviewPreviews = new Map(); // id -> { key, request, answer, at } of the last read
   function oneLine(text, limit) {
-    const value = String(text || '').replace(/<\/?pasted_content(?:\s+id="[^"]*")?\s*>/gu, ' ').replace(/[#>*`_|]+/gu, ' ').replace(/\s+/gu, ' ').trim();
+    const value = String(text || '').replace(/<\/?pasted_content(?:\s+id="[^"]*")?\s*>/gu, ' ').replace(/[#>*`|]+/gu, ' ').replace(/\s+/gu, ' ').trim();
     return value.length > limit ? `${value.slice(0, limit - 1)}…` : value;
   }
   function agoText(at) {

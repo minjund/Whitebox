@@ -162,6 +162,7 @@ async function run({ evaluate, waitFor, manager, win, fixture }) {
   await type('CHAT_LONGHOLD_STOP');
   await waitFor(`${stopButton} && !${stopButton}.hidden`, 'while the AI works the composer shows 멈춤', 8000);
   assert.equal(await evaluate('document.querySelector(".wb-chat-force")'), null, 'the composer no longer has a stop-and-send button');
+  assert.match(await evaluate(`${stopButton}.textContent.trim()`), /^(멈춤|Stop|停止)$/u, 'the button says stop, not the state "Stopped"');
   // The working line is plain text (no bubble) and never shows a bare tool target such as "log".
   const working = JSON.parse(await evaluate(`JSON.stringify((() => { const row = document.querySelector(${q(`${pane} .wb-chat-working`)}); const style = row && getComputedStyle(row); return row && { text: row.textContent, border: style.borderTopWidth, background: style.backgroundColor }; })())`));
   assert(working && /작업 중|Working|工作中/u.test(working.text), JSON.stringify(working));
