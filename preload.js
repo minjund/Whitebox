@@ -83,6 +83,7 @@ contextBridge.exposeInMainWorld('whitebox', {
   terminalCollaboration: payload => ipcRenderer.invoke('terminals:collaboration', payload),
   slashCommands: payload => ipcRenderer.invoke('terminals:slash-commands', payload),
   terminalConversation: payload => ipcRenderer.invoke('terminals:conversation', payload),
+  providerUsage: () => ipcRenderer.invoke('providers:usage'),
   terminalConversationOlder: payload => ipcRenderer.invoke('terminals:conversation-older', payload),
   saveChatAttachment: payload => ipcRenderer.invoke('terminals:chat-attachment', payload),
   terminalReview: payload => ipcRenderer.invoke('terminals:review', payload),

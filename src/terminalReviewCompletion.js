@@ -17,7 +17,7 @@ const { archiveRequest, recordAnswer, reviewContext, assistantUpdates } = requir
 const { acknowledgement } = require('./terminalReviewPolicy');
 const { bounded } = require('./terminalReviewBudget');
 const { detachedPrefix } = require('./detachedString');
-const { observeClaudeUsage, observeCodexUsage, tokenUsage } = require('./terminalTokenUsage');
+const { observeClaudeUsage, observeCodexUsage, tokenUsage, contextUsage, limitUsage } = require('./terminalTokenUsage');
 const { isNonTaskRequest, readableRequest } = require('./terminalReviewTurns');
 const { currentProgress, turnStats, observeNotice } = require('./terminalProgress');
 const { cachedClaudeHomes } = require('./claudeHomes');
@@ -144,7 +144,7 @@ function project(state, idle = true) {
     absorbed: (state.absorbed || []).map(item => ({ text: item.text, at: item.at })),
     model: state.model || '', effort: state.effort || '',
     tools: toolEvidence(state), context: reviewContext(state), updates: assistantUpdates(state),
-    usage: tokenUsage(state), partialEvidence: evidence, evidence: completed ? evidence : '',
+    usage: tokenUsage(state), context: contextUsage(state), limits: limitUsage(state), partialEvidence: evidence, evidence: completed ? evidence : '',
     progress: idle ? null : currentProgress(state), turn: idle ? null : turnStats(state) };
 }
 

@@ -117,6 +117,8 @@
 @media (prefers-reduced-motion: reduce) { #terminalWorkspace .wb-chat-working i { animation:none; } }
 #terminalWorkspace .wb-chat-notice { display:flex; align-items:center; gap:10px; margin:0 12px 8px; padding:8px 10px; border:1px solid color-mix(in srgb, var(--wb-usage-warn) 45%, transparent); border-radius:8px; background:color-mix(in srgb, var(--wb-usage-warn) 10%, transparent); font-size:12px; }
 #terminalWorkspace .wb-chat-notice[hidden] { display:none; }
+#terminalWorkspace .wb-chat-usage { margin:0 14px 6px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:11.5px; line-height:1.4; color:var(--clean-muted, var(--wb-muted)); font-variant-numeric:tabular-nums; }
+#terminalWorkspace .wb-chat-usage[hidden] { display:none; }
 #terminalWorkspace .wb-chat-notice span { flex:1; }
 #terminalWorkspace .wb-chat-notice button, #terminalWorkspace .wb-chat-send { width:auto; min-height:30px; padding:0 12px; border:1px solid var(--clean-line, var(--wb-line)); border-radius:7px; background:var(--clean-surface, var(--wb-panel)); color:var(--clean-text, var(--wb-text)); font-size:12px; cursor:pointer; }
 #terminalWorkspace .wb-chat-composer { display:flex; align-items:flex-end; gap:8px; margin:0 12px 12px; padding:8px; border:1px solid var(--clean-line, var(--wb-line)); border-radius:12px; background:var(--clean-surface, var(--wb-panel)); }

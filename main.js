@@ -2833,6 +2833,8 @@ function registerIpcHandlers() {
   });
   // A chat pane reads the tail of its own terminal's Claude/Codex transcript.
   handleTrusted('terminals:conversation', payload => terminalConversation().read(payload));
+  // The account's 5-hour and weekly limits, shown above a chat's composer (read at most once a minute).
+  handleTrusted('providers:usage', () => require('./src/providerUsage').collectProviderUsage({}));
   handleTrusted('terminals:conversation-older', payload => terminalConversation().older(payload));
   handleTrusted('terminals:jev-status', () => terminalReview.jev.status());
   handleTrusted('terminals:jev-reveal', () => ({ apiKey: terminalReview.jev.key() }));

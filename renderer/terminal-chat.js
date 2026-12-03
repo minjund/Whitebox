@@ -107,7 +107,7 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
     // The composer follows affectUI's free parts: a 14px card with a 1px ring, a Text Area
     // (13.5px / 20px, growing with the text) and 32px icon buttons. Files and images ride
     // above the text; they reach the AI as file paths it can open.
-    node.innerHTML = `<div class="wb-chat-log" role="log" aria-live="polite" tabindex="0"></div><div class="wb-chat-notice" hidden></div><form class="wb-chat-composer is-rich"><div class="wb-chat-slash" role="listbox" aria-label="${esc(t('명령과 스킬'))}" hidden></div><div class="wb-chat-files" hidden></div><textarea rows="1" aria-label="${esc(t('AI에게 보낼 메시지'))}" placeholder="${esc(t('AI에게 보낼 메시지 · / 명령·스킬'))}"></textarea><div class="wb-chat-bar"><button type="button" class="wb-chat-tool" data-chat-attach title="${esc(t('파일·이미지 첨부'))}" aria-label="${esc(t('파일·이미지 첨부'))}">${CHAT_ICONS.plus}</button><button type="button" class="wb-chat-tool" data-chat-slash-open title="${esc(t('명령·스킬'))}" aria-label="${esc(t('명령·스킬'))}">${CHAT_ICONS.slash}</button><span class="wb-chat-hint">${esc(t('이미지는 끌어 놓거나 붙여 넣어도 돼요'))}</span><span class="wb-chat-spacer"></span><button type="button" class="wb-chat-force" title="${esc(forceTitle)}" hidden>${CHAT_ICONS.stop}<span>${esc(t('멈추고 보내기'))}</span></button><button type="submit" class="wb-chat-send" title="${esc(t('보내기'))} (Enter)">${CHAT_ICONS.up}<span class="wb-chat-sr">${esc(t('보내기'))}</span></button></div><input type="file" multiple hidden data-chat-file-input></form><div class="wb-chat-drop" hidden>${esc(t('여기에 놓으면 첨부돼요'))}</div>`;
+    node.innerHTML = `<div class="wb-chat-log" role="log" aria-live="polite" tabindex="0"></div><div class="wb-chat-notice" hidden></div><div class="wb-chat-usage" hidden></div><form class="wb-chat-composer is-rich"><div class="wb-chat-slash" role="listbox" aria-label="${esc(t('명령과 스킬'))}" hidden></div><div class="wb-chat-files" hidden></div><textarea rows="1" aria-label="${esc(t('AI에게 보낼 메시지'))}" placeholder="${esc(t('AI에게 보낼 메시지 · / 명령·스킬'))}"></textarea><div class="wb-chat-bar"><button type="button" class="wb-chat-tool" data-chat-attach title="${esc(t('파일·이미지 첨부'))}" aria-label="${esc(t('파일·이미지 첨부'))}">${CHAT_ICONS.plus}</button><button type="button" class="wb-chat-tool" data-chat-slash-open title="${esc(t('명령·스킬'))}" aria-label="${esc(t('명령·스킬'))}">${CHAT_ICONS.slash}</button><span class="wb-chat-hint">${esc(t('이미지는 끌어 놓거나 붙여 넣어도 돼요'))}</span><span class="wb-chat-spacer"></span><button type="button" class="wb-chat-force" title="${esc(forceTitle)}" hidden>${CHAT_ICONS.stop}<span>${esc(t('멈추고 보내기'))}</span></button><button type="submit" class="wb-chat-send" title="${esc(t('보내기'))} (Enter)">${CHAT_ICONS.up}<span class="wb-chat-sr">${esc(t('보내기'))}</span></button></div><input type="file" multiple hidden data-chat-file-input></form><div class="wb-chat-drop" hidden>${esc(t('여기에 놓으면 첨부돼요'))}</div>`;
     pane.node.querySelector('.wb-terminal-mount').after(node);
     const input = node.querySelector('textarea');
     const menu = slashMenu({ input, box: node.querySelector('.wb-chat-slash'), load: () => slashCommands(id) });
@@ -204,6 +204,52 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
     if (Math.abs(log.scrollTop - top) >= 1) log.scrollTop = top;
   }
 
+  // Usage above the composer: this conversation's context (from its own log) and the
+  // account's 5-hour and weekly limits (Claude: the account's usage, read at most once
+  // a minute; Codex: the limits its own log last recorded).
+  let account = null, accountAt = 0, accountLoading = false;
+  function refreshAccount() {
+    if (accountLoading || Date.now() - accountAt < 60000 || typeof api.providerUsage !== 'function') return;
+    accountLoading = true;
+    Promise.resolve(api.providerUsage()).then(result => { account = result || null; }).catch(() => {})
+      .finally(() => { accountLoading = false; accountAt = Date.now(); for (const id of nodes.keys()) renderUsage(id); });
+  }
+  function resetText(at) {
+    const left = Date.parse(at) - Date.now();
+    if (!Number.isFinite(left) || left <= 0) return '';
+    const minutes = Math.ceil(left / 60000), hours = Math.floor(minutes / 60), days = Math.floor(hours / 24);
+    if (days >= 1) return t('{days}일 뒤 초기화').replace('{days}', String(days));
+    if (hours >= 1) return t('{hours}시간 {minutes}분 뒤 초기화').replace('{hours}', String(hours)).replace('{minutes}', String(minutes % 60));
+    return t('{minutes}분 뒤 초기화').replace('{minutes}', String(minutes));
+  }
+  function limitText(label, value) {
+    if (!value || !Number.isFinite(Number(value.usedPercent))) return '';
+    // A window whose reset time has passed starts over.
+    const passed = value.resetsAt && Date.parse(value.resetsAt) <= Date.now();
+    const reset = passed ? '' : resetText(value.resetsAt);
+    return `${t(label)} ${passed ? 0 : Math.round(Number(value.usedPercent))}%${reset ? ` (${reset})` : ''}`;
+  }
+  function usageText(id) {
+    const m = member(id), activity = m?.activity || {};
+    const parts = [];
+    if (activity.context && Number.isFinite(Number(activity.context.percent))) parts.push(`${t('컨텍스트')} ${Math.round(Number(activity.context.percent))}%`);
+    const limits = m?.provider === 'codex' ? activity.limits || account?.providers?.codex : m?.provider === 'claude' ? account?.providers?.claude : null;
+    if (limits && limits.available !== false) {
+      const short = limitText('5시간', limits.shortWindow), weekly = limitText('주간', limits.weekly);
+      if (short) parts.push(short);
+      if (weekly) parts.push(weekly);
+    }
+    return parts.join(' · ');
+  }
+  function renderUsage(id) {
+    const node = nodes.get(id), line = node?.querySelector('.wb-chat-usage');
+    if (!line || node.hidden) return;
+    const text = usageText(id);
+    line.hidden = !text;
+    if (line.textContent !== text) line.textContent = text;
+    line.title = t('이 대화가 쓰는 컨텍스트와 계정의 사용 한도');
+  }
+
   function renderPane(id) {
     const node = nodes.get(id);
     if (!node || node.hidden) return;
@@ -232,6 +278,7 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
       const markup = `<span>${esc(t('AI가 터미널에서 답을 기다려요. 터미널에서 답해 주세요.'))}</span><button type="button" data-chat-terminal-view>${esc(t('터미널로 보기'))}</button>`;
       if (notice.innerHTML !== markup) notice.innerHTML = markup;
     }
+    refreshAccount(); renderUsage(id);
   }
 
   // The "/" list of this terminal's AI, read again after 30 s or a new AI process.

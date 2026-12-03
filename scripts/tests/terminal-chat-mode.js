@@ -23,8 +23,11 @@ function createFixture({ manager, profile, root }) {
     monitor: { scan: () => ({ available: true, processes: [...processes].map(([id, pid]) => ({ pid, ancestorPids: [manager.get(id)?.pid], provider: providers.get(id) || 'codex' })) }) },
     activity: { observe: async (members, frames) => new Map(members.map(member => {
       const text = frames.get(member.id)?.text || '';
+      // The context and limits a Codex log records; a weekly window already reset shows 0%.
+      const usage = processes.has(member.id) && (providers.get(member.id) || 'codex') === 'codex' ? { context: { used: 42000, window: 100000, percent: 42 },
+        limits: { shortWindow: { usedPercent: 12, resetsAt: new Date(Date.now() + 3 * 3600000 + 20 * 60000).toISOString() }, weekly: { usedPercent: 37, resetsAt: new Date(Date.now() - 60000).toISOString() } } } : {};
       return [member.id, { provider: processes.has(member.id) ? providers.get(member.id) || 'codex' : '', providerPid: processes.get(member.id) || 0,
-        state: providerActivity({ text }) }];
+        state: providerActivity({ text }), ...usage }];
     })) },
   });
   let conversationReads = 0, longHistory = false, bump = 0;
@@ -233,7 +236,10 @@ async function run({ evaluate, waitFor, manager, win, fixture }) {
   assert.ok(await evaluate(`${chatLog}.scrollWidth <= ${chatLog}.clientWidth + 1`), 'nothing in the chat log is wider than the log');
   await evaluate(`${chatLog}.dispatchEvent(new WheelEvent('wheel')); ${chatLog}.scrollTop = ${chatLog}.scrollHeight; ${chatLog}.dispatchEvent(new Event('scroll')); true`);
   await waitFor(atEnd, 'back at the latest message');
-  console.log('PASS chat pane: a panel switch, a resize or a returning window keeps the reader\'s place; no sideways scroll');
+  // Above the composer: the conversation's context and the 5-hour and weekly limits.
+  const usageLine = `document.querySelector(${q(`${pane} .wb-chat-usage`)})`;
+  await waitFor(`${usageLine} && !${usageLine}.hidden && /^(컨텍스트 42% · 5시간 12% \\(3시간 (19|20)분 뒤 초기화\\) · 주간 0%|Context 42% · 5h 12% \\(resets in 3h (19|20)m\\) · Weekly 0%)$/.test(${usageLine}.textContent)`, 'the usage line shows context, the 5-hour and the weekly limit');
+  console.log('PASS chat pane: a panel switch, a resize or a returning window keeps the reader\'s place; no sideways scroll; usage above the composer');
 
   // Reading back: reading at the top above already brought in the earlier rows
   // above (page 1); they stay across a refresh (asked from the first live row),

@@ -62,6 +62,8 @@
   ['{minutes}분 뒤 초기화', 'resets in {minutes}m', '{minutes}分钟后重置'],
   ['{hours}시간 {minutes}분 뒤 초기화', 'resets in {hours}h {minutes}m', '{hours}小时{minutes}分钟后重置'],
   ['{days}일 뒤 초기화', 'resets in {days}d', '{days}天后重置'],
+  ['컨텍스트', 'Context', '上下文'],
+  ['이 대화가 쓰는 컨텍스트와 계정의 사용 한도', "This conversation's context and the account's usage limits", '此对话的上下文与账户用量额度'],
   ['오늘', 'Today', '今天'],
   ['제목 없는 요청', 'Untitled request', '无标题请求'],
   ['요약 토큰 {tokens}', 'summary {tokens}', '摘要 {tokens}'],
