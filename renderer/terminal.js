@@ -391,6 +391,12 @@
       return { inputDraft: entry?.terminal?.textarea?.value || '', text: snapshot ? snapshot.text : window.WhiteboxTerminal.readTerminal(id), readinessText: snapshot ? snapshot.readinessText : buffer ? window.WhiteboxTerminalReviewTurns?.readinessText(buffer) : '', bracketedPaste: Boolean(buffer && entry.terminal.wasmTerm?.hasBracketedPaste()), outputSequence: entry?.outputHydrating ? null : entry?.outputSequence };
     },
     focusTerminal: id => state.terminals.get(id)?.terminal.focus(),
+    // The AI's input box: typed draft, faint suggestion, cursor at the draft's end.
+    readInputBox: (id, provider) => {
+      const entry = state.terminals.get(id);
+      if (!entry || entry.terminal.disposed || entry.outputHydrating) return { found: false, draft: '', suggestion: '', atEnd: false };
+      return window.WhiteboxTerminalReviewTurns?.inputBox(entry.terminal.buffer.active, provider) || { found: false, draft: '', suggestion: '', atEnd: false };
+    },
   };
   window.WhiteboxTerminal.mountTerminal = window.WhiteboxTerminal.mountGroupTerminal;
   window.addEventListener('whitebox:theme-changed', syncXtermTheme);

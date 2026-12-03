@@ -49,6 +49,7 @@ function createFixture({ manager, profile, root }) {
     async collaboration(payload) {
       if (payload.operation === 'chat-send') return controller.chatSend(payload);
       if (payload.operation === 'chat-respond') return controller.chatRespond(payload);
+      if (payload.operation === 'chat-stop') return controller.chatStop(payload);
       return controller.sync(payload);
     },
     review(payload) {
@@ -154,6 +155,41 @@ async function run({ evaluate, waitFor, manager, win, fixture }) {
   assert(manager.get(id, true).replay.includes('FIXTURE_INTERRUPTED'), 'the running turn was stopped first');
   assert(!manager.get(id, true).replay.includes('SUMMARY_REPLY CHAT_HOLD_AGAIN'), 'the stopped turn never finished');
 
+  // "멈춤" sits where "멈추고 보내기" was: while the AI works it stops the turn and sends nothing.
+  const stopButton = `document.querySelector(${q(`${pane} .wb-chat-stop`)})`;
+  const interrupts = () => (manager.get(id, true).replay.match(/FIXTURE_INTERRUPTED/gu) || []).length;
+  const interruptsBefore = interrupts();
+  await type('CHAT_LONGHOLD_STOP');
+  await waitFor(`${stopButton} && !${stopButton}.hidden`, 'while the AI works the composer shows 멈춤', 8000);
+  assert.equal(await evaluate('document.querySelector(".wb-chat-force")'), null, 'the composer no longer has a stop-and-send button');
+  // The working line is plain text (no bubble) and never shows a bare tool target such as "log".
+  const working = JSON.parse(await evaluate(`JSON.stringify((() => { const row = document.querySelector(${q(`${pane} .wb-chat-working`)}); const style = row && getComputedStyle(row); return row && { text: row.textContent, border: style.borderTopWidth, background: style.backgroundColor }; })())`));
+  assert(working && /작업 중|Working|工作中/u.test(working.text), JSON.stringify(working));
+  assert.equal(working.border, '0px', 'the working line has no bubble border');
+  await evaluate(`${stopButton}.click()`);
+  for (let attempt = 0; interrupts() === interruptsBefore && attempt < 50; attempt++) await new Promise(resolve => setTimeout(resolve, 100));
+  assert.equal(interrupts(), interruptsBefore + 1, '멈춤 sends one Escape and the turn stops');
+  assert(!manager.get(id, true).replay.includes('SUMMARY_REPLY CHAT_LONGHOLD_STOP'), 'the stopped turn never finished');
+  await waitFor(`${stopButton}.hidden`, '멈춤 hides once nothing runs', 8000);
+
+  // Switching views carries what was being typed: terminal → chat composer, chat composer → terminal.
+  await evaluate(`document.querySelector(${q(`${pane} [data-chat-terminal]`)}).click()`);
+  await waitFor(`!document.querySelector(${q(pane)}).classList.contains('is-chat')`, 'back to the terminal view');
+  await manager.write(id, 'DRAFT_IN_TERMINAL');
+  await waitFor(`WhiteboxTerminal.readInputBox(${lit(id)}, 'codex').draft === 'DRAFT_IN_TERMINAL' && WhiteboxTerminal.readInputBox(${lit(id)}, 'codex').atEnd`, 'a draft typed in the terminal box');
+  await evaluate(`document.querySelector(${q(`${pane} [data-chat-terminal]`)}).click()`);
+  await waitFor(`document.querySelector(${q(`${pane} .wb-chat textarea`)}).value === 'DRAFT_IN_TERMINAL'`, 'switching to chat brings the terminal draft into the composer');
+  await waitFor(`WhiteboxTerminal.readInputBox(${lit(id)}, 'codex').draft === ''`, 'and clears it from the terminal box');
+  await evaluate(`(() => { const box = document.querySelector(${q(`${pane} .wb-chat textarea`)}); box.value = 'DRAFT_IN_CHAT'; box.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+  await evaluate(`document.querySelector(${q(`${pane} [data-chat-terminal]`)}).click()`);
+  await waitFor(`WhiteboxTerminal.readInputBox(${lit(id)}, 'codex').draft === 'DRAFT_IN_CHAT'`, 'switching to the terminal types the chat draft into its box (not sent)');
+  assert.equal(await evaluate(`document.querySelector(${q(`${pane} .wb-chat textarea`)}).value`), '', 'and empties the composer');
+  assert(!manager.get(id, true).replay.includes('SUMMARY_REPLY DRAFT_IN_CHAT'), 'the carried draft is not sent');
+  await manager.write(id, '\x7f'.repeat(20));
+  await waitFor(`WhiteboxTerminal.readInputBox(${lit(id)}, 'codex').draft === ''`, 'terminal box cleared for the next steps');
+  await evaluate(`document.querySelector(${q(`${pane} [data-chat-terminal]`)}).click()`);
+  await waitFor(`document.querySelector(${q(pane)}).classList.contains('is-chat')`, 'chat again');
+
   // "/" lists the AI's commands and skills; Enter picks one into the input.
   const input = `document.querySelector(${q(`${pane} .wb-chat textarea`)})`;
   await evaluate(`(() => { const box = ${input}; box.focus(); box.value = '/comp'; box.setSelectionRange(5, 5); box.dispatchEvent(new Event('input', { bubbles: true })); })()`);
@@ -241,8 +277,12 @@ async function run({ evaluate, waitFor, manager, win, fixture }) {
   await waitFor(atEnd, 'back at the latest message');
   // Above the composer: the conversation's context and the 5-hour and weekly limits.
   const usageLine = `document.querySelector(${q(`${pane} .wb-chat-usage`)})`;
-  await waitFor(`${usageLine} && !${usageLine}.hidden && /^(컨텍스트 42% · 5시간 12% \\(3시간 (19|20)분 뒤 초기화\\) · 주간 0%|Context 42% · 5h 12% \\(resets in 3h (19|20)m\\) · Weekly 0%)$/.test(${usageLine}.textContent)`, 'the usage line shows context, the 5-hour and the weekly limit');
-  console.log('PASS chat pane: a panel switch, a resize or a returning window keeps the reader\'s place; no sideways scroll; usage above the composer');
+  await waitFor(`${usageLine} && !${usageLine}.hidden && /^(컨텍스트 42% · 5시간 12% \\(3시간 (19|20)분 뒤 초기화\\) · 주간 0%|Context 42% · 5h 12% \\(resets in 3h (19|20)m\\) · Weekly 0%)$/.test(${usageLine}.dataset.text)`, 'the usage line holds context, the 5-hour and the weekly limit');
+  // Each is a gauge: label, a bar as wide as the share used, and the percent.
+  const gauges = JSON.parse(await evaluate(`JSON.stringify([...${usageLine}.querySelectorAll('.wb-gauge')].map(gauge => ({ percent: gauge.querySelector('b').textContent, width: gauge.querySelector('.wb-gauge-bar i').style.width, level: gauge.dataset.level, title: gauge.title })))`));
+  assert.deepEqual(gauges.map(gauge => [gauge.percent, gauge.width, gauge.level]), [['42%', '42%', 'ok'], ['12%', '12%', 'ok'], ['0%', '0%', 'ok']], 'three gauges: context, 5-hour and weekly');
+  assert.match(gauges[1].title, /(3시간 (19|20)분 뒤 초기화|resets in 3h (19|20)m)/u, 'the reset time is on the 5-hour gauge');
+  console.log('PASS chat pane: a panel switch, a resize or a returning window keeps the reader\'s place; no sideways scroll; usage gauges above the composer');
 
   // Reading back: reading at the top above already brought in the earlier rows
   // above (page 1); they stay across a refresh (asked from the first live row),

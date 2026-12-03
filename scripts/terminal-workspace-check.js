@@ -419,8 +419,19 @@ app.whenReady().then(async () => {
       await new Promise(resolve => probe.write(decode(frame(false)), resolve));
       const draft = WhiteboxTerminalReviewTurns.readinessText(probe.buffer.active);
       const draftReady = WhiteboxTerminalReviewTurns.inputReady(draft, 'claude');
-      probe.dispose(); host.remove(); return { ghostReady, draftReady, ghost, draft };
+      // The chat reads the same box: the faint text is a suggestion (Tab takes it),
+      // solid text a draft that moves to the chat only with the cursor at its end.
+      await new Promise(resolve => probe.write(decode(frame(true)), resolve));
+      const ghostBox = WhiteboxTerminalReviewTurns.inputBox(probe.buffer.active, 'claude');
+      await new Promise(resolve => probe.write(decode(frame(false)), resolve));
+      const draftStart = WhiteboxTerminalReviewTurns.inputBox(probe.buffer.active, 'claude');
+      await new Promise(resolve => probe.write(decode('\\x1b[1;28H'), resolve));
+      const draftEnd = WhiteboxTerminalReviewTurns.inputBox(probe.buffer.active, 'claude');
+      probe.dispose(); host.remove(); return { ghostReady, draftReady, ghost, draft, ghostBox, draftStart, draftEnd };
     })()`);
+    assert.deepEqual(suggestionProbe.ghostBox, { found: true, draft: '', suggestion: '2번으로 codex exec 돌려줘', atEnd: false }, 'a faint suggestion is offered to the chat');
+    assert.deepEqual(suggestionProbe.draftStart, { found: true, draft: '2번으로 codex exec 돌려줘', suggestion: '', atEnd: false }, 'a draft with the cursor at its start stays in the terminal');
+    assert.equal(suggestionProbe.draftEnd.atEnd, true, JSON.stringify(suggestionProbe.draftEnd));
     assert.equal(suggestionProbe.ghostReady, true, JSON.stringify(suggestionProbe));
     assert.equal(suggestionProbe.draftReady, false, 'real text remains a draft even with cursor at the start');
     assert.equal(manager.list().length, 1, 'opens a plain shell with no provider wizard');

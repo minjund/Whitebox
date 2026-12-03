@@ -94,7 +94,6 @@
       <div class="wb-brand"><img src="../build/icon.png" alt=""/><strong>whitebox</strong><span>2.0</span></div>
       <label class="wb-project-search">${icon('search')}<input id="wbProjectSearch" type="search" placeholder="프로젝트·터미널 찾기" aria-label="프로젝트·터미널 찾기" autocomplete="off"/><kbd>⌘ K</kbd></label>
       <button type="button" id="wbReviewInbox" class="wb-inbox-row" data-action="next-review">${icon('inbox')}<span>확인할 답</span><b id="wbInboxCount">0</b></button>
-      <button type="button" id="wbStaleCleanup" class="wb-inbox-row wb-stale-row is-empty" data-action="clean-stale">${icon('trash')}<span>일주일간 안 쓴 세션 정리</span><b id="wbStaleCount">0</b></button>
       <section id="wbGroups" class="wb-groups" aria-label="그룹" hidden></section>
       <div class="wb-sidebar-scroll">
       <div class="wb-side-heading"><span>프로젝트</span><small id="wbProjectCount"></small><button data-action="workspace" title="프로젝트 추가" aria-label="프로젝트 추가">${icon('plus')}</button></div>
@@ -106,7 +105,7 @@
       <nav id="wbInstances" aria-label="독립 패널"></nav>
       </div>
       <p class="wb-panel-help">터미널을 끌어 패널에 넣거나 새 패널로 꺼내세요. 숨겨진 터미널도 계속 실행됩니다.</p>
-      <div class="wb-sidebar-bottom"><button data-action="trash">${icon('trash')} <span>휴지통</span><small id="wbTrashCount">0</small></button><hr class="wb-sidebar-separator"/><button data-action="settings">${icon('settings')} <span>설정 · 단축키</span></button><div class="wb-version-row"><small id="wbVersion"></small><button id="wbUpdateBadge" data-action="update-settings" hidden></button></div></div>
+      <div class="wb-sidebar-bottom"><button type="button" id="wbStaleCleanup" class="wb-stale-row is-empty" data-action="clean-stale">${icon('trash')}<span>3일간 안 쓴 세션 정리</span><b id="wbStaleCount">0</b></button><button data-action="trash">${icon('trash')} <span>휴지통</span><small id="wbTrashCount">0</small></button><hr class="wb-sidebar-separator"/><button data-action="settings">${icon('settings')} <span>설정 · 단축키</span></button><div class="wb-version-row"><small id="wbVersion"></small><button id="wbUpdateBadge" data-action="update-settings" hidden></button></div></div>
     </aside>
     <main class="wb-main">
       <header class="wb-topbar"><div class="wb-breadcrumbs"><button data-action="toggle-sidebar" aria-label="사이드바 접기">${icon('panel')}</button><span class="wb-breadcrumb-rule"></span><span id="wbBreadcrumbPanel" class="wb-crumb-panel" aria-hidden="true" hidden></span>${icon('folder')}<span id="wbBreadcrumbProject"></span><span class="wb-slash">/</span><strong id="wbBreadcrumbLeaf">작업 공간</strong></div><div class="wb-top-actions"><div class="wb-mode-switch" role="group" aria-label="작업 모드"><button data-workspace-mode="terminal" aria-pressed="true">터미널</button><button data-workspace-mode="chat" aria-pressed="false" disabled>채팅</button></div><button data-theme-toggle class="wb-theme-button"><span class="wb-theme-moon">${icon('moon')}</span><span class="wb-theme-sun">${icon('sun')}</span></button></div></header>
@@ -157,6 +156,7 @@
     </form></dialog>
     <dialog id="wbRemoveProject"><form method="dialog"><h2>프로젝트를 목록에서 삭제할까요?</h2><p id="wbRemoveDescription"></p><p>실제 프로젝트 폴더와 파일은 그대로 남습니다.</p><div class="wb-dialog-actions"><button value="cancel">취소</button><button value="remove" class="wb-danger">프로젝트 삭제</button></div></form></dialog>
     <dialog id="wbTrash"><header><h2>인스턴스 휴지통</h2><button data-action="trash-close" aria-label="휴지통 닫기">${icon('close')}</button></header><p>휴지통으로 옮기면 실행 중인 세션과 프로그램이 종료됩니다. 출력과 검토 기록은 남으며, 복원해도 프로그램을 다시 실행하지 않습니다.</p><div id="wbTrashList"></div><p id="wbTrashNotice" role="status"></p><div class="wb-dialog-actions"><button data-action="trash-empty" class="wb-danger" disabled>휴지통 전체 삭제</button></div></dialog>
+    <dialog id="wbReviewList" class="wb-review-popup" aria-labelledby="wbReviewListTitle"><h2 id="wbReviewListTitle">확인할 답</h2><ul id="wbReviewItems"></ul></dialog>
     <dialog id="wbStaleSessions" aria-labelledby="wbStaleTitle"><form method="dialog"><h2 id="wbStaleTitle"></h2><p>휴지통으로 옮기면 실행 중인 프로그램이 종료돼요. 출력 기록은 휴지통에 남아요.</p><ul id="wbStaleList" class="wb-stale-list"></ul><div class="wb-dialog-actions"><button value="cancel">취소</button><button value="clean" class="wb-danger">휴지통으로 옮기기</button></div></form></dialog>
     <dialog id="wbEmptyTrash"><form method="dialog"><h2>휴지통을 비울까요?</h2><p id="wbEmptyTrashDescription"></p><div class="wb-dialog-actions"><button value="cancel">취소</button><button value="empty" class="wb-danger">전체 영구 삭제</button></div></form></dialog>
     <dialog id="wbClose"><form method="dialog"><h2>인스턴스를 영구 삭제할까요?</h2><p>실행 중인 프로그램도 종료됩니다. 삭제 후에는 이 인스턴스를 복구할 수 없습니다.</p><div><button value="cancel">취소</button><button value="close" class="wb-danger">영구 삭제</button></div></form></dialog>`;
@@ -166,7 +166,7 @@
   const chat = window.WhiteboxTerminalChat({
     root, api, t, esc, activeId: () => activeId(), session: id => sessions.get(id),
     member: id => aiMembers.get(id), groupId: id => panelFor(id)?.id,
-    panes: () => panes, readTerminal: id => terminal.readTerminal(id),
+    panes: () => panes, readTerminal: id => terminal.readTerminal(id), readInputBox: (id, provider) => terminal.readInputBox(id, provider),
     visibleIds: () => { try { return layout.ids(canvasLayout()); } catch { return []; } },
     save: () => save(), report: (message, id) => report(new Error(message), 'chat', id),
     focusTerminal: id => requestAnimationFrame(() => terminal.focusTerminal(id)),
@@ -772,8 +772,8 @@
   function renderInbox() {
     try { renderInboxNow(); renderStaleNow(); } catch (error) { report(error, 'inbox'); }
   }
-  // "일주일간 안 쓴 세션": not typed into, opened or worked by its AI for 7 days.
-  const STALE_MS = 7 * 24 * 60 * 60 * 1000;
+  // "3일간 안 쓴 세션": not typed into, opened or worked by its AI for 3 days.
+  const STALE_MS = 3 * 24 * 60 * 60 * 1000;
   function stamp(value) { return typeof value === 'number' ? value : Date.parse(value || '') || 0; }
   function markUsed(id, at = Date.now()) {
     const session = sessions.get(id);
@@ -806,13 +806,13 @@
     $('#wbStaleCount').textContent = String(count);
     button.classList.toggle('is-empty', !count);
     button.disabled = busy || !count;
-    button.title = count ? t('일주일 넘게 안 쓴 터미널을 휴지통으로 옮겨요') : t('일주일 넘게 안 쓴 터미널이 없어요');
+    button.title = count ? t('3일 넘게 안 쓴 터미널을 휴지통으로 옮겨요') : t('3일 넘게 안 쓴 터미널이 없어요');
   }
   async function cleanStaleTerminals() {
     const targets = staleTerminals();
     if (busy || !targets.length) return;
     const dialog = $('#wbStaleSessions'), locale = window.WhiteboxI18n.getLocaleTag();
-    $('#wbStaleTitle').textContent = msg`일주일 넘게 안 쓴 터미널 ${targets.length}개를 휴지통으로 옮길까요?`;
+    $('#wbStaleTitle').textContent = msg`3일 넘게 안 쓴 터미널 ${targets.length}개를 휴지통으로 옮길까요?`;
     $('#wbStaleList').innerHTML = targets.map(({ id, owner }) => `<li><strong>${esc(title(id))}</strong><small>${esc(owner.name || t('독립 패널'))} · ${esc(t('마지막 사용'))} ${esc(new Date(lastUseOf(id)).toLocaleDateString(locale))}</small></li>`).join('');
     dialog.returnValue = ''; dialog.showModal();
     const answer = await new Promise(resolve => dialog.addEventListener('close', () => resolve(dialog.returnValue), { once: true }));
@@ -825,15 +825,75 @@
     if (!button) return;
     $('#wbInboxCount').textContent = String(queue.length);
     button.classList.toggle('is-empty', !queue.length);
-    button.title = queue.length ? t('확인할 답이 있는 터미널로 차례로 이동') : t('확인할 답이 없어요');
+    button.title = queue.length ? t('확인할 답이 있는 터미널 목록') : t('확인할 답이 없어요');
+    if ($('#wbReviewList')?.open) drawReviewList();
   }
-  // Each press opens the next terminal with an answer to check, alone on the screen.
-  function openNextReview() {
-    const queue = reviewQueue();
-    if (!queue.length) return;
-    const next = queue[(queue.indexOf(activeId()) + 1) % queue.length];
-    acknowledgeCompletion(next); showTerminalAlone(next);
+  // "확인할 답" opens a list of the terminals with an answer to check: each shows
+  // its last request and the start of the answer, read from that terminal's own
+  // log (no model call). Picking one opens it alone on the screen.
+  const reviewPreviews = new Map(); // id -> { key, request, answer, at } of the last read
+  function oneLine(text, limit) {
+    const value = String(text || '').replace(/<\/?pasted_content(?:\s+id="[^"]*")?\s*>/gu, ' ').replace(/[#>*`_|]+/gu, ' ').replace(/\s+/gu, ' ').trim();
+    return value.length > limit ? `${value.slice(0, limit - 1)}…` : value;
   }
+  function agoText(at) {
+    const minutes = Math.floor((Date.now() - at) / 60000);
+    if (!Number.isFinite(minutes) || minutes < 0) return '';
+    if (minutes < 1) return t('방금');
+    if (minutes < 60) return t('{n}분 전').replace('{n}', String(minutes));
+    const hours = Math.floor(minutes / 60);
+    return hours < 24 ? t('{n}시간 전').replace('{n}', String(hours)) : t('{n}일 전').replace('{n}', String(Math.floor(hours / 24)));
+  }
+  async function readReviewPreview(id) {
+    const session = sessions.get(id), key = `${session?.creationId}|${workStates.get(id)?.unreadCompletionId || ''}`;
+    if (!session || reviewPreviews.get(id)?.key === key || typeof api.terminalConversation !== 'function') return;
+    reviewPreviews.set(id, { key, loading: true });
+    let preview = { key };
+    try {
+      const result = await api.terminalConversation({ id, creationId: session.creationId, limit: 40 });
+      const messages = Array.isArray(result?.messages) ? result.messages : [];
+      const answer = [...messages].reverse().find(message => message.role === 'assistant' && String(message.text || '').trim());
+      const request = [...messages].reverse().find(message => message.role === 'user' && !window.WhiteboxTerminalReviewTurns?.isNonTaskRequest?.(message.text));
+      preview = { key, request: request?.text || '', answer: answer?.text || '', at: Date.parse(answer?.timestamp || '') || 0 };
+    } catch { /* the list still names the terminal */ }
+    // Without a log, the review's own record of the last task stands in.
+    if (!preview.request && !preview.answer) {
+      const task = [reviews.get(id), reviewHistory.get(id)].flatMap(value => value?.result?.tasks || []).at(-1);
+      Object.assign(preview, { request: task?.request || '', answer: task?.actual || '' });
+    }
+    reviewPreviews.set(id, preview);
+    if ($('#wbReviewList')?.open) drawReviewList();
+  }
+  function drawReviewList() {
+    const list = $('#wbReviewItems'), queue = reviewQueue();
+    if (!list) return;
+    list.innerHTML = queue.length ? queue.map(id => {
+      const preview = reviewPreviews.get(id) || {}, panel = panelFor(id), owner = panelOwner(panel?.id);
+      const index = owner?.tabs.indexOf(panel) ?? -1;
+      const place = [owner?.name, panel && index >= 0 ? panelName(panel, index) : ''].filter(Boolean).join(' · ');
+      const answer = preview.loading ? t('불러오는 중…') : oneLine(preview.answer, 160) || t('답 내용을 찾지 못했어요');
+      return `<li><button type="button" data-review-open="${esc(id)}"><span class="wb-review-head"><i aria-hidden="true"></i><strong>${esc(title(id))}</strong>${place ? `<small>${esc(place)}</small>` : ''}${preview.at ? `<time>${esc(agoText(preview.at))}</time>` : ''}</span>${preview.request ? `<span class="wb-review-request">${esc(t('요청'))}: ${esc(oneLine(preview.request, 90))}</span>` : ''}<span class="wb-review-answer">${esc(answer)}</span></button></li>`;
+    }).join('') : `<li class="wb-review-empty">${esc(t('확인할 답이 없어요'))}</li>`;
+  }
+  function openReviewList() {
+    const dialog = $('#wbReviewList'), button = $('#wbReviewInbox');
+    if (!dialog || !button) return;
+    if (dialog.open) { dialog.close(); return; }
+    const box = button.getBoundingClientRect();
+    dialog.style.left = `${Math.round(box.right + 8)}px`;
+    dialog.style.top = `${Math.round(Math.max(8, Math.min(box.top, window.innerHeight - 420)))}px`;
+    drawReviewList();
+    dialog.show();
+    for (const id of reviewQueue()) readReviewPreview(id);
+  }
+  root.addEventListener('click', event => {
+    const dialog = $('#wbReviewList');
+    if (!dialog?.open) return;
+    const item = event.target.closest('[data-review-open]');
+    if (item) { dialog.close(); acknowledgeCompletion(item.dataset.reviewOpen); showTerminalAlone(item.dataset.reviewOpen); return; }
+    if (!dialog.contains(event.target) && !event.target.closest('#wbReviewInbox')) dialog.close();
+  });
+  root.addEventListener('keydown', event => { if (event.key === 'Escape' && $('#wbReviewList')?.open) $('#wbReviewList').close(); });
   // A panel's own name line: "패널 2" unless the person named it.
   const DEFAULT_PANEL_NAMES = new Set(['패널', 'Panel', '面板']);
   function panelName(item, index) {
@@ -1945,7 +2005,7 @@
       }
       save(); renderTrash();
     }
-    if (action === 'next-review') return openNextReview();
+    if (action === 'next-review') return openReviewList();
     if (action === 'clean-stale') return cleanStaleTerminals();
     if (action === 'trash-empty') return emptyTrash();
     if (action === 'trash-close') $('#wbTrash').close();
