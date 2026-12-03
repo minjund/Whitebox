@@ -530,8 +530,8 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
   }, POLL_MS);
   // Back from a locked screen or another app: every shown log returns to the reader's place.
   const keepAll = () => requestAnimationFrame(() => { for (const node of nodes.values()) if (!node.hidden) keepPlace(node); });
-  document.addEventListener('visibilitychange', () => { if (!document.hidden) keepAll(); });
-  window.addEventListener('focus', keepAll);
+  if (typeof document !== 'undefined') document.addEventListener('visibilitychange', () => { if (!document.hidden) keepAll(); });
+  if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') window.addEventListener('focus', keepAll);
 
   return {
     render, isChat, focus,
