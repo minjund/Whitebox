@@ -99,7 +99,7 @@ jobs:
           fail-on-severity: critical
 
   mac-arm64-update:
-    needs: mac-artifacts
+    needs: mac-build
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
@@ -118,7 +118,37 @@ jobs:
           node scripts/mac-packaged-brand-identity.js release/mac-arm64/Whitebox.app
           node scripts/mac-update-cohort-check.js
 
+  # The official Intel cohort check takes about 30 minutes; it runs in
+  # mac-artifacts beside the ARM64 one instead of inside the build, so neither
+  # waits for the other. mac-artifacts stays the required check name.
   mac-artifacts:
+    needs: mac-build
+    if: ${{ always() }}
+    runs-on: macos-15-intel
+    steps:
+      - name: Require the Mac build
+        env:
+          BUILD_RESULT: ${{ needs.mac-build.result }}
+        run: test "$BUILD_RESULT" = success
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 22
+      - run: npm ci
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
+        with:
+          name: Whitebox-macOS
+          path: release
+      - run: |
+          test "$(node -p process.arch)" = x64
+          version="$(node -p 'require("./package.json").version')"
+          ditto -x -k "release/Whitebox-$version-x64.zip" release/mac
+          node scripts/mac-packaged-brand-identity.js release/mac/Whitebox.app
+          node scripts/mac-update-cohort-check.js
+
+  mac-build:
     runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
@@ -134,7 +164,6 @@ jobs:
           CSC_IDENTITY_AUTO_DISCOVERY: "false"
       - run: npm run test:artifacts:mac
       - run: node scripts/mac-packaged-brand-identity.js release/mac/Whitebox.app
-      - run: node scripts/mac-update-cohort-check.js
       - run: npm run test:terminal-restart
         env:
           WHITEBOX_TEST_EXECUTABLE: ${{ github.workspace }}/release/mac/Whitebox.app/Contents/MacOS/Whitebox

@@ -268,8 +268,8 @@ jobs:
         run: npm run test:artifacts:mac
       - if: runner.os == 'macOS'
         run: node scripts/mac-packaged-brand-identity.js release/mac/Whitebox.app
-      - if: runner.os == 'macOS'
-        run: node scripts/mac-update-cohort-check.js
+      # The official Intel cohort check (about 30 minutes) runs in verify-mac-x64,
+      # beside verify-mac-arm64, so the Windows shards no longer wait for it.
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
         with:
           name: ${{ matrix.artifact }}
@@ -335,8 +335,49 @@ jobs:
           node scripts/mac-packaged-brand-identity.js release/mac-arm64/Whitebox.app
           node scripts/mac-update-cohort-check.js
 
+  verify-mac-x64:
+    needs: [prepare, build-desktop]
+    runs-on: macos-15-intel
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          ref: ${{ needs.prepare.outputs.source_sha }}
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: 22
+      - run: npm ci
+      - name: Use the reviewed test driver for the immutable x64 artifact
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          VALIDATION_SOURCE_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          git diff --exit-code
+          git fetch --no-tags origin "$VALIDATION_SOURCE_SHA"
+          node <<'NODE'
+          const fs = require('fs');
+          const cp = require('child_process');
+          const sha = process.env.VALIDATION_SOURCE_SHA;
+          if (!/^[0-9a-f]{40}$/.test(sha)) throw new Error('Invalid validation SHA');
+          fs.writeFileSync('scripts/packaged-update-button.js', cp.execFileSync('git', ['show', sha + ':scripts/packaged-update-button.js']));
+          const changed = cp.execFileSync('git', ['diff', '--name-only'], { encoding: 'utf8' }).trim();
+          if (changed && changed !== 'scripts/packaged-update-button.js') throw new Error('Recovery changed more than the test driver: ' + changed);
+          console.log('Reviewed test driver ' + sha + '; file SHA-256 ' + require('crypto').createHash('sha256').update(fs.readFileSync('scripts/packaged-update-button.js')).digest('hex'));
+          NODE
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
+        with:
+          name: Whitebox-macOS
+          path: release
+      - run: |
+          test "$(node -p process.arch)" = x64
+          version="$(node -p 'require("./package.json").version')"
+          ditto -x -k "release/Whitebox-$version-x64.zip" release/mac
+          node scripts/mac-packaged-brand-identity.js release/mac/Whitebox.app
+          node scripts/mac-update-cohort-check.js
+
   draft-release:
-    needs: [prepare, build-desktop, verify-mac-arm64, verify_windows_update]
+    needs: [prepare, build-desktop, verify-mac-arm64, verify-mac-x64, verify_windows_update]
     if: ${{ success() && needs.verify_windows_update.outputs.verified == 'true' }}
     runs-on: ubuntu-latest
     permissions:
