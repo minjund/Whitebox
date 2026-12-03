@@ -74,27 +74,52 @@ function chatRows(messages) {
 // The attachment keeps the time it was typed, so it is placed by file order:
 // at the latest time seen before it.
 function claudeQueued(file, start, end) {
-  const lines = rangeText(file, start, end).split('\n');
-  const rows = [];
-  let latest = 0;
-  for (const line of lines) {
-    const stamp = Date.parse(line.match(/"timestamp":"([^"]+)"/u)?.[1] || '');
-    if (Number.isFinite(stamp) && !line.includes('"queued_command"')) latest = Math.max(latest, stamp);
-    if (!line.includes('"queued_command"')) continue;
-    let row; try { row = JSON.parse(line); } catch { continue; }
-    const item = row?.attachment;
-    if (item?.type !== 'queued_command' || typeof item.prompt !== 'string' || row.isSidechain) continue;
-    if (item.origin?.kind && item.origin.kind !== 'human' || item.commandMode && item.commandMode !== 'prompt') continue;
-    const typed = Date.parse(row.timestamp);
-    const at = Math.max(Number.isFinite(typed) ? typed : 0, latest);
-    rows.push({ id: `queued:${row.uuid || rows.length}`, role: 'user', text: item.prompt, timestamp: at ? new Date(at).toISOString() : '' });
-  }
-  return rows;
+  return claudeQueuedFrom(file, start, end).rows;
+}
+
+// The same scan, carried on from where an earlier scan of the same range
+// start stopped. `carry` holds the rows and latest time of the whole lines
+// before `carry.scanned`; only the lines after it are read. A line still being
+// written (no newline yet) is scanned but not carried, so it is read again
+// once whole. Returns the rows and the carry for the next call.
+function claudeQueuedFrom(file, start, end, carry = null) {
+  const from = carry && carry.start === start && carry.scanned >= start && carry.scanned <= end ? carry.scanned : start;
+  const kept = from === start ? { rows: [], latest: 0 } : carry;
+  const { bytes, textStart } = rangeSlice(file, from, end);
+  // Split on the byte, so the carried position never depends on decoding.
+  const wholeBytes = bytes.lastIndexOf(10) + 1;
+  const head = bytes.subarray(0, wholeBytes).toString('utf8'), tail = bytes.subarray(wholeBytes).toString('utf8');
+  const scan = (lines, state) => {
+    const rows = [...state.rows];
+    let latest = state.latest;
+    for (const line of lines) {
+      const stamp = Date.parse(line.match(/"timestamp":"([^"]+)"/u)?.[1] || '');
+      if (Number.isFinite(stamp) && !line.includes('"queued_command"')) latest = Math.max(latest, stamp);
+      if (!line.includes('"queued_command"')) continue;
+      let row; try { row = JSON.parse(line); } catch { continue; }
+      const item = row?.attachment;
+      if (item?.type !== 'queued_command' || typeof item.prompt !== 'string' || row.isSidechain) continue;
+      if (item.origin?.kind && item.origin.kind !== 'human' || item.commandMode && item.commandMode !== 'prompt') continue;
+      const typed = Date.parse(row.timestamp);
+      const at = Math.max(Number.isFinite(typed) ? typed : 0, latest);
+      rows.push({ id: `queued:${row.uuid || rows.length}`, role: 'user', text: item.prompt, timestamp: at ? new Date(at).toISOString() : '' });
+    }
+    return { rows, latest };
+  };
+  // Whole lines (each ends in a newline) are carried; the rest is this read's only.
+  const done = wholeBytes ? scan(head.slice(0, -1).split('\n'), kept) : kept;
+  const next = { start, scanned: wholeBytes ? textStart + wholeBytes : from, rows: done.rows, latest: done.latest };
+  return { rows: scan(tail.split('\n'), done).rows, carry: next };
 }
 
 // The text of the lines that start inside [start, end) (the same rule as the
 // parser's ranged read: a line belongs to the range it starts in).
 function rangeText(file, start, end) {
+  return rangeSlice(file, start, end).bytes.toString('utf8');
+}
+
+// rangeText, and the file position where the returned text begins.
+function rangeSlice(file, start, end) {
   const fd = fs.openSync(file, 'r');
   try {
     const size = fs.fstatSync(fd).size;
@@ -111,13 +136,14 @@ function rangeText(file, start, end) {
       position += newline >= 0 ? newline + 1 : chunk.length;
       if (newline >= 0) break;
     }
-    let text = Buffer.concat(parts).toString('utf8');
+    const bytes = Buffer.concat(parts);
+    let skip = 0;
     if (start > 0) {
       const before = Buffer.alloc(1);
       fs.readSync(fd, before, 0, 1, start - 1);
-      if (before[0] !== 10) { const newline = text.indexOf('\n'); text = newline >= 0 ? text.slice(newline + 1) : ''; }
+      if (before[0] !== 10) { const newline = bytes.indexOf(10); skip = newline >= 0 ? newline + 1 : bytes.length; }
     }
-    return text;
+    return { bytes: bytes.subarray(skip), textStart: start + skip };
   } finally { fs.closeSync(fd); }
 }
 
@@ -151,13 +177,17 @@ class TerminalConversation {
   }
 
   // Chat rows of the lines that start inside [start, end) of one transcript.
-  parseRange(provider, file, stat, start, end) {
+  // `scan` ({ carry }) lets the live part carry its queued-message scan from
+  // one read to the next; the scan's result is the same as a full rescan.
+  parseRange(provider, file, stat, start, end, scan = null) {
     const session = this.parser(provider)({ file, mtimeMs: stat.mtimeMs, size: stat.size }, { fullHistory: true, maxBytes: this.liveMaxBytes, range: { start, end } });
     let messages = session?.messages;
     if (provider === 'claude') {
       try {
         const said = new Set((messages || []).filter(message => message.role === 'user').map(message => cleanUserText(message.text)));
-        messages = mergeQueued(messages, claudeQueued(file, start, end).filter(row => !said.has(cleanUserText(row.text))));
+        const queued = claudeQueuedFrom(file, start, end, scan?.carry);
+        if (scan) scan.carry = queued.carry;
+        messages = mergeQueued(messages, queued.rows.filter(row => !said.has(cleanUserText(row.text))));
       } catch { /* the parsed rows stand */ }
     }
     return chatRows(messages);
@@ -168,7 +198,10 @@ class TerminalConversation {
     let cached = this.cache.get(file);
     if (cached && cached.key === `${stat.mtimeMs}:${stat.size}`) return cached;
     let anchor = cached && stat.size >= cached.size && stat.size - cached.anchor <= this.liveMaxBytes ? cached.anchor : Math.max(0, stat.size - this.tailBytes);
-    cached = { key: `${stat.mtimeMs}:${stat.size}`, size: stat.size, anchor, rows: this.parseRange(provider, file, stat, anchor, stat.size) };
+    // The log only grows, so the queued-message scan of the same part goes on
+    // from where it stopped.
+    const scan = { carry: cached && cached.anchor === anchor && stat.size >= cached.size ? cached.queued : null };
+    cached = { key: `${stat.mtimeMs}:${stat.size}`, size: stat.size, anchor, rows: this.parseRange(provider, file, stat, anchor, stat.size, scan), queued: scan.carry };
     this.cache.delete(file);
     this.cache.set(file, cached);
     while (this.cache.size > MAX_CACHE) this.cache.delete(this.cache.keys().next().value);
@@ -314,4 +347,4 @@ function decodeCursor(value) {
   } catch { return null; }
 }
 
-module.exports = { TerminalConversation, chatRows, cleanUserText, claudeQueued, mergeQueued, encodeCursor, decodeCursor };
+module.exports = { TerminalConversation, chatRows, cleanUserText, claudeQueued, claudeQueuedFrom, mergeQueued, encodeCursor, decodeCursor };
