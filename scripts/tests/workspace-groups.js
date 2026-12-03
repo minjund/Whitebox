@@ -164,12 +164,15 @@ module.exports = async function groupChecks({ evaluate, waitFor, win, manager })
   assert.equal(await evaluate('document.querySelector("#wbGroups .wb-group-copy small").textContent').then(text => /5/u.test(text)), true, 'the group counts its five terminals');
   console.log('PASS groups: a terminal added while a group is on screen joins that group');
 
-  // 9. "일주일간 안 쓴 세션 정리" moves terminals unused for a week to the trash, after asking.
+  // 9. "3일간 안 쓴 세션 정리" (above the trash) moves terminals unused for 3 days to the trash, after asking.
   const total = await evaluate(`WhiteboxWorkspace.getState().spaces.concat(WhiteboxWorkspace.getState().standalone).flatMap(owner => owner.tabs).flatMap(panel => JSON.stringify(panel.layout).match(/"id":"[^"]+"/gu) || []).length`);
   const keep = await activeId();
-  await evaluate('window.realNow = Date.now; Date.now = () => realNow() + 8 * 24 * 60 * 60 * 1000; true');
+  await evaluate('window.realNow = Date.now; Date.now = () => realNow() + 2 * 24 * 60 * 60 * 1000; true');
+    assert.equal(await evaluate(`document.querySelector('#wbStaleCount').textContent`), '0', 'two days unused is not stale yet');
+    await evaluate('Date.now = () => realNow() + 4 * 24 * 60 * 60 * 1000; true');
+    assert.equal(await evaluate(`document.querySelector('.wb-sidebar-bottom #wbStaleCleanup')?.nextElementSibling?.dataset.action`), 'trash', 'the cleanup row sits right above the trash');
   try {
-    await waitFor(`document.querySelector('#wbStaleCount').textContent === ${lit(String(total - 1))} && !document.querySelector('#wbStaleCleanup').disabled`, 'every terminal but the one in use counts as unused for a week', 10000);
+    await waitFor(`document.querySelector('#wbStaleCount').textContent === ${lit(String(total - 1))} && !document.querySelector('#wbStaleCleanup').disabled`, 'every terminal but the one in use counts as unused for 3 days', 10000);
     await evaluate('document.querySelector("#wbStaleCleanup").click()');
     await waitFor(`document.querySelector('#wbStaleSessions').open && document.querySelectorAll('#wbStaleList li').length === ${total - 1}`, 'the cleanup asks first and lists the terminals');
     await evaluate(`(() => { const dialog = document.querySelector('#wbStaleSessions'); dialog.querySelector('button[value=clean]').click(); })()`);
@@ -177,7 +180,7 @@ module.exports = async function groupChecks({ evaluate, waitFor, win, manager })
     assert.equal(await activeId(), keep, 'the terminal in use stays');
     await waitFor(`document.querySelector('#wbStaleCount').textContent === '0' && document.querySelector('#wbStaleCleanup').disabled`, 'nothing left to clean');
   } finally { await evaluate('Date.now = realNow; true'); }
-  console.log('PASS groups: cleaning sessions unused for a week asks, then moves them to the trash and keeps the one in use');
+  console.log('PASS groups: cleaning sessions unused for 3 days asks, then moves them to the trash and keeps the one in use');
   console.log('PASS groups: a mixed split by drag becomes "그룹 N" with its name open, rename, same group on re-split, reopen and reload, unnamed group dropped when unmixed, ungroup keeps PTYs and panels, sidebar terminal alone and group restores the split, one-panel split is a group, existing splits migrate once');
   await new Promise(resolve => process.stdout.write('', resolve));
 };

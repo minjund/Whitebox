@@ -7,7 +7,7 @@ const { randomUUID } = require('node:crypto');
 const { TerminalCollaboration } = require('../src/terminalCollaboration');
 (async () => {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'whitebox-summary-delivery-'));
-  let now = Date.now(), providerPid = 1100, hasProvider = true, uncertain = false, draft = '', text = '› Ask Codex to do anything\n  GPT-6 · test';
+  let now = Date.now(), providerName = 'codex', providerPid = 1100, hasProvider = true, uncertain = false, draft = '', text = '› Ask Codex to do anything\n  GPT-6 · test';
   const session = { id: 'terminal:chat', creationId: 'workspace:test', pid: 100, status: 'running', outputSequence: 1 };
   const writes = [], responses = [];
   const manager = { list: () => [session], get: async id => id === session.id ? session : null,
@@ -16,7 +16,7 @@ const { TerminalCollaboration } = require('../src/terminalCollaboration');
     respond: async (id, key, options) => { if (key !== 'Escape') assert.equal(options.expectedOutputSequence, session.outputSequence); responses.push({ id, key, options }); } };
   const options = { directory, manager: () => manager, enableControl: false, now: () => now,
     activity: { observe: async () => new Map() }, completion: { observe: async () => ({ available: false }) },
-    monitor: { scan: () => ({ available: true, processes: hasProvider ? [{ pid: providerPid, ancestorPids: [session.pid], provider: 'codex' }] : [] }) } };
+    monitor: { scan: () => ({ available: true, processes: hasProvider ? [{ pid: providerPid, ancestorPids: [session.pid], provider: providerName }] : [] }) } };
   const c = new TerminalCollaboration(options);
   const sync = () => c.sync({ groups: [{ id: 'panel', cwd: directory, members: [session] }], frames: [{ id: session.id, creationId: session.creationId, outputSequence: session.outputSequence, text, inputDraft: draft }] });
   const request = (message = '안녕\n다음 줄') => ({ id: randomUUID(), groupId: 'panel', targetId: session.id, targetCreationId: session.creationId, targetProviderPid: providerPid, targetProvider: 'codex', message });
@@ -164,6 +164,65 @@ const { TerminalCollaboration } = require('../src/terminalCollaboration');
       state: 'running', sentAt: now - 10, baseline: 'running-turn', providerPid, creationId: session.creationId, provider: 'codex' });
     await sync(); assert.equal(c.jobs.get(automatic.id).state, 'running', 'only an explicit send-anyway may match the turn it was absorbed into');
     c.jobs.delete(automatic.id);
+    // "멈추고 보내기" under a message sent mid-turn: the turn stops, that message stays,
+    // and Codex (which puts it back in its input box) gets one Enter once a fresh frame shows it.
+    c.completion = { observe: async () => ({ available: true, state: 'working', requestId: 'long-turn' }) };
+    text = '› \n• Working (esc to interrupt)'; session.outputSequence++; await sync();
+    const queuedMid = await c.chatSend(request('take this now'));
+    assert.equal(queuedMid.job?.midTurn, true, JSON.stringify(queuedMid));
+    const other = await c.chatSend(request('another one'));
+    const kept = await c.chatStop({ ...stopIdentity, keepJobId: queuedMid.job.id });
+    assert.equal(kept.kept, queuedMid.job.id); assert.equal(c.jobs.get(queuedMid.job.id).state, 'running', 'the kept message is not stopped');
+    assert(kept.stopped.includes(other.job.id), 'other running messages stop as before');
+    c.resubmitPollMs = 5;
+    const writesBefore = writes.length;
+    now += 1000; text = '› take this now\n  gpt-6 · ~/project'; session.outputSequence++; await sync();
+    assert.equal(await c.resubmitting, true, 'a fresh frame with the message back in the box gets Enter');
+    assert.deepEqual(writes.slice(writesBefore).map(write => write.data), ['\r']);
+    assert.equal(writes.at(-1).options.deliveryId, `chat-resubmit:${queuedMid.job.id}`);
+    const third = await c.chatSend(request('not back in the box'));
+    c.resubmitPollMs = 1;
+    await c.chatStop({ ...stopIdentity, keepJobId: third.job.id });
+    now += 1000; text = '› '; session.outputSequence++; await sync();
+    assert.equal(await c.resubmitting, false, 'no Enter when the box does not show the message');
+    // An attached image: its path is pasted first and Enter follows separately, once
+    // the AI has turned the path into an image (an Enter during that was dropped).
+    for (const job of c.jobs.values()) if (['running', 'sending'].includes(job.state)) job.state = 'completed';
+    c.completion = { observe: async () => ({ available: true, state: 'completed', requestId: 'idle-3' }) };
+    c.imageSettleMs = 0; text = '› Ask Codex to do anything'; session.outputSequence++; await sync();
+    const imageStart = writes.length;
+    const image = await c.chatSend(request('what is this\n/Users/me/Library/Application Support/Whitebox/chat-attachments/image-0a1b2c3d.png'));
+    assert.equal(image.ok, true, JSON.stringify(image));
+    assert.deepEqual(writes.slice(imageStart).map(write => write.data), ['\x1b[200~what is this\n/Users/me/Library/Application Support/Whitebox/chat-attachments/image-0a1b2c3d.png\x1b[201~', '\r'], 'paste, then Enter on its own');
+    assert.equal(writes.at(-1).options.deliveryId, `chat:${image.job.id}:enter`);
+    const textStart = writes.length;
+    for (const job of c.jobs.values()) if (['running', 'sending'].includes(job.state)) job.state = 'completed';
+    session.outputSequence++; await sync();
+    await c.chatSend(request('a path to notes.txt is not an image\n/Users/me/notes.txt'));
+    assert.equal(writes.length, textStart + 1, 'a message without an image is one write with its Enter');
+    // Claude: 멈추고 보내기 only while the message still waits ("Press up to edit
+    // queued messages"); once its turn took the message in, no Escape is sent.
+    for (const job of c.jobs.values()) if (['running', 'sending'].includes(job.state)) job.state = 'completed';
+    providerName = 'claude'; providerPid += 1;
+    const claudeIdentity = { ...stopIdentity, targetProviderPid: providerPid, targetProvider: 'claude' };
+    const claudeRequest = message => ({ ...request(message), targetProviderPid: providerPid, targetProvider: 'claude' });
+    c.completion = { observe: async () => ({ available: true, state: 'working', requestId: 'claude-turn' }) };
+    text = '✢ Nucleating… (3s)\n─────────\n❯ \n─────────'; session.outputSequence++; await sync();
+    const claudeMid = await c.chatSend(claudeRequest('BANANA please'));
+    assert.equal(claudeMid.job?.midTurn, true, JSON.stringify(claudeMid));
+    const escapesBefore = responses.length;
+    const taken = await c.chatStop({ ...claudeIdentity, keepJobId: claudeMid.job.id });
+    assert.equal(taken.taken, true); assert.equal(responses.length, escapesBefore, 'no Escape once Claude took the message into its turn');
+    assert.equal(c.jobs.get(claudeMid.job.id).state, 'running');
+    text = '✢ Nucleating… (5s)\n─────────\n❯ Press up to edit queued messages\n─────────'; session.outputSequence++; await sync();
+    const queuedStop = await c.chatStop({ ...claudeIdentity, keepJobId: claudeMid.job.id });
+    assert.equal(queuedStop.ok, true); assert.equal(responses.length, escapesBefore + 1, 'one Escape while the message still waits');
+    assert.equal(c.jobs.get(claudeMid.job.id).state, 'running', 'the waiting message is kept');
+    // A turn that had just ended as Escape came: Claude puts the message back in its box.
+    const claudeWrites = writes.length;
+    now += 1000; text = '✻ Cogitated for 3s\n─────────\n❯ BANANA please\n─────────\n  ⏵⏵ auto mode on'; session.outputSequence++; await sync();
+    assert.equal(await c.resubmitting, true, 'Claude gets one Enter when the message is back in its box');
+    assert.deepEqual(writes.slice(claudeWrites).map(write => write.data), ['\r']);
     console.log('PASS summary chat guarded delivery: busy/draft queue, Unicode, exact AI/session, foreign/shell rejection, no duplicate/restart/unknown replay, current approval and duplicate-choice guard');
   } finally { fs.rmSync(directory, { recursive: true, force: true }); }
 })().catch(error => { console.error(error); process.exitCode = 1; });

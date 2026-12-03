@@ -163,8 +163,12 @@
 #terminalWorkspace .wb-sidebar .wb-panel-actions > .wb-panel-add { display:inline-flex; align-items:center; gap:4px; width:auto; min-width:0; max-width:none; flex:0 0 auto; }
 #terminalWorkspace .wb-sidebar .wb-panel-actions > .wb-panel-add > span { display:inline-block; padding-right:1px; overflow:visible; text-overflow:clip; white-space:nowrap; }
 
-/* "일주일간 안 쓴 세션 정리" sits under "확인할 답": a neutral count, not an alert. */
-#terminalWorkspace .wb-stale-row b { background:var(--tv-wash); color:var(--tv-muted); }
+/* "3일간 안 쓴 세션 정리" sits right above the trash: a neutral count, not an alert. */
+#terminalWorkspace .wb-sidebar-bottom .wb-stale-row { display:flex; align-items:center; width:100%; padding:0; border:0; background:none; cursor:pointer; }
+#terminalWorkspace .wb-sidebar-bottom .wb-stale-row span { flex:1; min-width:0; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+#terminalWorkspace .wb-stale-row b { min-width:18px; height:18px; padding:0 6px; border-radius:999px; display:inline-grid; place-items:center; background:var(--tv-wash); color:var(--tv-muted); font-size:11px; font-weight:600; font-variant-numeric:tabular-nums; }
+#terminalWorkspace .wb-stale-row.is-empty { cursor:default; }
+#terminalWorkspace .wb-stale-row.is-empty b { color:var(--tv-faint); }
 #terminalWorkspace .wb-stale-row:disabled { opacity:1; }
 #wbStaleSessions .wb-stale-list { max-height:280px; overflow:auto; margin:8px 0 12px; padding:0; list-style:none; display:grid; gap:2px; }
 #wbStaleSessions .wb-stale-list li { display:grid; gap:2px; padding:6px 8px; border-radius:6px; background:color-mix(in srgb, currentColor 5%, transparent); }
@@ -198,3 +202,19 @@
    without a project (#wbInstances) stay at the edge. */
 #terminalWorkspace #wbSpaces .wb-project-terminals { padding-left:16px; }
 @container (max-width:200px) { #terminalWorkspace #wbSpaces .wb-project-terminals { padding-left:10px; } #terminalWorkspace #wbSpaces { --tv-l1:2px; } }
+
+/* "확인할 답" list: beside the row, one card per terminal with its last request
+   and the start of the answer; picking one opens that terminal alone. */
+#terminalWorkspace .wb-review-popup { position:fixed; z-index:60; inset:auto; margin:0; width:min(380px, calc(100vw - 24px)); max-height:min(420px, calc(100vh - 16px)); padding:0; overflow:auto; border:1px solid var(--clean-line, var(--wb-line)); border-radius:12px; background:var(--clean-surface, var(--wb-panel)); color:var(--clean-text, var(--wb-text)); box-shadow:0 12px 32px #0004; }
+#terminalWorkspace .wb-review-popup h2 { position:sticky; top:0; margin:0; padding:10px 14px 8px; background:inherit; font-size:12px; font-weight:600; color:var(--clean-muted, var(--wb-muted)); }
+#terminalWorkspace .wb-review-popup ul { margin:0; padding:0 6px 6px; list-style:none; display:grid; gap:2px; }
+#terminalWorkspace .wb-review-popup li > button { display:grid; gap:3px; width:100%; min-height:0; padding:8px 10px; border:0; border-radius:8px; background:none; color:inherit; font:inherit; text-align:left; cursor:pointer; }
+#terminalWorkspace .wb-review-popup li > button:hover, #terminalWorkspace .wb-review-popup li > button:focus-visible { background:var(--clean-wash, var(--wb-soft)); outline:0; }
+#terminalWorkspace .wb-review-head { display:flex; align-items:center; gap:6px; min-width:0; }
+#terminalWorkspace .wb-review-head i { flex:none; width:7px; height:7px; border-radius:50%; background:var(--tv-amber, #dfb84f); }
+#terminalWorkspace .wb-review-head strong { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:13px; font-weight:600; }
+#terminalWorkspace .wb-review-head small { flex:none; max-width:40%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:11.5px; color:var(--clean-muted, var(--wb-muted)); }
+#terminalWorkspace .wb-review-head time { flex:none; margin-left:auto; font-size:11.5px; color:var(--clean-muted, var(--wb-muted)); font-variant-numeric:tabular-nums; }
+#terminalWorkspace .wb-review-request { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; padding-left:13px; font-size:12px; color:var(--clean-muted, var(--wb-muted)); }
+#terminalWorkspace .wb-review-answer { display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; padding-left:13px; font-size:12.5px; line-height:1.45; }
+#terminalWorkspace .wb-review-empty { padding:10px; font-size:12.5px; color:var(--clean-muted, var(--wb-muted)); }

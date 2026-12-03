@@ -3,6 +3,16 @@
 Notable user-facing changes are documented here. Release tags and generated
 GitHub release notes remain the authoritative version history.
 
+## 2.11.0 - 2026-12-03
+
+- Chat: a message with an attached image is sent. Claude turned the pasted image path into "[Image #1]" while reading the file and dropped the Enter that came with it, so the message sat in its input box although the chat said it was sent; Enter now follows once the image is in.
+- Chat: the usage above the composer is three gauges (context, 5-hour, weekly), amber from 70% and red from 90%; the reset time is on the gauge.
+- Chat: the composer's button while the AI works is "멈춤" (stop the turn). "멈추고 보내기" moved under a message sent while the AI works: the turn stops and that message goes in at once.
+- Chat: "작업 중" is a plain line with the elapsed time and what the AI is doing in words, instead of a pill with the last tool's target ("log"); the folded work line of an answer is easier to read.
+- Chat: the AI's suggested next prompt shows in the empty composer and Tab takes it. Switching between terminal and chat carries what was being typed to the other view.
+- Sidebar: "확인할 답" opens a list of the terminals with an answer to check, each with its last request and the start of the answer.
+- Sidebar: idle-session cleanup counts 3 days instead of a week and sits right above the trash.
+
 ## 2.10.0 - 2026-12-03
 
 - Chat: above the composer, how full the conversation's context is and the 5-hour and weekly limits with the time to their reset, for Claude and Codex. Context comes from the conversation's own log; Claude's limits from the account's usage (read at most once a minute), Codex's from the limits its own log recorded.

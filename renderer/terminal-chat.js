@@ -81,21 +81,58 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
     }
     for (const item of queues.get(id) || []) {
       const status = item.state === 'sending' ? t(item.interrupt ? '작업을 멈추고 보내는 중…' : '보내는 중…')
-        : item.state === 'sent' ? t(item.job?.interrupted ? '작업을 멈추고 보냈어요' : item.job?.midTurn ? '작업 중에 넣었어요 · AI가 틈이 나면 읽어요' : '보냈어요')
+        : item.state === 'sent' ? t(item.job?.interrupted || item.stopping ? '작업을 멈추고 보냈어요' : item.taken ? 'AI가 이미 이 메시지를 읽고 작업 중이에요' : item.job?.midTurn ? '작업 중에 넣었어요 · AI가 틈이 나면 읽어요' : '보냈어요')
           : item.state === 'failed' ? `${t('보내지 못했어요')} · ${item.error || ''}`
             : t(WAIT[item.reason] || '보낼 차례를 기다려요');
       const actions = item.state === 'failed' ? `<button type="button" data-chat-retry="${esc(item.id)}">${esc(t('다시 보내기'))}</button><button type="button" data-chat-discard="${esc(item.id)}">${esc(t('지우기'))}</button>`
-        : item.state === 'queued' ? `${['draft', 'prompt'].includes(item.reason) ? '' : `<button type="button" data-chat-force="${esc(item.id)}">${esc(t('멈추고 보내기'))}</button>`}<button type="button" data-chat-discard="${esc(item.id)}">${esc(t('취소'))}</button>` : '';
+        : item.state === 'queued' ? `${['draft', 'prompt'].includes(item.reason) ? '' : `<button type="button" data-chat-force="${esc(item.id)}">${esc(t('멈추고 보내기'))}</button>`}<button type="button" data-chat-discard="${esc(item.id)}">${esc(t('취소'))}</button>`
+          // Sent while the AI works: it waits for the AI's next gap; this stops the turn so it goes now.
+          : item.state === 'sent' && item.job?.midTurn && !item.stopping && !item.taken && working(id) && waitingInTerminal(id) ? `<button type="button" data-chat-stopsend="${esc(item.id)}">${esc(t('멈추고 보내기'))}</button>` : '';
       parts.push(`<div class="wb-chat-msg is-user is-pending" data-state="${esc(item.state)}"><div class="wb-chat-bubble"><div class="wb-chat-user-text">${esc(item.text).replace(/\n/gu, '<br>')}</div></div><div class="wb-chat-status">${esc(status)}${actions}</div></div>`);
     }
     const activity = member(id)?.activity;
     if (view?.working || activity?.state === 'working') {
-      const detail = activity?.progress?.detail ? ` · ${activity.progress.detail}` : '';
-      parts.push(`<div class="wb-chat-working"><i aria-hidden="true"></i>${esc(t('작업 중'))}${esc(detail)}</div>`);
+      // The elapsed time ticks in place (data-chat-since), so the log's HTML stays the same.
+      const since = Number(activity?.turn?.since) || 0, doing = doingText(activity?.progress);
+      parts.push(`<div class="wb-chat-working" role="status"><i aria-hidden="true"></i><span>${esc(t('작업 중'))}</span>${since ? `<span class="wb-chat-working-sep">·</span><time data-chat-since="${since}">${esc(elapsed(since))}</time>` : ''}${doing ? `<span class="wb-chat-working-sep">·</span><span class="wb-chat-working-doing">${esc(doing)}</span>` : ''}</div>`);
     }
     return parts.join('');
   }
 
+  // A message typed mid-turn still waits in the AI: Claude says so in its input
+  // box until the turn takes it in (then stopping would stop its own answer).
+  // Codex shows no such line; its message waits until the turn ends.
+  function waitingInTerminal(id) {
+    if (member(id)?.provider !== 'claude') return true;
+    return /Press up to edit queued messages/u.test(String(context.readTerminal(id) || '').split('\n').slice(-30).join('\n'));
+  }
+  // What the AI is doing now, in words (from its own log, src/terminalProgress.js).
+  // A file name is shown only for an edit; a bare tool target ("log") says nothing.
+  const DOING = {
+    test: ['테스트 실행 중', '테스트 결과 확인 중'], build: ['빌드 중', '빌드 결과 확인 중'], install: ['패키지 설치 중', '설치 결과 확인 중'],
+    git: ['git 실행 중', 'git 결과 확인 중'], read: ['파일 읽는 중', '읽은 내용 정리 중'], search: ['코드 검색 중', '검색 결과 확인 중'],
+    edit: ['파일 수정 중', '수정 내용 확인 중'], web: ['웹에서 확인 중', '웹 결과 정리 중'], agent: ['도움 AI가 작업하는 중', '도움 AI 결과 확인 중'],
+    plan: ['작업 계획 정리 중', '작업 계획 정리 중'], ask: ['질문 준비 중', '질문 준비 중'], skill: ['스킬 실행 중', '스킬 결과 확인 중'],
+    mcp: ['연결 도구 사용 중', '도구 결과 확인 중'], command: ['명령 실행 중', '명령 결과 확인 중'], tool: ['도구 사용 중', '도구 결과 확인 중'],
+    wait: ['백그라운드 결과 기다리는 중', '백그라운드 결과 확인 중'], monitor: ['모니터 켜는 중', '모니터 결과 확인 중'],
+    thinking: ['생각 중', '생각 중'], note: ['답변 작성 중', '답변 작성 중'], retry: ['오류가 나서 다시 시도하는 중', '오류가 나서 다시 시도하는 중'],
+    limit: ['사용 한도가 풀리길 기다리는 중', '사용 한도가 풀리길 기다리는 중'],
+  };
+  function doingText(progress) {
+    const words = progress && DOING[progress.kind];
+    if (!words) return '';
+    const text = t(words[progress.phase === 'after' ? 1 : 0]);
+    return progress.kind === 'edit' && progress.phase !== 'after' && progress.detail ? `${text} · ${progress.detail}` : text;
+  }
+  function elapsed(since) {
+    const seconds = Math.max(0, Math.floor((Date.now() - since) / 1000)), minutes = Math.floor(seconds / 60), hours = Math.floor(minutes / 60);
+    if (hours) return t('{h}시간 {m}분').replace('{h}', String(hours)).replace('{m}', String(minutes % 60));
+    if (minutes) return t('{m}분 {s}초').replace('{m}', String(minutes)).replace('{s}', String(seconds % 60));
+    return t('{s}초').replace('{s}', String(seconds));
+  }
+
+  // The button's word, not the state "멈춤" (Stopped) the shared table already has.
+  const stopLabel = () => ({ en: 'Stop', 'zh-CN': '停止' })[window.WhiteboxI18n?.getLocale?.()] || '멈춤';
   function chatNode(id) {
     let node = nodes.get(id);
     if (node?.isConnected) return node;
@@ -104,21 +141,22 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
     if (!pane) return null;
     node = document.createElement('div');
     node.className = 'wb-chat';
-    const forceTitle = `${t('지금 하던 작업을 멈추고 바로 보내요')} (${/Mac/u.test(navigator.platform) ? '⌘' : 'Ctrl'}+Enter)`;
     // The composer follows affectUI's free parts: a 14px card with a 1px ring, a Text Area
     // (13.5px / 20px, growing with the text) and 32px icon buttons. Files and images ride
     // above the text; they reach the AI as file paths it can open.
-    node.innerHTML = `<div class="wb-chat-log" role="log" aria-live="polite" tabindex="0"></div><div class="wb-chat-notice" hidden></div><div class="wb-chat-usage" hidden></div><form class="wb-chat-composer is-rich"><div class="wb-chat-slash" role="listbox" aria-label="${esc(t('명령과 스킬'))}" hidden></div><div class="wb-chat-files" hidden></div><textarea rows="1" aria-label="${esc(t('AI에게 보낼 메시지'))}" placeholder="${esc(t('AI에게 보낼 메시지 · / 명령·스킬'))}"></textarea><div class="wb-chat-bar"><button type="button" class="wb-chat-tool" data-chat-attach title="${esc(t('파일·이미지 첨부'))}" aria-label="${esc(t('파일·이미지 첨부'))}">${CHAT_ICONS.plus}</button><button type="button" class="wb-chat-tool" data-chat-slash-open title="${esc(t('명령·스킬'))}" aria-label="${esc(t('명령·스킬'))}">${CHAT_ICONS.slash}</button><span class="wb-chat-hint">${esc(t('이미지는 끌어 놓거나 붙여 넣어도 돼요'))}</span><span class="wb-chat-spacer"></span><button type="button" class="wb-chat-force" title="${esc(forceTitle)}" hidden>${CHAT_ICONS.stop}<span>${esc(t('멈추고 보내기'))}</span></button><button type="submit" class="wb-chat-send" title="${esc(t('보내기'))} (Enter)">${CHAT_ICONS.up}<span class="wb-chat-sr">${esc(t('보내기'))}</span></button></div><input type="file" multiple hidden data-chat-file-input></form><div class="wb-chat-drop" hidden>${esc(t('여기에 놓으면 첨부돼요'))}</div>`;
+    node.innerHTML = `<div class="wb-chat-log" role="log" aria-live="polite" tabindex="0"></div><div class="wb-chat-notice" hidden></div><div class="wb-chat-usage" hidden></div><form class="wb-chat-composer is-rich"><div class="wb-chat-slash" role="listbox" aria-label="${esc(t('명령과 스킬'))}" hidden></div><div class="wb-chat-files" hidden></div><textarea rows="1" aria-label="${esc(t('AI에게 보낼 메시지'))}" placeholder="${esc(t('AI에게 보낼 메시지 · / 명령·스킬'))}"></textarea><div class="wb-chat-bar"><button type="button" class="wb-chat-tool" data-chat-attach title="${esc(t('파일·이미지 첨부'))}" aria-label="${esc(t('파일·이미지 첨부'))}">${CHAT_ICONS.plus}</button><button type="button" class="wb-chat-tool" data-chat-slash-open title="${esc(t('명령·스킬'))}" aria-label="${esc(t('명령·스킬'))}">${CHAT_ICONS.slash}</button><span class="wb-chat-hint">${esc(t('이미지는 끌어 놓거나 붙여 넣어도 돼요'))}</span><span class="wb-chat-spacer"></span><button type="button" class="wb-chat-stop" title="${esc(t('지금 하던 작업을 멈춰요'))}" aria-label="${esc(stopLabel())}" hidden>${CHAT_ICONS.stop}<span>${esc(stopLabel())}</span></button><button type="submit" class="wb-chat-send" title="${esc(t('보내기'))} (Enter)">${CHAT_ICONS.up}<span class="wb-chat-sr">${esc(t('보내기'))}</span></button></div><input type="file" multiple hidden data-chat-file-input></form><div class="wb-chat-drop" hidden>${esc(t('여기에 놓으면 첨부돼요'))}</div>`;
     pane.node.querySelector('.wb-terminal-mount').after(node);
     const input = node.querySelector('textarea');
     const menu = slashMenu({ input, box: node.querySelector('.wb-chat-slash'), load: () => slashCommands(id) });
     menus.set(id, menu);
     input.addEventListener('keydown', event => {
       if (menu.keydown(event)) return;
+      // Tab takes the AI's own suggestion shown in the empty box, as in the terminal.
+      if (event.key === 'Tab' && !event.shiftKey && !input.value && node.dataset.suggestion) { event.preventDefault(); input.value = node.dataset.suggestion; input.dispatchEvent(new Event('input', { bubbles: true })); return; }
       if (event.key === 'Enter' && !event.shiftKey && !event.isComposing && event.keyCode !== 229) { event.preventDefault(); submit(id, input, { interrupt: event.metaKey || event.ctrlKey }); }
     });
     node.querySelector('form').addEventListener('submit', event => { event.preventDefault(); submit(id, input); });
-    node.querySelector('.wb-chat-force').addEventListener('click', () => submit(id, input, { interrupt: true }));
+    node.querySelector('.wb-chat-stop').addEventListener('click', () => stop(id));
     // The text box grows with its text up to 10 lines, then scrolls.
     const fit = () => { input.style.height = 'auto'; input.style.height = `${Math.min(input.scrollHeight, 220)}px`; };
     input.addEventListener('input', fit);
@@ -164,6 +202,7 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
       }
       if (button.dataset.chatTerminalView !== undefined) { setMode(id, 'terminal'); context.save(); render(); context.focusTerminal(id); }
       if (button.dataset.chatRetry) { const item = (queues.get(id) || []).find(entry => entry.id === button.dataset.chatRetry); if (item) retry(id, item); }
+      if (button.dataset.chatStopsend) { const item = (queues.get(id) || []).find(entry => entry.id === button.dataset.chatStopsend); if (item?.state === 'sent') stop(id, item); return; }
       if (button.dataset.chatForce) { const item = (queues.get(id) || []).find(entry => entry.id === button.dataset.chatForce); if (item?.state === 'queued') { item.interrupt = true; renderPane(id); flush(id); } }
       // Cancelling a waiting message puts it back in the composer to edit or send later.
       if (button.dataset.chatDiscard) {
@@ -235,6 +274,21 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
     if (hours >= 1) return t('{hours}시간 {minutes}분 뒤 초기화').replace('{hours}', String(hours)).replace('{minutes}', String(minutes % 60));
     return t('{minutes}분 뒤 초기화').replace('{minutes}', String(minutes));
   }
+  // One gauge per measure: its share used, amber from 70%, red from 90%.
+  function usageGauges(id) {
+    const m = member(id), activity = m?.activity || {};
+    const gauges = [];
+    if (activity.context && Number.isFinite(Number(activity.context.percent))) gauges.push({ label: t('컨텍스트'), percent: Number(activity.context.percent), title: `${t('컨텍스트')} ${Math.round(Number(activity.context.percent))}%` });
+    const limits = m?.provider === 'codex' ? activity.limits || account?.providers?.codex : m?.provider === 'claude' ? account?.providers?.claude : null;
+    if (limits && limits.available !== false) {
+      for (const [label, value] of [['5시간', limits.shortWindow], ['주간', limits.weekly]]) {
+        if (!value || !Number.isFinite(Number(value.usedPercent))) continue;
+        const passed = value.resetsAt && Date.parse(value.resetsAt) <= Date.now();
+        gauges.push({ label: t(label), percent: passed ? 0 : Number(value.usedPercent), title: limitText(label, value) });
+      }
+    }
+    return gauges.map(gauge => ({ ...gauge, percent: Math.max(0, Math.min(100, Math.round(gauge.percent))) }));
+  }
   function limitText(label, value) {
     if (!value || !Number.isFinite(Number(value.usedPercent))) return '';
     // A window whose reset time has passed starts over.
@@ -257,10 +311,13 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
   function renderUsage(id) {
     const node = nodes.get(id), line = node?.querySelector('.wb-chat-usage');
     if (!line || node.hidden) return;
-    const text = usageText(id);
-    line.hidden = !text;
-    if (line.textContent !== text) line.textContent = text;
-    line.title = t('이 대화가 쓰는 컨텍스트와 계정의 사용 한도');
+    const text = usageText(id), gauges = usageGauges(id);
+    line.hidden = !gauges.length;
+    const html = gauges.map(gauge => `<span class="wb-gauge" data-level="${gauge.percent >= 90 ? 'high' : gauge.percent >= 70 ? 'warn' : 'ok'}" title="${esc(gauge.title)}"><span class="wb-gauge-label">${esc(gauge.label)}</span><span class="wb-gauge-bar" aria-hidden="true"><i style="width:${gauge.percent}%"></i></span><b>${gauge.percent}%</b></span>`).join('');
+    if (line.dataset.html !== html) { line.innerHTML = html; line.dataset.html = html; }
+    line.dataset.text = text;
+    line.setAttribute('role', 'group');
+    line.setAttribute('aria-label', `${t('이 대화가 쓰는 컨텍스트와 계정의 사용 한도')}: ${text}`);
   }
 
   function renderPane(id) {
@@ -283,7 +340,8 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
       }
       keepPlace(node);
     }
-    node.querySelector('.wb-chat-force').hidden = !working(id);
+    node.querySelector('.wb-chat-stop').hidden = !working(id);
+    suggest(id);
     const prompt = window.WhiteboxTerminalPrompts?.detectPendingPrompt(context.readTerminal(id) || '');
     const notice = node.querySelector('.wb-chat-notice');
     notice.hidden = !prompt;
@@ -292,6 +350,55 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
       if (notice.innerHTML !== markup) notice.innerHTML = markup;
     }
     refreshAccount(); renderUsage(id);
+  }
+
+  // "멈춤": the AI stops the current turn (one Escape, guarded by the AI's identity).
+  // With `keep`, a message sent mid-turn stays and goes in right after the stop.
+  async function stop(id, keep = null) {
+    const m = member(id), s = session(id);
+    if (!supported(id)) { context.report(t('이 터미널의 AI를 아직 확인하지 못했어요. 잠시 뒤 다시 보내 주세요.'), id); return; }
+    if (keep) { keep.stopping = true; renderPane(id); }
+    try {
+      const result = await api.terminalCollaboration({ operation: 'chat-stop', groupId: context.groupId(id), targetId: id,
+        targetCreationId: s.creationId, targetProviderPid: m.providerPid, targetProvider: m.provider, ...(keep ? { keepJobId: keep.id } : {}) });
+      for (const item of queues.get(id) || []) if (result?.stopped?.includes(item.id)) Object.assign(item, { state: 'failed', error: t('작업을 멈췄어요.') });
+      if (keep && result?.taken) Object.assign(keep, { stopping: false, taken: true });
+    } catch (error) {
+      if (keep) keep.stopping = false;
+      context.report(String(error.message || error), id);
+    }
+    renderPane(id);
+  }
+  // The suggestion the AI shows in its empty input box (Claude's faint next
+  // prompt) becomes the composer's placeholder; Tab takes it.
+  function suggest(id) {
+    const node = nodes.get(id), input = node?.querySelector('.wb-chat-composer textarea');
+    if (!input) return;
+    const m = member(id);
+    const hint = m && !working(id) ? context.readInputBox?.(id, m.provider)?.suggestion || '' : '';
+    if (node.dataset.suggestion !== hint) node.dataset.suggestion = hint;
+    const text = hint ? `${hint}   ⇥ Tab` : t('AI에게 보낼 메시지 · / 명령·스킬');
+    if (input.placeholder !== text) input.placeholder = text;
+  }
+  // Switching views carries what was being typed: the terminal's input box to
+  // the composer (then cleared there with Backspace from its end), and the
+  // composer's text into an empty terminal input box (pasted, not sent).
+  function carryDraft(id, to) {
+    const m = member(id), node = nodes.get(id), input = node?.querySelector('.wb-chat-composer textarea');
+    if (!m || !input || !supported(id) || typeof api.terminalWrite !== 'function') return;
+    const box = context.readInputBox?.(id, m.provider);
+    if (!box?.found) return;
+    const deliveryId = `chat-draft:${crypto.randomUUID()}`;
+    if (to === 'chat' && box.draft && box.atEnd) {
+      input.value = input.value.trim() ? `${input.value}\n${box.draft}` : box.draft;
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      const count = [...box.draft].length + 4;
+      api.terminalWrite(id, `\x05${'\x7f'.repeat(count)}`, { deliveryId }).catch(() => {});
+    } else if (to === 'terminal' && !box.draft) {
+      const text = input.value.replace(/[\x00-\x08\x0b-\x0c\x0e-\x1f\x7f]/gu, '').trim();
+      if (!text) return;
+      api.terminalWrite(id, `\x1b[200~${text}\x1b[201~`, { deliveryId }).then(() => { input.value = ''; input.style.height = ''; }).catch(() => {});
+    }
   }
 
   // The "/" list of this terminal's AI, read again after 30 s or a new AI process.
@@ -495,8 +602,10 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
   }
   // The switch turns every Claude/Codex terminal on screen at once.
   function switchAll(value) {
-    for (const id of context.visibleIds()) if (supported(id)) setMode(id, value);
+    const switched = context.visibleIds().filter(id => supported(id) && isChat(id) !== (value === 'chat'));
+    for (const id of switched) { if (value === 'terminal') carryDraft(id, 'terminal'); setMode(id, value); }
     context.save(); render();
+    if (value === 'chat') for (const id of switched) carryDraft(id, 'chat');
     const id = context.activeId();
     if (isChat(id)) focus(id); else if (id) context.focusTerminal(id);
   }
@@ -536,7 +645,9 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
     const toggle = event.target.closest('[data-chat-terminal]');
     if (toggle) {
       const id = toggle.dataset.chatTerminal, next = isChat(id) ? 'terminal' : 'chat';
+      if (next === 'terminal') carryDraft(id, 'terminal');
       setMode(id, next); context.save(); render();
+      if (next === 'chat') carryDraft(id, 'chat');
       if (next === 'chat') focus(id); else context.focusTerminal(id);
     }
   });
@@ -544,6 +655,10 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
   setInterval(() => {
     for (const id of context.visibleIds()) if (isChat(id)) load(id);
   }, POLL_MS);
+  // The working row's elapsed time ticks without redrawing the log.
+  setInterval(() => {
+    for (const node of nodes.values()) if (!node.hidden) for (const time of node.querySelectorAll('[data-chat-since]')) { const text = elapsed(Number(time.dataset.chatSince)); if (time.textContent !== text) time.textContent = text; }
+  }, 1000);
   // Back from a locked screen or another app: every shown log returns to the reader's place.
   const keepAll = () => requestAnimationFrame(() => { for (const node of nodes.values()) if (!node.hidden) keepPlace(node); });
   if (typeof document !== 'undefined') document.addEventListener('visibilitychange', () => { if (!document.hidden) keepAll(); });

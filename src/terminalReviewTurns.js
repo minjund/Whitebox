@@ -308,6 +308,53 @@ function readinessText(buffer) {
   }
   return lines.join('\n').slice(-24000);
 }
+// The AI's input box as the person sees it: the text typed there (`draft`), the
+// faint suggestion Claude shows in an empty box (`suggestion`, taken with Tab)
+// and whether the cursor sits right after the draft (`atEnd`), so the draft can
+// be moved to the chat by Backspace from there. Claude's box ends at its closing
+// rule, Codex's at the first blank row. Static placeholders are not suggestions.
+function inputBox(buffer, provider) {
+  const empty = { found: false, draft: '', suggestion: '', atEnd: false };
+  if (!buffer || !['claude', 'codex'].includes(provider)) return empty;
+  const start = Math.max(0, buffer.length - 200);
+  const rows = Array.from({ length: buffer.length - start }, (_, offset) => buffer.getLine(start + offset));
+  const lines = rows.map(row => row?.translateToString(true) || '');
+  let prompt = -1;
+  for (let row = 0; row < lines.length; row++) if (promptPattern.test(lines[row])) prompt = row;
+  if (prompt < 0 || lines.length - prompt > 20) return empty;
+  // Codex: the box ends at a blank row or its status/footer row.
+  const codexEnd = line => !line.trim() || CODEX_STATUS_ROW.test(line) || CODEX_FOOTER_ROW.test(line)
+    || /^\s*(?:[─━│←?⚠⏵]|\[(?:Fable|Opus|Sonnet|Haiku|GPT)|Context\b|\d+% context|GPT-|.*for shortcuts)/u.test(line);
+  let end = lines.findIndex((line, row) => row > prompt && (provider === 'claude' ? /^\s*[─━]{8,}\s*$/u.test(line) : codexEnd(line)));
+  if (end < 0) end = provider === 'claude' ? -1 : lines.length;
+  if (end < 0 || end - prompt > 30) return empty;
+  const marker = lines[prompt].search(/[❯›]/u);
+  const typed = [], faint = [];
+  let lastTyped = null;
+  for (let row = prompt; row < end; row++) {
+    let solid = '', dim = '', last = 'solid';
+    for (let col = row === prompt ? marker + 1 : 0; col < (rows[row]?.length || 0); col++) {
+      const cell = rows[row].getCell(col), text = cell?.getChars() || ' ';
+      if (!cell?.getWidth?.() && cell?.getWidth) continue; // the right half of a wide character
+      // A blank cell belongs to the run it sits in (faint words keep their spaces).
+      if (!text.trim()) { if (last === 'dim') dim += ' '; else solid += ' '; continue; }
+      if (cell.isDim?.()) { dim += text; last = 'dim'; }
+      else { solid += text; last = 'solid'; lastTyped = { row, col: col + Math.max(1, cell.getWidth?.() || 1) }; }
+    }
+    typed.push({ text: solid.replace(/^ {1,2}/u, '').replace(/\s+$/u, ''), full: lines[row].replace(/\s+$/u, '').length >= (rows[row]?.length || 80) - 16 });
+    if (dim.trim()) faint.push(dim.trim());
+  }
+  while (typed.length && !typed.at(-1).text) typed.pop();
+  // A row that reaches the box's edge wrapped there (the AI wraps at a space).
+  const joined = typed.map((row, index) => index ? (typed[index - 1].full ? ' ' : '\n') + row.text : row.text).join('').trim();
+  // A placeholder drawn in plain colour ("Ask Codex to do anything") is not typed text.
+  const draft = placeholderPattern.test(joined) ? '' : joined;
+  const hint = faint.join(' ').replace(/\s+/gu, ' ').trim();
+  const cursorRow = buffer.baseY + buffer.cursorY - start;
+  const atEnd = Boolean(draft && lastTyped && cursorRow === lastTyped.row && buffer.cursorX >= lastTyped.col
+    && !lines[cursorRow].slice(buffer.cursorX).trim());
+  return { found: true, draft, suggestion: !draft && hint && !placeholderPattern.test(hint) && !/^Press up to edit\b/u.test(hint) ? hint : '', atEnd };
+}
 // The name a terminal shows: the request of its latest analysed task, or, while
 // the analysis is deferred (only the selected terminal is analysed first) or
 // still running, the person's own latest request. Bookkeeping such as a
@@ -329,7 +376,7 @@ function terminalName(tasks, preview) {
   return line.length > 80 ? `${line.slice(0, 79)}…` : line;
 }
 
-const api = { terminalName, currentTurnEvidence, submittedPrompt, completedTurn, completionStamp, inputReady, readinessText, isStartupRequest, isSlashCommand, isContinuationSummary, isNonTaskRequest, readableRequest, conversationReset, sameSlashCommand, withoutCodexContext };
+const api = { inputBox, terminalName, currentTurnEvidence, submittedPrompt, completedTurn, completionStamp, inputReady, readinessText, isStartupRequest, isSlashCommand, isContinuationSummary, isNonTaskRequest, readableRequest, conversationReset, sameSlashCommand, withoutCodexContext };
 if (typeof module !== 'undefined') module.exports = api;
 else window.WhiteboxTerminalReviewTurns = api;
 
