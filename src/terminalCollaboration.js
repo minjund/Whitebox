@@ -24,6 +24,13 @@ const MID_TURN_PROVIDERS = ['claude', 'codex'];
 const CHAT_MAX_CHARS = 60000;
 // A line that is only an image file's absolute path (a chat attachment).
 const IMAGE_PATH_LINE = /^(?:\/|[A-Za-z]:\\)[^\n]*\.(?:png|jpe?g|gif|webp)$/imu;
+// Claude shows this in its input box while a message typed mid-turn still waits
+// for the turn's next gap; it is gone once the turn has taken the message in.
+const CLAUDE_QUEUED_HINT = /Press up to edit queued messages/u;
+function claudeHasQueued(frame, now) {
+  if (!frame || now - frame.at > 10000) return false;
+  return CLAUDE_QUEUED_HINT.test(String(frame.text || '').split('\n').slice(-30).join('\n'));
+}
 // Claude records a bracketed paste wrapped in <pasted_content id="…"> tags and
 // the parser bounds request text at 8000 characters. Compare what was typed.
 const typedText = value => String(value || '').replace(/<\/?pasted_content(?:\s+id="[^"]*")?\s*>/gu, '').replace(/\s+/gu, ' ').trim();
@@ -397,17 +404,22 @@ class TerminalCollaboration {
       const running = [...this.jobs.values()].filter(job => job.targetId === targetId && job.operation === 'chat' && ['sending', 'running'].includes(job.state));
       const native = await this.completion.observe(child);
       if (!running.length && !(native.available && native.state === 'working') && member.activity?.state !== 'working') throw new Error('멈출 작업이 없습니다.');
+      // "멈추고 보내기" on a message sent mid-turn: the turn stops and that message
+      // stays. Claude takes a queued message right after Escape; Codex (and Claude
+      // when its turn had just ended) puts it back in its input box, where one
+      // Enter sends it. Once Claude has taken
+      // the message into its turn ("Press up to edit queued messages" is gone),
+      // that turn is the one answering it: Escape would stop it, so none is sent.
+      const keep = typeof payload.keepJobId === 'string' ? running.find(job => job.id === payload.keepJobId && job.midTurn) : null;
+      if (typeof payload.keepJobId === 'string' && targetProvider === 'claude' && !claudeHasQueued(this.frames.get(targetId), this.now())) return { ok: false, taken: true, stopped: [] };
       // Grok Build ignores Escape mid-turn; its own cancel is Ctrl+C on an empty prompt.
       if (targetProvider === 'grok') await this.manager().write(targetId, '\x03', { deliveryId: `chat-stop:${randomUUID()}` });
       else await this.manager().respond(targetId, 'Escape', { deliveryId: `chat-stop:${randomUUID()}` });
-      // "멈추고 보내기" on a message sent mid-turn: the turn stops and that message
-      // stays. Claude takes a queued message right after Escape; Codex puts it
-      // back in its input box, where one Enter sends it.
-      const keep = typeof payload.keepJobId === 'string' ? running.find(job => job.id === payload.keepJobId && job.midTurn) : null;
       const stopped = running.filter(job => job !== keep);
       for (const job of stopped) { Object.assign(job, { state: 'stopped', error: '', finishedAt: this.now() }); this.save(job); }
       // Outside the queue: the frames it waits for arrive through sync().
-      if (keep && targetProvider === 'codex') this.resubmitting = this.resubmitQueued(targetId, keep).catch(() => false);
+      // Claude also puts it back in the box when the turn had just ended as Escape came.
+      if (keep && ['codex', 'claude'].includes(targetProvider)) this.resubmitting = this.resubmitQueued(targetId, keep).catch(() => false);
       return { ok: true, stopped: stopped.map(job => job.id), kept: keep ? keep.id : '' };
     }, 'chatStop');
   }
@@ -421,8 +433,10 @@ class TerminalCollaboration {
       if (!frame || frame.at < since + 300) continue;
       const lines = String(frame.readinessText ?? frame.text ?? '').split('\n');
       let prompt = -1;
-      for (let row = 0; row < lines.length; row++) if (/^\s*›/u.test(lines[row])) prompt = row;
-      const box = prompt >= 0 ? lines.slice(prompt, prompt + 12).join(' ').replace(/^\s*›\s?/u, '').replace(/\s+/gu, ' ') : '';
+      for (let row = 0; row < lines.length; row++) if (/^\s*[›❯]/u.test(lines[row])) prompt = row;
+      // The box runs to Claude's closing rule or Codex's next blank row.
+      const end = lines.findIndex((line, row) => row > prompt && (!line.trim() || /^\s*[─━]{8,}\s*$/u.test(line)));
+      const box = prompt >= 0 ? lines.slice(prompt, end > prompt ? end : prompt + 12).join(' ').replace(/^\s*[›❯]\s?/u, '').replace(/\s+/gu, ' ') : '';
       if (!box.includes(start)) continue;
       await this.manager().write(targetId, '\r', { deliveryId: `chat-resubmit:${job.id}` });
       return true;

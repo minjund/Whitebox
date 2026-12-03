@@ -81,13 +81,13 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
     }
     for (const item of queues.get(id) || []) {
       const status = item.state === 'sending' ? t(item.interrupt ? '작업을 멈추고 보내는 중…' : '보내는 중…')
-        : item.state === 'sent' ? t(item.job?.interrupted || item.stopping ? '작업을 멈추고 보냈어요' : item.job?.midTurn ? '작업 중에 넣었어요 · AI가 틈이 나면 읽어요' : '보냈어요')
+        : item.state === 'sent' ? t(item.job?.interrupted || item.stopping ? '작업을 멈추고 보냈어요' : item.taken ? 'AI가 이미 이 메시지를 읽고 작업 중이에요' : item.job?.midTurn ? '작업 중에 넣었어요 · AI가 틈이 나면 읽어요' : '보냈어요')
           : item.state === 'failed' ? `${t('보내지 못했어요')} · ${item.error || ''}`
             : t(WAIT[item.reason] || '보낼 차례를 기다려요');
       const actions = item.state === 'failed' ? `<button type="button" data-chat-retry="${esc(item.id)}">${esc(t('다시 보내기'))}</button><button type="button" data-chat-discard="${esc(item.id)}">${esc(t('지우기'))}</button>`
         : item.state === 'queued' ? `${['draft', 'prompt'].includes(item.reason) ? '' : `<button type="button" data-chat-force="${esc(item.id)}">${esc(t('멈추고 보내기'))}</button>`}<button type="button" data-chat-discard="${esc(item.id)}">${esc(t('취소'))}</button>`
           // Sent while the AI works: it waits for the AI's next gap; this stops the turn so it goes now.
-          : item.state === 'sent' && item.job?.midTurn && !item.stopping && working(id) ? `<button type="button" data-chat-stopsend="${esc(item.id)}">${esc(t('멈추고 보내기'))}</button>` : '';
+          : item.state === 'sent' && item.job?.midTurn && !item.stopping && !item.taken && working(id) && waitingInTerminal(id) ? `<button type="button" data-chat-stopsend="${esc(item.id)}">${esc(t('멈추고 보내기'))}</button>` : '';
       parts.push(`<div class="wb-chat-msg is-user is-pending" data-state="${esc(item.state)}"><div class="wb-chat-bubble"><div class="wb-chat-user-text">${esc(item.text).replace(/\n/gu, '<br>')}</div></div><div class="wb-chat-status">${esc(status)}${actions}</div></div>`);
     }
     const activity = member(id)?.activity;
@@ -99,6 +99,13 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
     return parts.join('');
   }
 
+  // A message typed mid-turn still waits in the AI: Claude says so in its input
+  // box until the turn takes it in (then stopping would stop its own answer).
+  // Codex shows no such line; its message waits until the turn ends.
+  function waitingInTerminal(id) {
+    if (member(id)?.provider !== 'claude') return true;
+    return /Press up to edit queued messages/u.test(String(context.readTerminal(id) || '').split('\n').slice(-30).join('\n'));
+  }
   // What the AI is doing now, in words (from its own log, src/terminalProgress.js).
   // A file name is shown only for an edit; a bare tool target ("log") says nothing.
   const DOING = {
@@ -353,6 +360,7 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
       const result = await api.terminalCollaboration({ operation: 'chat-stop', groupId: context.groupId(id), targetId: id,
         targetCreationId: s.creationId, targetProviderPid: m.providerPid, targetProvider: m.provider, ...(keep ? { keepJobId: keep.id } : {}) });
       for (const item of queues.get(id) || []) if (result?.stopped?.includes(item.id)) Object.assign(item, { state: 'failed', error: t('작업을 멈췄어요.') });
+      if (keep && result?.taken) Object.assign(keep, { stopping: false, taken: true });
     } catch (error) {
       if (keep) keep.stopping = false;
       context.report(String(error.message || error), id);

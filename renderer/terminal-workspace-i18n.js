@@ -63,6 +63,7 @@
   ['{hours}시간 {minutes}분 뒤 초기화', 'resets in {hours}h {minutes}m', '{hours}小时{minutes}分钟后重置'],
   ['{days}일 뒤 초기화', 'resets in {days}d', '{days}天后重置'],
   ['컨텍스트', 'Context', '上下文'],
+  ['AI가 이미 이 메시지를 읽고 작업 중이에요', 'The AI already took this message and is working on it', 'AI 已读取这条消息并正在处理'],
   ['멈춤', 'Stop', '停止'], ['지금 하던 작업을 멈춰요', 'Stops what the AI is doing now', '停止 AI 当前的工作'],
   ['{h}시간 {m}분', '{h}h {m}m', '{h}小时{m}分'], ['{m}분 {s}초', '{m}m {s}s', '{m}分{s}秒'], ['{s}초', '{s}s', '{s}秒'],
   ['확인할 답이 있는 터미널 목록', 'Terminals with an answer to check', '有待确认回答的终端'], ['답 내용을 찾지 못했어요', 'Could not find the answer text', '未找到回答内容'],
