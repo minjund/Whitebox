@@ -235,6 +235,9 @@ class TerminalCollaboration {
       const matches = job?.operation === 'chat' && job.targetId === member.id
         && job.expectedCreationId === request.targetCreationId && job.expectedProviderPid === request.targetProviderPid
         && job.expectedProvider === request.targetProvider;
+      // One scan that misses the AI is not a changed session: poll() ends a job whose
+      // AI stays missing past its grace. Only a different AI process ends it here.
+      if (!member.providerPid) { if (matches) jobs.set(request.id, job); continue; }
       const sameProcess = member.providerPid === request.targetProviderPid && member.provider === request.targetProvider;
       jobs.set(request.id, matches && sameProcess ? job : { id: request.id, operation: 'chat', state: 'interrupted',
         error: sameProcess ? '전송 기록을 확인하지 못했습니다. 터미널에서 확인해 주세요. 자동으로 재전송하지 않았습니다.'

@@ -85,6 +85,11 @@ function applyClaudeRow(state, row, sessionId) {
     // `shell`. Require its linked turn-end record, not just a quiet shell.
     if (row.subtype === 'stop_hook_summary') state.completedTail = row.uuid;
     else if (row.subtype === 'turn_duration') state.turnFinishedAt = at;
+  } else if (row.type === 'attachment' && /^hook_/u.test(row.attachment?.type || '') && state.complete && state.completedTail
+    && row.parentUuid === state.completedTail && row.uuid && at >= state.completedAt) {
+    // A Stop hook's own record (hook_success) sits between the answer and
+    // stop_hook_summary; the linked turn end runs through it.
+    state.completedTail = row.uuid;
   }
 }
 

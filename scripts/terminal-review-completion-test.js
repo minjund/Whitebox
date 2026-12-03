@@ -113,6 +113,15 @@ module.exports = async function completionChecks() {
     await fs.appendFile(log, ' '.repeat(2 * 1024 * 1024) + '\n' + JSON.stringify(answer(100000)) + '\n');
     assert.equal((await reader.observe(child)).state, 'completed', 'a large append is rescanned within the 32 MiB cap without discarding request ownership');
     assert.equal((await reader.observe(child)).source.skippedBytes, 0);
+    // A Stop hook writes its own record between the answer and stop_hook_summary.
+    await append([user('hooked', 110000), answer(111000),
+      { type: 'attachment', sessionId, uuid: 'stop-hook', parentUuid: 'answer-111000', timestamp: stamp(111100), attachment: { type: 'hook_success', hookEvent: 'Stop' } },
+      { type: 'system', subtype: 'stop_hook_summary', sessionId, uuid: 'hook-summary-2', parentUuid: 'stop-hook', timestamp: stamp(111200) },
+      { type: 'system', subtype: 'turn_duration', sessionId, uuid: 'duration-2', parentUuid: 'hook-summary-2', timestamp: stamp(111300) }]);
+    await setMeta({ status: 'shell', statusUpdatedAt: start + 111400 });
+    assert.equal((await reader.observe(child)).state, 'completed', 'a Stop hook record between the answer and the turn end keeps the chain');
+    await append([{ type: 'attachment', sessionId, uuid: 'other-attachment', parentUuid: 'unrelated', timestamp: stamp(111500), attachment: { type: 'hook_success' } }]);
+    assert.equal((await reader.observe(child)).state, 'completed', 'an unlinked hook record changes nothing');
 
     const codexLog = path.join(codexHome, 'sessions/2026/10/21/rollout-test.jsonl');
     await fs.mkdir(path.dirname(codexLog), { recursive: true });

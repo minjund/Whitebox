@@ -17,6 +17,7 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
   const views = new Map();          // id -> { creationId, revision, messages, truncated, working, error }
   const loading = new Set(), flushing = new Set();
   const nodes = new Map();          // id -> chat element inside the pane
+  const watchers = new Map();       // id -> ResizeObserver keeping the log's place
   const attachments = new Map();    // id -> files picked, pasted or dropped, not sent yet
   const MAX_FILES = 10, MAX_FILE_BYTES = 20 * 1024 * 1024;
   const CHAT_ICONS = {
@@ -97,6 +98,7 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
   function chatNode(id) {
     let node = nodes.get(id);
     if (node?.isConnected) return node;
+    watchers.get(id)?.disconnect();
     const pane = context.panes().get(id);
     if (!pane) return null;
     node = document.createElement('div');
@@ -170,15 +172,36 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
         renderPane(id);
       }
     });
-    // Whether the reader is at the latest message; a hidden log reads as scrolled to the top.
+    // Where the reader is: at the latest message (pinned) or a distance from the bottom.
+    // Only the reader's own scrolling moves it. A hidden or parked log reads as
+    // scrolled to the top, and a resize or re-wrap moves scrollTop without the
+    // reader; those are put back from the kept place instead.
     const log = node.querySelector('.wb-chat-log');
+    let touchedAt = 0;
+    const touched = () => { touchedAt = performance.now(); };
+    for (const type of ['wheel', 'touchmove', 'pointerdown', 'keydown']) log.addEventListener(type, touched, { passive: true });
     log.addEventListener('scroll', () => {
-      if (log.clientHeight) node.dataset.pinned = String(log.scrollHeight - log.scrollTop - log.clientHeight < 48);
+      if (!log.clientHeight) return;
+      if (performance.now() - touchedAt > 1000) { keepPlace(node); return; }
+      const fromBottom = log.scrollHeight - log.clientHeight - log.scrollTop;
+      node.dataset.pinned = String(fromBottom < 48);
+      node.dataset.fromBottom = String(Math.max(0, fromBottom));
       // Near the top: the earlier rows come in above, and the view stays where it is.
-      if (log.clientHeight && log.scrollTop < 160 && views.get(id)?.history?.older) loadOlder(id);
+      if (log.scrollTop < 160 && views.get(id)?.history?.older) loadOlder(id);
     }, { passive: true });
+    // A pane shown again, resized, or re-wrapped goes back to the reader's place.
+    const watcher = new ResizeObserver(() => keepPlace(node));
+    watcher.observe(log);
+    watchers.set(id, watcher);
     nodes.set(id, node);
     return node;
+  }
+  function keepPlace(node) {
+    const log = node.querySelector('.wb-chat-log');
+    if (!log?.clientHeight) return;
+    const end = log.scrollHeight - log.clientHeight;
+    const top = node.dataset.pinned !== 'false' ? end : Math.max(0, end - Number(node.dataset.fromBottom || 0));
+    if (Math.abs(log.scrollTop - top) >= 1) log.scrollTop = top;
   }
 
   function renderPane(id) {
@@ -186,19 +209,20 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
     if (!node || node.hidden) return;
     const log = node.querySelector('.wb-chat-log'), html = logHtml(id);
     if (node.dataset.html !== html) {
-      const atBottom = node.dataset.pinned !== 'false' || !node.dataset.html;
-      // Rows added above keep the reader's place: hold the distance from the bottom.
-      const fromBottom = log.scrollHeight - log.scrollTop, keep = node.dataset.prepend === 'true';
-      delete node.dataset.prepend;
+      if (!node.dataset.html) node.dataset.pinned = 'true';
+      // Rows added above keep the reader's place: the kept distance from the bottom.
+      const watcher = watchers.get(id), old = log.firstElementChild;
+      if (old) watcher?.unobserve(old);
       log.innerHTML = `<div class="wb-chat-column">${html}</div>`; node.dataset.html = html;
+      // The content's own height (fonts, opened previews, re-wrap) keeps the place too.
+      watcher?.observe(log.firstElementChild);
       // A request taller than the preview shows a fade and "더 보기" (Paseo's MessagePreview).
       for (const preview of log.querySelectorAll('[data-chat-preview]')) {
         const more = preview.scrollHeight > 241 || preview.classList.contains('is-open') && preview.scrollHeight > 240;
         preview.classList.toggle('has-more', more);
         preview.nextElementSibling.hidden = !more;
       }
-      if (atBottom && !keep) log.scrollTop = log.scrollHeight;
-      else if (keep) log.scrollTop = log.scrollHeight - fromBottom;
+      keepPlace(node);
     }
     node.querySelector('.wb-chat-force').hidden = !working(id);
     const prompt = window.WhiteboxTerminalPrompts?.detectPendingPrompt(context.readTerminal(id) || '');
@@ -387,8 +411,6 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
     if (!current || current.creationId !== s.creationId) return;
     const history = failed ? { ...current.history, loading: false, error: 'failed' } : chatRender.history.earlier(current.history, page);
     views.set(id, { ...current, history, messages: chatRender.history.messages(history) });
-    const node = nodes.get(id);
-    if (node && !failed) node.dataset.prepend = 'true';
     renderPane(id);
   }
 
@@ -441,14 +463,10 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
         node.style.top = `${pane.node.querySelector(':scope > header')?.offsetHeight || 40}px`;
         if (!views.has(id)) load(id);
         renderPane(id);
-        if (node.dataset.pinned !== 'false') scrollToEnd(node);
+        keepPlace(node); requestAnimationFrame(() => keepPlace(node));
       } else if (nodes.get(id)) { nodes.get(id).hidden = true; delete nodes.get(id).dataset.shown; }
     }
     renderMode();
-  }
-  function scrollToEnd(node) {
-    const log = node.querySelector('.wb-chat-log'), end = () => { log.scrollTop = log.scrollHeight; };
-    end(); requestAnimationFrame(end);
   }
 
   root.addEventListener('click', event => {
@@ -463,6 +481,10 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
   setInterval(() => {
     for (const id of context.visibleIds()) if (isChat(id)) load(id);
   }, POLL_MS);
+  // Back from a locked screen or another app: every shown log returns to the reader's place.
+  const keepAll = () => requestAnimationFrame(() => { for (const node of nodes.values()) if (!node.hidden) keepPlace(node); });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) keepAll(); });
+  window.addEventListener('focus', keepAll);
 
   return {
     render, isChat, focus,
@@ -488,7 +510,7 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
       return [...queues].flatMap(([id, queue]) => queue.filter(item => ['sending', 'sent'].includes(item.state))
         .map(item => ({ id: item.id, targetId: id, targetCreationId: item.targetCreationId, targetProviderPid: item.targetProviderPid, targetProvider: item.targetProvider })));
     },
-    forget(id) { clearFiles(id); modes.delete(id); queues.delete(id); views.delete(id); commands.delete(id); menus.delete(id); nodes.get(id)?.remove(); nodes.delete(id); },
+    forget(id) { clearFiles(id); modes.delete(id); queues.delete(id); views.delete(id); commands.delete(id); menus.delete(id); watchers.get(id)?.disconnect(); watchers.delete(id); nodes.get(id)?.remove(); nodes.delete(id); },
     // Only the chosen view is kept; typed messages are never resent after a restart.
     serialize() { return [...modes].map(([id, value]) => ({ id, creationId: value.creationId, mode: value.mode })); },
     restore(saved) {
