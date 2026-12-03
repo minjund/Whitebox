@@ -56,7 +56,7 @@ const STRINGS = {
   '다시 보내기': ['Send again', '重新发送'],
   '지우기': ['Remove', '删除'],
   'AI 세션이 바뀌어서 보내지 않았어요.': ['Not sent: the AI session changed.', '未发送：AI 会话已更改。'],
-  '메시지가 너무 길어요. 8000자 이하로 나눠 보내 주세요.': ['The message is too long. Send at most 8000 characters at a time.', '消息太长，请分成 8000 字以内发送。'],
+  '메시지가 너무 길어요. 60000자 이하로 나눠 보내 주세요.': ['The message is too long. Send at most 60000 characters at a time.', '消息太长，请分成 60000 字以内发送。'],
   '멈추지 못했어요': ['Could not stop', '未能停止'],
   '키를 보내지 못했어요': ['Could not send the key', '未能发送按键'],
   '작업을 멈추고 보내는 중…': ['Stopping the work and sending…', '正在停止工作并发送…'],
@@ -446,7 +446,7 @@ function setOff(off) {
 function submit({ interrupt = false } = {}) {
   const box = $('#text'), text = box.value.replace(/[\x00-\x08\x0b-\x0c\x0e-\x1f\x7f]/gu, '').trim();
   if (!text || !current || !view || view.off || !view.providerPid) return;
-  if (text.length > 8000) { alertLine(t('메시지가 너무 길어요. 8000자 이하로 나눠 보내 주세요.')); return; }
+  if (text.length > 60000) { alertLine(t('메시지가 너무 길어요. 60000자 이하로 나눠 보내 주세요.')); return; }
   menu.close();
   queue.push({ id: uuid(), text, state: 'queued', reason: '', at: Date.now(), interrupt,
     target: { panel_id: current.panelId, surface_id: current.id, creation_id: view.creationId, provider_pid: view.providerPid, provider: view.provider } });

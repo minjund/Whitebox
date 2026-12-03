@@ -310,6 +310,11 @@
         const focused = document.hasFocus() && document.activeElement === entry.terminal.textarea;
         mount.closest('[data-group-member]')?.classList.toggle('is-input-active', focused);
         options.onInputFocus?.(focused);
+        // A mounted pane shows its cursor only while it has the input, and
+        // steadily: every blink flip would be undone below with a full redraw
+        // in the same frame. The blink timer only costs that redraw, twice a
+        // second per pane, so it stays off while mounted.
+        if (entry.terminal.renderer.cursorBlink) entry.terminal.renderer.setCursorBlink(false);
         if (entry.terminal.renderer.cursorVisible !== focused) {
           entry.terminal.renderer.cursorVisible = focused;
           entry.terminal.refresh();
@@ -346,7 +351,10 @@
         window.removeEventListener('blur', syncCursor);
         if (!entry.terminal.disposed) {
           Object.assign(entry.terminal.options, previous);
-          if (entry.terminal.renderer) entry.terminal.renderer.cursorVisible = true;
+          if (entry.terminal.renderer) {
+            entry.terminal.renderer.setCursorBlink(Boolean(entry.terminal.options.cursorBlink));
+            entry.terminal.renderer.cursorVisible = true;
+          }
         }
         if (entry.host.parentElement !== mount) return;
         delete entry.host.dataset.groupTerminal;

@@ -323,7 +323,9 @@ function terminalName(tasks, preview) {
   const observed = [...list].reverse().find(task => task && named(task.request));
   const request = observed?.request || (named(preview?.request) ? preview.request : '');
   if (!request) return '';
-  const line = String(request).split('\n').map(part => part.trim()).find(Boolean) || '';
+  // Claude records a long bracketed paste (a long chat message) inside
+  // <pasted_content> tags; the name is the words, not the tag.
+  const line = String(request).replace(/<\/?pasted_content(?:\s+id="[^"]*")?\s*>/gu, '\n').split('\n').map(part => part.trim()).find(Boolean) || '';
   return line.length > 80 ? `${line.slice(0, 79)}…` : line;
 }
 

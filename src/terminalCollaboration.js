@@ -18,6 +18,10 @@ const SLOW_SYNC_MS = 2000;
 const NEW_TERMINAL_ADOPT_MS = 90000;
 // These CLIs take a message typed while they work at their next gap.
 const MID_TURN_PROVIDERS = ['claude', 'codex'];
+// A chat message goes in as one bracketed paste; the terminal takes 128K
+// characters at a time. Longer than the transcript's 8000-character record is
+// fine: sameRequest matches such a request by its start.
+const CHAT_MAX_CHARS = 60000;
 // Claude records a bracketed paste wrapped in <pasted_content id="…"> tags and
 // the parser bounds request text at 8000 characters. Compare what was typed.
 const typedText = value => String(value || '').replace(/<\/?pasted_content(?:\s+id="[^"]*")?\s*>/gu, '').replace(/\s+/gu, ' ').trim();
@@ -297,7 +301,7 @@ class TerminalCollaboration {
     return this.serialize(async () => {
       const { id, groupId, targetId, message, targetCreationId, targetProviderPid, targetProvider } = payload || {};
       if (!/^[a-f0-9-]{36}$/u.test(id || '') || !safeId(groupId) || !safeId(targetId)
-        || typeof message !== 'string' || !message.trim() || message.length > 8000 || /[\x00-\x08\x0b-\x1f\x7f]/u.test(message)
+        || typeof message !== 'string' || !message.trim() || message.length > CHAT_MAX_CHARS || /[\x00-\x08\x0b-\x1f\x7f]/u.test(message)
         || typeof targetCreationId !== 'string' || !Number.isSafeInteger(targetProviderPid) || targetProviderPid <= 0
         || !CHAT_PROVIDERS.includes(targetProvider)) throw new Error('올바른 채팅 요청과 실행 세션이 필요합니다.');
       const existing = this.jobs.get(id);
