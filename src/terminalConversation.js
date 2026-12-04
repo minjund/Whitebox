@@ -112,6 +112,32 @@ function claudeQueuedFrom(file, start, end, carry = null) {
   return { rows: scan(tail.split('\n'), done).rows, carry: next };
 }
 
+// Messages typed while Claude works that it has not taken in yet. Claude logs
+// each at once ("enqueue"), then "dequeue" (the oldest), "remove" or "popAll"
+// (taken back to its input box). `carry` goes on from an earlier scan, as above.
+function claudeWaitingFrom(file, start, end, carry = null) {
+  const on = carry && carry.start === start && carry.scanned >= start && carry.scanned <= end;
+  const { bytes, textStart } = rangeSlice(file, on ? carry.scanned : start, end);
+  const whole = bytes.lastIndexOf(10) + 1, queue = on ? [...carry.queue] : [];
+  for (const line of bytes.subarray(0, whole).toString('utf8').split('\n')) {
+    if (!line.includes('"queue-operation"')) continue;
+    let row; try { row = JSON.parse(line); } catch { continue; }
+    if (row?.type !== 'queue-operation') continue;
+    const content = typeof row.content === 'string' ? row.content : null;
+    const at = content === null ? -1 : queue.findIndex(item => item.content === content);
+    if (row.operation === 'enqueue') queue.push({ content, timestamp: String(row.timestamp || '') });
+    else if (row.operation === 'dequeue') queue.shift();
+    else if (row.operation === 'remove') { if (at >= 0) queue.splice(at, 1); }
+    else if (row.operation === 'popAll') { if (at >= 0) queue.splice(at, 1); else queue.length = 0; }
+  }
+  return { start, scanned: whole ? textStart + whole : on ? carry.scanned : start, queue };
+}
+// What the person typed, not notices other parts of Claude Code put in the queue.
+function waitingRows(queue, since) {
+  return queue.map((item, index) => ({ id: `waiting:${item.timestamp}:${index}`, text: cleanUserText(item.content), timestamp: item.timestamp }))
+    .filter(row => row.text && !/^(?:<|\[SYSTEM NOTIFICATION)/u.test(row.text) && !(Date.parse(row.timestamp) < since)).slice(0, 20);
+}
+
 // The text of the lines that start inside [start, end) (the same rule as the
 // parser's ranged read: a line belongs to the range it starts in).
 function rangeText(file, start, end) {
@@ -201,11 +227,16 @@ class TerminalConversation {
     // The log only grows, so the queued-message scan of the same part goes on
     // from where it stopped.
     const scan = { carry: cached && cached.anchor === anchor && stat.size >= cached.size ? cached.queued : null };
-    cached = { key: `${stat.mtimeMs}:${stat.size}`, size: stat.size, anchor, rows: this.parseRange(provider, file, stat, anchor, stat.size, scan), queued: scan.carry };
+    cached = { key: `${stat.mtimeMs}:${stat.size}`, size: stat.size, anchor, rows: this.parseRange(provider, file, stat, anchor, stat.size, scan), queued: scan.carry,
+      waiting: provider === 'claude' ? this.waiting(file, anchor, stat.size, cached && cached.anchor === anchor && stat.size >= cached.size ? cached.waiting : null) : null };
     this.cache.delete(file);
     this.cache.set(file, cached);
     while (this.cache.size > MAX_CACHE) this.cache.delete(this.cache.keys().next().value);
     return cached;
+  }
+
+  waiting(file, anchor, size, carry) {
+    try { return claudeWaitingFrom(file, anchor, size, carry); } catch { return null; }
   }
 
   // An earlier part never changes (transcripts only grow), so it is kept.
@@ -262,6 +293,8 @@ class TerminalConversation {
     const base = { available: true, provider: child.provider, providerPid: child.pid, revision: next, working: observed.available && observed.state === 'working' };
     if (revision === next) return { ...base, unchanged: true };
     const part = this.live(child.provider, file, stat);
+    // Only while it works, and only what was typed to this run of the AI.
+    base.waiting = base.working && part.waiting ? waitingRows(part.waiting.queue, Date.parse(child.startedAt) || 0) : [];
     const count = Math.max(1, Math.min(LIVE_MESSAGES, Number(limit) || LIVE_MESSAGES));
     // A reader holding earlier rows asks from the first live row it shows, so
     // nothing between them and the newest rows is skipped.
@@ -347,4 +380,4 @@ function decodeCursor(value) {
   } catch { return null; }
 }
 
-module.exports = { TerminalConversation, chatRows, cleanUserText, claudeQueued, claudeQueuedFrom, mergeQueued, encodeCursor, decodeCursor };
+module.exports = { TerminalConversation, chatRows, cleanUserText, claudeQueued, claudeQueuedFrom, mergeQueued, encodeCursor, decodeCursor, claudeWaitingFrom, waitingRows };

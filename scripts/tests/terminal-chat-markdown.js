@@ -99,4 +99,12 @@ const longNote = render.turnHtml('notes', { user: turns[0].user, rows: [step('lo
 assert(longNote.includes('is-clamped') && longNote.includes('data-chat-toggle="note:long"'), 'a long note is two lines until opened');
 render.toggle('notes', 'note:long');
 assert(!render.turnHtml('notes', { user: turns[0].user, rows: [step('long', 'assistant', '가'.repeat(200)), step('x3', 'tool', 'ls')] }, true, 'Claude').includes('is-clamped'), 'opened, it shows whole');
+// A message sent from the chat stays until the conversation shows it, however long Claude holds it.
+const sentAt = Date.now() - 20 * 60 * 1000, item = more => ({ state: 'sent', text: '이것도 해줘', at: sentAt, sentAt, job: { midTurn: true, state: 'running' }, ...more });
+assert.equal(chat.gone(item(), { waiting: [] }, []), false, 'its delivery still runs after 20 minutes');
+assert.equal(chat.gone(item({ job: { midTurn: false, state: 'completed' } }), { waiting: [{ text: '이것도  해줘' }] }, []), false, 'Claude still holds it');
+assert.equal(chat.gone(item({ job: { midTurn: false, state: 'completed' } }), { waiting: [] }, []), true, 'finished and nowhere left');
+assert.equal(chat.gone(item(), { waiting: [] }, [{ text: '이것도 해줘', timestamp: new Date().toISOString() }]), true, 'shown in the conversation');
+assert.equal(chat.gone(item({ text: '봐줘\n/Users/me/a.png' }), { waiting: [] }, []), true, 'an image is recorded in other words');
+assert.equal(chat.gone(item({ state: 'failed' }), { waiting: [] }, []), false);
 console.log('PASS chat Markdown and turns: nested lists, kept numbering, quotes and rules, https-only links, escaped HTML, tables, Paseo-style turns, work labels and tool details, messenger bubbles, mid-turn messages from the Claude log');

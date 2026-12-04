@@ -72,6 +72,20 @@ try {
     reads += 1;
   }
   assert.ok(reads > 10);
+    // Messages Claude has not taken in yet, scanned in one go or carried on.
+  const { claudeWaitingFrom, waitingRows } = require('../../src/terminalConversation');
+  const op = (operation, second, content) => JSON.stringify({ type: 'queue-operation', operation, timestamp: new Date(Date.UTC(2026, 11, 4, 0, 0, second)).toISOString(), sessionId: 's', ...(content === undefined ? {} : { content }) });
+  const list = [op('enqueue', 1, '첫째'), op('enqueue', 2, '<task-notification>x</task-notification>'), op('enqueue', 3, '둘째 "queue-operation"'), op('dequeue', 4), op('enqueue', 5, '<pasted_content id="a">긴 글</pasted_content>'),
+    op('remove', 6, '<task-notification>x</task-notification>'), op('enqueue', 7, '되돌린 말'), op('popAll', 8, '되돌린 말'), op('enqueue', 9), op('remove', 10, '없는 말')];
+  const log = path.join(dir, 'waiting.jsonl'), texts = queue => waitingRows(queue, 0).map(row => row.text);
+  fs.writeFileSync(log, list.join('\n') + '\n');
+  const size = fs.statSync(log).size, once = claudeWaitingFrom(log, 0, size);
+  assert.deepEqual(texts(once.queue), ['둘째 "queue-operation"', '긴 글'], 'only what the person typed and Claude still holds');
+  let step = null;
+  for (let end = 1; end <= size; end += 37) step = claudeWaitingFrom(log, 0, end, step);
+  assert.deepEqual(claudeWaitingFrom(log, 0, size, step), once, 'carried in pieces equals one scan');
+  assert.deepEqual(waitingRows(once.queue, Date.UTC(2026, 11, 4, 0, 0, 4)).map(row => row.text), ['긴 글'], 'what an earlier run of the AI left is not shown');
+  assert.deepEqual(texts(claudeWaitingFrom(log, 0, fs.statSync(log).size, null).queue.concat({ content: '[SYSTEM NOTIFICATION] x', timestamp: '' })), ['둘째 "queue-operation"', '긴 글']);
   console.log('PASS the live part reads the same rows as a fresh read as the log grows');
 } finally {
   fs.rmSync(dir, { recursive: true, force: true });

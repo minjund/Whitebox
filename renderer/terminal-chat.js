@@ -78,6 +78,7 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
       const turns = turnsOf(view.messages);
       turns.forEach((turn, index) => parts.push(turnHtml(id, turn, busy && index === turns.length - 1, sender)));
     }
+    for (const row of waitingElsewhere(id, view)) parts.push(`<div class="wb-chat-msg is-user is-pending" data-state="waiting"><div class="wb-chat-bubble"><div class="wb-chat-user-text">${esc(row.text).replace(/\n/gu, '<br>')}</div></div><div class="wb-chat-status">${esc(t('작업 중에 넣었어요 · AI가 틈이 나면 읽어요'))}</div></div>`);
     for (const item of queues.get(id) || []) {
       const status = item.state === 'sending' ? t(item.interrupt ? '작업을 멈추고 보내는 중…' : '보내는 중…')
         : item.state === 'sent' && item.cancelling ? t('보내기를 취소하는 중…')
@@ -103,6 +104,26 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
     return parts.join('');
   }
 
+  // Messages the AI holds that were not sent from this chat's own list (typed in
+  // the terminal, sent from the phone, or sent before the window was reloaded).
+  function waitingElsewhere(id, view) {
+    const own = (queues.get(id) || []).filter(item => ['sending', 'sent'].includes(item.state)).map(item => item.text);
+    return (view?.working && view.waiting || []).filter(row => {
+      const at = own.findIndex(text => same(text, row.text));
+      if (at >= 0) own.splice(at, 1);
+      return at < 0;
+    });
+  }
+  // A sent message leaves once the conversation shows it. Until then it stays
+  // while the AI holds it or its delivery still runs, however long that is. An
+  // attached image is recorded in other words, so its message goes by time.
+  function gone(item, view, users) {
+    if (item.state !== 'sent') return false;
+    if (users.some(message => same(message.text, item.text) && Date.parse(message.timestamp) >= item.at - 5000)) return true;
+    if (Date.now() - item.sentAt <= (item.job?.midTurn ? 900000 : 120000)) return false;
+    if ((view.waiting || []).some(row => same(row.text, item.text))) return false;
+    return item.job?.state !== 'running' || /^(?:\/|[A-Za-z]:\\)[^\n]*\.(?:png|jpe?g|gif|webp)$/imu.test(item.text);
+  }
   // A message typed mid-turn still waits in the AI: Claude says so in its input
   // box until the turn takes it in (then stopping would stop its own answer).
   // Codex shows no such line; its message waits until the turn ends.
@@ -681,13 +702,13 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
       else if (result.unchanged) views.set(id, { ...previous, working: result.working });
       else {
         const history = chatRender.history.live(current, result);
-        views.set(id, { creationId: s.creationId, revision: result.revision, history, messages: chatRender.history.messages(history), working: result.working, error: '' });
+        views.set(id, { creationId: s.creationId, revision: result.revision, history, messages: chatRender.history.messages(history), working: result.working, waiting: result.waiting || [], error: '' });
       }
       // A typed message leaves the queue once the transcript shows it.
       const users = (views.get(id).messages || []).filter(message => message.role === 'user');
       const queue = queues.get(id);
       // A mid-turn message shows up when the AI takes it in, which can take a long tool run.
-      if (queue) queues.set(id, queue.filter(item => !(item.state === 'sent' && (users.some(message => same(message.text, item.text) && Date.parse(message.timestamp) >= item.at - 5000) || Date.now() - item.sentAt > (item.job?.midTurn ? 900000 : 120000)))));
+      if (queue) queues.set(id, queue.filter(item => !gone(item, views.get(id), users)));
     } catch (error) {
       views.set(id, { ...(views.get(id) || { messages: [] }), error: String(error.message || error) });
     } finally {
@@ -799,7 +820,7 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
   return {
     render, isChat, focus,
     // Exposed for tests: the escaped Markdown and the request bubble.
-    markdown, turnsOf, workLabel, toolDetail,
+    markdown, turnsOf, workLabel, toolDetail, gone,
     // Called after each collaboration sync with the backend's job list.
     observe(jobs) {
       const byId = new Map((jobs || []).filter(job => job.operation === 'chat').map(job => [job.id, job]));

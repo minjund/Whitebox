@@ -9,6 +9,7 @@ GitHub release notes remain the authoritative version history.
 - Chat: Claude's sign-in, account and other dialogs show in the chat too ("This session belongs to another account", a custom API key, /login): the choices as buttons, the sign-in page's address, and a box for its code, which is kept nowhere. A chat message waits while one is open.
 - Chat: "보내기 취소" under a message sent while Claude works and still holds it in its queue: the message comes back to the composer and Claude never reads it.
 - Chat: what the AI says while it works is a small line with a dot, two lines tall until opened, and its answer stands apart under a rule. A finished turn still folds it.
+- Chat: a message sent while Claude works shows at once and stays until Claude reads it, wherever it was sent from (the terminal, the phone, before a reload). It was shown only once Claude had read it, and a message sent from the chat left after 2 or 15 minutes.
 - Chat: the working line says what the AI is doing in one phrase ("파일 읽는 중", "명령 실행 중") with the elapsed time, instead of "작업 중".
 - Chat: the usage gauges stay. Claude's account usage answered "too many requests" (429) and the 5-hour and weekly gauges disappeared; the last values now stay with their age, the endpoint is asked at most every 3 minutes and not before its Retry-After, and a conversation without a size yet shows "–" for its context.
 - Chat: the "/" button and the "/" in the composer's hint are gone; typing "/" still opens the list of commands and skills.
