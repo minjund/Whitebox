@@ -568,7 +568,7 @@ window.addEventListener('popstate', () => { if (location.hash !== '#c') showList
 $('#send').textContent = t('보내기');
 $('#force').textContent = t('멈추고 보내기');
 $('#force').addEventListener('click', () => submit({ interrupt: true }));
-$('#text').placeholder = t('AI에게 보낼 메시지 · / 명령·스킬');
+$('#text').placeholder = t('AI에게 보낼 메시지');
 $('#text').setAttribute('aria-label', t('AI에게 보낼 메시지'));
 $('#text').addEventListener('input', event => { event.target.style.height = 'auto'; event.target.style.height = `${Math.min(140, event.target.scrollHeight)}px`; });
 $('#compose').addEventListener('submit', event => { event.preventDefault(); submit(); });

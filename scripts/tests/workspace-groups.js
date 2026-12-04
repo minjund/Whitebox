@@ -45,6 +45,56 @@ module.exports = async function groupChecks({ evaluate, waitFor, win, manager })
   await waitFor(`JSON.stringify([...document.querySelectorAll('#wbCanvas .wb-pane')].map(node => node.dataset.terminalId)) === ${lit(JSON.stringify([first]))}`, 'first panel alone');
   assert.equal(await evaluate('document.querySelector("#wbGroups").hidden'), true, 'one panel on screen is not a group');
 
+  // 0. One terminal dropped on the group section makes a group by hand: the
+  //    "새 그룹" row shows only while dragging, the name opens, it survives
+  //    another screen and a reload, and dropping it again makes no second one.
+  const display = selector => evaluate(`getComputedStyle(document.querySelector(${lit(selector)})).display`);
+  assert.equal(await display('#wbGroups'), 'none', 'no group section without a drag');
+  const at = selector => evaluate(`(() => { const r = document.querySelector(${lit(selector)}).getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
+  const start = await at(`[data-instance=${JSON.stringify(second)}]`);
+  win.webContents.debugger.attach('1.3');
+  try {
+    const mouse = params => win.webContents.debugger.sendCommand('Input.dispatchMouseEvent', params);
+    await mouse({ type: 'mousePressed', ...start, button: 'left', buttons: 1, clickCount: 1 });
+    await mouse({ type: 'mouseMoved', x: start.x + 20, y: start.y, button: 'left', buttons: 1 });
+    assert(await evaluate('document.querySelector("#wbGroups .wb-group-new").offsetHeight') > 0, 'a drag shows where to drop for a new group');
+    const spot = await at('#wbGroups .wb-group-new');
+    for (let step = 1; step <= 8; step++) await mouse({ type: 'mouseMoved', x: start.x + 20 + (spot.x - start.x - 20) * step / 8, y: start.y + (spot.y - start.y) * step / 8, button: 'left', buttons: 1 });
+    const over = await evaluate(`(() => { const row = document.querySelector('#wbGroups .wb-group-new'), hit = document.elementFromPoint(${spot.x}, ${spot.y}); return { direction: row.dataset.dropDirection || '', hit: hit && (hit.id || hit.className), rect: JSON.stringify(row.getBoundingClientRect()) }; })()`);
+    assert.equal(over.direction, 'make', `the row takes the drop ${JSON.stringify({ over, spot, start })}`);
+    await mouse({ type: 'mouseReleased', ...spot, button: 'left', buttons: 0, clickCount: 1 });
+  } finally { win.webContents.debugger.detach(); }
+  await waitFor(`Boolean(document.querySelector('#wbGroups input[data-group-name]'))`, 'one terminal becomes a group with its name open');
+  assert.deepEqual(await rows(), [{ name: numbered(1), active: true, editing: true }]);
+  assert.deepEqual(await visible(), [second], 'the group shows its one terminal');
+  await typeName(numbered(1), 'Escape');
+  assert.equal(await display('#wbGroups .wb-group-new'), 'none', 'the drop row leaves with the drag');
+  await evaluate(`document.querySelector('[data-instance=' + ${lit(JSON.stringify(first))} + ']').click()`);
+  await waitFor(`JSON.stringify([...document.querySelectorAll('#wbCanvas .wb-pane')].map(node => node.dataset.terminalId)) === ${lit(JSON.stringify([first]))}`, 'another terminal alone');
+  assert.deepEqual(await rows(), [{ name: numbered(1), active: false, editing: false }], 'an unnamed one-terminal group made by hand stays');
+  await win.reload();
+  await waitFor('Boolean(window.WhiteboxWorkspace) && Boolean(document.querySelector("#wbGroups strong"))', 'the one-terminal group after reload', 15000);
+  await evaluate('document.querySelector("#wbGroups [data-group-open]").click()');
+  await waitFor(`JSON.stringify([...document.querySelectorAll('#wbCanvas .wb-pane')].map(node => node.dataset.terminalId)) === ${lit(JSON.stringify([second]))}`, 'the group brings its terminal back');
+  assert.equal(await drag(second, '#wbGroups .wb-group-new', .5, .5), true);
+  assert.equal((await rows()).length, 1, 'the same terminal makes no second group');
+  // A terminal dropped on that group joins it; hidden again, the group keeps one.
+  assert.equal(await drag(first, '#wbGroups .wb-group-row', .5, .5), true);
+  await waitFor(`document.querySelectorAll('#wbCanvas .wb-pane').length === 2`, 'a terminal joins the one-terminal group');
+  assert.equal((await rows()).length, 1, 'joining makes no second group');
+  await evaluate(`document.querySelector(${lit(`${pane(first)} [data-hide-terminal]`)}).click()`);
+  await waitFor(`document.querySelectorAll('#wbCanvas .wb-pane').length === 1`, 'back to one terminal');
+  assert.equal((await rows()).length, 1, 'a group made by hand keeps its last terminal');
+  await evaluate('document.querySelector("#wbGroups [data-group-menu]").click()');
+  await evaluate('document.querySelector("#wbGroups [data-group-dissolve]").click()');
+  await waitFor(`document.querySelector('#wbGroups').hidden`, 'removing it keeps the terminal');
+  await evaluate(`(() => { const state = JSON.parse(localStorage.getItem('whitebox:workspace:v2')); state.groups.nextNumber = 1; localStorage.setItem('whitebox:workspace:v2', JSON.stringify(state)); })()`);
+  await win.reload();
+  await waitFor('Boolean(window.WhiteboxWorkspace) && Boolean(WhiteboxWorkspace.getState().activeId)', 'fixture reset', 15000);
+  await evaluate(`document.querySelector('[data-instance=' + ${lit(JSON.stringify(first))} + ']').click()`);
+  await waitFor(`JSON.stringify([...document.querySelectorAll('#wbCanvas .wb-pane')].map(node => node.dataset.terminalId)) === ${lit(JSON.stringify([first]))}`, 'first panel alone again');
+  console.log('PASS groups: one terminal dropped on the group section makes a group that stays, joins and goes on request');
+
   const before = identities();
   // 1. Dragging the other panel's terminal beside it makes "그룹 1", name open.
   assert.equal(await drag(second, pane(first), .85, .5), true);

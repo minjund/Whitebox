@@ -5,6 +5,8 @@
 // screen becomes "그룹 N" with its name open for editing; a split made another
 // way (a new terminal beside one, or a split saved before groups existed) gets
 // a name without opening it. Later changes to that screen change the group.
+// A terminal or panel dropped on the group section's "새 그룹" makes a group by
+// hand (`made`): it can hold one terminal and stays when one is left.
 // Panels, their membership and colours are unchanged.
 window.WhiteboxTerminalGroups = function createTerminalGroups(context) {
   const { root, t, esc, layout } = context;
@@ -30,14 +32,16 @@ window.WhiteboxTerminalGroups = function createTerminalGroups(context) {
   }
   // A group is identified by the terminals on screen, whichever panel shows them.
   const groupOf = view => groups.find(group => sameSet(layout.ids(group.layout), layout.ids(view)));
+  const holds = (group, view) => isSplit(view) || group.made;
   function active() {
     const now = current();
-    return now && isSplit(now.view) ? groupOf(now.view) || null : null;
+    const group = now && groupOf(now.view);
+    return group && holds(group, now.view) ? group : null;
   }
   function remove(group) { groups = groups.filter(item => item !== group); if (editing === group.id) editing = ''; }
   function adopt(group, now) { group.layout = now.view; group.ownerId = now.owner.id; group.panelId = now.panel.id; }
   function create(view, ownerId, panelId) {
-    const group = { id: crypto.randomUUID(), name: `${t('그룹')} ${nextNumber}`, number: nextNumber, named: false, ownerId, panelId, layout: view };
+    const group = { id: crypto.randomUUID(), name: `${t('그룹')} ${nextNumber}`, number: nextNumber, named: false, made: false, ownerId, panelId, layout: view };
     nextNumber += 1;
     groups.push(group);
     return group;
@@ -68,7 +72,7 @@ window.WhiteboxTerminalGroups = function createTerminalGroups(context) {
       const fitted = layout.fit(group.layout, ids);
       if (!fitted) return false;
       group.layout = fitted;
-      return group.named || isSplit(fitted);
+      return group.named || holds(group, fitted);
     });
     if (!migrated) migrate(ids);
     const now = current();
@@ -79,7 +83,7 @@ window.WhiteboxTerminalGroups = function createTerminalGroups(context) {
         // A drop continues the group whose screen it changed.
         group = groups.find(item => item.id === armedFrom) || group;
         if (split && !group) { group = create(now.view, now.owner.id, now.panel.id); editing = group.id; announce(group); }
-        if (group && split) adopt(group, now);
+        if (group && holds(group, now.view)) adopt(group, now);
         else if (group && !group.named) remove(group);
       } else if (split && !group) {
         // A terminal added to or hidden from the group's screen: same group.
@@ -87,7 +91,7 @@ window.WhiteboxTerminalGroups = function createTerminalGroups(context) {
         group = previous || announce(create(now.view, now.owner.id, now.panel.id));
         adopt(group, now);
       } else if (group && split) group.layout = now.view;
-      lastActive = group && split ? group.id : '';
+      lastActive = group && holds(group, now.view) ? group.id : '';
       lastPlace = place;
     }
     armed = false; armedFrom = '';
@@ -127,6 +131,25 @@ window.WhiteboxTerminalGroups = function createTerminalGroups(context) {
     group.layout = view;
     found.panel.activePane = target;
     open(groupId);
+    context.save();
+    return true;
+  }
+  // A terminal or panel dropped on "새 그룹": a group of those terminals, one is
+  // enough, with its name open. The same terminals never make a second group.
+  function make(ids) {
+    const live = available(), list = [...new Set(ids || [])].filter(id => live.has(id));
+    if (!list.length) return false;
+    let view = { id: list[0] };
+    for (let index = 1; index < list.length; index++) view = layout.split(view, list[index - 1], list[index], 'row');
+    let group = groupOf(view);
+    if (!group) {
+      const panel = context.panelFor(list[0]), found = allPanels().find(item => item.panel.id === panel?.id);
+      if (!found || groups.length >= 50) return false;
+      group = announce(create(view, found.owner.id, found.panel.id));
+      editing = group.id;
+    }
+    group.made = true;
+    open(group.id);
     context.save();
     return true;
   }
@@ -176,7 +199,7 @@ window.WhiteboxTerminalGroups = function createTerminalGroups(context) {
       const label = editing === group.id
         ? `<input data-group-name="${esc(group.id)}" value="${esc(group.name)}" maxlength="40" aria-label="${esc(t('그룹 이름'))}" spellcheck="false">`
         : `<strong>${esc(group.name)}</strong>`;
-      const menu = menuFor === group.id ? `<div class="wb-group-menu" role="menu"><button role="menuitem" data-group-rename="${esc(group.id)}">${esc(t('이름 바꾸기'))}</button><button role="menuitem" class="danger" data-group-dissolve="${esc(group.id)}">${esc(t('분할 풀기'))} <small>${esc(t('터미널은 그대로'))}</small></button></div>` : '';
+      const menu = menuFor === group.id ? `<div class="wb-group-menu" role="menu"><button role="menuitem" data-group-rename="${esc(group.id)}">${esc(t('이름 바꾸기'))}</button><button role="menuitem" class="danger" data-group-dissolve="${esc(group.id)}">${esc(t(ids.length > 1 ? '분할 풀기' : '그룹 없애기'))} <small>${esc(t('터미널은 그대로'))}</small></button></div>` : '';
       const isNew = born.has(group.id);
       return `<div class="wb-group-row ${on === group ? 'active' : ''} ${isNew ? 'is-born' : ''}" data-group-row="${esc(group.id)}">
         <button type="button" class="wb-group-main" data-group-open="${esc(group.id)}" aria-current="${on === group}" ${editing === group.id ? 'tabindex="-1"' : ''}>
@@ -186,7 +209,8 @@ window.WhiteboxTerminalGroups = function createTerminalGroups(context) {
         <button type="button" class="wb-group-more" data-group-menu="${esc(group.id)}" aria-label="${esc(group.name)} ${esc(t('그룹 관리'))}" aria-expanded="${menuFor === group.id}">⋯</button>${menu}
       </div>`;
     }).join('');
-    const html = groups.length ? `<div class="wb-side-heading"><span>${esc(t('그룹'))}</span><small>${groups.length}</small></div><div class="wb-group-list">${rows}</div>` : '';
+    // The "새 그룹" row shows while a terminal or panel is dragged (with no group too).
+    const html = `<div class="wb-side-heading"><span>${esc(t('그룹'))}</span><small>${groups.length}</small></div><div class="wb-group-list">${rows}</div><div class="wb-group-new" data-new-group><b aria-hidden="true">+</b><span>${esc(t('새 그룹'))}</span></div>`;
     section.hidden = !groups.length;
     if (html !== lastHtml) { section.innerHTML = html; lastHtml = html; }
     const field = section.querySelector('input[data-group-name]');
@@ -221,17 +245,17 @@ window.WhiteboxTerminalGroups = function createTerminalGroups(context) {
     const group = active();
     if (!group || !layout.ids(group.layout).includes(id)) return;
     const rest = layout.remove(group.layout, id);
-    if (!rest || !isSplit(rest) && !group.named) { remove(group); armedFrom = ''; }
+    if (!rest || !holds(group, rest) && !group.named) { remove(group); armedFrom = ''; }
     else group.layout = rest;
   }
 
   return {
-    sync, render, active, holding, open, add, rename, dissolve, hide,
+    sync, render, active, holding, open, add, make, rename, dissolve, hide,
     // While a name is being typed, the workspace must not move focus to a terminal.
     editing: () => Boolean(editing),
     // The next split change comes from the person (a drag or an arrange), not a restore.
     arm() { armed = true; armedFrom = active()?.id || ''; },
-    serialize() { return { nextNumber, migrated: true, groups: groups.map(({ id, name, number, named, ownerId, panelId, layout: view }) => ({ id, name, number, named, ownerId, panelId, layout: view })) }; },
+    serialize() { return { nextNumber, migrated: true, groups: groups.map(({ id, name, number, named, made, ownerId, panelId, layout: view }) => ({ id, name, number, named, made, ownerId, panelId, layout: view })) }; },
     restore(saved) {
       // State saved before every split was a group (none, or 2.0.41) is migrated once.
       migrated = saved?.migrated === true;
@@ -239,7 +263,7 @@ window.WhiteboxTerminalGroups = function createTerminalGroups(context) {
       nextNumber = Math.max(1, Math.min(10000, Number(saved.nextNumber) || 1));
       groups = (Array.isArray(saved.groups) ? saved.groups.slice(0, 50) : []).filter(group => group && typeof group.id === 'string'
         && typeof group.name === 'string' && typeof group.ownerId === 'string' && typeof group.panelId === 'string' && group.layout)
-        .map(group => ({ id: group.id, name: group.name.slice(0, 40), number: Number(group.number) || 0, named: group.named === true, ownerId: group.ownerId, panelId: group.panelId, layout: group.layout }));
+        .map(group => ({ id: group.id, name: group.name.slice(0, 40), number: Number(group.number) || 0, named: group.named === true, made: group.made === true, ownerId: group.ownerId, panelId: group.panelId, layout: group.layout }));
     },
   };
 };
