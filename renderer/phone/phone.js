@@ -366,12 +366,12 @@ async function poll() {
       else {
         // Rows read back while this request was out stay.
         const history = render.history.live(view?.history || held, result);
-        view = { ...base, history, messages: render.history.messages(history) };
+        view = { ...base, history, messages: render.history.messages(history), waiting: result.waiting || [] };
       }
     }
     // A sent message leaves the queue once the conversation shows it.
     const users = (view.messages || []).filter(message => message.role === 'user');
-    queue = queue.filter(item => !(item.state === 'sent' && (users.some(message => same(message.text, item.text) && Date.parse(message.timestamp) >= item.at - 5000) || Date.now() - item.sentAt > (item.job?.midTurn ? 900000 : 120000))));
+    queue = queue.filter(item => !(item.state === 'sent' && (users.some(message => same(message.text, item.text) && Date.parse(message.timestamp) >= item.at - 5000) || Date.now() - item.sentAt > (item.job?.midTurn ? 900000 : 120000) && !(view.waiting || []).some(row => same(row.text, item.text)))));
   } catch (error) {
     if (current === target) view = { ...(view || { messages: [] }), error: view?.messages?.length ? '' : String(error.message || error) };
   } finally {
@@ -393,6 +393,13 @@ function logHtml() {
     const turns = render.turnsOf(view.messages);
     const sender = (view.provider || current.provider) === 'codex' ? 'Codex' : 'Claude';
     turns.forEach((turn, index) => parts.push(render.turnHtml(current.id, turn, view.working && index === turns.length - 1, sender)));
+  }
+  // Held by the AI but sent elsewhere (the computer), or before this page was reopened.
+  const own = queue.filter(item => ['sending', 'sent'].includes(item.state)).map(item => item.text);
+  for (const row of view?.working && view.waiting || []) {
+    const at = own.findIndex(text => same(text, row.text));
+    if (at >= 0) { own.splice(at, 1); continue; }
+    parts.push(`<div class="wb-chat-msg is-user is-pending" data-state="waiting"><div class="wb-chat-bubble"><div class="wb-chat-user-text">${esc(row.text).replace(/\n/gu, '<br>')}</div></div><div class="wb-chat-status">${esc(t('작업 중에 넣었어요 · AI가 틈이 나면 읽어요'))}</div></div>`);
   }
   for (const item of queue) {
     const status = item.state === 'sending' ? t(item.interrupt ? '작업을 멈추고 보내는 중…' : '보내는 중…')
@@ -568,7 +575,7 @@ window.addEventListener('popstate', () => { if (location.hash !== '#c') showList
 $('#send').textContent = t('보내기');
 $('#force').textContent = t('멈추고 보내기');
 $('#force').addEventListener('click', () => submit({ interrupt: true }));
-$('#text').placeholder = t('AI에게 보낼 메시지 · / 명령·스킬');
+$('#text').placeholder = t('AI에게 보낼 메시지');
 $('#text').setAttribute('aria-label', t('AI에게 보낼 메시지'));
 $('#text').addEventListener('input', event => { event.target.style.height = 'auto'; event.target.style.height = `${Math.min(140, event.target.scrollHeight)}px`; });
 $('#compose').addEventListener('submit', event => { event.preventDefault(); submit(); });

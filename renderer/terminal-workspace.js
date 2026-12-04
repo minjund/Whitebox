@@ -1146,6 +1146,9 @@
     // A group in the sidebar takes the dragged terminal or the whole dragged panel.
     const groupRow = event.target.closest('#wbGroups [data-group-row]');
     if (groupRow) return { node: groupRow, groupId: groupRow.dataset.groupRow, direction: 'group' };
+    // Anywhere else in the group section makes a new group, with one terminal too.
+    const groupArea = event.target.closest('#wbGroups');
+    if (groupArea) return { node: groupArea.querySelector('[data-new-group]') || groupArea, newGroup: true, direction: 'make' };
     const target = event.target.closest('[data-drop-owner], [data-drop-panel], #wbCanvas .wb-pane, #wbCanvas');
     if (!target) return null;
     if (draggingPanelId && (target.dataset.dropOwner || target.dataset.dropPanel)) return null;
@@ -1212,7 +1215,7 @@
     const target = pointerDropTarget(event);
     if (target) {
       target.node.dataset.dropDirection = target.direction;
-      target.node.dataset.dropLabel = t({ new: '새 패널로 분리', left: '왼쪽에 배치', right: '오른쪽에 배치', up: '위에 배치', down: '아래에 배치', group: '그룹에 추가', join: '이 패널로 옮기기' }[target.direction]);
+      target.node.dataset.dropLabel = t({ new: '새 패널로 분리', left: '왼쪽에 배치', right: '오른쪽에 배치', up: '위에 배치', down: '아래에 배치', group: '그룹에 추가', make: '새 그룹 만들기', join: '이 패널로 옮기기' }[target.direction]);
     }
     event.preventDefault();
   });
@@ -1231,7 +1234,9 @@
       event.preventDefault(); event.stopPropagation();
     }
     finishDrag();
-    if (target?.groupId) groups.add(target.groupId, drag.panelId ? layout.ids(panelOwner(drag.panelId)?.tabs.find(item => item.id === drag.panelId)?.layout) : [drag.id]);
+    const dragged = drag.panelId ? layout.ids(panelOwner(drag.panelId)?.tabs.find(item => item.id === drag.panelId)?.layout) : [drag.id];
+    if (target?.groupId) groups.add(target.groupId, dragged);
+    else if (target?.newGroup) groups.make(dragged);
     else if (target) {
       if (drag.panelId && !target.ownerId) placePanel(drag.panelId, target);
       else moveTerminal(drag.id, target);
@@ -1279,7 +1284,7 @@
     event.preventDefault(); event.dataTransfer.dropEffect = 'move';
     event.stopPropagation();
     target.node.dataset.dropDirection = target.direction;
-    target.node.dataset.dropLabel = t({ new: '새 패널로 분리', left: '왼쪽에 배치', right: '오른쪽에 배치', up: '위에 배치', down: '아래에 배치', group: '그룹에 추가', join: '이 패널로 옮기기' }[target.direction]);
+    target.node.dataset.dropLabel = t({ new: '새 패널로 분리', left: '왼쪽에 배치', right: '오른쪽에 배치', up: '위에 배치', down: '아래에 배치', group: '그룹에 추가', make: '새 그룹 만들기', join: '이 패널로 옮기기' }[target.direction]);
   }, true);
   root.addEventListener('dragleave', event => { if (!event.target.contains(event.relatedTarget)) clearDrop(); });
   root.addEventListener('drop', event => {
@@ -1288,6 +1293,7 @@
     event.preventDefault(); event.stopPropagation();
     const valid = id === draggingId; finishDrag();
     if (valid && target?.groupId) groups.add(target.groupId, [id]);
+    else if (valid && target?.newGroup) groups.make([id]);
     else if (valid && target) moveTerminal(id, target);
   }, true);
   root.addEventListener('dragend', finishDrag);

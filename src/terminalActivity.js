@@ -5,7 +5,7 @@ const { promisify } = require('util');
 const { posixProcessRows, providerFromPosixProcess, utilityProcess } = require('./processMonitor');
 const { TerminalReviewCompletion } = require('./terminalReviewCompletion');
 const { conversationBackground, shellBackground } = require('./terminalBackground');
-const { detectPendingPrompt } = require('../renderer/terminal-prompt');
+const { detectPendingPrompt, detectDialogPrompt } = require('../renderer/terminal-prompt');
 const { isStartupRequest } = require('./terminalReviewTurns');
 const { shellActivity } = require('./terminalProgress');
 const executeFile = promisify(execFile);
@@ -50,7 +50,8 @@ function providerActivity({ text = '', native = {}, provider = '' } = {}) {
   const promptRow = PROMPT_ROW[provider] || /^\s*[❯›]/u;
   const trustChoice = tail.findLastIndex(line => /^\s*[❯›>]?\s*[1-3][.)]\s*\S/u.test(line) && isStartupRequest(line));
   if (trustChoice >= 0 && !tail.slice(trustChoice + 1).some(line => /^\s*[❯›]/u.test(line))) return 'waiting';
-  if (detectPendingPrompt(screen)
+  // Claude's question, sign-in or account dialog can be taller than the last 20 rows.
+  if (detectPendingPrompt(screen) || detectDialogPrompt(text)
     || /(?:would you like to|do you want to|allow this|waiting for (?:approval|permission)|press (?:enter|return) to (?:continue|confirm))/iu.test(screen)
       && tail.some(line => /^\s*[❯›●]?\s*\d+[.)]\s*(?:Yes|No|Allow|Deny|Proceed)\b/iu.test(line))
     || DIALOG_TITLE.test(screen) && tail.some(line => /^\s*(?:│\s*)?(?:[❯›●>]\s*)?(?:(?:\d+[.)]\s*)?(?:Yes, proceed|Allow once)|\d+[.)]\s*(?:Yes|Allow|Approve))\b/iu.test(line))
@@ -242,6 +243,9 @@ class TerminalActivity {
       result.set(member.id, { state, completed, ...(requestId ? { requestId } : {}), ...(progress ? { progress } : {}), ...(turn ? { turn } : {}),
         ...(backgroundWait ? { backgroundWait } : {}), providerPid,
         provider: child?.provider || '', usage, conversationId, usageStatus, ...(context ? { context } : {}), ...(limits ? { limits } : {}), ...(model ? { model } : {}), ...(effort ? { effort } : {}),
+        // The AI's own session id from its first moment (conversationId waits for usage):
+        // a question Whitebox's hook holds names this session.
+        ...(native.available && typeof native.conversationId === 'string' && native.conversationId ? { sessionId: native.conversationId } : {}),
         background: { count: background.length, items: background.slice(0, 32) }, creationId: member.creationId, pid: member.pid });
     });
     this.workSince = workSince;

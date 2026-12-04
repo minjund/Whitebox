@@ -50,6 +50,8 @@ function createFixture({ manager, profile, root }) {
       if (payload.operation === 'chat-send') return controller.chatSend(payload);
       if (payload.operation === 'chat-respond') return controller.chatRespond(payload);
       if (payload.operation === 'chat-stop') return controller.chatStop(payload);
+      if (payload.operation === 'chat-code') return controller.chatCode(payload);
+      if (payload.operation === 'chat-cancel') return controller.chatCancel(payload);
       return controller.sync(payload);
     },
     review(payload) {
@@ -160,11 +162,17 @@ async function run({ evaluate, waitFor, manager, win, fixture }) {
   const interrupts = () => (manager.get(id, true).replay.match(/FIXTURE_INTERRUPTED/gu) || []).length;
   const interruptsBefore = interrupts();
   await type('CHAT_LONGHOLD_STOP');
-  await waitFor(`${stopButton} && !${stopButton}.hidden`, 'while the AI works the composer shows 멈춤', 8000);
+  // The turn before can still count as working for a moment, so its 멈춤 is not this turn's.
+  await waitFor(`WhiteboxTerminal.readTerminal(${lit(id)}).includes('› CHAT_LONGHOLD_STOP')`, 'the long turn is running');
+  await waitFor(`${stopButton} && !${stopButton}.hidden && document.querySelector(${q(`${pane} .wb-chat-working`)})`, 'while the AI works the composer shows 멈춤 and the log its working line', 8000);
   assert.equal(await evaluate('document.querySelector(".wb-chat-force")'), null, 'the composer no longer has a stop-and-send button');
   assert.match(await evaluate(`${stopButton}.textContent.trim()`), /^(멈춤|Stop|停止)$/u, 'the button says stop, not the state "Stopped"');
   // The working line is plain text (no bubble) and never shows a bare tool target such as "log".
-  const working = JSON.parse(await evaluate(`JSON.stringify((() => { const row = document.querySelector(${q(`${pane} .wb-chat-working`)}); const style = row && getComputedStyle(row); return row && { text: row.textContent, border: style.borderTopWidth, background: style.backgroundColor }; })())`));
+  let working = null;
+  for (let attempt = 0; !working && attempt < 40; attempt++) {
+    working = JSON.parse(await evaluate(`JSON.stringify((() => { const row = document.querySelector(${q(`${pane} .wb-chat-working`)}); const style = row && getComputedStyle(row); return row && { text: row.textContent, border: style.borderTopWidth, background: style.backgroundColor }; })())`));
+    if (!working) await new Promise(resolve => setTimeout(resolve, 100));
+  }
   assert(working && /작업 중|Working|工作中/u.test(working.text), JSON.stringify(working));
   assert.equal(working.border, '0px', 'the working line has no bubble border');
   await evaluate(`${stopButton}.click()`);
@@ -228,13 +236,16 @@ async function run({ evaluate, waitFor, manager, win, fixture }) {
   assert.equal(await evaluate(`document.querySelector(${q(`${pane} .wb-chat-ai .wb-chat-sender`)})?.textContent`), 'Codex', 'the answer bubble names its AI');
   assert(await evaluate(`(() => { const log = document.querySelector(${q(`${pane} .wb-chat-log`)}).getBoundingClientRect(); const ai = document.querySelector(${q(`${pane} .wb-chat-ai-bubble`)}).getBoundingClientRect(); const me = [...document.querySelectorAll(${q(`${pane} .wb-chat-msg.is-user .wb-chat-bubble`)})].at(-1).getBoundingClientRect(); return ai.left - log.left < 40 && log.right - me.right < 40; })()`), 'the AI bubble sits on the left and mine on the right');
 
-  // A question in the terminal is answered there.
+  // A question in the terminal shows in the chat with its options, and is answered there.
   await type('CHAT_PERMISSION');
-  await waitFor(`!document.querySelector(${q(`${pane} .wb-chat-notice`)}).hidden`, 'an open terminal question shows a notice in the chat');
-  await evaluate(`document.querySelector(${q(`${pane} [data-chat-terminal-view]`)}).click()`);
-  await waitFor(`!document.querySelector(${q(pane)}).classList.contains('is-chat')`, '"터미널로 보기" returns that pane to the terminal');
-  await manager.write(id, 'y');
-  await waitFor(`WhiteboxTerminal.readTerminal(${lit(id)}).includes('SUMMARY_REPLY CHAT_PERMISSION')`, 'the question answered in the terminal');
+  await waitFor(`!document.querySelector(${q(`${pane} .wb-chat-notice`)}).hidden`, 'an open terminal question shows in the chat');
+  assert.equal(await evaluate(`document.querySelectorAll(${q(`${pane} .wb-chat-notice [data-chat-choice]`)}).length`), 3, 'each option is a button');
+  assert(await evaluate(`Boolean(document.querySelector(${q(`${pane} .wb-chat-notice [data-chat-terminal-view]`)}))`), 'the terminal is one click away');
+  await evaluate(`document.querySelector(${q(`${pane} .wb-chat-notice [data-chat-choice="proceed"]`)}).click()`);
+  await waitFor(`WhiteboxTerminal.readTerminal(${lit(id)}).includes('SUMMARY_REPLY CHAT_PERMISSION')`, 'the question answered from the chat');
+  await waitFor(`document.querySelector(${q(`${pane} .wb-chat-notice`)}).hidden`, 'the answered question leaves the chat');
+  await evaluate(`document.querySelector(${q(`${pane} [data-chat-terminal]`)}).click()`);
+  await waitFor(`!document.querySelector(${q(pane)}).classList.contains('is-chat')`, 'the pane button returns that pane to the terminal');
 
   assert.deepEqual((({ cols, rows }) => ({ cols, rows }))(manager.get(id)), sizeBefore, 'the PTY keeps its size while shown as chat');
 

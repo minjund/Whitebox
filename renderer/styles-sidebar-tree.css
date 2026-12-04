@@ -218,3 +218,10 @@
 #terminalWorkspace .wb-review-request { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; padding-left:13px; font-size:12px; color:var(--clean-muted, var(--wb-muted)); }
 #terminalWorkspace .wb-review-answer { display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; padding-left:13px; font-size:12.5px; line-height:1.45; }
 #terminalWorkspace .wb-review-empty { padding:10px; font-size:12.5px; color:var(--clean-muted, var(--wb-muted)); }
+
+/* "새 그룹": shown while a terminal or panel is dragged, in an empty group section too. */
+#terminalWorkspace .wb-group-new { display:none; align-items:center; gap:8px; min-height:36px; margin:2px 0 4px; padding:0 8px; border:1px dashed var(--tv-guide-on); border-radius:6px; color:var(--tv-muted); font-size:12px; }
+#terminalWorkspace .wb-group-new b { font-weight:400; }
+#terminalWorkspace.is-dragging-terminal .wb-group-new { display:flex; }
+#terminalWorkspace.is-dragging-terminal .wb-sidebar .wb-groups[hidden] { display:block !important; }
+#terminalWorkspace .wb-group-new[data-drop-direction=make] { border-style:solid; border-color:var(--tv-blue); background:color-mix(in srgb, var(--tv-blue) 12%, transparent); color:var(--tv-ink); }
