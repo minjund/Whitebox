@@ -161,11 +161,17 @@ async function run({ evaluate, waitFor, manager, win, fixture }) {
   const interrupts = () => (manager.get(id, true).replay.match(/FIXTURE_INTERRUPTED/gu) || []).length;
   const interruptsBefore = interrupts();
   await type('CHAT_LONGHOLD_STOP');
-  await waitFor(`${stopButton} && !${stopButton}.hidden`, 'while the AI works the composer shows 멈춤', 8000);
+  // The turn before can still count as working for a moment, so its 멈춤 is not this turn's.
+  await waitFor(`WhiteboxTerminal.readTerminal(${lit(id)}).includes('› CHAT_LONGHOLD_STOP')`, 'the long turn is running');
+  await waitFor(`${stopButton} && !${stopButton}.hidden && document.querySelector(${q(`${pane} .wb-chat-working`)})`, 'while the AI works the composer shows 멈춤 and the log its working line', 8000);
   assert.equal(await evaluate('document.querySelector(".wb-chat-force")'), null, 'the composer no longer has a stop-and-send button');
   assert.match(await evaluate(`${stopButton}.textContent.trim()`), /^(멈춤|Stop|停止)$/u, 'the button says stop, not the state "Stopped"');
   // The working line is plain text (no bubble) and never shows a bare tool target such as "log".
-  const working = JSON.parse(await evaluate(`JSON.stringify((() => { const row = document.querySelector(${q(`${pane} .wb-chat-working`)}); const style = row && getComputedStyle(row); return row && { text: row.textContent, border: style.borderTopWidth, background: style.backgroundColor }; })())`));
+  let working = null;
+  for (let attempt = 0; !working && attempt < 40; attempt++) {
+    working = JSON.parse(await evaluate(`JSON.stringify((() => { const row = document.querySelector(${q(`${pane} .wb-chat-working`)}); const style = row && getComputedStyle(row); return row && { text: row.textContent, border: style.borderTopWidth, background: style.backgroundColor }; })())`));
+    if (!working) await new Promise(resolve => setTimeout(resolve, 100));
+  }
   assert(working && /작업 중|Working|工作中/u.test(working.text), JSON.stringify(working));
   assert.equal(working.border, '0px', 'the working line has no bubble border');
   await evaluate(`${stopButton}.click()`);
