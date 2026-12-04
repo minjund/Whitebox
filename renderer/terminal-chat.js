@@ -382,7 +382,7 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
       .finally(() => { hookLoading = false; for (const id of nodes.keys()) if (isChat(id)) renderPane(id); });
   }
   function heldQuestion(id) {
-    const m = member(id), conversation = m?.activity?.conversationId;
+    const m = member(id), conversation = m?.activity?.sessionId || m?.activity?.conversationId;
     return conversation ? hookQuestions.find(item => item.provider === m.provider && item.sessionId === conversation) || null : null;
   }
   function terminalQuestion(id) {

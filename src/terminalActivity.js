@@ -243,6 +243,9 @@ class TerminalActivity {
       result.set(member.id, { state, completed, ...(requestId ? { requestId } : {}), ...(progress ? { progress } : {}), ...(turn ? { turn } : {}),
         ...(backgroundWait ? { backgroundWait } : {}), providerPid,
         provider: child?.provider || '', usage, conversationId, usageStatus, ...(context ? { context } : {}), ...(limits ? { limits } : {}), ...(model ? { model } : {}), ...(effort ? { effort } : {}),
+        // The AI's own session id from its first moment (conversationId waits for usage):
+        // a question Whitebox's hook holds names this session.
+        ...(native.available && typeof native.conversationId === 'string' && native.conversationId ? { sessionId: native.conversationId } : {}),
         background: { count: background.length, items: background.slice(0, 32) }, creationId: member.creationId, pid: member.pid });
     });
     this.workSince = workSince;
