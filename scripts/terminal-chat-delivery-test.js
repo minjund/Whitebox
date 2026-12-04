@@ -223,6 +223,26 @@ const { TerminalCollaboration } = require('../src/terminalCollaboration');
     now += 1000; text = '✻ Cogitated for 3s\n─────────\n❯ BANANA please\n─────────\n  ⏵⏵ auto mode on'; session.outputSequence++; await sync();
     assert.equal(await c.resubmitting, true, 'Claude gets one Enter when the message is back in its box');
     assert.deepEqual(writes.slice(claudeWrites).map(write => write.data), ['\r']);
-    console.log('PASS summary chat guarded delivery: busy/draft queue, Unicode, exact AI/session, foreign/shell rejection, no duplicate/restart/unknown replay, current approval and duplicate-choice guard');
+    // 보내기 취소: a mid-turn message taken back from Claude's queue ends without an answer.
+    text = '✢ Nucleating… (6s)\n─────────\n❯ Press up to edit queued messages\n─────────'; session.outputSequence++; await sync();
+    const unsend = await c.chatSend(claudeRequest('PLUM later'));
+    assert.equal(unsend.job.midTurn, true);
+    await assert.rejects(c.chatCancel({ ...claudeIdentity, jobId: randomUUID() }), /찾지 못했/);
+    assert.equal((await c.chatCancel({ ...claudeIdentity, jobId: unsend.job.id })).ok, true);
+    assert.equal(c.jobs.get(unsend.job.id).state, 'stopped'); assert.equal(c.jobs.get(unsend.job.id).cancelled, true);
+    assert.equal((await c.chatCancel({ ...claudeIdentity, jobId: unsend.job.id })).ok, false, 'a second cancel changes nothing');
+    // A question Claude draws in the terminal: a chat message waits for it, and
+    // the chat answers it with the option's number through the guarded respond.
+    for (const job of c.jobs.values()) if (['running', 'sending'].includes(job.state)) job.state = 'completed';
+    text = ['─'.repeat(40), ' ☐ Fruit ', '', 'Which fruit do you like?', '', '❯ 1. Apple', '     Crisp.', '  2. Banana', '     Soft.', '  3. Type something.', '─'.repeat(40), '  4. Chat about this', '', 'Enter to select · ↑/↓ to navigate · Esc to cancel'].join('\n');
+    session.outputSequence++; await sync();
+    const writesAtQuestion = writes.length;
+    assert.deepEqual(await c.chatSend(claudeRequest('KIWI')), { deferred: true, reason: 'prompt' }, 'a message sent while a question is open waits');
+    assert.equal(writes.length, writesAtQuestion, 'nothing typed into the open question');
+    const choice = require('../renderer/terminal-prompt').detectChatPrompt(text);
+    const respondsBefore = responses.length;
+    assert.equal((await c.chatRespond({ ...claudeRequest(''), fingerprint: choice.fingerprint, choiceId: '2' })).ok, true);
+    assert.equal(responses[respondsBefore].key, '2', 'the number key picks Banana');
+    console.log('PASS summary chat guarded delivery: busy/draft queue, Unicode, exact AI/session, foreign/shell rejection, no duplicate/restart/unknown replay, current approval and duplicate-choice guard, unsend, open question waits and is answered by number');
   } finally { fs.rmSync(directory, { recursive: true, force: true }); }
 })().catch(error => { console.error(error); process.exitCode = 1; });

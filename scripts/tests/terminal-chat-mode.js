@@ -50,6 +50,7 @@ function createFixture({ manager, profile, root }) {
       if (payload.operation === 'chat-send') return controller.chatSend(payload);
       if (payload.operation === 'chat-respond') return controller.chatRespond(payload);
       if (payload.operation === 'chat-stop') return controller.chatStop(payload);
+      if (payload.operation === 'chat-cancel') return controller.chatCancel(payload);
       return controller.sync(payload);
     },
     review(payload) {
@@ -228,13 +229,16 @@ async function run({ evaluate, waitFor, manager, win, fixture }) {
   assert.equal(await evaluate(`document.querySelector(${q(`${pane} .wb-chat-ai .wb-chat-sender`)})?.textContent`), 'Codex', 'the answer bubble names its AI');
   assert(await evaluate(`(() => { const log = document.querySelector(${q(`${pane} .wb-chat-log`)}).getBoundingClientRect(); const ai = document.querySelector(${q(`${pane} .wb-chat-ai-bubble`)}).getBoundingClientRect(); const me = [...document.querySelectorAll(${q(`${pane} .wb-chat-msg.is-user .wb-chat-bubble`)})].at(-1).getBoundingClientRect(); return ai.left - log.left < 40 && log.right - me.right < 40; })()`), 'the AI bubble sits on the left and mine on the right');
 
-  // A question in the terminal is answered there.
+  // A question in the terminal shows in the chat with its options, and is answered there.
   await type('CHAT_PERMISSION');
-  await waitFor(`!document.querySelector(${q(`${pane} .wb-chat-notice`)}).hidden`, 'an open terminal question shows a notice in the chat');
-  await evaluate(`document.querySelector(${q(`${pane} [data-chat-terminal-view]`)}).click()`);
-  await waitFor(`!document.querySelector(${q(pane)}).classList.contains('is-chat')`, '"터미널로 보기" returns that pane to the terminal');
-  await manager.write(id, 'y');
-  await waitFor(`WhiteboxTerminal.readTerminal(${lit(id)}).includes('SUMMARY_REPLY CHAT_PERMISSION')`, 'the question answered in the terminal');
+  await waitFor(`!document.querySelector(${q(`${pane} .wb-chat-notice`)}).hidden`, 'an open terminal question shows in the chat');
+  assert.equal(await evaluate(`document.querySelectorAll(${q(`${pane} .wb-chat-notice [data-chat-choice]`)}).length`), 3, 'each option is a button');
+  assert(await evaluate(`Boolean(document.querySelector(${q(`${pane} .wb-chat-notice [data-chat-terminal-view]`)}))`), 'the terminal is one click away');
+  await evaluate(`document.querySelector(${q(`${pane} .wb-chat-notice [data-chat-choice="proceed"]`)}).click()`);
+  await waitFor(`WhiteboxTerminal.readTerminal(${lit(id)}).includes('SUMMARY_REPLY CHAT_PERMISSION')`, 'the question answered from the chat');
+  await waitFor(`document.querySelector(${q(`${pane} .wb-chat-notice`)}).hidden`, 'the answered question leaves the chat');
+  await evaluate(`document.querySelector(${q(`${pane} [data-chat-terminal]`)}).click()`);
+  await waitFor(`!document.querySelector(${q(pane)}).classList.contains('is-chat')`, 'the pane button returns that pane to the terminal');
 
   assert.deepEqual((({ cols, rows }) => ({ cols, rows }))(manager.get(id)), sizeBefore, 'the PTY keeps its size while shown as chat');
 

@@ -60,6 +60,87 @@
     return detectCodexEditApproval(value);
   }
 
+  // A choice the AI shows in its own terminal and waits on: Claude's question
+  // (AskUserQuestion: "☐ Fruit", "Which fruit do you like?", "❯ 1. Apple" with a
+  // description row, "Enter to select · ↑/↓ to navigate · Esc to cancel") and
+  // its permission prompt ("Do you want to proceed?" "❯ 1. Yes"). A number key
+  // picks an option; on a multi-select page it ticks one ("1. [✔] Small") and
+  // Tab goes on. The person's own input row ("❯ " below it) means no dialog.
+  const CHOICE_ROW = /^\s*(?:([❯›>])\s*)?(\d{1,2})\.\s+(\S.*)$/u;
+  const RULE_ROW = /^\s*[─━]{6,}\s*$/u;
+  const CHOICE_FOOTER = /Enter to (?:select|confirm|submit)|Esc to (?:cancel|exit|go back)|(?:↑\/↓|Arrow keys) to navigate/iu;
+  function detectChoicePrompt(value) {
+    const lines = stripTerminalControls(String(value || '').split(/\x1b\[(?:2|3)J/u).at(-1)).split('\n').map(line => line.replace(/\s+$/u, ''));
+    while (lines.length && !lines.at(-1).trim()) lines.pop();
+    const tail = lines.slice(-44);
+    let cursor = -1;
+    for (let row = tail.length - 1; row >= 0 && cursor < 0; row--) if (CHOICE_ROW.exec(tail[row])?.[1]) cursor = row;
+    if (cursor < 0) return null;
+    const below = tail.slice(cursor + 1);
+    if (below.some(line => /^\s*[❯›](?!\s*\d{1,2}\.\s)/u.test(line))) return null;
+    const indent = line => line.length - line.trimStart().length;
+    const optionIndent = line => { const match = CHOICE_ROW.exec(line); return match ? indent(line.replace(/^(\s*)[❯›>]\s*/u, '$1  ')) : -1; };
+    // The option block: numbered rows, their deeper description rows, and a rule between options.
+    const inBlock = (row, step) => {
+      const line = tail[row];
+      if (line === undefined) return false;
+      if (CHOICE_ROW.test(line)) return true;
+      if (RULE_ROW.test(line)) { const next = tail[row + step]; return next !== undefined && CHOICE_ROW.test(next); }
+      return Boolean(line.trim()) && indent(line) >= 4 && !CHOICE_FOOTER.test(line);
+    };
+    let first = cursor, last = cursor;
+    while (first > 0 && inBlock(first - 1, -1)) first--;
+    while (last < tail.length - 1 && inBlock(last + 1, 1)) last++;
+    while (first < cursor && !CHOICE_ROW.test(tail[first])) first++;
+    const choices = [];
+    for (let row = first; row <= last; row++) {
+      const match = CHOICE_ROW.exec(tail[row]);
+      if (match) {
+        const box = /^\[([ ✔✓xX])\]\s*/u.exec(match[3]);
+        const label = match[3].replace(/^\[[ ✔✓xX]\]\s*/u, '').replace(/\s{2,}.*$/u, '').trim();
+        choices.push({ id: match[2], key: match[2], label, description: '', ...(box ? { checked: box[1] !== ' ' } : {}),
+          ...(/^Type something\.?$/iu.test(label) ? { free: true } : {}), ...(match[1] ? { current: true } : {}) });
+        continue;
+      }
+      const option = choices.at(-1);
+      if (option && !RULE_ROW.test(tail[row]) && indent(tail[row]) > optionIndent(tail[first])) option.description = `${option.description} ${tail[row].trim()}`.trim().slice(0, 400);
+    }
+    if (choices.length < 2 || new Set(choices.map(choice => choice.id)).size !== choices.length) return null;
+    // The question: the rows just above the options, up to a rule, the tab row or a blank.
+    const tabs = [], above = [];
+    let header = '';
+    // Blank rows can sit between the header, the question and the options.
+    for (let row = first - 1, gap = 0; row >= 0 && first - row <= 10; row--) {
+      const line = tail[row].trim();
+      if (RULE_ROW.test(tail[row])) break;
+      if (!line) { if (above.length) gap++; continue; }
+      const marks = [...line.matchAll(/([☐☒✔])\s*([^☐☒✔←→]+)/gu)];
+      if (marks.length >= 2 || /^←/u.test(line)) { for (const mark of marks) tabs.push({ label: mark[2].trim(), done: mark[1] !== '☐' }); break; }
+      const single = /^[☐☒]\s*(\S.*)$/u.exec(line);
+      if (single) { header = single[1].trim(); break; }
+      if (gap || above.length >= 4) break;
+      above.unshift(line);
+    }
+    const question = above.join(' ').replace(/\s+/gu, ' ').trim();
+    const footer = below.some(line => CHOICE_FOOTER.test(line));
+    if (!question || !footer && !/[?？]\s*$/u.test(question)) return null;
+    const multi = choices.some(choice => typeof choice.checked === 'boolean');
+    return {
+      kind: 'choice',
+      fingerprint: `choice:${question}|${tabs.map(tab => tab.label).join(',')}|${choices.map(choice => `${choice.label}${choice.checked ? '*' : ''}`).join('|')}`.slice(0, 900),
+      title: header || tabs.find(tab => !tab.done && tab.label !== 'Submit')?.label || '',
+      question: question.slice(0, 1000),
+      detail: '',
+      multi,
+      tabs,
+      choices: [...choices, ...(multi || tabs.length ? [{ id: 'next', key: 'Tab', label: 'Next', next: true }] : [])],
+    };
+  }
+  // What a chat pane or the phone answers: Codex's edit approval or a terminal choice.
+  function detectChatPrompt(value) {
+    return detectCodexEditApproval(value) || detectChoicePrompt(value);
+  }
+
   function normalizePromptResolution(value) {
     const raw = value && typeof value === 'object' ? value : {};
     const sessionId = String(raw.sessionId || '').trim().slice(0, 512);
@@ -117,6 +198,8 @@
 
   return {
     applyPromptResolution,
+    detectChatPrompt,
+    detectChoicePrompt,
     detectCodexEditApproval,
     detectPendingPrompt,
     normalizePromptResolution,

@@ -297,7 +297,7 @@ class TerminalCollaboration {
   async send(groupId, id, message, deliveryId, expected = null, submit = true, immediate = false) {
     const target = await this.target(groupId, id, immediate);
     if (expected?.targetCreationId && (expected.targetCreationId !== target.live.creationId || expected.targetProviderPid !== target.child.pid || expected.targetProvider !== target.child.provider)) throw new Error('목록 조회 이후 상대 AI 세션이 바뀌었습니다. list를 다시 조회해 주세요.');
-    if (target.frame.inputDraft || immediate && require('../renderer/terminal-prompt').detectPendingPrompt(target.frame.text)
+    if (target.frame.inputDraft || immediate && require('../renderer/terminal-prompt').detectChatPrompt(target.frame.text)
       || !immediate && !inputReady(target.frame.readinessText ?? target.frame.text, target.child.provider)) throw new Error('상대가 작업 중이거나 입력 중인 글이 있습니다. 입력창이 비어 있고 답변이 끝났을 때 다시 요청해 주세요.');
     const native = await this.completion.observe(target.child);
     if (!immediate && native.available && native.state === 'working') throw new Error('상대 AI가 아직 작업 중입니다.');
@@ -341,7 +341,7 @@ class TerminalCollaboration {
       catch (error) { if (['TERMINAL_FRAME_STALE', 'AI_PROCESS_MISSING'].includes(error.code)) return { deferred: true, reason: 'screen' }; throw error; }
       if (target.live.creationId !== targetCreationId || target.child.pid !== targetProviderPid || target.child.provider !== targetProvider) throw new Error('채팅을 작성한 AI 세션이 바뀌었습니다.');
       if (target.frame.inputDraft) return { deferred: true, reason: 'draft' };
-      if (require('../renderer/terminal-prompt').detectPendingPrompt(target.frame.text)) return { deferred: true, reason: 'prompt' };
+      if (require('../renderer/terminal-prompt').detectChatPrompt(target.frame.text)) return { deferred: true, reason: 'prompt' };
       const native = await this.completion.observe(target.child);
       const running = [...this.jobs.values()].filter(job => job.targetId === targetId && job.operation === 'chat' && ['sending', 'running'].includes(job.state));
       // While Claude or Codex works, a message typed into it is taken in at the
@@ -376,7 +376,7 @@ class TerminalCollaboration {
       const { groupId, targetId, targetCreationId, targetProviderPid, targetProvider, fingerprint, choiceId } = payload || {};
       const target = await this.target(groupId, targetId);
       if (target.live.creationId !== targetCreationId || target.child.pid !== targetProviderPid || target.child.provider !== targetProvider) throw new Error('승인을 요청한 AI 세션이 바뀌었습니다.');
-      const prompt = require('../renderer/terminal-prompt').detectPendingPrompt(target.frame.text);
+      const prompt = require('../renderer/terminal-prompt').detectChatPrompt(target.frame.text);
       const choice = prompt?.fingerprint === fingerprint && prompt.choices?.find(item => item.id === choiceId);
       if (!choice) throw new Error('승인 요청이 바뀌었거나 처리되었습니다.');
       const receipt = JSON.stringify([targetId, targetCreationId, targetProviderPid, fingerprint]);
@@ -422,6 +422,22 @@ class TerminalCollaboration {
       if (keep && ['codex', 'claude'].includes(targetProvider)) this.resubmitting = this.resubmitQueued(targetId, keep).catch(() => false);
       return { ok: true, stopped: stopped.map(job => job.id), kept: keep ? keep.id : '' };
     }, 'chatStop');
+  }
+  // A message sent mid-turn and taken back out of the AI's queue in the chat
+  // (renderer/terminal-chat.js cancelSent): its job ends without an answer.
+  chatCancel(payload) {
+    return this.serialize(async () => {
+      const { groupId, targetId, jobId, targetCreationId, targetProviderPid, targetProvider } = payload || {};
+      if (!safeId(groupId) || !safeId(targetId) || !/^[a-f0-9-]{36}$/u.test(jobId || '') || typeof targetCreationId !== 'string'
+        || !Number.isSafeInteger(targetProviderPid) || !CHAT_PROVIDERS.includes(targetProvider)) throw new Error('올바른 취소 요청이 필요합니다.');
+      const job = this.jobs.get(jobId);
+      if (!job || job.operation !== 'chat' || job.targetId !== targetId || job.expectedCreationId !== targetCreationId
+        || job.expectedProviderPid !== targetProviderPid || job.expectedProvider !== targetProvider) throw new Error('취소할 메시지를 찾지 못했습니다.');
+      if (job.state !== 'running' || !job.midTurn) return { ok: false, job };
+      Object.assign(job, { state: 'stopped', cancelled: true, error: '', finishedAt: this.now() });
+      this.save(job);
+      return { ok: true, job };
+    }, 'chatCancel');
   }
   // Enter only when a fresh frame shows the kept message back in an otherwise
   // idle input box; anything else is left for the person to see.
@@ -562,7 +578,7 @@ class TerminalCollaboration {
         // Esc in the terminal ends this exact turn without an answer.
         const abortedHere = native.available && native.state === 'interrupted' && native.requestId && native.requestId !== job.baseline
           && native.requestAt >= job.sentAt - 2000 && sameRequest(native.request, job.request);
-        const prompt = require('../renderer/terminal-prompt').detectPendingPrompt(target.frame.text);
+        const prompt = require('../renderer/terminal-prompt').detectChatPrompt(target.frame.text);
         // Work in progress or a question for the user keeps the job alive, however long it runs.
         const working = native.available && native.state === 'working' || !screenReady || Boolean(prompt);
         const idle = !working && (!native.available || native.inputWaiting !== false);

@@ -1423,7 +1423,7 @@ class TerminalHostClient extends EventEmitter {
     const key = String(choiceKey == null ? '' : choiceKey);
     const payload = key === 'Escape'
       ? '\x1b'
-      : (key === 'Enter' ? '\r' : (/^[0123456789any]$/u.test(key) ? key : ''));
+      : (key === 'Enter' ? '\r' : key === 'Tab' ? '\t' : (/^[0123456789any]$/u.test(key) ? key : ''));
     if (!payload) {
       const error = new Error('허용되지 않은 터미널 승인 응답입니다.');
       error.code = 'TERMINAL_PROMPT_RESPONSE_INVALID';
