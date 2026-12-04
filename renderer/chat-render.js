@@ -165,6 +165,11 @@
     const key = `tool:${tool.id}`, expanded = isOpen(id, key), kind = toolKind(tool);
     return `<div class="wb-chat-work">${disclosure(key, expanded, kind, tool.title || t('도구'), toolDetail(tool))}${expanded ? `<pre class="wb-chat-tool-detail">${esc(tool.text || t('추가 세부 정보가 없어요'))}</pre>` : ''}</div>`;
   }
+  // A stopped turn says so in words; a "! command" shows what it printed.
+  function eventHtml(row) {
+    if (row.kind === 'stopped') return `<div class="wb-chat-event is-stopped" role="note">${esc(t('여기서 멈췄어요'))}</div>`;
+    return `<pre class="wb-chat-event is-output">${esc(row.text || t('출력 없음'))}</pre>`;
+  }
   // What the AI says while it works: a small line with a dot, two lines tall
   // until opened, so the answer under it stands out.
   function noteHtml(id, row) {
@@ -178,6 +183,7 @@
     const parts = [];
     for (let index = 0; index < rows.length; index++) {
       const row = rows[index];
+      if (row.role === 'event') { parts.push(eventHtml(row)); continue; }
       if (row.role !== 'tool' && index < answer) { parts.push(noteHtml(id, row)); continue; }
       if (row.role !== 'tool') { parts.push(`<div class="wb-chat-msg is-ai${index === answer && index > 0 ? ' is-answer' : ''}"><div class="wb-chat-text">${markdown(row.text)}</div></div>`); continue; }
       let end = index;

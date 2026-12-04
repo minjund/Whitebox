@@ -68,6 +68,9 @@
   // Tab goes on. The person's own input row ("❯ " below it) means no dialog.
   const CHOICE_ROW = /^\s*(?:([❯›>])\s*)?(\d{1,2})\.\s+(\S.*)$/u;
   const RULE_ROW = /^\s*[─━]{6,}\s*$/u;
+  // The dashed rule a permission prompt draws around what it would run.
+  const DASH_ROW = /^\s*╌{6,}\s*$/u;
+  const TOP_RULE_ROW = /^\s*▔{20,}\s*$/u;
   const CHOICE_FOOTER = /Enter to (?:select|confirm|submit)|Esc to (?:cancel|exit|go back)|(?:↑\/↓|Arrow keys) to navigate/iu;
   function detectChoicePrompt(value) {
     const lines = stripTerminalControls(String(value || '').split(/\x1b\[(?:2|3)J/u).at(-1)).split('\n').map(line => line.replace(/\s+$/u, ''));
@@ -112,7 +115,7 @@
     // Blank rows can sit between the header, the question and the options.
     for (let row = first - 1, gap = 0; row >= 0 && first - row <= 10; row--) {
       const line = tail[row].trim();
-      if (RULE_ROW.test(tail[row])) break;
+      if (RULE_ROW.test(tail[row]) || DASH_ROW.test(tail[row])) break;
       if (!line) { if (above.length) gap++; continue; }
       const marks = [...line.matchAll(/([☐☒✔])\s*([^☐☒✔←→]+)/gu)];
       if (marks.length >= 2 || /^←/u.test(line)) { for (const mark of marks) tabs.push({ label: mark[2].trim(), done: mark[1] !== '☐' }); break; }
@@ -121,7 +124,17 @@
       if (gap || above.length >= 4) break;
       above.unshift(line);
     }
-    const question = above.join(' ').replace(/\s+/gu, ' ').trim();
+    // The question can sit above what it is about ("Would you like to run the following command?" … "$ npm test").
+    let question = above.join(' ').replace(/\s+/gu, ' ').trim(), detail = '';
+    if (question && !/[?？:：]\s*$/u.test(question)) {
+      const asked = tail.slice(Math.max(0, first - 12), first).findLastIndex(line => /[?？]\s*$/u.test(line.trim()));
+      if (asked >= 0) { const at = Math.max(0, first - 12) + asked; detail = question; question = tail[at].trim(); }
+    } else if (question) {
+      // What it asks about: the rows just above the question, up to a rule ("Bash command", the command).
+      const top = first - above.length - 1, context = [];
+      for (let row = top; row >= 0 && top - row < 10 && !RULE_ROW.test(tail[row]) && !TOP_RULE_ROW.test(tail[row]); row--) if (tail[row].trim() && !DASH_ROW.test(tail[row])) context.unshift(tail[row].trim());
+      detail = context.join('\n').slice(0, 600);
+    }
     const footer = below.some(line => CHOICE_FOOTER.test(line));
     // "Select login method:" has no footer: its options are the last thing drawn.
     const closes = /[:：]\s*$/u.test(question) && last === tail.length - 1;
@@ -132,7 +145,7 @@
       fingerprint: `choice:${question}|${tabs.map(tab => tab.label).join(',')}|${choices.map(choice => `${choice.label}${choice.checked ? '*' : ''}`).join('|')}`.slice(0, 900),
       title: header || tabs.find(tab => !tab.done && tab.label !== 'Submit')?.label || '',
       question: question.slice(0, 1000),
-      detail: '',
+      detail,
       multi,
       tabs,
       choices: [...choices, ...(multi || tabs.length ? [{ id: 'next', key: 'Tab', label: 'Next', next: true }] : [])],

@@ -78,6 +78,14 @@ const tests = [
         'a repeat right after the request is collapsed; the same words after a reply are a new turn');
       assert.equal(rows[2].text.length, 600, 'tool text is bounded');
       assert.equal(rows[2].title, 'Bash');
+      // A stopped turn and a "! command" are not words the person wrote.
+      const marks = chatRows([
+        { id: 'x1', role: 'user', text: '[Request interrupted by user]' },
+        { id: 'x2', role: 'user', text: '<bash-input>echo hi</bash-input>' },
+        { id: 'x3', role: 'user', text: '<bash-stdout>hi</bash-stdout><bash-stderr></bash-stderr>' },
+        { id: 'x4', role: 'user', text: '[Request interrupted by user for tool use]' },
+      ]);
+      assert.deepEqual(marks.map(row => [row.role, row.kind || '', row.text]), [['event', 'stopped', ''], ['user', '', '! echo hi'], ['event', 'output', 'hi'], ['event', 'stopped', '']]);
     },
   },
   {

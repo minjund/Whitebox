@@ -40,16 +40,31 @@ function cleanUserText(text) {
     .replace(/<command-name>([\s\S]*?)<\/command-name>/gu, '$1')
     .replace(/<command-args>([\s\S]*?)<\/command-args>/gu, ' $1')
     .replace(/<\/?pasted_content(?:\s+id="[^"]*")?\s*>/gu, '')
+    // A "! command" the person ran in Claude's input box.
+    .replace(/^\s*<bash-input>([\s\S]*?)<\/bash-input>\s*$/u, '! $1')
     // Claude's wrapper around a message typed while it worked: keep the message.
     .replace(/^\s*The user sent a new message while you were working:\n([\s\S]*?)(?:\n\nThis is how Claude Code surfaces messages[\s\S]*)?$/u, '$1')
     .replace(/\n{3,}/gu, '\n\n')
     .trim();
 }
 
+// What Claude records as a user row but the person did not write: the mark of
+// a stopped turn, and the output of a "! command" (its input is the person's).
+const STOPPED = /^\s*\[Request interrupted by user(?: for tool use)?\]\s*$/u;
+const tagged = (text, tag) => [...String(text).matchAll(new RegExp(`<${tag}>([\\s\\S]*?)</${tag}>`, 'gu'))].map(match => match[1]).join('\n');
+function eventOf(message) {
+  if (message.role !== 'user') return null;
+  const text = String(message.text || '');
+  if (STOPPED.test(text)) return { kind: 'stopped', text: '' };
+  if (/^\s*<bash-(?:stdout|stderr)>/u.test(text)) return { kind: 'output', text: [tagged(text, 'bash-stdout'), tagged(text, 'bash-stderr')].filter(part => part.trim()).join('\n').trim().slice(0, 4000) };
+  return null;
+}
 function chatRows(messages) {
   const rows = [];
   for (const message of messages || []) {
     if (!['user', 'assistant', 'tool'].includes(message.role)) continue;
+    const event = eventOf(message);
+    if (event) { rows.push({ id: String(message.id || rows.length), role: 'event', kind: event.kind, text: event.text, title: '', timestamp: message.timestamp || '' }); continue; }
     const text = message.role === 'user' ? cleanUserText(message.text) : String(message.text || '').trim();
     if (!text && message.role !== 'tool') continue;
     // The parser also turns Claude's "last-prompt" record into a user row; the
