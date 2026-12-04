@@ -3,6 +3,13 @@
 Notable user-facing changes are documented here. Release tags and generated
 GitHub release notes remain the authoritative version history.
 
+## 2.12.1 - 2026-12-04
+
+- Chat: after 멈춤 the turn shows "여기서 멈췄어요" instead of "[Request interrupted by user]" as a message from you, and Claude's restored request is taken out of its input box so the next chat message is not added to it. Text in Claude's input box is never typed onto: the message waits, with "그 글 지우고 보내기".
+- Chat: no spinner while Claude waits on a menu or a question (such as /model); a "! command" shows its output instead of raw tags; a /command or ! command no longer stays as "sent while working" after it ran.
+- Chat: a permission prompt shows what it is about (the command), Codex's prompts read their question, and a wait the chat cannot read shows the terminal's last lines with 1, 2, 3, Enter and Esc.
+- Chat: on a 1x display (an external monitor) the chat's text is a little heavier and its faint text a little brighter, and its scrolling log is opaque. Reported as a grey film on external monitors; the cause is not confirmed.
+
 ## 2.12.0 - 2026-12-04
 
 - Chat: a question the AI asks shows in the chat with its options as buttons: Claude's question (AskUserQuestion) and permission choices drawn in the terminal, Codex's edit approval, and a question Whitebox's own popup holds. A message sent while a question is open in the terminal waits until it is answered.
