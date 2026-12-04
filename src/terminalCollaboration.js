@@ -374,7 +374,9 @@ class TerminalCollaboration {
   chatRespond(payload) {
     return this.serialize(async () => {
       const { groupId, targetId, targetCreationId, targetProviderPid, targetProvider, fingerprint, choiceId } = payload || {};
-      const target = await this.target(groupId, targetId);
+      // A dialog can keep redrawing (Claude's permission prompt does), so the frame must be
+      // fresh, not unchanged; the same question on it is the guard.
+      const target = await this.target(groupId, targetId, true);
       if (target.live.creationId !== targetCreationId || target.child.pid !== targetProviderPid || target.child.provider !== targetProvider) throw new Error('승인을 요청한 AI 세션이 바뀌었습니다.');
       const prompt = require('../renderer/terminal-prompt').detectChatPrompt(target.frame.text);
       const choice = prompt?.fingerprint === fingerprint && prompt.choices?.find(item => item.id === choiceId);
@@ -390,11 +392,11 @@ class TerminalCollaboration {
       const deliveryId = `chat-approval:${require('crypto').createHash('sha256').update(JSON.stringify([targetId, targetCreationId, targetProviderPid, fingerprint, choiceId, drawn])).digest('hex')}`;
       if (prompt.kind === 'menu') {
         // Arrows first; Enter only once a fresh frame shows the mark on that row.
-        if (choice.steps) await this.manager().write(targetId, (choice.steps > 0 ? '\x1b[B' : '\x1b[A').repeat(Math.abs(choice.steps)), { deliveryId, expectedOutputSequence: target.frame.outputSequence });
+        if (choice.steps) await this.manager().write(targetId, (choice.steps > 0 ? '\x1b[B' : '\x1b[A').repeat(Math.abs(choice.steps)), { deliveryId, expectedOutputSequence: target.live.outputSequence });
         this.choosing = this.confirmMenu(targetId, fingerprint, choiceId, deliveryId, choice.steps ? this.now() : 0).catch(() => false);
         return { ok: true };
       }
-      await this.manager().respond(targetId, choice.key, { deliveryId, expectedOutputSequence: target.frame.outputSequence });
+      await this.manager().respond(targetId, choice.key, { deliveryId, expectedOutputSequence: target.live.outputSequence });
       return { ok: true, requiresText: choice.requiresText === true };
     }, 'chatRespond');
   }
@@ -406,7 +408,8 @@ class TerminalCollaboration {
         const prompt = require('../renderer/terminal-prompt').detectChatPrompt(frame.text);
         if (prompt?.kind !== 'menu' || prompt.fingerprint !== fingerprint) return false;
         if (prompt.choices.find(item => item.id === choiceId)?.current) {
-          await this.manager().respond(targetId, 'Enter', { deliveryId: `${deliveryId}:enter`, expectedOutputSequence: frame.outputSequence });
+          const live = await this.manager().get(targetId, false);
+          await this.manager().respond(targetId, 'Enter', { deliveryId: `${deliveryId}:enter`, expectedOutputSequence: live?.outputSequence ?? frame.outputSequence });
           return true;
         }
       }
@@ -424,7 +427,7 @@ class TerminalCollaboration {
       if (target.live.creationId !== targetCreationId || target.child.pid !== targetProviderPid || target.child.provider !== targetProvider) throw new Error('로그인하려는 AI 세션이 바뀌었습니다.');
       if (require('../renderer/terminal-prompt').detectChatPrompt(target.frame.text)?.kind !== 'code') throw new Error('지금은 로그인 코드를 받는 화면이 아니에요.');
       const deliveryId = `chat-code:${randomUUID()}`;
-      await this.manager().write(targetId, `\x1b[200~${code}\x1b[201~`, { deliveryId, expectedOutputSequence: target.frame.outputSequence });
+      await this.manager().write(targetId, `\x1b[200~${code}\x1b[201~`, { deliveryId, expectedOutputSequence: target.live.outputSequence });
       await new Promise(resolve => setTimeout(resolve, this.codeSettleMs ?? 400));
       await this.manager().write(targetId, '\r', { deliveryId: `${deliveryId}:enter` });
       return { ok: true };

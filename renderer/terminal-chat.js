@@ -53,7 +53,9 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
   const commands = new Map();       // id -> { at, providerPid, promise } of the "/" list
   const menus = new Map();          // id -> slash menu of the pane's composer
   const SENDER = { claude: 'Claude', codex: 'Codex' };
-  const working = id => Boolean(views.get(id)?.working || member(id)?.activity?.state === 'working');
+  // A dialog on the terminal (a menu, a question) means the AI waits on the person, not works.
+  const working = id => Boolean((views.get(id)?.working || member(id)?.activity?.state === 'working')
+    && member(id)?.activity?.state !== 'waiting' && !terminalQuestion(id));
 
   const WAIT = {
     working: '앞 작업이 끝나면 보낼게요',
@@ -86,7 +88,7 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
           : item.state === 'failed' ? `${t('보내지 못했어요')} · ${item.error || ''}`
             : t(WAIT[item.reason] || '보낼 차례를 기다려요');
       const actions = item.state === 'failed' ? `<button type="button" data-chat-retry="${esc(item.id)}">${esc(t('다시 보내기'))}</button><button type="button" data-chat-discard="${esc(item.id)}">${esc(t('지우기'))}</button>`
-        : item.state === 'queued' ? `${['draft', 'prompt'].includes(item.reason) ? '' : `<button type="button" data-chat-force="${esc(item.id)}">${esc(t('멈추고 보내기'))}</button>`}<button type="button" data-chat-discard="${esc(item.id)}">${esc(t('취소'))}</button>`
+        : item.state === 'queued' ? `${item.reason === 'draft' ? `<button type="button" data-chat-clear="${esc(item.id)}">${esc(t('그 글 지우고 보내기'))}</button>` : item.reason === 'prompt' ? '' : `<button type="button" data-chat-force="${esc(item.id)}">${esc(t('멈추고 보내기'))}</button>`}<button type="button" data-chat-discard="${esc(item.id)}">${esc(t('취소'))}</button>`
           // Sent while the AI works: it waits for the AI's next gap; this stops the turn so it goes now.
           // Claude still holds it in its queue: it can also be taken back (into the composer).
           : item.state === 'sent' && item.job?.midTurn && !item.stopping && !item.cancelling && !item.taken && working(id) && waitingInTerminal(id)
@@ -94,7 +96,7 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
       parts.push(`<div class="wb-chat-msg is-user is-pending" data-state="${esc(item.state)}"><div class="wb-chat-bubble"><div class="wb-chat-user-text">${esc(item.text).replace(/\n/gu, '<br>')}</div></div><div class="wb-chat-status">${esc(status)}${actions}</div></div>`);
     }
     const activity = member(id)?.activity;
-    if (view?.working || activity?.state === 'working') {
+    if (working(id)) {
       // The elapsed time ticks in place (data-chat-since), so the log's HTML stays the same.
       // One phrase for what the AI is doing now ("파일 읽는 중"); the edited file is in the tooltip.
       const since = Number(activity?.turn?.since) || 0, progress = activity?.progress, doing = doingText(progress) || t('작업 중');
@@ -120,6 +122,7 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
   function gone(item, view, users) {
     if (item.state !== 'sent') return false;
     if (users.some(message => same(message.text, item.text) && Date.parse(message.timestamp) >= item.at - 5000)) return true;
+    if (/^[/!]/u.test(item.text.trim()) && item.job?.state && item.job.state !== 'running' && !(view.waiting || []).some(row => same(row.text, item.text))) return true;
     if (Date.now() - item.sentAt <= (item.job?.midTurn ? 900000 : 120000)) return false;
     if ((view.waiting || []).some(row => same(row.text, item.text))) return false;
     return item.job?.state !== 'running' || /^(?:\/|[A-Za-z]:\\)[^\n]*\.(?:png|jpe?g|gif|webp)$/imu.test(item.text);
@@ -223,6 +226,8 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
       if (button.dataset.chatRetry) { const item = (queues.get(id) || []).find(entry => entry.id === button.dataset.chatRetry); if (item) retry(id, item); }
       if (button.dataset.chatSignin) { api.openExternal?.(button.dataset.chatSignin)?.catch?.(error => context.report(String(error.message || error), id)); return; }
       if (button.dataset.chatCodeSend !== undefined) { const input = node.querySelector('[data-chat-code-input]'); if (input) sendCode(id, input); return; }
+      if (button.dataset.chatKey) { const key = { Enter: '\r', Esc: '\x1b' }[button.dataset.chatKey] || button.dataset.chatKey; if (/^(?:[1-9]|\r|\x1b)$/u.test(key)) api.terminalWrite?.(id, key, { deliveryId: `chat-key:${crypto.randomUUID()}` })?.catch?.(error => context.report(String(error.message || error), id)); setTimeout(() => renderPane(id), 500); return; }
+      if (button.dataset.chatClear) { clearBox(id).then(() => flush(id)); return; }
       if (button.dataset.chatChoice) { button.disabled = true; answerChoice(id, button.dataset.chatFingerprint, button.dataset.chatChoice); return; }
       if (button.dataset.chatHook) {
         const held = hookQuestions.find(item => item.key === button.dataset.chatHook), question = held?.questions[Number(button.dataset.chatHookQ)];
@@ -411,11 +416,15 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
   function renderQuestion(id, node) {
     // What the terminal shows wins: a held question is answered there once its hook let go.
     const box = node.querySelector('.wb-chat-notice'), shown = terminalQuestion(id), held = shown ? null : heldQuestion(id);
-    box.hidden = !held && !shown;
+    const unread = !held && !shown && member(id)?.activity?.state === 'waiting';
+    box.hidden = !held && !shown && !unread;
     if (box.hidden) { delete box.dataset.html; return; }
     const view = `<button type="button" class="wb-chat-q-terminal" data-chat-terminal-view>${esc(t('터미널로 보기'))}</button>`;
     let html;
-    if (held) {
+    if (unread) {
+      const lines = String(context.readTerminal(id) || '').replace(/\s+$/u, '').split('\n').slice(-14).join('\n');
+      html = `<div class="wb-chat-q-head"><b>${esc(t('AI가 터미널에서 답을 기다려요'))}</b>${view}</div><pre class="wb-chat-q-screen">${esc(lines)}</pre><div class="wb-chat-q-keys">${['1', '2', '3', 'Enter', 'Esc'].map(key => `<button type="button" data-chat-key="${key}">${esc(key)}</button>`).join('')}</div>`;
+    } else if (held) {
       const picks = hookPicks.get(held.key) || {};
       const single = held.questions.length === 1 && !held.questions[0].multiSelect;
       html = `<div class="wb-chat-q-head"><b>${esc(t('AI가 묻고 있어요'))}</b>${view}</div>${held.questions.map((question, index) => `<div class="wb-chat-q">${question.header ? `<span class="wb-chat-q-chip">${esc(question.header)}</span>` : ''}<p>${esc(question.question)}</p><div class="wb-chat-q-options">${question.options.map(option => `<button type="button" data-chat-hook="${esc(held.key)}" data-chat-hook-q="${index}" data-chat-hook-label="${esc(option.label)}" aria-pressed="${String(Boolean(picks[question.question]?.has(option.label)))}" title="${esc(option.description || '')}"><span>${esc(option.label)}</span>${option.description && option.description !== option.label ? `<small>${esc(option.description)}</small>` : ''}</button>`).join('')}</div></div>`).join('')}${single ? '' : `<div class="wb-chat-q-foot"><button type="button" class="wb-chat-q-submit" data-chat-hook-send="${esc(held.key)}" ${held.questions.every(question => picks[question.question]?.size) ? '' : 'disabled'}>${esc(t('답 보내기'))}</button></div>`}`;
@@ -424,7 +433,7 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
       // Claude's own words (account, sign-in, panel) are shown as they are.
       const titleText = { code: '로그인이 필요해요', menu: 'AI가 고르기를 기다려요', panel: 'AI가 터미널에서 답을 기다려요' }[shown.kind];
       const code = shown.kind === 'code' ? `<div class="wb-chat-q">${shown.url ? `<button type="button" class="wb-chat-q-submit" data-chat-signin="${esc(shown.url)}">${esc(t('로그인 페이지 열기'))}</button>` : ''}<p>${esc(t('로그인 페이지가 코드를 주면 여기에 붙여 넣어 주세요.'))}</p><div class="wb-chat-q-code"><input type="password" autocomplete="off" spellcheck="false" aria-label="${esc(t('로그인 코드'))}" data-chat-code-input><button type="button" data-chat-code-send>${esc(t('코드 보내기'))}</button></div></div>` : '';
-      html = `<div class="wb-chat-q-head"><b>${esc(titleText ? t(titleText) : shown.kind === 'choice' ? t('AI가 묻고 있어요') : t(shown.title || 'AI가 묻고 있어요'))}</b>${view}</div><div class="wb-chat-q">${shown.title && shown.kind === 'choice' ? `<span class="wb-chat-q-chip">${esc(shown.title)}</span>` : ''}${shown.question ? `<p>${esc(shown.kind === 'codex-edit-approval' ? t(shown.question) : shown.question)}</p>` : ''}${shown.kind === 'choice' ? '' : shown.detail ? `<small class="wb-chat-q-detail">${esc(shown.detail)}</small>` : ''}<div class="wb-chat-q-options">${choices.map(choice => `<button type="button" data-chat-choice="${esc(choice.id)}" data-chat-fingerprint="${esc(shown.fingerprint)}"${typeof choice.checked === 'boolean' ? ` aria-pressed="${choice.checked}"` : ''}${choice.next ? ' class="is-next"' : ''}><span>${esc(choice.next ? t('다음 질문으로') : shown.kind === 'codex-edit-approval' ? t(choice.label) : choice.label)}</span>${choice.description && choice.description !== choice.label ? `<small>${esc(choice.description)}</small>` : ''}</button>`).join('')}</div></div>${code}`;
+      html = `<div class="wb-chat-q-head"><b>${esc(titleText ? t(titleText) : shown.kind === 'choice' ? t('AI가 묻고 있어요') : t(shown.title || 'AI가 묻고 있어요'))}</b>${view}</div><div class="wb-chat-q">${shown.title && shown.kind === 'choice' ? `<span class="wb-chat-q-chip">${esc(shown.title)}</span>` : ''}${shown.question ? `<p>${esc(shown.kind === 'codex-edit-approval' ? t(shown.question) : shown.question)}</p>` : ''}${shown.kind === 'choice' && shown.detail ? `<pre class="wb-chat-q-screen">${esc(shown.detail)}</pre>` : ''}${shown.kind === 'choice' ? '' : shown.detail ? `<small class="wb-chat-q-detail">${esc(shown.detail)}</small>` : ''}<div class="wb-chat-q-options">${choices.map(choice => `<button type="button" data-chat-choice="${esc(choice.id)}" data-chat-fingerprint="${esc(shown.fingerprint)}"${typeof choice.checked === 'boolean' ? ` aria-pressed="${choice.checked}"` : ''}${choice.next ? ' class="is-next"' : ''}><span>${esc(choice.next ? t('다음 질문으로') : shown.kind === 'codex-edit-approval' ? t(choice.label) : choice.label)}</span>${choice.description && choice.description !== choice.label ? `<small>${esc(choice.description)}</small>` : ''}</button>`).join('')}</div></div>${code}`;
     }
     if (box.dataset.html !== html) { box.innerHTML = html; box.dataset.html = html; }
   }
@@ -473,11 +482,29 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
         targetCreationId: s.creationId, targetProviderPid: m.providerPid, targetProvider: m.provider, ...(keep ? { keepJobId: keep.id } : {}) });
       for (const item of queues.get(id) || []) if (result?.stopped?.includes(item.id)) Object.assign(item, { state: 'failed', error: t('작업을 멈췄어요.') });
       if (keep && result?.taken) Object.assign(keep, { stopping: false, taken: true });
+      if (!keep && result?.ok) clearRestored(id);
     } catch (error) {
       if (keep) keep.stopping = false;
       context.report(String(error.message || error), id);
     }
     renderPane(id);
+  }
+  // Empties the AI's input box (the cursor goes to the end, then Backspace).
+  async function clearBox(id) {
+    const box = context.readInputBox?.(id, member(id)?.provider);
+    if (!box?.draft || typeof api.terminalWrite !== 'function') return;
+    await api.terminalWrite(id, `\x05${'\x7f'.repeat([...box.draft].length + 8)}`, { deliveryId: `chat-clear:${crypto.randomUUID()}` }).catch(() => {});
+    await pause(300);
+  }
+  // After 멈춤 Claude puts the stopped request back in its input box; the chat
+  // already shows it, so it is taken out (only that text, nothing else).
+  async function clearRestored(id) {
+    const asked = (views.get(id)?.messages || []).filter(row => row.role === 'user').slice(-3).map(row => flat(row.text));
+    for (let attempt = 0; attempt < 20; attempt++) {
+      await pause(150);
+      const box = context.readInputBox?.(id, member(id)?.provider);
+      if (box?.draft && box.atEnd && asked.includes(flat(box.draft))) { await clearBox(id); return; }
+    }
   }
   // "보내기 취소": a message sent mid-turn that Claude still holds in its queue
   // ("Press up to edit queued messages") comes back to the composer. Up takes
@@ -672,6 +699,8 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
     if (!supported(id)) { item.reason = 'connection'; renderPane(id); return; }
     // One delivery at a time; a message typed while the AI works goes in now.
     if (queue.some(entry => entry.state === 'sending')) return;
+    // Text in the AI's own input box would be sent with this message.
+    if (m?.provider === 'claude' && context.readInputBox?.(id, 'claude')?.draft) { if (item.reason !== 'draft') { item.reason = 'draft'; renderPane(id); } return; }
     flushing.add(id); item.state = 'sending'; renderPane(id);
     try {
       const result = await api.terminalCollaboration({ operation: 'chat-send', id: item.id, groupId: context.groupId(id), targetId: id, message: item.text, interrupt: item.interrupt === true,

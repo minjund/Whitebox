@@ -342,3 +342,22 @@
 #terminalWorkspace .wb-chat-note-more { width:auto; min-height:22px; margin:0; padding:0; border:0; background:none; color:color-mix(in srgb, var(--chat-text) 78%, var(--chat-ai)); font-size:12px; text-decoration:underline; text-underline-offset:2px; cursor:pointer; }
 #terminalWorkspace .wb-chat-ai-bubble .wb-chat-msg.is-note + .wb-chat-work { margin-top:0; padding-top:0; border-top:0; }
 #terminalWorkspace .wb-chat-ai-bubble .wb-chat-msg.is-ai.is-answer { margin-top:8px; padding-top:10px; border-top:1px solid var(--chat-line); }
+
+/* A stopped turn and a "! command"'s output inside the AI's bubble. */
+#terminalWorkspace .wb-chat-event.is-stopped { display:flex; align-items:center; gap:8px; margin:6px 0; color:var(--chat-muted); font-size:12.5px; }
+#terminalWorkspace .wb-chat-event.is-stopped::before { content:""; width:8px; height:8px; border-radius:2px; background:var(--chat-muted); }
+#terminalWorkspace .wb-chat-event.is-output { margin:6px 0; padding:8px 10px; max-height:240px; overflow:auto; border-radius:8px; background:var(--chat-s3); font:12.5px/1.5 var(--font-mono, ui-monospace, monospace); white-space:pre-wrap; }
+
+/* On a 1x display (an external monitor) thin light text on the dark chat looks
+   like a grey film. There the strokes are a little heavier and the faint text a
+   little brighter, and the scrolling log is opaque so its text keeps the same
+   smoothing as the rest. A 2x display is unchanged. */
+#terminalWorkspace .wb-chat-log { background:var(--clean-bg, var(--wb-bg)); }
+@media (max-resolution: 1.49dppx) {
+  #terminalWorkspace .wb-chat { font-weight:450; }
+  #terminalWorkspace .wb-chat :is(b, strong, th, h1, h2, h3, h4) { font-weight:650; }
+  [data-theme=dark] #terminalWorkspace .wb-chat { --clean-muted:#a3a3a3; --chat-muted:#a3a3a3; }
+}
+#terminalWorkspace .wb-chat-q-screen { margin:0; max-height:220px; overflow:auto; padding:8px 10px; border-radius:8px; background:var(--chat-s3, rgba(127,127,127,.12)); font:12px/1.45 var(--font-mono, ui-monospace, monospace); white-space:pre-wrap; }
+#terminalWorkspace .wb-chat-q-keys { display:flex; flex-wrap:wrap; gap:6px; }
+#terminalWorkspace .wb-chat-notice .wb-chat-q-keys button { min-width:44px; }
