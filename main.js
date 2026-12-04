@@ -2829,12 +2829,35 @@ function registerIpcHandlers() {
     if (payload?.operation === 'chat-send') return terminalCollaboration.chatSend(payload);
     if (payload?.operation === 'chat-respond') return terminalCollaboration.chatRespond(payload);
     if (payload?.operation === 'chat-stop') return terminalCollaboration.chatStop(payload);
+    if (payload?.operation === 'chat-cancel') return terminalCollaboration.chatCancel(payload);
     throw new Error('지원하지 않는 터미널 협업 요청입니다.');
   });
   // A chat pane reads the tail of its own terminal's Claude/Codex transcript.
   handleTrusted('terminals:conversation', payload => terminalConversation().read(payload));
   // The account's 5-hour and weekly limits, shown above a chat's composer (read at most once a minute).
-  handleTrusted('providers:usage', () => require('./src/providerUsage').collectProviderUsage({}));
+  handleTrusted('providers:usage', () => require('./src/providerUsage').collectProviderUsage({ cacheFile: userFile('provider-usage.json') }));
+  // An AI's question that Whitebox's own question hook holds (the popup), so a
+  // chat pane can show it and answer it the same way the popup does.
+  handleTrusted('attention:hook-questions', () => [...hookAttentionRequests.values()]
+    .filter(request => request.kind === 'question' && attentionHookServer?.pending?.has(request.key))
+    .slice(0, 20)
+    .map(request => ({ key: request.key, provider: request.provider, sessionId: request.sessionId, agentId: request.agentId || '',
+      questions: request.questions.map(question => ({ id: question.id, header: question.header, question: question.question, multiSelect: question.multiSelect,
+        options: question.options.map(option => ({ label: option.label, description: option.description })) })) })));
+  handleTrusted('attention:hook-answer', payload => {
+    const key = typeof payload?.key === 'string' ? payload.key : '';
+    const request = hookAttentionRequests.get(key);
+    if (!request || request.kind !== 'question') throw new Error('이 질문은 이미 답했거나 사라졌어요.');
+    const answers = {};
+    for (const question of request.questions) {
+      const value = payload.answers?.[question.question];
+      const text = (Array.isArray(value) ? value : [value]).map(item => popupText(item, 512)).filter(Boolean).join(', ');
+      if (text) answers[question.question] = text;
+    }
+    if (Object.keys(answers).length !== request.questions.length) throw new Error('모든 질문에 답해 주세요.');
+    if (!attentionHookServer?.resolve(key, { action: 'answer', answers })) throw new Error('이 질문은 이미 답했거나 사라졌어요.');
+    return { ok: true };
+  });
   handleTrusted('terminals:conversation-older', payload => terminalConversation().older(payload));
   handleTrusted('terminals:jev-status', () => terminalReview.jev.status());
   handleTrusted('terminals:jev-reveal', () => ({ apiKey: terminalReview.jev.key() }));

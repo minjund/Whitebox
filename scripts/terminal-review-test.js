@@ -226,6 +226,33 @@ async function main() {
   const { codexUsageWindows } = require('../src/providerUsage');
   assert.equal(codexUsageWindows({ primary: { used_percent: 56, window_minutes: 10080 } }).weekly.usedPercent, 56, 'a weekly primary window must not be labeled short-term');
   assert.equal(codexUsageWindows({ primary: { used_percent: 7, window_minutes: 300 }, secondary: { used_percent: 3, window_minutes: 10080 } }).shortWindow.usedPercent, 7);
+  {
+    // The account endpoint answers 429 when asked often: the last values stay (stale) and it is not asked again until Retry-After.
+    const { collectClaudeUsage, resetClaudeUsageForTest } = require('../src/providerUsage');
+    resetClaudeUsageForTest();
+    let calls = 0;
+    const reply = response => async () => { calls++; return response; };
+    const ok = { ok: true, status: 200, headers: { get: () => null }, json: async () => ({ five_hour: { utilization: 42 }, seven_day: { utilization: 10 } }) };
+    const busy = { ok: false, status: 429, headers: { get: name => name === 'retry-after' ? '120' : null } };
+    const readToken = async () => 'token';
+    assert.equal((await collectClaudeUsage('/x', { fetchImpl: reply(ok), readToken, now: 0 })).shortWindow.usedPercent, 42);
+    const stale = await collectClaudeUsage('/x', { fetchImpl: reply(busy), readToken, now: 200_000 });
+    assert.equal(stale.available, true); assert.equal(stale.stale, true); assert.equal(stale.reason, 'http-429'); assert.equal(stale.shortWindow.usedPercent, 42);
+    await collectClaudeUsage('/x', { fetchImpl: reply(ok), readToken, now: 250_000 });
+    assert.equal(calls, 2, 'no request before Retry-After has passed');
+    assert.equal((await collectClaudeUsage('/x', { fetchImpl: reply(ok), readToken, now: 330_000 })).stale, undefined);
+    assert.equal(calls, 3);
+    // Kept in a file: an app started while the endpoint is busy still shows the last values.
+    const keep = require('node:path').join(require('node:os').tmpdir(), `whitebox-usage-${require('node:crypto').randomUUID()}.json`);
+    resetClaudeUsageForTest();
+    await collectClaudeUsage('/x', { fetchImpl: reply(ok), readToken, now: 0, cacheFile: keep });
+    resetClaudeUsageForTest();
+    const restarted = await collectClaudeUsage('/x', { fetchImpl: reply(busy), readToken, now: 0, cacheFile: keep });
+    assert.equal(restarted.stale, true); assert.equal(restarted.shortWindow.usedPercent, 42);
+    assert(!require('node:fs').readFileSync(keep, 'utf8').includes('token'), 'only the usage values are kept');
+    require('node:fs').rmSync(keep, { force: true });
+    resetClaudeUsageForTest();
+  }
   assert.deepEqual(normalizeReviewSettings({ provider: 'invalid', models: { codex: '--help', claude: 'sonnet' } }), { provider: 'auto', jevEnabled: false, models: { codex: '', claude: 'sonnet' }, effort: 'low' });
   const fs = require('node:fs/promises'), os = require('node:os'), path = require('node:path');
   const modelDir = await fs.mkdtemp(path.join(os.tmpdir(), 'whitebox-review-models-'));

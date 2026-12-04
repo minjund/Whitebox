@@ -142,11 +142,23 @@ async function claudeAccessToken(home) {
   }
 }
 
-async function collectClaudeUsage(home) {
-  const token = await claudeAccessToken(home);
-  if (!token) return { provider: 'claude', available: false, source: 'anthropic-oauth', reason: 'not-signed-in' };
+// The account usage endpoint answers 429 when it is asked often (Claude Code
+// and status lines ask it too). A failed read keeps the last good values,
+// marked stale, and the endpoint is not asked again until the wait is over.
+const CLAUDE_TTL_MS = 3 * 60_000;
+const CLAUDE_RETRY_MS = 5 * 60_000;
+const claudeState = { good: null, nextAt: 0, last: null, loaded: '' };
+function retryAfterMs(response) {
+  const raw = response?.headers?.get?.('retry-after');
+  const seconds = Number(raw);
+  const ms = Number.isFinite(seconds) ? seconds * 1000 : Date.parse(raw || '') - Date.now();
+  return Number.isFinite(ms) && ms > 0 ? Math.min(30 * 60_000, Math.max(60_000, ms)) : CLAUDE_RETRY_MS;
+}
+async function readClaudeUsage(home, fetchImpl = fetch, readToken = claudeAccessToken) {
+  const token = await readToken(home);
+  if (!token) return { result: { provider: 'claude', available: false, source: 'anthropic-oauth', reason: 'not-signed-in' }, wait: CLAUDE_RETRY_MS };
   try {
-    const response = await fetch('https://api.anthropic.com/api/oauth/usage', {
+    const response = await fetchImpl('https://api.anthropic.com/api/oauth/usage', {
       method: 'GET',
       headers: {
         authorization: `Bearer ${token}`,
@@ -155,10 +167,10 @@ async function collectClaudeUsage(home) {
       signal: AbortSignal.timeout(5000),
     });
     if (!response.ok) {
-      return { provider: 'claude', available: false, source: 'anthropic-oauth', reason: `http-${response.status}` };
+      return { result: { provider: 'claude', available: false, source: 'anthropic-oauth', reason: `http-${response.status}` }, wait: response.status === 429 ? retryAfterMs(response) : CLAUDE_RETRY_MS };
     }
     const usage = await response.json();
-    return {
+    return { result: {
       provider: 'claude',
       available: true,
       source: 'anthropic-oauth',
@@ -167,10 +179,38 @@ async function collectClaudeUsage(home) {
       weekly: windowValue('주간 한도', usage?.seven_day?.utilization, usage?.seven_day?.resets_at, 10080),
       modelWindow: windowValue('Sonnet 주간 한도', usage?.seven_day_sonnet?.utilization, usage?.seven_day_sonnet?.resets_at, 10080),
       updatedAt: new Date().toISOString(),
-    };
+    }, wait: CLAUDE_TTL_MS };
   } catch {
-    return { provider: 'claude', available: false, source: 'anthropic-oauth', reason: 'request-failed' };
+    return { result: { provider: 'claude', available: false, source: 'anthropic-oauth', reason: 'request-failed' }, wait: CLAUDE_RETRY_MS };
   }
+}
+
+// The last good values are also kept in a file, so an app that starts while the
+// endpoint is busy still shows them (marked with their age).
+async function loadGood(file) {
+  if (!file || claudeState.loaded === file) return;
+  claudeState.loaded = file;
+  try {
+    const saved = JSON.parse(await fsp.readFile(file, 'utf8'));
+    if (saved?.provider === 'claude' && saved.available === true && Date.parse(saved.updatedAt) && !claudeState.good) claudeState.good = saved;
+  } catch { /* nothing kept yet */ }
+}
+async function saveGood(file, value) {
+  if (!file) return;
+  try { await fsp.writeFile(`${file}.tmp`, JSON.stringify(value), { mode: 0o600 }); await fsp.rename(`${file}.tmp`, file); } catch { /* best effort */ }
+}
+async function collectClaudeUsage(home, { force = false, fetchImpl, readToken, now = Date.now(), cacheFile = '' } = {}) {
+  await loadGood(cacheFile);
+  if (force || now >= claudeState.nextAt || !claudeState.last) {
+    const { result, wait } = await readClaudeUsage(home, fetchImpl, readToken);
+    claudeState.nextAt = now + wait;
+    if (result.available) { claudeState.good = result; await saveGood(cacheFile, result); }
+    claudeState.last = result;
+  }
+  const last = claudeState.last;
+  if (last.available || !claudeState.good) return last;
+  // The last values read, with why they could not be refreshed.
+  return { ...claudeState.good, stale: true, reason: last.reason };
 }
 
 async function collectProviderUsage(options = {}) {
@@ -178,7 +218,7 @@ async function collectProviderUsage(options = {}) {
   if (!force && cached && Date.now() - cachedAt < CACHE_TTL_MS) return cached;
   const home = os.homedir();
   const [claude, codex] = await Promise.all([
-    collectClaudeUsage(home),
+    collectClaudeUsage(home, { force, fetchImpl: options.fetchImpl, cacheFile: options.cacheFile }),
     collectCodexUsage(home),
   ]);
   cached = {
@@ -200,4 +240,6 @@ module.exports = {
   codexRateLimitsFromText,
   codexUsageWindows,
   collectProviderUsage,
+  collectClaudeUsage,
+  resetClaudeUsageForTest: () => Object.assign(claudeState, { good: null, nextAt: 0, last: null, loaded: '' }),
 };
