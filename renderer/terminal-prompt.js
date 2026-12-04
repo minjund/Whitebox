@@ -123,7 +123,9 @@
     }
     const question = above.join(' ').replace(/\s+/gu, ' ').trim();
     const footer = below.some(line => CHOICE_FOOTER.test(line));
-    if (!question || !footer && !/[?？]\s*$/u.test(question)) return null;
+    // "Select login method:" has no footer: its options are the last thing drawn.
+    const closes = /[:：]\s*$/u.test(question) && last === tail.length - 1;
+    if (!question || !footer && !closes && !/[?？]\s*$/u.test(question)) return null;
     const multi = choices.some(choice => typeof choice.checked === 'boolean');
     return {
       kind: 'choice',
@@ -136,9 +138,69 @@
       choices: [...choices, ...(multi || tabs.length ? [{ id: 'next', key: 'Tab', label: 'Next', next: true }] : [])],
     };
   }
-  // What a chat pane or the phone answers: Codex's edit approval or a terminal choice.
+  const lastRows = value => {
+    const lines = stripTerminalControls(String(value || '').split(/\x1b\[(?:2|3)J/u).at(-1)).split('\n').map(line => line.replace(/\s+$/u, ''));
+    while (lines.length && !lines.at(-1).trim()) lines.pop();
+    return lines.slice(-44);
+  };
+  const TOP_RULE = /^\s*▔{20,}\s*$/u;
+  // The person's own input row: "❯ …" right under a rule.
+  const inputRow = (tail, from) => tail.some((line, row) => row > from && row > 0 && /^\s*[❯›](?:\s|$)/u.test(line) && RULE_ROW.test(tail[row - 1]));
+  const plain = lines => lines.map(line => line.trim()).filter(Boolean).join('\n').slice(0, 2000);
+
+  // A menu without numbers (another account's session, a custom API key): the
+  // row with "❯" and the rows lined up with its label, last on the terminal.
+  // Nothing is typed into it: arrows move the mark, Enter takes the marked row.
+  function detectMenuPrompt(value) {
+    const tail = lastRows(value);
+    let at = -1;
+    for (let row = tail.length - 1; row >= 0 && at < 0; row--) if (/^\s*❯\s+\S/u.test(tail[row])) at = row;
+    if (at < 1 || RULE_ROW.test(tail[at - 1]) || CHOICE_ROW.test(tail[at])) return null;
+    const column = tail[at].replace('❯', ' ').search(/\S/u);
+    const option = line => Boolean(line) && line.search(/\S/u) === column;
+    let first = at, last = at;
+    while (first > 0 && option(tail[first - 1])) first--;
+    while (last < tail.length - 1 && option(tail[last + 1])) last++;
+    const rest = tail.slice(last + 1).filter(line => line.trim());
+    if (last - first < 1 || last - first > 11 || rest.length > 2 || rest.some(line => RULE_ROW.test(line))) return null;
+    let top = -1;
+    for (let row = first - 1; row >= 0 && first - row <= 24 && top < 0; row--) if (TOP_RULE.test(tail[row]) || RULE_ROW.test(tail[row])) top = row;
+    const footer = rest.some(line => /Enter to (?:confirm|select|continue)|Esc to (?:cancel|exit|go back)/iu.test(line));
+    if (!footer && !(top >= 0 && TOP_RULE.test(tail[top]))) return null;
+    const body = plain(tail.slice(top >= 0 ? top + 1 : Math.max(0, first - 8), first));
+    if (!body) return null;
+    const choices = tail.slice(first, last + 1).map((line, index) => ({ id: String(index + 1), label: line.replace('❯', ' ').trim().slice(0, 200), description: '', steps: index - (at - first), ...(index === at - first ? { current: true } : {}) }));
+    return { kind: 'menu', fingerprint: `menu:${body}|${choices.map(choice => choice.label).join('|')}`.slice(0, 900), title: '', question: body, detail: '', multi: false, tabs: [], choices };
+  }
+
+  // Claude's sign-in: an address to open and a box for the code it gives back.
+  const SIGN_IN_HOSTS = /^https:\/\/(?:[a-z0-9-]+\.)*(?:claude\.ai|claude\.com|anthropic\.com)\//u;
+  function detectCodePrompt(value) {
+    const tail = lastRows(value), at = tail.findLastIndex(line => /Paste code here if prompted/u.test(line));
+    if (at < 0 || tail.length - at > 12 || inputRow(tail, at)) return null;
+    let url = '';
+    const from = tail.findLastIndex((line, row) => row < at && /https:\/\//u.test(line));
+    if (from >= 0) {
+      url = tail[from].trim().replace(/^.*?(https:\/\/)/u, '$1');
+      for (let row = from + 1; row < at && /^\s*[A-Za-z0-9%&=_.~+/?#:-]+$/u.test(tail[row]); row++) url += tail[row].trim();
+    }
+    return { kind: 'code', fingerprint: 'code:sign-in', title: '', question: '', detail: '', url: SIGN_IN_HOSTS.test(url) ? url : '', multi: false, tabs: [], choices: [] };
+  }
+
+  // Any other panel Claude opens over its input box (a top rule of "▔" and no
+  // input row under it): shown as it is, answered in the terminal.
+  function detectPanelPrompt(value) {
+    const tail = lastRows(value), top = tail.findLastIndex(line => TOP_RULE.test(line));
+    if (top < 0 || inputRow(tail, top)) return null;
+    const body = plain(tail.slice(top + 1));
+    return body ? { kind: 'panel', fingerprint: `panel:${body}`.slice(0, 900), title: '', question: body, detail: '', multi: false, tabs: [], choices: [] } : null;
+  }
+  function detectDialogPrompt(value) {
+    return detectChoicePrompt(value) || detectMenuPrompt(value) || detectCodePrompt(value) || detectPanelPrompt(value);
+  }
+  // What a chat pane shows and answers: Codex's edit approval or a dialog in the terminal.
   function detectChatPrompt(value) {
-    return detectCodexEditApproval(value) || detectChoicePrompt(value);
+    return detectCodexEditApproval(value) || detectDialogPrompt(value);
   }
 
   function normalizePromptResolution(value) {
@@ -200,6 +262,7 @@
     applyPromptResolution,
     detectChatPrompt,
     detectChoicePrompt,
+    detectDialogPrompt,
     detectCodexEditApproval,
     detectPendingPrompt,
     normalizePromptResolution,

@@ -200,6 +200,8 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
       }
       if (button.dataset.chatTerminalView !== undefined) { setMode(id, 'terminal'); context.save(); render(); context.focusTerminal(id); }
       if (button.dataset.chatRetry) { const item = (queues.get(id) || []).find(entry => entry.id === button.dataset.chatRetry); if (item) retry(id, item); }
+      if (button.dataset.chatSignin) { api.openExternal?.(button.dataset.chatSignin)?.catch?.(error => context.report(String(error.message || error), id)); return; }
+      if (button.dataset.chatCodeSend !== undefined) { const input = node.querySelector('[data-chat-code-input]'); if (input) sendCode(id, input); return; }
       if (button.dataset.chatChoice) { button.disabled = true; answerChoice(id, button.dataset.chatFingerprint, button.dataset.chatChoice); return; }
       if (button.dataset.chatHook) {
         const held = hookQuestions.find(item => item.key === button.dataset.chatHook), question = held?.questions[Number(button.dataset.chatHookQ)];
@@ -223,6 +225,9 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
         if (item?.text) restoreDraft(node.querySelector('.wb-chat-composer textarea'), item.text);
         renderPane(id);
       }
+    });
+    node.addEventListener('keydown', event => {
+      if (event.key === 'Enter' && !event.isComposing && event.target.matches?.('[data-chat-code-input]')) { event.preventDefault(); sendCode(id, event.target); }
     });
     // Where the reader is: at the latest message (pinned) or a distance from the bottom.
     // Only the reader's own scrolling moves it. A hidden or parked log reads as
@@ -395,7 +400,10 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
       html = `<div class="wb-chat-q-head"><b>${esc(t('AI가 묻고 있어요'))}</b>${view}</div>${held.questions.map((question, index) => `<div class="wb-chat-q">${question.header ? `<span class="wb-chat-q-chip">${esc(question.header)}</span>` : ''}<p>${esc(question.question)}</p><div class="wb-chat-q-options">${question.options.map(option => `<button type="button" data-chat-hook="${esc(held.key)}" data-chat-hook-q="${index}" data-chat-hook-label="${esc(option.label)}" aria-pressed="${String(Boolean(picks[question.question]?.has(option.label)))}" title="${esc(option.description || '')}"><span>${esc(option.label)}</span>${option.description && option.description !== option.label ? `<small>${esc(option.description)}</small>` : ''}</button>`).join('')}</div></div>`).join('')}${single ? '' : `<div class="wb-chat-q-foot"><button type="button" class="wb-chat-q-submit" data-chat-hook-send="${esc(held.key)}" ${held.questions.every(question => picks[question.question]?.size) ? '' : 'disabled'}>${esc(t('답 보내기'))}</button></div>`}`;
     } else {
       const choices = shown.choices.filter(choice => !choice.free);
-      html = `<div class="wb-chat-q-head"><b>${esc(shown.kind === 'choice' ? t('AI가 묻고 있어요') : t(shown.title || 'AI가 묻고 있어요'))}</b>${view}</div><div class="wb-chat-q">${shown.title && shown.kind === 'choice' ? `<span class="wb-chat-q-chip">${esc(shown.title)}</span>` : ''}<p>${esc(t(shown.question || ''))}</p>${shown.kind === 'choice' ? '' : shown.detail ? `<small class="wb-chat-q-detail">${esc(shown.detail)}</small>` : ''}<div class="wb-chat-q-options">${choices.map(choice => `<button type="button" data-chat-choice="${esc(choice.id)}" data-chat-fingerprint="${esc(shown.fingerprint)}"${typeof choice.checked === 'boolean' ? ` aria-pressed="${choice.checked}"` : ''}${choice.next ? ' class="is-next"' : ''}><span>${esc(choice.next ? t('다음 질문으로') : t(choice.label))}</span>${choice.description && choice.description !== choice.label ? `<small>${esc(choice.description)}</small>` : ''}</button>`).join('')}</div></div>`;
+      // Claude's own words (account, sign-in, panel) are shown as they are.
+      const titleText = { code: '로그인이 필요해요', menu: 'AI가 고르기를 기다려요', panel: 'AI가 터미널에서 답을 기다려요' }[shown.kind];
+      const code = shown.kind === 'code' ? `<div class="wb-chat-q">${shown.url ? `<button type="button" class="wb-chat-q-submit" data-chat-signin="${esc(shown.url)}">${esc(t('로그인 페이지 열기'))}</button>` : ''}<p>${esc(t('로그인 페이지가 코드를 주면 여기에 붙여 넣어 주세요.'))}</p><div class="wb-chat-q-code"><input type="password" autocomplete="off" spellcheck="false" aria-label="${esc(t('로그인 코드'))}" data-chat-code-input><button type="button" data-chat-code-send>${esc(t('코드 보내기'))}</button></div></div>` : '';
+      html = `<div class="wb-chat-q-head"><b>${esc(titleText ? t(titleText) : shown.kind === 'choice' ? t('AI가 묻고 있어요') : t(shown.title || 'AI가 묻고 있어요'))}</b>${view}</div><div class="wb-chat-q">${shown.title && shown.kind === 'choice' ? `<span class="wb-chat-q-chip">${esc(shown.title)}</span>` : ''}${shown.question ? `<p>${esc(shown.kind === 'codex-edit-approval' ? t(shown.question) : shown.question)}</p>` : ''}${shown.kind === 'choice' ? '' : shown.detail ? `<small class="wb-chat-q-detail">${esc(shown.detail)}</small>` : ''}<div class="wb-chat-q-options">${choices.map(choice => `<button type="button" data-chat-choice="${esc(choice.id)}" data-chat-fingerprint="${esc(shown.fingerprint)}"${typeof choice.checked === 'boolean' ? ` aria-pressed="${choice.checked}"` : ''}${choice.next ? ' class="is-next"' : ''}><span>${esc(choice.next ? t('다음 질문으로') : shown.kind === 'codex-edit-approval' ? t(choice.label) : choice.label)}</span>${choice.description && choice.description !== choice.label ? `<small>${esc(choice.description)}</small>` : ''}</button>`).join('')}</div></div>${code}`;
     }
     if (box.dataset.html !== html) { box.innerHTML = html; box.dataset.html = html; }
   }
@@ -407,6 +415,16 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
         targetProviderPid: m.providerPid, targetProvider: m.provider, fingerprint, choiceId });
     } catch (error) { context.report(String(error.message || error), id); }
     setTimeout(() => renderPane(id), 400);
+  }
+  async function sendCode(id, input) {
+    const m = member(id), s = session(id), code = input.value.trim();
+    if (!code || !supported(id)) return;
+    input.value = '';
+    try {
+      await api.terminalCollaboration({ operation: 'chat-code', groupId: context.groupId(id), targetId: id, targetCreationId: s.creationId,
+        targetProviderPid: m.providerPid, targetProvider: m.provider, code });
+    } catch (error) { context.report(String(error.message || error), id); }
+    setTimeout(() => renderPane(id), 600);
   }
   async function answerHeld(id, key) {
     const held = hookQuestions.find(item => item.key === key), picks = hookPicks.get(key) || {};

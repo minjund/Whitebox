@@ -2829,6 +2829,7 @@ function registerIpcHandlers() {
     if (payload?.operation === 'chat-send') return terminalCollaboration.chatSend(payload);
     if (payload?.operation === 'chat-respond') return terminalCollaboration.chatRespond(payload);
     if (payload?.operation === 'chat-stop') return terminalCollaboration.chatStop(payload);
+    if (payload?.operation === 'chat-code') return terminalCollaboration.chatCode(payload);
     if (payload?.operation === 'chat-cancel') return terminalCollaboration.chatCancel(payload);
     throw new Error('지원하지 않는 터미널 협업 요청입니다.');
   });

@@ -5,7 +5,7 @@ const { promisify } = require('util');
 const { posixProcessRows, providerFromPosixProcess, utilityProcess } = require('./processMonitor');
 const { TerminalReviewCompletion } = require('./terminalReviewCompletion');
 const { conversationBackground, shellBackground } = require('./terminalBackground');
-const { detectPendingPrompt, detectChoicePrompt } = require('../renderer/terminal-prompt');
+const { detectPendingPrompt, detectDialogPrompt } = require('../renderer/terminal-prompt');
 const { isStartupRequest } = require('./terminalReviewTurns');
 const { shellActivity } = require('./terminalProgress');
 const executeFile = promisify(execFile);
@@ -50,8 +50,8 @@ function providerActivity({ text = '', native = {}, provider = '' } = {}) {
   const promptRow = PROMPT_ROW[provider] || /^\s*[❯›]/u;
   const trustChoice = tail.findLastIndex(line => /^\s*[❯›>]?\s*[1-3][.)]\s*\S/u.test(line) && isStartupRequest(line));
   if (trustChoice >= 0 && !tail.slice(trustChoice + 1).some(line => /^\s*[❯›]/u.test(line))) return 'waiting';
-  // Claude's question or permission choice can be taller than the last 20 rows.
-  if (detectPendingPrompt(screen) || detectChoicePrompt(text)
+  // Claude's question, sign-in or account dialog can be taller than the last 20 rows.
+  if (detectPendingPrompt(screen) || detectDialogPrompt(text)
     || /(?:would you like to|do you want to|allow this|waiting for (?:approval|permission)|press (?:enter|return) to (?:continue|confirm))/iu.test(screen)
       && tail.some(line => /^\s*[❯›●]?\s*\d+[.)]\s*(?:Yes|No|Allow|Deny|Proceed)\b/iu.test(line))
     || DIALOG_TITLE.test(screen) && tail.some(line => /^\s*(?:│\s*)?(?:[❯›●>]\s*)?(?:(?:\d+[.)]\s*)?(?:Yes, proceed|Allow once)|\d+[.)]\s*(?:Yes|Allow|Approve))\b/iu.test(line))

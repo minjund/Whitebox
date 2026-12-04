@@ -243,6 +243,34 @@ const { TerminalCollaboration } = require('../src/terminalCollaboration');
     const respondsBefore = responses.length;
     assert.equal((await c.chatRespond({ ...claudeRequest(''), fingerprint: choice.fingerprint, choiceId: '2' })).ok, true);
     assert.equal(responses[respondsBefore].key, '2', 'the number key picks Banana');
+    // A menu without numbers: arrows, then Enter only once the mark is on the chosen row.
+    const menu = mark => ['▔'.repeat(40), '  This session belongs to another account', '', ...['Exit Claude Code', 'Change login', 'Copy and continue'].map((label, index) => `  ${index === mark ? '❯' : ' '} ${label}`)].join('\n');
+    c.menuPollMs = 5; c.codeSettleMs = 1;
+    now += 1000; text = menu(0); session.outputSequence++; await sync();
+    const menuWrites = writes.length, menuResponds = responses.length;
+    assert.deepEqual(await c.chatSend(claudeRequest('hello')), { deferred: true, reason: 'prompt' }, 'a chat message never lands on the menu');
+    assert.equal(writes.length, menuWrites);
+    const account = require('../renderer/terminal-prompt').detectChatPrompt(text);
+    const pick = choiceId => c.chatRespond({ ...claudeRequest(''), fingerprint: account.fingerprint, choiceId });
+    assert.equal((await pick('2')).ok, true);
+    assert.deepEqual(writes.slice(menuWrites).map(write => write.data), ['\x1b[B']);
+    assert.equal(responses.length, menuResponds, 'no Enter before the mark is seen on the row');
+    await assert.rejects(pick('1'), /이미 응답/, 'a second click on the same drawing is refused');
+    now += 1000; text = menu(1); session.outputSequence++; await sync();
+    assert.equal(await c.choosing, true); assert.equal(responses.at(-1).key, 'Enter');
+    now += 1000; text = menu(0); session.outputSequence++; await sync();
+    const again = responses.length;
+    assert.equal((await pick('3')).ok, true, 'the same menu can be answered when it comes again');
+    now += 1000; text = '─────────\n❯ \n─────────'; session.outputSequence++; await sync();
+    assert.equal(await c.choosing, false); assert.equal(responses.length, again, 'a menu that went away gets no Enter');
+    // The sign-in code goes to the terminal and nowhere else.
+    await assert.rejects(c.chatCode({ ...claudeRequest(''), code: 'SECRET-CODE-1' }), /받는 화면이 아니/);
+    now += 1000; text = [' Use the URL below to sign in', 'https://claude.ai/oauth/authorize?a=b', '', ' Paste code here if prompted', ' ╭────╮', ' │    │', ' ╰────╯', ' Esc to go back'].join('\n'); session.outputSequence++; await sync();
+    const codeWrites = writes.length;
+    assert.equal((await c.chatCode({ ...claudeRequest(''), code: 'SECRET-CODE-1' })).ok, true);
+    assert.deepEqual(writes.slice(codeWrites).map(write => write.data), ['\x1b[200~SECRET-CODE-1\x1b[201~', '\r']);
+    await assert.rejects(c.chatCode({ ...claudeRequest(''), code: 'bad\ncode' }), error => !/bad/u.test(error.message));
+    assert(!JSON.stringify([...c.jobs.values()]).includes('SECRET-CODE-1') && fs.readdirSync(directory).every(name => !fs.readFileSync(path.join(directory, name), 'utf8').includes('SECRET-CODE-1')), 'the code is kept nowhere');
     console.log('PASS summary chat guarded delivery: busy/draft queue, Unicode, exact AI/session, foreign/shell rejection, no duplicate/restart/unknown replay, current approval and duplicate-choice guard, unsend, open question waits and is answered by number');
   } finally { fs.rmSync(directory, { recursive: true, force: true }); }
 })().catch(error => { console.error(error); process.exitCode = 1; });

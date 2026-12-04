@@ -50,6 +50,7 @@ function createFixture({ manager, profile, root }) {
       if (payload.operation === 'chat-send') return controller.chatSend(payload);
       if (payload.operation === 'chat-respond') return controller.chatRespond(payload);
       if (payload.operation === 'chat-stop') return controller.chatStop(payload);
+      if (payload.operation === 'chat-code') return controller.chatCode(payload);
       if (payload.operation === 'chat-cancel') return controller.chatCancel(payload);
       return controller.sync(payload);
     },

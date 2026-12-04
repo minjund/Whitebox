@@ -5,6 +5,7 @@ const {
   applyPromptResolution,
   detectChatPrompt,
   detectChoicePrompt,
+  detectDialogPrompt,
   detectPendingPrompt,
   reconcilePromptDismissals,
 } = require('../../renderer/terminal-prompt');
@@ -43,6 +44,36 @@ function registerTerminalPromptTests({ test }) {
       "   2. Yes, and don't ask again for curl commands in this project", '   3. No, and tell Claude what to do differently (esc)'].join('\n'));
     assert.equal(prompt.question, 'Do you want to proceed?');
     assert.deepEqual(prompt.choices.map(choice => choice.key), ['1', '2', '3']);
+  });
+  // Account: from a person's report with the addresses replaced. The rest: captured from Claude Code 2.1.336.
+  const TOP = '▔'.repeat(60);
+  const ACCOUNT = [TOP, '  This session belongs to another account', '', '  Started as    one@example.com (TEAM)', '  Logged in as  two@example.com', '', '  ❯ Exit Claude Code', '    Change login', '    Copy to two@example.com and continue'].join('\n');
+  const API_KEY = [RULE, '  Detected a custom API key in your environment', '', '  ANTHROPIC_API_KEY: sk-ant-...fake', '', '  Do you want to use this API key?', '', '    Yes', '  ❯ No (recommended)', '', '  Enter to confirm · Esc to cancel'].join('\n');
+  const LOGIN = [' Claude Code can be used with your Claude subscription or billed', ' based on API usage through your Console account.', '', ' Select login method:', '', ' ❯ 1. Claude account with subscription · Individual, Team, or', '      Enterprise', '   2. Anthropic Console account · API usage billing', '   3. 3rd-party platform · Bedrock, Microsoft Foundry, Google Vertex', '      AI'].join('\n');
+  const CODE = [" Browser didn't open? Use the URL below to sign in (c to copy)", '', 'https://claude.ai/oauth/authorize?code=true&client_id=abc&state=', 'LhyHEr6faM', '', ' Paste code here if prompted', ` ╭${'─'.repeat(60)}╮`, ` │${' '.repeat(60)}│`, ` ╰${'─'.repeat(60)}╯`, '', ' Esc to go back'].join('\n');
+  test('번호 없는 메뉴(다른 계정, API 키)와 로그인 화면을 읽는다', () => {
+    const account = detectDialogPrompt(ACCOUNT);
+    assert.equal(account.kind, 'menu');
+    assert.match(account.question, /belongs to another account/u);
+    assert.deepEqual(account.choices.map(choice => [choice.label, choice.steps, Boolean(choice.current)]), [['Exit Claude Code', 0, true], ['Change login', 1, false], ['Copy to two@example.com and continue', 2, false]]);
+    const key = detectDialogPrompt(API_KEY);
+    assert.deepEqual(key.choices.map(choice => [choice.label, choice.steps]), [['Yes', -1], ['No (recommended)', 0]]);
+    const login = detectDialogPrompt(LOGIN);
+    assert.equal(login.kind, 'choice');
+    assert.deepEqual(login.choices.map(choice => choice.key), ['1', '2', '3']);
+    const code = detectDialogPrompt(CODE);
+    assert.equal(code.kind, 'code');
+    assert.equal(code.url, 'https://claude.ai/oauth/authorize?code=true&client_id=abc&state=LhyHEr6faM', 'the wrapped address is joined');
+    assert.equal(detectDialogPrompt(CODE.replace('claude.ai/', 'claude.ai.evil.example/')).url, '', 'only Claude sign-in addresses are opened');
+    assert.equal(detectDialogPrompt([TOP, '  Some new panel', '  Press any key'].join('\n')).kind, 'panel');
+    for (const value of [ACCOUNT, API_KEY, LOGIN, CODE]) assert.equal(detectPendingPrompt(value), null);
+  });
+  test('닫힌 화면과 여러 줄 입력은 메뉴로 읽지 않는다', () => {
+    const boxed = [RULE, '❯ first line', '  second line', RULE, '  ⏵⏵ auto mode on · esc to interrupt'].join('\n');
+    assert.equal(detectDialogPrompt(boxed), null, 'a draft of two lines');
+    assert.equal(detectDialogPrompt([ACCOUNT, '', '⏺ Continued.', RULE, '❯ ', RULE, '  ⏵⏵ auto mode on'].join('\n')), null, 'a closed dialog above the input box');
+    assert.equal(detectDialogPrompt([CODE, RULE, '❯ ', RULE].join('\n')), null, 'a sign-in that ended');
+    assert.equal(detectDialogPrompt(['⏺ Paste code here if prompted, says the help.', RULE, '❯ ', RULE].join('\n')), null);
   });
   test('대화 속 번호 목록이나 입력창의 글은 질문으로 읽지 않는다', () => {
     const box = ['⏺ Here are the steps:', '  1. Install', '  2. Build', '  3. Test', '', '✻ Baked for 3s', RULE, '❯ ', RULE, '  ⏵⏵ auto mode on'].join('\n');

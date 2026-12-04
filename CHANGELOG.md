@@ -6,6 +6,7 @@ GitHub release notes remain the authoritative version history.
 ## 2.12.0 - 2026-12-04
 
 - Chat: a question the AI asks shows in the chat with its options as buttons: Claude's question (AskUserQuestion) and permission choices drawn in the terminal, Codex's edit approval, and a question Whitebox's own popup holds. A message sent while a question is open in the terminal waits until it is answered.
+- Chat: Claude's sign-in, account and other dialogs show in the chat too ("This session belongs to another account", a custom API key, /login): the choices as buttons, the sign-in page's address, and a box for its code, which is kept nowhere. A chat message waits while one is open.
 - Chat: "보내기 취소" under a message sent while Claude works and still holds it in its queue: the message comes back to the composer and Claude never reads it.
 - Chat: the working line says what the AI is doing in one phrase ("파일 읽는 중", "명령 실행 중") with the elapsed time, instead of "작업 중".
 - Chat: the usage gauges stay. Claude's account usage answered "too many requests" (429) and the 5-hour and weekly gauges disappeared; the last values now stay with their age, the endpoint is asked at most every 3 minutes and not before its Retry-After, and a conversation without a size yet shows "–" for its context.

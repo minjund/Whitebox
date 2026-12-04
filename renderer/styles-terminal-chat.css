@@ -329,3 +329,6 @@
 #terminalWorkspace .wb-chat-q-foot { display:flex; justify-content:flex-end; }
 #terminalWorkspace .wb-chat-notice .wb-chat-q-submit { background:var(--clean-text, var(--wb-text)); color:var(--clean-bg, var(--wb-bg)); font-weight:600; }
 #terminalWorkspace .wb-chat-notice .wb-chat-q-submit:disabled { opacity:.45; cursor:default; }
+#terminalWorkspace .wb-chat-q-code { display:flex; gap:8px; }
+#terminalWorkspace .wb-chat-q-code input { flex:1; min-width:0; min-height:32px; padding:0 10px; border:1px solid var(--clean-line, var(--wb-line)); border-radius:7px; background:var(--clean-surface, var(--wb-panel)); color:var(--clean-text, var(--wb-text)); font-size:13px; }
+#terminalWorkspace .wb-chat-q .wb-chat-q-submit { align-self:flex-start; }
