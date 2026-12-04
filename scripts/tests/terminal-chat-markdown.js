@@ -86,4 +86,17 @@ assert.equal(render.turnHtml('layout', turns[0], false, '<b>').includes('<b>'), 
     assert.equal(cleanUserText('The user sent a new message while you were working:\n이것도 해줘\n\nThis is how Claude Code surfaces messages the user sends mid-turn — within the running turn.'), '이것도 해줘', 'newer Claude wraps it in the next user row: only the message is shown');
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 }
+// What the AI says while it works is a note; its answer is not.
+const step = (id, role, text) => ({ id, role, text, title: role === 'tool' ? 'Bash' : '' });
+const notesIn = html => (html.match(/is-note/gu) || []).length;
+const steps = [step('n1', 'assistant', '로그를 볼게요'), step('x1', 'tool', 'ls'), step('n2', 'assistant', '원인을 찾았어요'), step('x2', 'tool', 'pwd')];
+assert.equal(notesIn(render.turnHtml('notes', { user: turns[0].user, rows: steps }, true, 'Claude')), 2, 'while it works every line with a step after it is a note');
+const answering = render.turnHtml('notes', { user: turns[0].user, rows: [...steps, step('a', 'assistant', '고쳤어요')] }, true, 'Claude');
+assert.equal(notesIn(answering), 2); assert(/is-answer[^>]*>.*고쳤어요/u.test(answering), 'the last words stand apart as the answer');
+const folded = render.turnHtml('notes', { user: turns[0].user, rows: [...steps, step('a', 'assistant', '고쳤어요')] }, false, 'Claude');
+assert.equal(notesIn(folded), 0); assert(!folded.includes('원인을 찾았어요') && folded.includes('고쳤어요'), 'a finished turn folds its notes');
+const longNote = render.turnHtml('notes', { user: turns[0].user, rows: [step('long', 'assistant', '가'.repeat(200)), step('x3', 'tool', 'ls')] }, true, 'Claude');
+assert(longNote.includes('is-clamped') && longNote.includes('data-chat-toggle="note:long"'), 'a long note is two lines until opened');
+render.toggle('notes', 'note:long');
+assert(!render.turnHtml('notes', { user: turns[0].user, rows: [step('long', 'assistant', '가'.repeat(200)), step('x3', 'tool', 'ls')] }, true, 'Claude').includes('is-clamped'), 'opened, it shows whole');
 console.log('PASS chat Markdown and turns: nested lists, kept numbering, quotes and rules, https-only links, escaped HTML, tables, Paseo-style turns, work labels and tool details, messenger bubbles, mid-turn messages from the Claude log');

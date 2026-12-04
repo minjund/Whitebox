@@ -165,12 +165,21 @@
     const key = `tool:${tool.id}`, expanded = isOpen(id, key), kind = toolKind(tool);
     return `<div class="wb-chat-work">${disclosure(key, expanded, kind, tool.title || t('도구'), toolDetail(tool))}${expanded ? `<pre class="wb-chat-tool-detail">${esc(tool.text || t('추가 세부 정보가 없어요'))}</pre>` : ''}</div>`;
   }
-  // Rows of agent work: consecutive tool calls share one row that opens to each call.
-  function rowsHtml(id, rows) {
+  // What the AI says while it works: a small line with a dot, two lines tall
+  // until opened, so the answer under it stands out.
+  function noteHtml(id, row) {
+    const long = row.text.length > 160 || row.text.trim().split('\n').length > 2;
+    const key = `note:${row.id}`, expanded = long && isOpen(id, key);
+    return `<div class="wb-chat-msg is-ai is-note${long && !expanded ? ' is-clamped' : ''}"><div class="wb-chat-text">${markdown(row.text)}</div>${long ? `<button type="button" class="wb-chat-note-more" data-chat-toggle="${esc(key)}" aria-expanded="${expanded}">${esc(t(expanded ? '접기' : '더 보기'))}</button>` : ''}</div>`;
+  }
+  // Rows of agent work: consecutive tool calls share one row that opens to each
+  // call. The rows before `answer` are notes; that row is the answer.
+  function rowsHtml(id, rows, answer = 0) {
     const parts = [];
     for (let index = 0; index < rows.length; index++) {
       const row = rows[index];
-      if (row.role !== 'tool') { parts.push(`<div class="wb-chat-msg is-ai"><div class="wb-chat-text">${markdown(row.text)}</div></div>`); continue; }
+      if (row.role !== 'tool' && index < answer) { parts.push(noteHtml(id, row)); continue; }
+      if (row.role !== 'tool') { parts.push(`<div class="wb-chat-msg is-ai${index === answer && index > 0 ? ' is-answer' : ''}"><div class="wb-chat-text">${markdown(row.text)}</div></div>`); continue; }
       let end = index;
       while (rows[end + 1]?.role === 'tool') end += 1;
       const group = rows.slice(index, end + 1);
@@ -212,9 +221,10 @@
     const work = last > 0 ? rows.slice(0, last) : [];
     if (!live && work.some(row => row.role === 'tool')) {
       const key = `turn:${turn.user?.id || rows[0]?.id}`, expanded = isOpen(id, key);
-      parts.push(`<div class="wb-chat-work is-turn">${disclosure(key, expanded, 'summary', workLabel(work.filter(row => row.role === 'tool')) || t('작업 자세히 보기'), '', 'is-summary')}${expanded ? `<div class="wb-chat-rail">${rowsHtml(id, work)}</div>` : ''}</div>`);
+      parts.push(`<div class="wb-chat-work is-turn">${disclosure(key, expanded, 'summary', workLabel(work.filter(row => row.role === 'tool')) || t('작업 자세히 보기'), '', 'is-summary')}${expanded ? `<div class="wb-chat-rail">${rowsHtml(id, work, work.length)}</div>` : ''}</div>`);
       parts.push(rowsHtml(id, rows.slice(last)));
-    } else parts.push(rowsHtml(id, rows));
+    // While it works, words with a step after them are not the answer yet.
+    } else parts.push(rowsHtml(id, rows, live && last < rows.length - 1 ? rows.length : Math.max(0, last)));
     if (!live && last >= 0) {
       const time = clock(rows[last].timestamp);
       parts.push(`<div class="wb-chat-footer">${copyButton(id, rows[last].text, t('답 복사'))}${time ? `<time>${esc(time)}</time>` : ''}</div>`);

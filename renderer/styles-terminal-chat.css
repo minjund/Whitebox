@@ -332,3 +332,13 @@
 #terminalWorkspace .wb-chat-q-code { display:flex; gap:8px; }
 #terminalWorkspace .wb-chat-q-code input { flex:1; min-width:0; min-height:32px; padding:0 10px; border:1px solid var(--clean-line, var(--wb-line)); border-radius:7px; background:var(--clean-surface, var(--wb-panel)); color:var(--clean-text, var(--wb-text)); font-size:13px; }
 #terminalWorkspace .wb-chat-q .wb-chat-q-submit { align-self:flex-start; }
+
+/* What the AI says while it works (notes) against its answer. */
+#terminalWorkspace .wb-chat-ai-bubble .wb-chat-msg.is-ai.is-note { position:relative; padding:3px 0 3px 16px; }
+#terminalWorkspace .wb-chat-msg.is-note::before { content:""; position:absolute; left:3px; top:11px; width:5px; height:5px; border-radius:50%; background:color-mix(in srgb, var(--chat-text) 45%, var(--chat-ai)); }
+#terminalWorkspace .wb-chat-msg.is-note .wb-chat-text { font-size:13px; line-height:1.5; color:color-mix(in srgb, var(--chat-text) 78%, var(--chat-ai)); }
+#terminalWorkspace .wb-chat-msg.is-note .wb-chat-text :is(p, ul, ol, h1, h2, h3, h4) { margin-block:0; font-size:inherit; }
+#terminalWorkspace .wb-chat-msg.is-note.is-clamped .wb-chat-text { max-height:3em; overflow:hidden; }
+#terminalWorkspace .wb-chat-note-more { width:auto; min-height:22px; margin:0; padding:0; border:0; background:none; color:color-mix(in srgb, var(--chat-text) 78%, var(--chat-ai)); font-size:12px; text-decoration:underline; text-underline-offset:2px; cursor:pointer; }
+#terminalWorkspace .wb-chat-ai-bubble .wb-chat-msg.is-note + .wb-chat-work { margin-top:0; padding-top:0; border-top:0; }
+#terminalWorkspace .wb-chat-ai-bubble .wb-chat-msg.is-ai.is-answer { margin-top:8px; padding-top:10px; border-top:1px solid var(--chat-line); }
