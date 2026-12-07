@@ -132,13 +132,15 @@ async function run({ evaluate, waitFor, manager, win, fixture }) {
   await type('CHAT_PING');
   await waitFor(`WhiteboxTerminal.readTerminal(${lit(id)}).includes('SUMMARY_REPLY CHAT_PING')`, 'a chat message is delivered to the real PTY and answered');
   await waitFor(`(document.querySelector(${q(`${pane} .wb-chat-log`)})?.textContent || '').includes('CODE_CHAT_PING') && !document.querySelector(${q(`${pane} .is-pending`)})`, 'the answer arrives from the transcript and the sent message leaves the queue');
-  // Paseo-style turn: the finished turn's work folds into one summary row above its answer.
-  const summaryRow = `${pane} .wb-chat-work.is-turn [data-chat-toggle]`;
-  await waitFor(`/명령 1개 실행|Commands run: 1|运行了 1 条命令/u.test(document.querySelector(${q(summaryRow)})?.textContent || '')`, 'the turn work folds into one summary row');
-  assert.equal(await evaluate(`document.querySelector(${q(`${pane} .wb-chat-rail`)})`), null, 'the folded work stays closed');
+  // A finished turn is not folded as a whole (2026-12-07): the tool call keeps
+  // its own closed row, and opening it shows the command.
+  const toolRow = `${pane} .wb-chat-work [data-chat-toggle^="tool:"]`;
+  await waitFor(`(document.querySelector(${q(toolRow)})?.textContent || '').includes('echo CHAT_PING')`, 'the tool call keeps its own row');
+  assert.equal(await evaluate(`document.querySelector(${q(`${pane} .wb-chat-work.is-turn`)})`), null, 'no fold over the whole turn');
+  assert.equal(await evaluate(`document.querySelector(${q(`${pane} .wb-chat-tool-detail`)})`), null, 'the tool row stays closed');
   assert(await evaluate(`Boolean(document.querySelector(${q(`${pane} .wb-chat-footer [data-chat-copy]`)}))`), 'the answer has a copy button');
-  await evaluate(`[...document.querySelectorAll(${q(summaryRow)})].at(-1).click()`);
-  await waitFor(`(document.querySelector(${q(`${pane} .wb-chat-rail`)})?.textContent || '').includes('echo CHAT_PING')`, 'opening the summary shows the tool call and its command');
+  await evaluate(`[...document.querySelectorAll(${q(toolRow)})].at(-1).click()`);
+  await waitFor(`(document.querySelector(${q(`${pane} .wb-chat-tool-detail`)})?.textContent || '').includes('echo CHAT_PING')`, 'opening the tool row shows its command');
   assert.doesNotMatch(await log(), /hidden/u, 'injected reminders are not shown');
 
   // A second message while the AI works goes in at once; the AI takes it at its next gap.

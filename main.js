@@ -1026,6 +1026,12 @@ function startPhoneWeb() {
         if (!live) return { messages: [], older: null, reason: 'session' };
         return terminalConversation().older({ id: surfaceId, creationId: live.creationId, cursor, limit: 150 });
       },
+      // The whole of one tool or thinking row, when the phone opens it.
+      async detail({ surfaceId, rowId }) {
+        const live = terminalManager && await terminalManager.get(surfaceId, false);
+        if (!live) return { available: false, reason: 'session' };
+        return terminalConversation().detail({ id: surfaceId, creationId: live.creationId, rowId });
+      },
       send: payload => collaboration().chatSend(payload),
       create: payload => collaboration().remoteCreate(payload),
       commands: ({ surfaceId, provider, providerPid }) => slashCommandsFor(surfaceId, provider, providerPid),
@@ -2860,6 +2866,7 @@ function registerIpcHandlers() {
     return { ok: true };
   });
   handleTrusted('terminals:conversation-older', payload => terminalConversation().older(payload));
+  handleTrusted('terminals:conversation-detail', payload => terminalConversation().detail(payload));
   handleTrusted('terminals:jev-status', () => terminalReview.jev.status());
   handleTrusted('terminals:jev-reveal', () => ({ apiKey: terminalReview.jev.key() }));
   handleTrusted('terminals:jev-configure', payload => terminalReview.jev.configure(payload));

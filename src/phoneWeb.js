@@ -431,6 +431,12 @@ class PhoneWeb extends EventEmitter {
       const result = await this.chat.older({ surfaceId: String(url.searchParams.get('surface_id') || ''), cursor: String(url.searchParams.get('cursor') || '').slice(0, 600) });
       return this.json(res, req, { messages: result?.messages || [], older: result?.older || null });
     }
+    // The whole of one tool row (input and output) or thinking row, when it is opened.
+    if (req.method === 'GET' && url.pathname === '/api/chat/detail') {
+      if (!this.chat.detail) return this.fail(res, 404, 'Not found');
+      const result = await this.chat.detail({ surfaceId: String(url.searchParams.get('surface_id') || ''), rowId: String(url.searchParams.get('row') || '').slice(0, 300) });
+      return this.json(res, req, result || { available: false });
+    }
     // The "/" list: names, descriptions and what to type, never command bodies.
     if (req.method === 'GET' && url.pathname === '/api/commands') {
       const items = this.chat.commands ? await this.chat.commands({ surfaceId: String(url.searchParams.get('surface_id') || ''),

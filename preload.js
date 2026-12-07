@@ -87,6 +87,7 @@ contextBridge.exposeInMainWorld('whitebox', {
   hookQuestions: () => ipcRenderer.invoke('attention:hook-questions'),
   answerHookQuestion: payload => ipcRenderer.invoke('attention:hook-answer', payload),
   terminalConversationOlder: payload => ipcRenderer.invoke('terminals:conversation-older', payload),
+  terminalConversationDetail: payload => ipcRenderer.invoke('terminals:conversation-detail', payload),
   saveChatAttachment: payload => ipcRenderer.invoke('terminals:chat-attachment', payload),
   terminalReview: payload => ipcRenderer.invoke('terminals:review', payload),
   terminalCreate: options => ipcRenderer.invoke('terminals:create', options),

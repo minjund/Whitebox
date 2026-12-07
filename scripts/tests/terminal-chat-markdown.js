@@ -93,12 +93,12 @@ const steps = [step('n1', 'assistant', '로그를 볼게요'), step('x1', 'tool'
 assert.equal(notesIn(render.turnHtml('notes', { user: turns[0].user, rows: steps }, true, 'Claude')), 2, 'while it works every line with a step after it is a note');
 const answering = render.turnHtml('notes', { user: turns[0].user, rows: [...steps, step('a', 'assistant', '고쳤어요')] }, true, 'Claude');
 assert.equal(notesIn(answering), 2); assert(/is-answer[^>]*>.*고쳤어요/u.test(answering), 'the last words stand apart as the answer');
-const folded = render.turnHtml('notes', { user: turns[0].user, rows: [...steps, step('a', 'assistant', '고쳤어요')] }, false, 'Claude');
-assert.equal(notesIn(folded), 0); assert(!folded.includes('원인을 찾았어요') && folded.includes('고쳤어요'), 'a finished turn folds its notes');
+// A finished turn keeps what the AI said on the way (2026-12-07: they were cut when the answer came).
+const finished = render.turnHtml('notes', { user: turns[0].user, rows: [...steps, step('a', 'assistant', '고쳤어요')] }, false, 'Claude');
+assert.equal(notesIn(finished), 2); assert(finished.includes('로그를 볼게요') && finished.includes('원인을 찾았어요') && /is-answer[^>]*>.*고쳤어요/u.test(finished), 'a finished turn keeps its notes, the answer stands apart');
+assert(!finished.includes('is-turn'), 'no fold over the whole turn');
 const longNote = render.turnHtml('notes', { user: turns[0].user, rows: [step('long', 'assistant', '가'.repeat(200)), step('x3', 'tool', 'ls')] }, true, 'Claude');
-assert(longNote.includes('is-clamped') && longNote.includes('data-chat-toggle="note:long"'), 'a long note is two lines until opened');
-render.toggle('notes', 'note:long');
-assert(!render.turnHtml('notes', { user: turns[0].user, rows: [step('long', 'assistant', '가'.repeat(200)), step('x3', 'tool', 'ls')] }, true, 'Claude').includes('is-clamped'), 'opened, it shows whole');
+assert(longNote.includes('가'.repeat(200)) && !longNote.includes('is-clamped') && !longNote.includes('data-chat-toggle="note:long"'), 'a long note shows whole');
 // A message sent from the chat stays until the conversation shows it, however long Claude holds it.
 const sentAt = Date.now() - 20 * 60 * 1000, item = more => ({ state: 'sent', text: '이것도 해줘', at: sentAt, sentAt, job: { midTurn: true, state: 'running' }, ...more });
 assert.equal(chat.gone(item(), { waiting: [] }, []), false, 'its delivery still runs after 20 minutes');
@@ -107,4 +107,10 @@ assert.equal(chat.gone(item({ job: { midTurn: false, state: 'completed' } }), { 
 assert.equal(chat.gone(item(), { waiting: [] }, [{ text: '이것도 해줘', timestamp: new Date().toISOString() }]), true, 'shown in the conversation');
 assert.equal(chat.gone(item({ text: '봐줘\n/Users/me/a.png' }), { waiting: [] }, []), true, 'an image is recorded in other words');
 assert.equal(chat.gone(item({ state: 'failed' }), { waiting: [] }, []), false);
+// 2026-12-07: a send reported as failed that reached the AI anyway showed twice (and "다시 보내기" sent it again).
+const shownNow = [{ text: '이것도 해줘', timestamp: new Date().toISOString() }];
+assert.equal(chat.gone(item({ state: 'failed', tried: true }), { waiting: [] }, shownNow), true, 'a failed send the conversation shows was delivered');
+assert.equal(chat.gone(item({ state: 'failed', tried: true }), { waiting: [{ text: '이것도 해줘' }] }, []), true, 'a failed send the AI holds was delivered');
+assert.equal(chat.gone(item({ state: 'failed', tried: true }), { waiting: [] }, []), false, 'a failed send shown nowhere stays to be sent again');
+assert.equal(chat.gone(item({ state: 'failed' }), { waiting: [] }, shownNow), false, 'one never tried (the AI changed) is not taken for delivered');
 console.log('PASS chat Markdown and turns: nested lists, kept numbering, quotes and rules, https-only links, escaped HTML, tables, Paseo-style turns, work labels and tool details, messenger bubbles, mid-turn messages from the Claude log');

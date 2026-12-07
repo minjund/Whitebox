@@ -7,12 +7,13 @@
 // at a time going back to the start of the file and then on through the
 // transcripts the same terminal used before (/clear, a restarted AI), so the
 // chat can be scrolled back to the first conversation in the terminal.
-// Thinking and tool output are never included.
+// Tool rows and thinking carry a short preview; their whole text (a tool's full
+// input and its output) is read on request, when the row is opened (detail()).
 const fs = require('fs');
 const crypto = require('crypto');
 const { exactProcess } = require('./terminalReview');
 const { scanProcesses } = require('./processMonitor');
-const { clipToolText } = require('./agentMonitor/codexCodeMode');
+const { clipToolText, codeModeCalls } = require('./agentMonitor/codexCodeMode');
 
 const CHAT_PROVIDERS = new Set(['claude', 'codex']);
 // The latest part, read again whenever the log grows. 8 MB parses in well under
@@ -28,6 +29,10 @@ const LIVE_MESSAGES = 300;
 const MAX_FROM_MESSAGES = 3000;
 const MAX_CACHE = 16;
 const MAX_PAGE_CACHE = 24;
+// The most of one detail field (a tool's input or output) sent to a chat.
+const DETAIL_MAX_CHARS = 1_000_000;
+// What a tool row and a thinking row carry before they are opened.
+const PREVIEW_CHARS = 600;
 const safeId = value => /^[a-zA-Z0-9:._-]{1,200}$/u.test(value || '');
 const fileKey = file => crypto.createHash('sha256').update(String(file)).digest('base64url').slice(0, 16);
 
@@ -56,17 +61,21 @@ function eventOf(message) {
   if (message.role !== 'user') return null;
   const text = String(message.text || '');
   if (STOPPED.test(text)) return { kind: 'stopped', text: '' };
-  if (/^\s*<bash-(?:stdout|stderr)>/u.test(text)) return { kind: 'output', text: [tagged(text, 'bash-stdout'), tagged(text, 'bash-stderr')].filter(part => part.trim()).join('\n').trim().slice(0, 4000) };
+  if (/^\s*<bash-(?:stdout|stderr)>/u.test(text)) return { kind: 'output', text: [tagged(text, 'bash-stdout'), tagged(text, 'bash-stderr')].filter(part => part.trim()).join('\n').trim() };
   return null;
 }
 function chatRows(messages) {
   const rows = [];
   for (const message of messages || []) {
-    if (!['user', 'assistant', 'tool'].includes(message.role)) continue;
+    if (!['user', 'assistant', 'tool', 'thinking'].includes(message.role)) continue;
     const event = eventOf(message);
     if (event) { rows.push({ id: String(message.id || rows.length), role: 'event', kind: event.kind, text: event.text, title: '', timestamp: message.timestamp || '' }); continue; }
     const text = message.role === 'user' ? cleanUserText(message.text) : String(message.text || '').trim();
     if (!text && message.role !== 'tool') continue;
+    if (message.role === 'thinking') {
+      rows.push({ id: String(message.id || rows.length), role: 'thinking', text: text.slice(0, PREVIEW_CHARS), more: text.length > PREVIEW_CHARS, title: '', timestamp: message.timestamp || '' });
+      continue;
+    }
     // The parser also turns Claude's "last-prompt" record into a user row; the
     // same words right after the real request are that record, not a new turn.
     const previous = rows.at(-1);
@@ -75,7 +84,9 @@ function chatRows(messages) {
       id: String(message.id || rows.length),
       role: message.role,
       // A long patch keeps its file lines so the chat can count every file.
-      text: message.role === 'tool' ? clipToolText(text, 600) : text,
+      // The whole input and the output come with detail(), when the row is opened.
+      text: message.role === 'tool' ? clipToolText(text, PREVIEW_CHARS) : text,
+      ...(message.role === 'tool' ? { more: true } : {}),
       title: message.role === 'tool' ? String(message.title || '').slice(0, 80) : '',
       timestamp: message.timestamp || '',
     });
@@ -221,7 +232,7 @@ class TerminalConversation {
   // `scan` ({ carry }) lets the live part carry its queued-message scan from
   // one read to the next; the scan's result is the same as a full rescan.
   parseRange(provider, file, stat, start, end, scan = null) {
-    const session = this.parser(provider)({ file, mtimeMs: stat.mtimeMs, size: stat.size }, { fullHistory: true, maxBytes: this.liveMaxBytes, range: { start, end } });
+    const session = this.parser(provider)({ file, mtimeMs: stat.mtimeMs, size: stat.size }, { fullHistory: true, thinking: true, maxBytes: this.liveMaxBytes, range: { start, end } });
     let messages = session?.messages;
     if (provider === 'claude') {
       try {
@@ -370,11 +381,120 @@ class TerminalConversation {
     return { messages: out, position };
   }
 
+  // The whole of one tool row (its input and output) or thinking row, read from
+  // this terminal's transcripts when the chat opens it.
+  async detail({ id, creationId, rowId } = {}) {
+    if (!safeId(id) || typeof creationId !== 'string' || !creationId) throw new Error('올바른 터미널이 필요합니다.');
+    if (typeof rowId !== 'string' || !rowId || rowId.length > 300) return { available: false, reason: 'row' };
+    const live = await this.manager().get(id, false);
+    if (!live || live.creationId !== creationId) return { available: false, reason: 'session' };
+    for (const entry of this.transcripts(id, creationId)) {
+      let bytes;
+      try { bytes = await fs.promises.readFile(entry.file); } catch { continue; }
+      const found = entry.provider === 'codex' ? codexDetail(bytes, rowId) : claudeDetail(bytes, rowId);
+      if (found) return { available: true, ...clipDetail(found) };
+    }
+    return { available: false, reason: 'row' };
+  }
+
   // After the start of one transcript: the end of the one before it, behind a divider.
   next(files, index) {
     const before = files[index + 1];
     return before ? { h: fileKey(before.file), e: null, k: -1, d: 1 } : null;
   }
+}
+
+// The JSON line holding `needle`, searched from byte `from`.
+function lineWith(bytes, needle, from = 0) {
+  const at = bytes.indexOf(needle, from);
+  if (at < 0) return null;
+  const start = bytes.lastIndexOf(10, at) + 1;
+  let end = bytes.indexOf(10, at);
+  if (end < 0) end = bytes.length;
+  try { return { row: JSON.parse(bytes.subarray(start, end).toString('utf8')), end }; } catch { return null; }
+}
+const jsonText = value => typeof value === 'string' ? value : JSON.stringify(value, null, 2);
+// A tool's output as text: Claude keeps text blocks (and images) in a list.
+function outputText(content) {
+  if (typeof content === 'string') return content;
+  if (!Array.isArray(content)) return content == null ? '' : jsonText(content);
+  return content.map(item => typeof item === 'string' ? item : typeof item?.text === 'string' ? item.text : /image/u.test(String(item?.type || '')) ? '[이미지]' : jsonText(item)).join('\n');
+}
+// A tool's input as the person would read it: the command when it is one.
+function inputText(input) {
+  if (typeof input === 'string') {
+    try { return inputText(JSON.parse(input)); } catch { return input; }
+  }
+  if (!input || typeof input !== 'object') return '';
+  if (typeof input.command === 'string' && Object.keys(input).every(key => ['command', 'description', 'timeout', 'run_in_background'].includes(key))) return input.command;
+  if (Array.isArray(input.command) && input.command.every(part => typeof part === 'string')) return input.command.join(' ');
+  if (typeof input.cmd === 'string' && Object.keys(input).length <= 4) return input.cmd;
+  return jsonText(input);
+}
+// Claude rows are "<line uuid>:<content index>".
+function claudeDetail(bytes, rowId) {
+  const match = rowId.match(/^([0-9a-f-]{36}):(\d+)$/u);
+  if (!match) return null;
+  const found = lineWith(bytes, `"uuid":"${match[1]}"`);
+  const item = found?.row?.message?.content?.[Number(match[2])];
+  if (!item) return null;
+  if (item.type === 'thinking') return { kind: 'thinking', text: String(item.thinking || '') };
+  if (item.type !== 'tool_use') return null;
+  // The output is in the next user row naming the call (other records repeat it).
+  let block = null;
+  for (let from = found.end; typeof item.id === 'string' && item.id && !block;) {
+    const next = lineWith(bytes, `"tool_use_id":"${item.id}"`, from);
+    if (!next) break;
+    const content = next.row?.type === 'user' && Array.isArray(next.row.message?.content) ? next.row.message.content : [];
+    block = content.find(part => part?.type === 'tool_result' && part.tool_use_id === item.id) || null;
+    from = next.end;
+  }
+  return { kind: 'tool', input: inputText(item.input), output: block ? outputText(block.content) : null, failed: block?.is_error === true };
+}
+// Codex rows are "<call id>" or "<call id>:<n>" (the nth call of a code-mode cell).
+function codexDetail(bytes, rowId) {
+  const match = rowId.match(/^(.+?)(?::(\d+))?$/u);
+  const callId = match?.[1] || '';
+  if (!callId || callId.includes('"')) return null;
+  let found = null;
+  for (let from = 0; ;) {
+    const next = lineWith(bytes, `"call_id":"${callId}"`, from);
+    if (!next) break;
+    if (/_call$/u.test(String(next.row?.payload?.type || ''))) { found = next; break; }
+    from = next.end;
+  }
+  if (!found) return null;
+  const payload = found.row.payload;
+  let input = payload.arguments ?? payload.input ?? '';
+  const index = Number(match[2] || 0);
+  if (payload.type !== 'function_call' && typeof payload.input === 'string' && !/^\s*\{/u.test(payload.input)) {
+    const calls = codeModeCalls(payload.input);
+    if (calls[index]) input = calls[index].text;
+  }
+  let output = null;
+  for (let from = found.end; ;) {
+    const next = lineWith(bytes, `"call_id":"${callId}"`, from);
+    if (!next) break;
+    if (/_output$/u.test(String(next.row?.payload?.type || ''))) {
+      const raw = next.row.payload.output;
+      let value = raw;
+      if (typeof raw === 'string') { try { const parsed = JSON.parse(raw); if (parsed && typeof parsed.output === 'string') value = parsed.output; } catch { /* plain text */ } }
+      output = outputText(value);
+      break;
+    }
+    from = next.end;
+  }
+  return { kind: 'tool', input: inputText(input), output, failed: false };
+}
+// A detail field over DETAIL_MAX_CHARS is cut, and says how long it was.
+function clipDetail(found) {
+  const out = { ...found };
+  for (const key of ['input', 'output', 'text']) {
+    if (typeof out[key] !== 'string' || out[key].length <= DETAIL_MAX_CHARS) continue;
+    out[`${key}Length`] = out[key].length;
+    out[key] = out[key].slice(0, DETAIL_MAX_CHARS);
+  }
+  return out;
 }
 
 // Where an earlier transcript ends and a later one (after /clear or a restart) begins.
@@ -395,4 +515,4 @@ function decodeCursor(value) {
   } catch { return null; }
 }
 
-module.exports = { TerminalConversation, chatRows, cleanUserText, claudeQueued, claudeQueuedFrom, mergeQueued, encodeCursor, decodeCursor, claudeWaitingFrom, waitingRows };
+module.exports = { TerminalConversation, claudeDetail, codexDetail, chatRows, cleanUserText, claudeQueued, claudeQueuedFrom, mergeQueued, encodeCursor, decodeCursor, claudeWaitingFrom, waitingRows };
