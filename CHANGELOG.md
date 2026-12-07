@@ -3,6 +3,12 @@
 Notable user-facing changes are documented here. Release tags and generated
 GitHub release notes remain the authoritative version history.
 
+## 2.13.1 - 2026-12-07
+
+- Chat: the AI's question is easier to read. The card no longer sits on an amber wash: the question is at the chat's own size (15px, it was 13.5px), each option's label stands out and its description is 13px (was 11.5px) and darker in the light theme (contrast 3.4:1 → 6.6:1).
+- Chat: the context, 5-hour and weekly gauges no longer overlap in a narrow window. A gauge used to shrink below its own text and paint over the next one; now a narrow chat shortens the bars, then drops them, then puts the gauges on two lines.
+- Chat: a long message you paste shows short, the way the terminal shows it ("[Pasted text #1 +24 lines]"): its first two lines and a "[붙여 넣은 글 +22줄]" chip. The chip opens the whole text, and copy still takes all of it. This is for messages over 8 lines or 800 characters, on the computer and the phone.
+
 ## 2.13.0 - 2026-12-07
 
 - Chat: everything the AI said stays. When the answer came, what the AI said along the way was folded away with the tool calls. Now those lines stay where they were, in full (no two-line limit). Only the tool calls are folded.
