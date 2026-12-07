@@ -48,7 +48,10 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
     else modes.delete(id);
   }
 
-  const chatRender = window.WhiteboxChatRender({ t, esc });
+  // An opened tool or thinking row reads its whole text from the transcript.
+  const chatRender = window.WhiteboxChatRender({ t, esc,
+    loadDetail: (id, rowId) => api.terminalConversationDetail({ id, creationId: session(id)?.creationId || '', rowId }),
+    onDetail: id => renderPane(id) });
   const { markdown, toggle, copies, workLabel, toolDetail, turnHtml, turnsOf, slashMenu } = chatRender;
   const commands = new Map();       // id -> { at, providerPid, promise } of the "/" list
   const menus = new Map();          // id -> slash menu of the pane's composer
@@ -110,7 +113,10 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
   // the terminal, sent from the phone, or sent before the window was reloaded).
   function waitingElsewhere(id, view) {
     const own = (queues.get(id) || []).filter(item => ['sending', 'sent'].includes(item.state)).map(item => item.text);
-    return (view?.working && view.waiting || []).filter(row => {
+    // Claude can write the message into the conversation a moment before it
+    // takes it off its queue: shown there, it is not shown again as waiting.
+    const users = (view?.messages || []).filter(message => message.role === 'user');
+    return (view?.working && view.waiting || []).filter(row => !users.some(message => same(message.text, row.text) && Date.parse(message.timestamp) >= (Date.parse(row.timestamp) || 0) - 5000)).filter(row => {
       const at = own.findIndex(text => same(text, row.text));
       if (at >= 0) own.splice(at, 1);
       return at < 0;
@@ -120,8 +126,14 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
   // while the AI holds it or its delivery still runs, however long that is. An
   // attached image is recorded in other words, so its message goes by time.
   function gone(item, view, users) {
+    const shown = users.some(message => same(message.text, item.text) && Date.parse(message.timestamp) >= item.at - 5000);
+    // A send reported as failed can still have reached the AI (its answer was
+    // lost on the way back). Once the conversation shows it or the AI holds it,
+    // it was delivered: the failed copy goes. It showed the message twice, and
+    // "다시 보내기" sent it to the AI a second time.
+    if (item.state === 'failed' && item.tried) return shown || (view?.waiting || []).some(row => same(row.text, item.text));
     if (item.state !== 'sent') return false;
-    if (users.some(message => same(message.text, item.text) && Date.parse(message.timestamp) >= item.at - 5000)) return true;
+    if (shown) return true;
     if (/^[/!]/u.test(item.text.trim()) && item.job?.state && item.job.state !== 'running' && !(view.waiting || []).some(row => same(row.text, item.text))) return true;
     if (Date.now() - item.sentAt <= (item.job?.midTurn ? 900000 : 120000)) return false;
     if ((view.waiting || []).some(row => same(row.text, item.text))) return false;
@@ -678,7 +690,11 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
     flush(id);
   }
   function retry(id, item) {
-    const m = member(id), s = session(id);
+    const m = member(id), s = session(id), view = views.get(id);
+    // Already delivered after all: nothing is sent again.
+    if (view && gone(item, view, (view.messages || []).filter(message => message.role === 'user'))) {
+      queues.set(id, (queues.get(id) || []).filter(entry => entry !== item)); renderPane(id); return;
+    }
     if (!supported(id)) return;
     Object.assign(item, { id: crypto.randomUUID(), state: 'queued', reason: '', error: '', job: null,
       targetCreationId: s.creationId, targetProviderPid: m.providerPid, targetProvider: m.provider });
@@ -701,7 +717,7 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
     if (queue.some(entry => entry.state === 'sending')) return;
     // Text in the AI's own input box would be sent with this message.
     if (m?.provider === 'claude' && context.readInputBox?.(id, 'claude')?.draft) { if (item.reason !== 'draft') { item.reason = 'draft'; renderPane(id); } return; }
-    flushing.add(id); item.state = 'sending'; renderPane(id);
+    flushing.add(id); Object.assign(item, { state: 'sending', tried: true }); renderPane(id);
     try {
       const result = await api.terminalCollaboration({ operation: 'chat-send', id: item.id, groupId: context.groupId(id), targetId: id, message: item.text, interrupt: item.interrupt === true,
         targetCreationId: item.targetCreationId, targetProviderPid: item.targetProviderPid, targetProvider: item.targetProvider });

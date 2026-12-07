@@ -84,6 +84,16 @@ const STRINGS = {
   '알림을 껐어요. 다시 누르면 켜져요.': ['Turned off. Tap again to turn on.', '已关闭。再次点按即可开启。'],
   // chat-render.js
   '파일 {n}개 편집': ['Files edited: {n}', '编辑了 {n} 个文件'],
+  '생각': ['Thinking', '思考'],
+  '생각 {n}번': ['Thought {n} times', '思考了 {n} 次'],
+  '결과': ['Result', '结果'],
+  '출력 없음': ['No output', '没有输出'],
+  '결과 (실패)': ['Result (failed)', '结果（失败）'],
+  '아직 결과가 없어요': ['No result yet', '还没有结果'],
+  '전체 내용을 불러오는 중…': ['Loading everything…', '正在加载全部内容…'],
+  '전체 내용을 불러오지 못했어요 · 다시 열어 보세요': ['Could not load everything · open it again', '无法加载全部内容 · 请重新打开'],
+  '너무 길어서 앞부분만 보여요': ['Too long; showing the start', '内容太长，只显示开头'],
+  '자': [' characters', ' 个字符'],
   '명령 {n}개 실행': ['Commands run: {n}', '运行了 {n} 条命令'],
   '파일 {n}개 읽음': ['Files read: {n}', '读取了 {n} 个文件'],
   '{n}회 검색': ['Searches: {n}', '搜索了 {n} 次'],
@@ -99,7 +109,10 @@ const STRINGS = {
 };
 const t = key => LANG === 'ko' ? key : (STRINGS[key]?.[LANG === 'en' ? 0 : 1] ?? key);
 const esc = value => String(value ?? '').replace(/[&<>"']/gu, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
-const render = window.WhiteboxChatRender({ t, esc });
+// An opened tool or thinking row reads its whole text from the computer.
+const render = window.WhiteboxChatRender({ t, esc,
+  loadDetail: (id, rowId) => api(`/api/chat/detail?${new URLSearchParams({ surface_id: id, row: rowId })}`),
+  onDetail: id => { if (current?.id === id) { lastHtml = ''; draw(); } } });
 
 function stateOf(terminal) {
   const state = String(terminal.state || '');
@@ -369,9 +382,9 @@ async function poll() {
         view = { ...base, history, messages: render.history.messages(history), waiting: result.waiting || [] };
       }
     }
-    // A sent message leaves the queue once the conversation shows it.
-    const users = (view.messages || []).filter(message => message.role === 'user');
-    queue = queue.filter(item => !(item.state === 'sent' && (users.some(message => same(message.text, item.text) && Date.parse(message.timestamp) >= item.at - 5000) || Date.now() - item.sentAt > (item.job?.midTurn ? 900000 : 120000) && !(view.waiting || []).some(row => same(row.text, item.text)))));
+    // A sent message leaves the queue once the conversation shows it, and so
+    // does one reported as failed that reached the AI anyway.
+    queue = queue.filter(item => !(item.state === 'sent' && (shownInChat(item) || Date.now() - item.sentAt > (item.job?.midTurn ? 900000 : 120000) && !(view.waiting || []).some(row => same(row.text, item.text))) || delivered(item)));
   } catch (error) {
     if (current === target) view = { ...(view || { messages: [] }), error: view?.messages?.length ? '' : String(error.message || error) };
   } finally {
@@ -460,6 +473,15 @@ function submit({ interrupt = false } = {}) {
   box.value = ''; box.style.height = '';
   pinned = true; draw(); flush();
 }
+function shownInChat(item) {
+  return (view?.messages || []).some(message => message.role === 'user' && same(message.text, item.text) && Date.parse(message.timestamp) >= item.at - 5000);
+}
+// A send that failed on the way back (the phone gave up waiting) can still have
+// reached the AI: shown in the conversation or held by the AI, it was delivered.
+// Before this it showed twice, and "다시 보내기" sent it to the AI again.
+function delivered(item) {
+  return item.state === 'failed' && item.tried && (shownInChat(item) || (view?.waiting || []).some(row => same(row.text, item.text)));
+}
 async function flush() {
   const item = queue.find(entry => entry.state === 'queued');
   if (!item || flushing || !view || view.off) return;
@@ -467,14 +489,15 @@ async function flush() {
     Object.assign(item, { state: 'failed', error: t('AI 세션이 바뀌어서 보내지 않았어요.') }); draw(); return;
   }
   if (queue.some(entry => entry.state === 'sending')) return;
-  flushing = true; item.state = 'sending'; draw();
+  flushing = true; Object.assign(item, { state: 'sending', tried: true }); draw();
   try {
     const result = await api('/api/chat/send', { id: item.id, text: item.text, interrupt: item.interrupt === true, ...item.target });
     if (result?.deferred) Object.assign(item, { state: 'queued', reason: result.reason });
     else if (result?.ok) Object.assign(item, { state: 'sent', sentAt: Date.now(), job: { midTurn: result.job?.midTurn === true, interrupted: result.job?.interrupted === true } });
     else Object.assign(item, { state: 'failed', error: result?.job?.error || '' });
   } catch (error) {
-    Object.assign(item, { state: 'failed', error: String(error.message || error) });
+    // No answer came back: whether it went in is unknown (see the retry below).
+    Object.assign(item, { state: 'failed', error: String(error.message || error), unsure: true });
   } finally {
     flushing = false; draw();
   }
@@ -527,8 +550,12 @@ $('#log').addEventListener('click', event => {
   }
   if (button.dataset.retry) {
     const item = queue.find(entry => entry.id === button.dataset.retry);
+    if (item && delivered(item)) { queue = queue.filter(entry => entry !== item); draw(); return; }
     if (item && view && !view.off) {
-      Object.assign(item, { id: uuid(), state: 'queued', reason: '', error: '',
+      // When no answer came back, the same id asks again: the computer answers
+      // with the delivery it already made instead of typing the message twice.
+      const again = item.unsure && view.creationId === item.target.creation_id && view.providerPid === item.target.provider_pid;
+      Object.assign(item, { id: again ? item.id : uuid(), unsure: false, state: 'queued', reason: '', error: '',
         target: { ...item.target, creation_id: view.creationId, provider_pid: view.providerPid, provider: view.provider } });
       draw(); flush();
     }

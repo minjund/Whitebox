@@ -217,7 +217,7 @@
 #terminalWorkspace .wb-chat-rail { margin:2px 0 6px 20px; padding-left:12px; border-left:1px solid var(--chat-line); }
 #terminalWorkspace .wb-chat-rail .wb-chat-work { margin:0; }
 #terminalWorkspace .wb-chat-rail .wb-chat-msg.is-ai { padding:8px 0; color:color-mix(in srgb, var(--chat-text) 88%, transparent); }
-#terminalWorkspace .wb-chat-tool-detail { margin:2px 8px 8px 34px; padding:12px; max-height:220px; overflow:auto; border:1px solid var(--chat-line); border-radius:8px; background:var(--chat-s2); color:var(--chat-text); font:12px/1.55 var(--font-mono, ui-monospace, monospace); white-space:pre-wrap; word-break:break-all; }
+#terminalWorkspace .wb-chat-tool-detail { margin:2px 8px 8px 34px; padding:12px; max-height:420px; overflow:auto; border:1px solid var(--chat-line); border-radius:8px; background:var(--chat-s2); color:var(--chat-text); font:12px/1.55 var(--font-mono, ui-monospace, monospace); white-space:pre-wrap; word-break:break-all; }
 /* Under the final answer: copy and time. */
 #terminalWorkspace .wb-chat-footer { display:flex; align-items:center; gap:8px; min-height:24px; margin:4px 0 0 -4px; color:var(--chat-muted); font-size:13px; }
 #terminalWorkspace .wb-chat-compaction { margin:0 -13px 16px; }
@@ -338,8 +338,6 @@
 #terminalWorkspace .wb-chat-msg.is-note::before { content:""; position:absolute; left:3px; top:11px; width:5px; height:5px; border-radius:50%; background:color-mix(in srgb, var(--chat-text) 45%, var(--chat-ai)); }
 #terminalWorkspace .wb-chat-msg.is-note .wb-chat-text { font-size:13px; line-height:1.5; color:color-mix(in srgb, var(--chat-text) 78%, var(--chat-ai)); }
 #terminalWorkspace .wb-chat-msg.is-note .wb-chat-text :is(p, ul, ol, h1, h2, h3, h4) { margin-block:0; font-size:inherit; }
-#terminalWorkspace .wb-chat-msg.is-note.is-clamped .wb-chat-text { max-height:3em; overflow:hidden; }
-#terminalWorkspace .wb-chat-note-more { width:auto; min-height:22px; margin:0; padding:0; border:0; background:none; color:color-mix(in srgb, var(--chat-text) 78%, var(--chat-ai)); font-size:12px; text-decoration:underline; text-underline-offset:2px; cursor:pointer; }
 #terminalWorkspace .wb-chat-ai-bubble .wb-chat-msg.is-note + .wb-chat-work { margin-top:0; padding-top:0; border-top:0; }
 #terminalWorkspace .wb-chat-ai-bubble .wb-chat-msg.is-ai.is-answer { margin-top:8px; padding-top:10px; border-top:1px solid var(--chat-line); }
 
@@ -361,3 +359,9 @@
 #terminalWorkspace .wb-chat-q-screen { margin:0; max-height:220px; overflow:auto; padding:8px 10px; border-radius:8px; background:var(--chat-s3, rgba(127,127,127,.12)); font:12px/1.45 var(--font-mono, ui-monospace, monospace); white-space:pre-wrap; }
 #terminalWorkspace .wb-chat-q-keys { display:flex; flex-wrap:wrap; gap:6px; }
 #terminalWorkspace .wb-chat-notice .wb-chat-q-keys button { min-width:44px; }
+
+/* An opened tool row: its whole input, then its output under "결과". */
+#terminalWorkspace .wb-chat-detail-label { margin:0 8px 2px 34px; color:var(--chat-muted, var(--chat-text)); font-size:11px; font-weight:600; letter-spacing:.02em; }
+#terminalWorkspace .wb-chat-tool-detail.is-failed { border-color:color-mix(in srgb, #d9534f 55%, var(--chat-line)); }
+#terminalWorkspace .wb-chat-tool-detail.is-thinking { font-family:inherit; font-size:12.5px; white-space:pre-wrap; word-break:break-word; }
+#terminalWorkspace .wb-chat-detail-status { margin:0 8px 8px 34px; color:var(--chat-muted, var(--chat-text)); font-size:12px; }

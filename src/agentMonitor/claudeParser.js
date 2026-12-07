@@ -128,13 +128,14 @@ function createClaudeParser(dependencies) {
     return '';
   }
 
-  function visibleUserText(value) {
+  // `limit` is lifted for the chat (full history), which shows every word typed.
+  function visibleUserText(value, limit = 12000) {
     // Reminders Claude Code puts before the typed words are not part of them.
     const raw = compactText(stripComprehensionContract(rawText(value))
-      .replace(/^(?:\s*<system-reminder(?:\s[^>]*)?>[\s\S]*?<\/system-reminder>)+\s*/iu, ''), 12000);
+      .replace(/^(?:\s*<system-reminder(?:\s[^>]*)?>[\s\S]*?<\/system-reminder>)+\s*/iu, ''), limit);
     if (!raw) return '';
     const objective = raw.match(/<objective>\s*([\s\S]*?)\s*<\/objective>/i);
-    if (objective) return compactText(objective[1], 6000);
+    if (objective) return compactText(objective[1], limit > 12000 ? limit : 6000);
     if (/^<(?:local-command-[^>]+|command-name|command-message|system-reminder|task-notification)(?:\s[^>]*)?>/i.test(raw)) return '';
     if (utilityKind(raw)) return '';
     if (/^(?:Updated task #\d+|Your questions have been answered:)/i.test(raw)) return '';
@@ -394,7 +395,7 @@ function createClaudeParser(dependencies) {
     const kind = item && item.type;
     const id = `${row.uuid || row.requestId || session.externalId}:${index}`;
     if (kind === 'text' && item.text) {
-      const text = row.message.role === 'user' ? visibleUserText(item.text) : item.text;
+      const text = row.message.role === 'user' ? visibleUserText(item.text, session.fullHistory ? Number.MAX_SAFE_INTEGER : 12000) : item.text;
       if (text) {
         addMessage(session, { id, role: row.message.role, text, timestamp: row.timestamp });
         if (row.message.role === 'user') observeActivity(state, 'thinking', row.timestamp);
@@ -448,6 +449,10 @@ function createClaudeParser(dependencies) {
       });
     } else if (kind === 'thinking') {
       observeActivity(state, 'thinking', row.timestamp);
+      // The chat shows the AI's thinking where Claude kept its words (often it keeps none).
+      if (session.withThinking && row.message.role === 'assistant' && typeof item.thinking === 'string' && item.thinking.trim()) {
+        addMessage(session, { id, role: 'thinking', type: 'thinking', text: item.thinking, timestamp: row.timestamp });
+      }
       addLifecycle(session, {
         id,
         type: 'reasoning',
@@ -464,6 +469,7 @@ function createClaudeParser(dependencies) {
     const externalId = subMatch ? subMatch[2] : basename;
     const session = baseSession('claude', externalId, fileInfo.file, fileInfo);
     session.fullHistory = Boolean(options.fullHistory);
+    session.withThinking = Boolean(options.thinking);
     session.truncated = parsed.truncated;
     session.parentId = subMatch ? `claude:${subMatch[1]}` : null;
     session.depth = subMatch ? 1 : 0;

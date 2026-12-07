@@ -3,6 +3,14 @@
 Notable user-facing changes are documented here. Release tags and generated
 GitHub release notes remain the authoritative version history.
 
+## 2.13.0 - 2026-12-07
+
+- Chat: everything the AI said stays. When the answer came, what the AI said along the way was folded away with the tool calls. Now those lines stay where they were, in full (no two-line limit). Only the tool calls are folded.
+- Chat: open a tool row to see the whole command and what the tool printed ("결과"). Claude's thinking shows as a "생각" row when Claude saved its words. The full text loads when you open the row, so the chat stays as light as before.
+- Chat: a long message is shown whole. Claude messages over 12,000 characters were cut with "…", on the computer and the phone.
+- Chat: rows already on screen stay when many new rows arrive. They used to slide off the top while the AI worked.
+- Chat: your message no longer shows twice. A send could be reported as failed even though it reached the AI. That left a "보내지 못했어요" copy next to the real message, and "다시 보내기" sent it to the AI a second time. The copy now goes away once the AI has the message, and the phone's retry checks the same send instead of sending again.
+
 ## 2.12.1 - 2026-12-04
 
 - Chat: after 멈춤 the turn shows "여기서 멈췄어요" instead of "[Request interrupted by user]" as a message from you, and Claude's restored request is taken out of its input box so the next chat message is not added to it. Text in Claude's input box is never typed onto: the message waits, with "그 글 지우고 보내기".
