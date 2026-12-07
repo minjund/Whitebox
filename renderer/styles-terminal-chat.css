@@ -118,8 +118,10 @@
 #terminalWorkspace .wb-chat-notice { display:flex; align-items:center; gap:10px; margin:0 12px 8px; padding:8px 10px; border:1px solid color-mix(in srgb, var(--wb-usage-warn) 45%, transparent); border-radius:8px; background:color-mix(in srgb, var(--wb-usage-warn) 10%, transparent); font-size:12px; }
 #terminalWorkspace .wb-chat-notice[hidden] { display:none; }
 /* Usage above the composer: three short gauges on one line (context, 5-hour, weekly). */
-#terminalWorkspace .wb-chat-usage { display:flex; align-items:center; gap:14px; margin:0 14px 6px; overflow:hidden; white-space:nowrap; font-size:11.5px; line-height:1.4; color:var(--clean-muted, var(--wb-muted)); font-variant-numeric:tabular-nums; }
-#terminalWorkspace .wb-gauge { display:inline-flex; align-items:center; gap:6px; min-width:0; flex:0 1 auto; }
+#terminalWorkspace .wb-chat-usage { display:flex; flex-wrap:wrap; align-items:center; column-gap:14px; row-gap:2px; margin:0 14px 6px; white-space:nowrap; font-size:11.5px; line-height:1.4; color:var(--clean-muted, var(--wb-muted)); font-variant-numeric:tabular-nums; }
+/* A gauge never shrinks below its own label, bar and number (shrinking let them paint over the next gauge);
+   a narrow pane first shortens the bars, then drops them, then wraps to a second line. */
+#terminalWorkspace .wb-gauge { display:inline-flex; align-items:center; gap:6px; flex:none; }
 #terminalWorkspace .wb-gauge-label { flex:none; }
 #terminalWorkspace .wb-gauge-bar { position:relative; flex:none; width:56px; height:5px; border-radius:3px; background:color-mix(in srgb, var(--clean-text, var(--wb-text)) 12%, transparent); overflow:hidden; }
 #terminalWorkspace .wb-gauge-bar i { position:absolute; inset:0 auto 0 0; border-radius:3px; background:color-mix(in srgb, var(--clean-text, var(--wb-text)) 55%, transparent); }
@@ -128,7 +130,8 @@
 #terminalWorkspace .wb-gauge b { flex:none; font-weight:600; color:var(--clean-text, var(--wb-text)); }
 #terminalWorkspace .wb-gauge[data-level=high] b { color:var(--wb-danger, #d0564b); }
 #terminalWorkspace .wb-gauge[data-level=none] b, #terminalWorkspace .wb-gauge[data-stale=true] b { font-weight:500; color:var(--clean-muted, var(--wb-muted)); }
-@media (max-width:420px) { #terminalWorkspace .wb-gauge-bar { width:32px; } #terminalWorkspace .wb-chat-usage { gap:10px; } }
+@container terminal-pane (max-width:520px) { #terminalWorkspace .wb-gauge-bar { width:32px; } #terminalWorkspace .wb-chat-usage { column-gap:10px; } }
+@container terminal-pane (max-width:380px) { #terminalWorkspace .wb-gauge-bar { display:none; } }
 #terminalWorkspace .wb-chat-usage[hidden] { display:none; }
 #terminalWorkspace .wb-chat-notice span { flex:1; }
 #terminalWorkspace .wb-chat-notice button, #terminalWorkspace .wb-chat-send { width:auto; min-height:30px; padding:0 12px; border:1px solid var(--clean-line, var(--wb-line)); border-radius:7px; background:var(--clean-surface, var(--wb-panel)); color:var(--clean-text, var(--wb-text)); font-size:12px; cursor:pointer; }
@@ -165,6 +168,12 @@
 #terminalWorkspace .wb-chat-more-toggle { display:block; width:auto; min-height:0; margin:8px 0 0; padding:0; border:0; background:none; color:var(--chat-muted); font-size:13px; cursor:pointer; }
 #terminalWorkspace .wb-chat-more-toggle[hidden] { display:none; }
 #terminalWorkspace .wb-chat-more-toggle:hover { color:var(--chat-text); }
+/* A long request, short like the terminal's paste: two lines, then a chip that opens the rest. */
+#terminalWorkspace .wb-chat-user-text.is-head { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden; }
+#terminalWorkspace .wb-chat-paste { display:inline-flex; align-items:center; width:auto; min-height:24px; margin:8px 0 0; padding:2px 9px; border:1px solid color-mix(in srgb, var(--chat-text) 18%, transparent); border-radius:6px; background:color-mix(in srgb, var(--chat-text) 7%, transparent); color:color-mix(in srgb, var(--chat-text) 80%, transparent); font:500 12.5px/1.4 var(--font-mono, ui-monospace, monospace); cursor:pointer; }
+#terminalWorkspace .wb-chat-paste:hover { color:var(--chat-text); border-color:color-mix(in srgb, var(--chat-text) 35%, transparent); }
+#terminalWorkspace span.wb-chat-paste { cursor:default; }
+#terminalWorkspace .wb-chat-paste.is-open { font-family:var(--font-sans); background:none; }
 #terminalWorkspace .wb-chat-trailing { display:flex; align-items:center; gap:8px; height:24px; margin-top:4px; color:var(--chat-muted); font-size:13px; opacity:0; transition:opacity .12s; }
 #terminalWorkspace .wb-chat-msg.is-user:hover .wb-chat-trailing, #terminalWorkspace .wb-chat-trailing:focus-within { opacity:1; }
 #terminalWorkspace .wb-chat-copy { display:grid; place-items:center; width:24px; min-height:24px; height:24px; padding:4px; border:0; border-radius:6px; background:none; color:var(--chat-muted); cursor:pointer; }
@@ -332,6 +341,24 @@
 #terminalWorkspace .wb-chat-q-code { display:flex; gap:8px; }
 #terminalWorkspace .wb-chat-q-code input { flex:1; min-width:0; min-height:32px; padding:0 10px; border:1px solid var(--clean-line, var(--wb-line)); border-radius:7px; background:var(--clean-surface, var(--wb-panel)); color:var(--clean-text, var(--wb-text)); font-size:13px; }
 #terminalWorkspace .wb-chat-q .wb-chat-q-submit { align-self:flex-start; }
+/* Readable question card: the chat's own surface instead of an amber wash, the question at the chat's
+   reading size, each option's label and description in clear steps; amber stays as a small dot. */
+#terminalWorkspace .wb-chat-notice:has(.wb-chat-q) { gap:12px; max-height:55vh; padding:14px 16px; border:1px solid var(--chat-line); border-radius:14px; background:var(--chat-ai); box-shadow:0 1px 0 color-mix(in srgb, var(--wb-usage-warn) 40%, transparent) inset; }
+#terminalWorkspace .wb-chat-notice:has(.wb-chat-q) .wb-chat-q-head b { display:inline-flex; align-items:center; gap:7px; font-size:12px; font-weight:600; color:var(--chat-muted); }
+#terminalWorkspace .wb-chat-notice:has(.wb-chat-q) .wb-chat-q-head b::before { content:""; flex:none; width:7px; height:7px; border-radius:50%; background:var(--wb-usage-warn); }
+#terminalWorkspace .wb-chat-notice:has(.wb-chat-q) .wb-chat-q { gap:10px; }
+#terminalWorkspace .wb-chat-notice:has(.wb-chat-q) .wb-chat-q + .wb-chat-q { padding-top:12px; border-top:1px solid var(--chat-line); }
+#terminalWorkspace .wb-chat-notice:has(.wb-chat-q) .wb-chat-q p { font-size:15px; font-weight:600; line-height:1.55; word-break:keep-all; overflow-wrap:anywhere; color:var(--chat-text); }
+#terminalWorkspace .wb-chat-notice:has(.wb-chat-q) .wb-chat-q-chip { padding:2px 9px; font-size:11.5px; color:var(--chat-text); }
+#terminalWorkspace .wb-chat-notice:has(.wb-chat-q) .wb-chat-q-detail { font-size:13px; line-height:1.5; color:color-mix(in srgb, var(--chat-text) 78%, var(--chat-ai)); }
+#terminalWorkspace .wb-chat-notice:has(.wb-chat-q) .wb-chat-q-options { gap:8px; }
+#terminalWorkspace .wb-chat-notice:has(.wb-chat-q) .wb-chat-q-options button { gap:3px; min-height:42px; padding:10px 14px; border:1px solid var(--chat-line); border-radius:10px; background:var(--clean-bg, var(--wb-bg)); color:var(--chat-text); font-size:14px; line-height:1.45; }
+#terminalWorkspace .wb-chat-notice:has(.wb-chat-q) .wb-chat-q-options button > span { flex:none; font-weight:600; word-break:keep-all; overflow-wrap:anywhere; }
+#terminalWorkspace .wb-chat-notice:has(.wb-chat-q) .wb-chat-q-options button small { font-size:13px; line-height:1.5; word-break:keep-all; overflow-wrap:anywhere; color:color-mix(in srgb, var(--chat-text) 76%, var(--clean-bg, var(--wb-bg))); }
+#terminalWorkspace .wb-chat-notice:has(.wb-chat-q) .wb-chat-q-options button:hover { border-color:color-mix(in srgb, var(--chat-text) 45%, transparent); }
+#terminalWorkspace .wb-chat-notice:has(.wb-chat-q) .wb-chat-q-options button[aria-pressed=true] { border-color:var(--wb-panel-color); }
+#terminalWorkspace .wb-chat-notice:has(.wb-chat-q) .wb-chat-q-options button.is-next { min-height:38px; }
+#terminalWorkspace .wb-chat-notice:has(.wb-chat-q) .wb-chat-q-screen { font-size:12.5px; line-height:1.5; }
 
 /* What the AI says while it works (notes) against its answer. */
 #terminalWorkspace .wb-chat-ai-bubble .wb-chat-msg.is-ai.is-note { position:relative; padding:3px 0 3px 16px; }

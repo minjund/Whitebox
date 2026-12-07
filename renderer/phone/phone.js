@@ -86,6 +86,9 @@ const STRINGS = {
   '파일 {n}개 편집': ['Files edited: {n}', '编辑了 {n} 个文件'],
   '생각': ['Thinking', '思考'],
   '생각 {n}번': ['Thought {n} times', '思考了 {n} 次'],
+  '붙여 넣은 글 +{n}줄': ['Pasted text +{n} lines', '粘贴的文本 +{n} 行'],
+  '긴 글 {n}자': ['Long text, {n} characters', '长文本 {n} 字'],
+  '전체 보기': ['Show all', '查看全部'],
   '결과': ['Result', '结果'],
   '출력 없음': ['No output', '没有输出'],
   '결과 (실패)': ['Result (failed)', '结果（失败）'],
@@ -412,7 +415,7 @@ function logHtml() {
   for (const row of view?.working && view.waiting || []) {
     const at = own.findIndex(text => same(text, row.text));
     if (at >= 0) { own.splice(at, 1); continue; }
-    parts.push(`<div class="wb-chat-msg is-user is-pending" data-state="waiting"><div class="wb-chat-bubble"><div class="wb-chat-user-text">${esc(row.text).replace(/\n/gu, '<br>')}</div></div><div class="wb-chat-status">${esc(t('작업 중에 넣었어요 · AI가 틈이 나면 읽어요'))}</div></div>`);
+    parts.push(`<div class="wb-chat-msg is-user is-pending" data-state="waiting"><div class="wb-chat-bubble">${render.userTextHtml(row.text)}</div><div class="wb-chat-status">${esc(t('작업 중에 넣었어요 · AI가 틈이 나면 읽어요'))}</div></div>`);
   }
   for (const item of queue) {
     const status = item.state === 'sending' ? t(item.interrupt ? '작업을 멈추고 보내는 중…' : '보내는 중…')
@@ -420,7 +423,7 @@ function logHtml() {
       : item.state === 'failed' ? `${t('보내지 못했어요')} · ${item.error || ''}` : t(WAIT[item.reason] || '보낼 차례를 기다려요');
     const actions = item.state === 'failed' ? `<button type="button" data-retry="${esc(item.id)}">${esc(t('다시 보내기'))}</button><button type="button" data-discard="${esc(item.id)}">${esc(t('지우기'))}</button>`
       : item.state === 'queued' ? `${['draft', 'prompt'].includes(item.reason) ? '' : `<button type="button" data-force="${esc(item.id)}">${esc(t('멈추고 보내기'))}</button>`}<button type="button" data-discard="${esc(item.id)}">${esc(t('취소'))}</button>` : '';
-    parts.push(`<div class="wb-chat-msg is-user is-pending" data-state="${esc(item.state)}"><div class="wb-chat-bubble"><div class="wb-chat-user-text">${esc(item.text).replace(/\n/gu, '<br>')}</div></div><div class="wb-chat-status">${esc(status)}${actions}</div></div>`);
+    parts.push(`<div class="wb-chat-msg is-user is-pending" data-state="${esc(item.state)}"><div class="wb-chat-bubble">${render.userTextHtml(item.text)}</div><div class="wb-chat-status">${esc(status)}${actions}</div></div>`);
   }
   if (view?.working) parts.push(`<div class="wb-chat-working"><i aria-hidden="true"></i>${esc(t('작업 중'))}</div>`);
   return `<div class="wb-chat-column">${parts.join('')}</div>`;
