@@ -83,7 +83,7 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
       const turns = turnsOf(view.messages);
       turns.forEach((turn, index) => parts.push(turnHtml(id, turn, busy && index === turns.length - 1, sender)));
     }
-    for (const row of waitingElsewhere(id, view)) parts.push(`<div class="wb-chat-msg is-user is-pending" data-state="waiting"><div class="wb-chat-bubble"><div class="wb-chat-user-text">${esc(row.text).replace(/\n/gu, '<br>')}</div></div><div class="wb-chat-status">${esc(t('작업 중에 넣었어요 · AI가 틈이 나면 읽어요'))}</div></div>`);
+    for (const row of waitingElsewhere(id, view)) parts.push(`<div class="wb-chat-msg is-user is-pending" data-state="waiting"><div class="wb-chat-bubble">${chatRender.userTextHtml(row.text)}</div><div class="wb-chat-status">${esc(t('작업 중에 넣었어요 · AI가 틈이 나면 읽어요'))}</div></div>`);
     for (const item of queues.get(id) || []) {
       const status = item.state === 'sending' ? t(item.interrupt ? '작업을 멈추고 보내는 중…' : '보내는 중…')
         : item.state === 'sent' && item.cancelling ? t('보내기를 취소하는 중…')
@@ -96,7 +96,7 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
           // Claude still holds it in its queue: it can also be taken back (into the composer).
           : item.state === 'sent' && item.job?.midTurn && !item.stopping && !item.cancelling && !item.taken && working(id) && waitingInTerminal(id)
             ? `<button type="button" data-chat-stopsend="${esc(item.id)}">${esc(t('멈추고 보내기'))}</button>${member(id)?.provider === 'claude' ? `<button type="button" data-chat-unsend="${esc(item.id)}">${esc(t('보내기 취소'))}</button>` : ''}` : '';
-      parts.push(`<div class="wb-chat-msg is-user is-pending" data-state="${esc(item.state)}"><div class="wb-chat-bubble"><div class="wb-chat-user-text">${esc(item.text).replace(/\n/gu, '<br>')}</div></div><div class="wb-chat-status">${esc(status)}${actions}</div></div>`);
+      parts.push(`<div class="wb-chat-msg is-user is-pending" data-state="${esc(item.state)}"><div class="wb-chat-bubble">${chatRender.userTextHtml(item.text)}</div><div class="wb-chat-status">${esc(status)}${actions}</div></div>`);
     }
     const activity = member(id)?.activity;
     if (working(id)) {
