@@ -38,6 +38,7 @@ require('./tests/host-output-sequence').registerHostOutputSequenceTests(context)
 require('./tests/mac-text-substitution').registerMacTextSubstitutionTests(context);
 require('./tests/terminal-host-runtime').registerTerminalHostRuntimeTests(context);
 require('./tests/terminal-host-timeout').registerTerminalHostTimeoutTests(context);
+require('./tests/unix-endpoint-recover').registerUnixEndpointRecoverTests(context);
 require('./tests/window-focus-policy').registerWindowFocusPolicyTests(context);
 require('./tests/monitor-state-latency').registerMonitorStateLatencyTests(context);
 require('./tests/process-monitor-async').registerProcessMonitorAsyncTests(context);

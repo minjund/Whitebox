@@ -8,6 +8,7 @@ const crypto = require('crypto');
 const { StringDecoder } = require('string_decoder');
 const { AGENT_PROVIDERS } = require('./terminalManager');
 const { reportRecoverableError, runBestEffort } = require('./diagnostics');
+const { recoverMissingEndpoint, closeRetiredServers } = require('./unixEndpoint');
 
 const PROTOCOL_VERSION = 1;
 const MAX_FRAME_CHARS = 1024 * 1024;
@@ -83,13 +84,23 @@ class BridgeServer {
     this.onTerminalState = payload => this.forwardState(payload);
   }
 
+  createEndpointServer() {
+    return net.createServer(socket => this.accept(socket));
+  }
+
+  // The socket file can vanish while this bridge keeps running (see
+  // unixEndpoint.js); without it no outside terminal can connect.
+  ensureEndpoint() {
+    return recoverMissingEndpoint(this, { label: 'bridge' });
+  }
+
   start() {
     if (!this.terminalManager) return Promise.reject(new Error('명령창 기능이 아직 준비되지 않았습니다.'));
     if (this.server) return Promise.resolve(this.info());
     if (this.platform !== 'win32') {
       if (fs.existsSync(this.endpoint)) runBestEffort('bridge-stale-endpoint', () => fs.unlinkSync(this.endpoint));
     }
-    this.server = net.createServer(socket => this.accept(socket));
+    this.server = this.createEndpointServer();
     return new Promise((resolve, reject) => {
       const fail = error => {
         if (this.server) {
@@ -409,6 +420,7 @@ class BridgeServer {
       runBestEffort('bridge-server-close', () => this.server.close());
       this.server = null;
     }
+    closeRetiredServers(this, 'bridge');
     for (const file of this.discoveryFiles) {
       if (fs.existsSync(file)) runBestEffort('bridge-discovery-cleanup', () => fs.unlinkSync(file));
     }
