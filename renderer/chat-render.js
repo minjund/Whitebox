@@ -76,10 +76,11 @@
 
   // The conversation layout follows Paseo's agent stream (Apache-2.0, Copyright
   // (c) 2025-present Mohamed Boudra; see renderer/THIRD_PARTY_NOTICES.md): the request in
-  // a right-aligned bubble capped at 240px with "더 보기", the answer as plain
+  // a right-aligned bubble, the answer as plain
   // Markdown with no bubble and consecutive tool calls in one disclosure row.
   // Unlike Paseo, a finished turn is not folded: what the AI said on the way
-  // stays where it was, in full, and only the tool calls stay folded.
+  // stays where it was, in full, and only the tool calls stay folded. Unlike
+  // Paseo, the request is not capped at 240px: a long paste shows in full.
   // Ported from packages/app/src/components/message.tsx,
   // components/user-message/index.tsx, agent-stream/spacing.ts,
   // agent-stream/turn-collapse/ and tool-calls/detail-level/overview/.
@@ -243,37 +244,19 @@
     list.push(text); copies.set(id, list);
     return `<button type="button" class="wb-chat-copy" data-chat-copy="${list.length - 1}" title="${esc(label)}" aria-label="${esc(label)}">${svg('copy')}</button>`;
   }
-  // A long request shows short, the way the terminal shows a paste ("[Pasted text #1 +N lines]"):
-  // its first lines and a chip that opens all of it. Nothing is cut; the chip shows the rest.
-  const LONG_LINES = 8, LONG_CHARS = 800, HEAD_LINES = 2;
+  // A request shows in full, however long: a long paste is not folded into a
+  // "[Pasted text +N lines]" chip or a 240px preview. Copy takes the whole text too.
   const plain = text => esc(text).replace(/\n/gu, '<br>');
-  function longLines(text) {
-    const value = String(text || ''), lines = value.split('\n');
-    return lines.length > LONG_LINES || value.length > LONG_CHARS ? lines : null;
-  }
-  function pasteLabel(text) {
-    const lines = longLines(text);
-    if (!lines) return '';
-    const rest = lines.length - HEAD_LINES;
-    return rest > 0 ? fmt('붙여 넣은 글 +{n}줄', rest) : fmt('긴 글 {n}자', String(text).length);
-  }
-  // key: the open/closed state's key (a chip button); without it the chip is only a label (a message still sending).
-  function userTextHtml(text, key = '', expanded = false) {
-    const lines = longLines(text);
-    if (!lines) return `<div class="wb-chat-user-text">${plain(text)}</div>`;
-    const label = `[${pasteLabel(text)}]`;
-    if (expanded && key) return `<div class="wb-chat-user-text">${plain(text)}</div><button type="button" class="wb-chat-paste is-open" data-chat-toggle="${esc(key)}" aria-expanded="true">${esc(t('접기'))}</button>`;
-    const chip = key ? `<button type="button" class="wb-chat-paste" data-chat-toggle="${esc(key)}" aria-expanded="false" title="${esc(t('전체 보기'))}">${esc(label)}</button>` : `<span class="wb-chat-paste">${esc(label)}</span>`;
-    return `<div class="wb-chat-user-text is-head">${plain(lines.slice(0, HEAD_LINES).join('\n'))}</div>${chip}`;
+  function userTextHtml(text) {
+    return `<div class="wb-chat-user-text">${plain(text)}</div>`;
   }
   function userHtml(id, message) {
     if (CONTINUED.test(message.text)) {
       const key = `summary:${message.id}`, expanded = isOpen(id, key);
       return `<div class="wb-chat-compaction">${disclosure(key, expanded, 'summary', t('이전 대화 요약'))}${expanded ? `<div class="wb-chat-text">${markdown(message.text)}</div>` : ''}</div>`;
     }
-    const key = `user:${message.id}`, expanded = isOpen(id, key), time = clock(message.timestamp);
-    if (longLines(message.text)) return `<div class="wb-chat-msg is-user"><div class="wb-chat-bubble">${userTextHtml(message.text, key, expanded)}</div><div class="wb-chat-trailing">${time ? `<time>${esc(time)}</time>` : ''}${copyButton(id, message.text, t('복사'))}</div></div>`;
-    return `<div class="wb-chat-msg is-user"><div class="wb-chat-bubble"><div class="wb-chat-preview${expanded ? ' is-open' : ''}" data-chat-preview="${esc(key)}"><div class="wb-chat-user-text">${esc(message.text).replace(/\n/gu, '<br>')}</div></div><button type="button" class="wb-chat-more-toggle" data-chat-toggle="${esc(key)}" hidden>${esc(t(expanded ? '접기' : '더 보기'))}</button></div><div class="wb-chat-trailing">${time ? `<time>${esc(time)}</time>` : ''}${copyButton(id, message.text, t('복사'))}</div></div>`;
+    const time = clock(message.timestamp);
+    return `<div class="wb-chat-msg is-user"><div class="wb-chat-bubble">${userTextHtml(message.text)}</div><div class="wb-chat-trailing">${time ? `<time>${esc(time)}</time>` : ''}${copyButton(id, message.text, t('복사'))}</div></div>`;
   }
   // A turn: the request, its work, and the answer. Nothing the AI said is folded
   // away when the turn ends; tool calls stay in their rows.
@@ -409,5 +392,5 @@
     },
   };
 
-  return { markdown, inline, svg, isOpen, toggle, copies, details, workLabel, toolDetail, toolKind, rowsHtml, userHtml, userTextHtml, pasteLabel, turnHtml, turnsOf, slashMenu, history };
+  return { markdown, inline, svg, isOpen, toggle, copies, details, workLabel, toolDetail, toolKind, rowsHtml, userHtml, userTextHtml, turnHtml, turnsOf, slashMenu, history };
 });

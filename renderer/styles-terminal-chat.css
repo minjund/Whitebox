@@ -162,18 +162,7 @@
 #terminalWorkspace .wb-chat-turn:first-child > .wb-chat-msg.is-user:first-child { margin-top:0; }
 #terminalWorkspace .wb-chat-msg.is-user.is-pending { margin:4px 0 16px; }
 #terminalWorkspace .wb-chat-bubble { max-width:min(100%, 640px); padding:14px 16px; border:0; border-radius:16px 2px 16px 16px; background:var(--chat-s3); color:var(--chat-text); line-height:1.5; }
-#terminalWorkspace .wb-chat-preview { position:relative; max-height:240px; overflow:hidden; }
-#terminalWorkspace .wb-chat-preview.is-open { max-height:none; }
-#terminalWorkspace .wb-chat-preview.has-more:not(.is-open)::after { content:''; position:absolute; left:0; right:0; bottom:0; height:48px; background:linear-gradient(transparent, var(--chat-s3)); pointer-events:none; }
-#terminalWorkspace .wb-chat-more-toggle { display:block; width:auto; min-height:0; margin:8px 0 0; padding:0; border:0; background:none; color:var(--chat-muted); font-size:13px; cursor:pointer; }
-#terminalWorkspace .wb-chat-more-toggle[hidden] { display:none; }
-#terminalWorkspace .wb-chat-more-toggle:hover { color:var(--chat-text); }
 /* A long request, short like the terminal's paste: two lines, then a chip that opens the rest. */
-#terminalWorkspace .wb-chat-user-text.is-head { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden; }
-#terminalWorkspace .wb-chat-paste { display:inline-flex; align-items:center; width:auto; min-height:24px; margin:8px 0 0; padding:2px 9px; border:1px solid color-mix(in srgb, var(--chat-text) 18%, transparent); border-radius:6px; background:color-mix(in srgb, var(--chat-text) 7%, transparent); color:color-mix(in srgb, var(--chat-text) 80%, transparent); font:500 12.5px/1.4 var(--font-mono, ui-monospace, monospace); cursor:pointer; }
-#terminalWorkspace .wb-chat-paste:hover { color:var(--chat-text); border-color:color-mix(in srgb, var(--chat-text) 35%, transparent); }
-#terminalWorkspace span.wb-chat-paste { cursor:default; }
-#terminalWorkspace .wb-chat-paste.is-open { font-family:var(--font-sans); background:none; }
 #terminalWorkspace .wb-chat-trailing { display:flex; align-items:center; gap:8px; height:24px; margin-top:4px; color:var(--chat-muted); font-size:13px; opacity:0; transition:opacity .12s; }
 #terminalWorkspace .wb-chat-msg.is-user:hover .wb-chat-trailing, #terminalWorkspace .wb-chat-trailing:focus-within { opacity:1; }
 #terminalWorkspace .wb-chat-copy { display:grid; place-items:center; width:24px; min-height:24px; height:24px; padding:4px; border:0; border-radius:6px; background:none; color:var(--chat-muted); cursor:pointer; }
@@ -241,7 +230,6 @@
 #terminalWorkspace .wb-chat-column { max-width:none; margin:0; }
 #terminalWorkspace .wb-chat-msg.is-user { margin:14px 0 6px; }
 #terminalWorkspace .wb-chat-bubble { max-width:min(78%, 680px); padding:10px 14px; border-radius:16px 4px 16px 16px; background:var(--chat-me); }
-#terminalWorkspace .wb-chat-preview.has-more:not(.is-open)::after { background:linear-gradient(transparent, var(--chat-me)); }
 #terminalWorkspace .wb-chat-ai { display:flex; flex-direction:column; align-items:flex-start; margin:6px 0 4px; }
 #terminalWorkspace .wb-chat-sender { margin:0 0 4px 4px; font-size:12px; font-weight:600; color:var(--chat-muted); }
 #terminalWorkspace .wb-chat-ai-bubble { box-sizing:border-box; max-width:min(86%, 860px); min-width:0; padding:8px 14px; border:1px solid var(--chat-line); border-radius:4px 16px 16px 16px; background:var(--chat-ai); }

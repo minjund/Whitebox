@@ -3,6 +3,10 @@
 Notable user-facing changes are documented here. Release tags and generated
 GitHub release notes remain the authoritative version history.
 
+## 2.13.3 - 2026-12-08
+
+- Chat: a long message you paste or send shows in full again. Since 2.13.1 a message over 8 lines or 800 characters showed only its first two lines and a "[붙여 넣은 글 +N줄]" chip, and shorter messages over 240px were cut with "더 보기". Now every message you sent shows whole in its bubble, with nothing to press, on the computer and the phone.
+
 ## 2.13.2 - 2026-12-08
 
 - Terminals reconnect when the terminal host's socket file disappears. If that file in the temp folder was deleted while the host kept running, Whitebox could no longer reach its terminals: "명령창에 연결하지 못했습니다: connect ENOENT …/whitebox-501-….sock", and an update stopped at the same error. The host now puts the file back within 5 seconds and the app reconnects to the same terminals. The same holds for the outside-terminal bridge and for the socket the phone page and whitebox tools use. A host from 2.13.1 or earlier cannot do this: if it is already in that state, quit "Whitebox Terminal Host" in Activity Monitor once (open terminals close) and Whitebox starts a new one.

@@ -86,9 +86,6 @@ const STRINGS = {
   '파일 {n}개 편집': ['Files edited: {n}', '编辑了 {n} 个文件'],
   '생각': ['Thinking', '思考'],
   '생각 {n}번': ['Thought {n} times', '思考了 {n} 次'],
-  '붙여 넣은 글 +{n}줄': ['Pasted text +{n} lines', '粘贴的文本 +{n} 行'],
-  '긴 글 {n}자': ['Long text, {n} characters', '长文本 {n} 字'],
-  '전체 보기': ['Show all', '查看全部'],
   '결과': ['Result', '结果'],
   '출력 없음': ['No output', '没有输出'],
   '결과 (실패)': ['Result (failed)', '结果（失败）'],
@@ -437,11 +434,6 @@ function draw() {
     const fromBottom = log.scrollHeight - log.scrollTop, keep = prepend;
     prepend = false;
     log.innerHTML = html; lastHtml = html;
-    for (const preview of log.querySelectorAll('[data-chat-preview]')) {
-      const more = preview.scrollHeight > 241 || preview.classList.contains('is-open') && preview.scrollHeight > 240;
-      preview.classList.toggle('has-more', more);
-      preview.nextElementSibling.hidden = !more;
-    }
     if (keep) log.scrollTop = log.scrollHeight - fromBottom;
     else if (pinned) log.scrollTop = log.scrollHeight;
   }
