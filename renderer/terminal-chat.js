@@ -390,14 +390,8 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
       const watcher = watchers.get(id), old = log.firstElementChild;
       if (old) watcher?.unobserve(old);
       log.innerHTML = `<div class="wb-chat-column">${html}</div>`; node.dataset.html = html;
-      // The content's own height (fonts, opened previews, re-wrap) keeps the place too.
+      // The content's own height (fonts, opened rows, re-wrap) keeps the place too.
       watcher?.observe(log.firstElementChild);
-      // A request taller than the preview shows a fade and "더 보기" (Paseo's MessagePreview).
-      for (const preview of log.querySelectorAll('[data-chat-preview]')) {
-        const more = preview.scrollHeight > 241 || preview.classList.contains('is-open') && preview.scrollHeight > 240;
-        preview.classList.toggle('has-more', more);
-        preview.nextElementSibling.hidden = !more;
-      }
       keepPlace(node);
     }
     node.querySelector('.wb-chat-stop').hidden = !working(id);
