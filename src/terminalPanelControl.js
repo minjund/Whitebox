@@ -6,6 +6,7 @@ const os = require('os');
 const { randomUUID } = require('crypto');
 const { scanProcesses } = require('./processMonitor');
 const { main: localRequest } = require('../bin/panel-agent');
+const { ENDPOINT_CHECK_MS, recoverMissingEndpoint, closeRetiredServers } = require('./unixEndpoint');
 const REMOTE_KEYS = Object.freeze({ enter: '\r', esc: '\x1b', tab: '\t', 'shift-tab': '\x1b[Z', up: '\x1b[A', down: '\x1b[B',
   right: '\x1b[C', left: '\x1b[D', backspace: '\x7f', 'ctrl-c': '\x03' });
 class TerminalPanelControl {
@@ -19,7 +20,23 @@ class TerminalPanelControl {
     const id = randomUUID();
     this.endpoint = process.platform === 'win32' ? `\\\\.\\pipe\\whitebox-panel-${id}` : path.join(os.tmpdir(), `wb-panel-${id}.sock`);
     this.token = randomUUID();
-    this.server = net.createServer(socket => {
+    this.server = this.createEndpointServer();
+    await new Promise((resolve, reject) => { this.server.once('error', reject); this.server.listen(this.endpoint, resolve); });
+    this.onEndpointRecovered(this.server);
+    this.owner.write(path.join(this.owner.directory, 'control.json'), { endpoint: this.endpoint, token: this.token, protocol: 1 });
+    // The phone page and whitebox tools reach the app through this socket file;
+    // put it back if it is deleted while the app runs (see unixEndpoint.js).
+    if (process.platform !== 'win32' && !this.endpointWatch) {
+      this.endpointWatch = setInterval(() => { recoverMissingEndpoint(this, { label: 'panel-control' }).catch(() => {}); }, ENDPOINT_CHECK_MS);
+      this.endpointWatch.unref?.();
+    }
+  }
+  onEndpointRecovered(server) {
+    if (process.platform !== 'win32') fs.chmodSync(this.endpoint, 0o600);
+    server.unref();
+  }
+  createEndpointServer() {
+    return net.createServer(socket => {
       socket.setEncoding('utf8'); socket.setTimeout(10000, () => socket.destroy());
       let buffer = '', received = false;
       socket.on('error', () => {});
@@ -39,10 +56,6 @@ class TerminalPanelControl {
           .then(result => reply({ id: request.id, ok: true, result }), error => reply({ id: request.id, ok: false, error: error.message }));
       });
     });
-    await new Promise((resolve, reject) => { this.server.once('error', reject); this.server.listen(this.endpoint, resolve); });
-    if (process.platform !== 'win32') fs.chmodSync(this.endpoint, 0o600);
-    this.server.unref();
-    this.owner.write(path.join(this.owner.directory, 'control.json'), { endpoint: this.endpoint, token: this.token, protocol: 1 });
   }
   async source(params) {
     const c = this.owner;
@@ -258,7 +271,11 @@ class TerminalPanelControl {
   }
   async close() {
     if (!this.server) return;
-    await new Promise(resolve => this.server.close(resolve));
+    clearInterval(this.endpointWatch); this.endpointWatch = null;
+    const server = this.server;
+    this.server = null;
+    closeRetiredServers(this, 'panel-control');
+    await new Promise(resolve => server.close(resolve));
     try { const file = path.join(this.owner.directory, 'control.json'); if (JSON.parse(fs.readFileSync(file)).token === this.token) fs.rmSync(file); } catch {}
   }
 }

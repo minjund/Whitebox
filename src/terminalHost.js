@@ -10,6 +10,7 @@ const { StringDecoder } = require('string_decoder');
 const { spawn } = require('child_process');
 const { endpointFor, safeWriteJson } = require('./bridgeServer');
 const { runBestEffort } = require('./diagnostics');
+const { recoverMissingEndpoint, closeRetiredServers } = require('./unixEndpoint');
 
 // Protocol 13 adds provider-native Codex fork lineage, child-session adoption,
 // and source-level writer locks. Long-lived terminal daemons must be replaced
@@ -510,13 +511,23 @@ class TerminalHostServer {
     return info;
   }
 
+  createEndpointServer() {
+    return net.createServer(socket => this.accept(socket));
+  }
+
+  // The socket file can vanish while this host keeps running (see
+  // unixEndpoint.js); without it the app can never reconnect.
+  ensureEndpoint() {
+    return recoverMissingEndpoint(this, { label: 'terminal-host' });
+  }
+
   start() {
     if (!this.manager) return Promise.reject(new Error('명령창 기능이 아직 준비되지 않았습니다.'));
     if (this.server) return Promise.resolve(this.info());
     if (this.platform !== 'win32' && fs.existsSync(this.endpoint)) {
       runBestEffort('terminal-host-stale-endpoint', () => fs.unlinkSync(this.endpoint));
     }
-    this.server = net.createServer(socket => this.accept(socket));
+    this.server = this.createEndpointServer();
     return new Promise((resolve, reject) => {
       const fail = error => {
         if (this.server) runBestEffort('terminal-host-start-close', () => this.server.close());
@@ -776,6 +787,7 @@ class TerminalHostServer {
     this.clients.clear();
     if (this.server) runBestEffort('terminal-host-server-close', () => this.server.close());
     this.server = null;
+    closeRetiredServers(this, 'terminal-host');
     try {
       const current = readHostDiscovery(this.discoveryFile, fs, this.runtime);
       if (current.pid === process.pid && current.token === this.token) fs.unlinkSync(this.discoveryFile);
