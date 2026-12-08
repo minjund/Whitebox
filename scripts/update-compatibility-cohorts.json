@@ -26,11 +26,11 @@
     }
   ],
   "previousFixed": {
-    "version": "2.13.1",
-    "url": "https://github.com/minjund/Whitebox/releases/download/v2.13.1/Whitebox-Setup-2.13.1.exe",
-    "size": 98300971,
-    "sha256": "3173b05c1c73e91e05d6d634e419409ade06f5f854f140c366541daf03bdc9c7",
-    "env": "WHITEBOX_V2131_INSTALLER",
+    "version": "2.13.2",
+    "url": "https://github.com/minjund/Whitebox/releases/download/v2.13.2/Whitebox-Setup-2.13.2.exe",
+    "size": 98309964,
+    "sha256": "0af41d5dd57b8d5a89a1f5e36d988ea63866739f1fd27f232ead5d3bd6596bc6",
+    "env": "WHITEBOX_V2132_INSTALLER",
     "installMode": "automatic"
   }
 }
