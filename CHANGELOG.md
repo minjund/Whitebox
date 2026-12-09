@@ -3,6 +3,10 @@
 Notable user-facing changes are documented here. Release tags and generated
 GitHub release notes remain the authoritative version history.
 
+## 2.13.5 - 2026-12-09
+
+- The top-right 터미널/채팅 switch lights neither button while the AI terminals on screen are a mix of chat and terminal. 터미널 used to stay lit, and pressing it did nothing, so the chat panes stayed chat. Now pressing 터미널 turns every AI terminal on screen into a terminal and 채팅 turns them all into chat. Plain shells, which cannot be shown as chat, do not count.
+
 ## 2.13.4 - 2026-12-09
 
 - Pressing a project in the sidebar no longer makes a group you never made. If a group was ungrouped ("분할 풀기") while another project or panel was on screen, the project still remembered the old split, and pressing it brought the split back as a new "그룹 N". The same happened when an AI opened a terminal in a panel that was not on screen. Now a project or panel opens its split only when a group holds it; otherwise it shows its selected terminal alone, as pressing a terminal does. A terminal an AI adds to a group's panel off screen joins that group.
