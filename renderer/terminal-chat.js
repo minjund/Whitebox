@@ -446,9 +446,15 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
   async function answerChoice(id, fingerprint, choiceId) {
     const m = member(id), s = session(id);
     if (!supported(id)) return;
+    const respond = () => api.terminalCollaboration({ operation: 'chat-respond', groupId: context.groupId(id), targetId: id, targetCreationId: s.creationId,
+      targetProviderPid: m.providerPid, targetProvider: m.provider, fingerprint, choiceId });
     try {
-      await api.terminalCollaboration({ operation: 'chat-respond', groupId: context.groupId(id), targetId: id, targetCreationId: s.creationId,
-        targetProviderPid: m.providerPid, targetProvider: m.provider, fingerprint, choiceId });
+      // Main checks the question on its own copy of the screen, refreshed about
+      // once a second, so a click right after a question appears can arrive
+      // before main has seen it. Refresh that copy and try once more; main
+      // keeps a receipt per question, so an answer never goes in twice.
+      try { await respond(); }
+      catch { await context.freshSync?.(); await respond(); }
     } catch (error) { context.report(String(error.message || error), id); }
     setTimeout(() => renderPane(id), 400);
   }
