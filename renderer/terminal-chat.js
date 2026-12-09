@@ -774,10 +774,14 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
   function renderMode() {
     const host = root.querySelector('.wb-mode-switch');
     const visible = context.visibleIds().filter(supported);
-    const chat = visible.length > 0 && visible.every(isChat);
-    const key = JSON.stringify([chat, visible.length > 0, t('터미널'), t('채팅')]);
+    // Every AI terminal on screen as chat: 채팅. None: 터미널. Some of each:
+    // neither is lit, so pressing either one turns them all that way (a lit
+    // button would ignore the press).
+    const chats = visible.filter(isChat).length;
+    const mode = chats && chats === visible.length ? 'chat' : chats ? '' : 'terminal';
+    const key = JSON.stringify([mode, visible.length > 0, t('터미널'), t('채팅')]);
     if (host && ui?.choices && key !== modeKey) {
-      ui.choices(host, { value: chat ? 'chat' : 'terminal', label: t('보기 방식'),
+      ui.choices(host, { value: mode, label: t('보기 방식'),
         options: [{ value: 'terminal', label: t('터미널') }, { value: 'chat', label: t('채팅'), disabled: !visible.length }],
         onChange: switchAll });
       host.removeAttribute('role'); host.removeAttribute('aria-label');
@@ -786,7 +790,7 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
     }
     for (const button of root.querySelectorAll('[data-workspace-mode]')) {
       button.disabled = button.dataset.workspaceMode === 'chat' && !visible.length;
-      button.setAttribute('aria-pressed', String(button.dataset.workspaceMode === (chat ? 'chat' : 'terminal')));
+      button.setAttribute('aria-pressed', String(button.dataset.workspaceMode === mode));
       button.title = button.disabled ? t('Claude나 Codex를 실행한 터미널이 화면에 있으면 채팅으로 볼 수 있어요.') : button.textContent;
     }
   }
