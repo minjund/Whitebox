@@ -3,7 +3,12 @@
 Notable user-facing changes are documented here. Release tags and generated
 GitHub release notes remain the authoritative version history.
 
-## 2.13.5 - 2026-12-09
+## 2.13.6 - 2026-12-09
+
+- Choosing an answer in the chat right after the AI's question appears works the first time. Main checks the question on its own copy of the terminal screen, which is refreshed about once a second, so a quick click could fail with "승인 요청이 바뀌었거나 처리되었습니다". The chat now refreshes that copy and tries once more.
+- Includes the 2.13.5 change below. 2.13.5 was tagged but not published: its release build stopped on a test that raced on the slower Intel Mac runner.
+
+## 2.13.5 - 2026-12-09 (not published)
 
 - The top-right 터미널/채팅 switch lights neither button while the AI terminals on screen are a mix of chat and terminal. 터미널 used to stay lit, and pressing it did nothing, so the chat panes stayed chat. Now pressing 터미널 turns every AI terminal on screen into a terminal and 채팅 turns them all into chat. Plain shells, which cannot be shown as chat, do not count.
 
