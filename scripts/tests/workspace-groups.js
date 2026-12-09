@@ -214,6 +214,26 @@ module.exports = async function groupChecks({ evaluate, waitFor, win, manager })
   assert.equal(await evaluate('document.querySelector("#wbGroups .wb-group-copy small").textContent').then(text => /5/u.test(text)), true, 'the group counts its five terminals');
   console.log('PASS groups: a terminal added while a group is on screen joins that group');
 
+  // 8b. Pressing a project never makes a group: ungrouped while another place
+  //     (an independent panel) was shown, the project shows one terminal, not
+  //     its old split as a new "그룹 N".
+  const project = await evaluate('WhiteboxWorkspace.getState().spaces[0].id');
+  await evaluate('WhiteboxWorkspace.createTerminal("", WhiteboxWorkspace.getState().standalone)');
+  await waitFor(`WhiteboxWorkspace.getState().selectedSpace === 'standalone' && !WhiteboxWorkspace.getState().busy`, 'an independent panel on screen');
+  // Let its terminal finish loading on screen: parked while loading it would
+  // still count as starting in the 3-day cleanup check below.
+  await waitFor(`document.querySelectorAll('#wbCanvas .wb-pane').length === 1 && !document.querySelector('#wbCanvas .wb-pane-loading')`, 'the independent terminal loaded');
+  assert.deepEqual((await rows()).map(row => row.active), [false], 'the group is kept while another place shows');
+  await evaluate('document.querySelector("#wbGroups [data-group-menu]").click()');
+  await evaluate('document.querySelector("#wbGroups [data-group-dissolve]").click()');
+  await waitFor('document.querySelectorAll("#wbGroups .wb-group-row").length === 0', 'ungrouped from another place');
+  await evaluate(`document.querySelector('#wbSpaces [data-space=' + ${lit(JSON.stringify(project))} + ']').click()`);
+  await waitFor(`WhiteboxWorkspace.getState().selectedSpace === ${lit(project)}`, 'the project is pressed');
+  await new Promise(resolve => setTimeout(resolve, 300));
+  assert.equal((await rows()).length, 0, 'pressing the project makes no group');
+  assert.equal((await visible()).length, 1, 'the project shows one terminal, not the old split');
+  console.log('PASS groups: pressing a project after ungrouping elsewhere shows one terminal and makes no group');
+
   // 9. "3일간 안 쓴 세션 정리" (above the trash) moves terminals unused for 3 days to the trash, after asking.
   const total = await evaluate(`WhiteboxWorkspace.getState().spaces.concat(WhiteboxWorkspace.getState().standalone).flatMap(owner => owner.tabs).flatMap(panel => JSON.stringify(panel.layout).match(/"id":"[^"]+"/gu) || []).length`);
   const keep = await activeId();
