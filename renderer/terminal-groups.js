@@ -182,6 +182,12 @@ window.WhiteboxTerminalGroups = function createTerminalGroups(context) {
         found.panel.viewLayout = { id: keep };
         if (showing) { found.owner.viewLayout = { id: keep }; found.owner.activeSurface = found.panel.activePane = keep; }
       }
+      // The project remembers its screen too: ungrouped while another place was
+      // shown, it would bring the split back as a new group when pressed.
+      if (keep && !showing && found.owner.activeTab === found.panel.id && sameSet(layout.ids(found.owner.viewLayout), ids)) {
+        found.owner.viewLayout = { id: keep };
+        if (layout.ids(found.panel.layout).includes(keep)) found.owner.activeSurface = found.panel.activePane = keep;
+      }
     }
     lastActive = '';
     context.renderLayout();
@@ -251,6 +257,14 @@ window.WhiteboxTerminalGroups = function createTerminalGroups(context) {
 
   return {
     sync, render, active, holding, open, add, make, rename, dissolve, hide,
+    // Whether a group holds this split, i.e. showing it would not make a new group.
+    owns: view => isSplit(view) && Boolean(groupOf(view)),
+    // A terminal joined a group's split while that screen was not shown (an AI
+    // made it in the panel): the group takes it in, as it does on screen.
+    follow(before, after) {
+      const group = isSplit(before) && groupOf(before);
+      if (group && isSplit(after)) group.layout = after;
+    },
     // While a name is being typed, the workspace must not move focus to a terminal.
     editing: () => Boolean(editing),
     // The next split change comes from the person (a drag or an arrange), not a restore.

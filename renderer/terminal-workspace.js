@@ -327,8 +327,21 @@
     if (id && !layout.ids(owner.viewLayout).includes(id)) owner.viewLayout = panel.layout;
     owner.activeSurface = layout.ids(owner.viewLayout).includes(id) ? id : layout.ids(panel.layout)[0] || '';
     panel.activePane = owner.activeSurface;
+    soloUngroupedSplit(owner);
     expanded = false; root.classList.remove('terminal-expanded');
     markUsed(owner.activeSurface);
+  }
+  // A split is always a group, and a group brings its split back. A saved split
+  // that no group holds (ungrouped while another place was shown, or a terminal
+  // an AI added while the panel was off screen) is not brought back by opening
+  // the project or panel: that would make a group the person never made. The
+  // selected terminal shows alone, as pressing it in the sidebar does.
+  function soloUngroupedSplit(owner) {
+    const panel = owner?.tabs.find(item => item.id === owner.activeTab), ids = layout.ids(owner?.viewLayout);
+    if (!panel || panel.pending || ids.length < 2 || groups.owns(owner.viewLayout)) return;
+    const id = [owner.activeSurface, panel.activePane].find(item => ids.includes(item)) || ids[0];
+    owner.viewLayout = panel.viewLayout = { id };
+    owner.activeSurface = panel.activePane = id;
   }
   const panelColors = ['#77ad91', '#7d9fc8', '#c6a474', '#ab8ebd', '#bd8791', '#77b7b3', '#b9b66e', '#ce997d'];
   function panelColor(panel) {
@@ -1829,7 +1842,7 @@
     }
     // The user may move, close or reconnect a pane while we yield. Send the
     // current roster, and never attach an old screen to a replacement process.
-    const groups = owners().flatMap(owner => owner.tabs.filter(panel => !panel.pending).map(panel => ({ id: panel.id, name: `${owner.name} · ${panel.name}`, cwd: owner.cwd,
+    const panelGroups = owners().flatMap(owner => owner.tabs.filter(panel => !panel.pending).map(panel => ({ id: panel.id, name: `${owner.name} · ${panel.name}`, cwd: owner.cwd,
       members: layout.ids(panel.layout).map(id => ({ ...sessions.get(id), title: title(id) })).filter(item => item.id && !trashed(item.id)) })));
     const frames = capturedFrames.filter(frame => panes.has(frame.id) && !trashed(frame.id)
       && sessions.has(frame.id) && sessions.get(frame.id).creationId === frame.creationId);
@@ -1840,7 +1853,7 @@
     const delta = collaborationFrames?.prepare(frames, new Map(frames.map(frame => [frame.id, `${sessions.get(frame.id)?.pid ?? ''}`])));
     collaborationStep = 'main';
     const stalled = collaborationStall;
-    const result = await api.terminalCollaboration({ operation: 'sync', groups, frames: delta ? delta.frames : frames, chatJobs: chat.pendingJobs(), stalled });
+    const result = await api.terminalCollaboration({ operation: 'sync', groups: panelGroups, frames: delta ? delta.frames : frames, chatJobs: chat.pendingJobs(), stalled });
     if (!current()) return;
     if (stalled === collaborationStall) collaborationStall = null;
     delta?.commit();
@@ -1876,6 +1889,7 @@
             const target = panel.activePane || layout.ids(panel.layout)[0], view = panel.viewLayout || panel.layout;
             panel.layout = layout.split(panel.layout, target, live.id);
             panel.viewLayout = layout.split(view, layout.ids(view).includes(target) ? target : layout.ids(view)[0], live.id);
+            if (tab()?.id !== panel.id) groups.follow(view, panel.viewLayout);
             if (owner.activeTab === panel.id) owner.viewLayout = panel.viewLayout;
             if (tab()?.id === panel.id) renderLayout(false); else { renderNav(); renderInstances(); }
           }
@@ -2038,7 +2052,7 @@
     if (button.dataset.panelColor) { if (colorPickerPanel === button.dataset.panelColor) closeColorPicker(); else openColorPicker(button.dataset.panelColor, button); return; }
     if (button.hasAttribute('data-close-background')) closeBackgroundPopover(true);
     if (button.dataset.action) act(button.dataset.action).catch(report);
-    if (button.dataset.space) { selectedSpace = button.dataset.space; space().collapsed = false; renderLayout(); acknowledgeCompletion(activeId()); }
+    if (button.dataset.space) { selectedSpace = button.dataset.space; space().collapsed = false; canvasLayout(); soloUngroupedSplit(space()); renderLayout(); acknowledgeCompletion(activeId()); }
     if (button.dataset.paneTab) { acknowledgeCompletion(button.dataset.paneTab); selectPane(button.dataset.paneTab, true); }
     if (button.dataset.soloTerminal) { acknowledgeCompletion(button.dataset.soloTerminal); showTerminalAlone(button.dataset.soloTerminal); }
     if (button.dataset.toggleProject) {
