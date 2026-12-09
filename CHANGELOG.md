@@ -3,6 +3,10 @@
 Notable user-facing changes are documented here. Release tags and generated
 GitHub release notes remain the authoritative version history.
 
+## 2.13.4 - 2026-12-09
+
+- Pressing a project in the sidebar no longer makes a group you never made. If a group was ungrouped ("분할 풀기") while another project or panel was on screen, the project still remembered the old split, and pressing it brought the split back as a new "그룹 N". The same happened when an AI opened a terminal in a panel that was not on screen. Now a project or panel opens its split only when a group holds it; otherwise it shows its selected terminal alone, as pressing a terminal does. A terminal an AI adds to a group's panel off screen joins that group.
+
 ## 2.13.3 - 2026-12-08
 
 - Chat: a long message you paste or send shows in full again. Since 2.13.1 a message over 8 lines or 800 characters showed only its first two lines and a "[붙여 넣은 글 +N줄]" chip, and shorter messages over 240px were cut with "더 보기". Now every message you sent shows whole in its bubble, with nothing to press, on the computer and the phone.
