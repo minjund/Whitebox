@@ -71,6 +71,12 @@ const STRINGS = {
   '내 명령': ['My command', '我的命令'],
   '프로젝트 명령': ['Project command', '项目命令'],
   '새 세션': ['New session', '新会话'],
+  '프로젝트 없음': ['No project', '无项目'],
+  '방금 시작': ['Just started', '刚开始'],
+  '{n}분째': ['{n} min', '{n} 分钟'],
+  '{h}시간 {m}분째': ['{h} h {m} min', '{h} 小时 {m} 分钟'],
+  '일하는 AI가 없어요': ['No AI is working', '没有正在工作的 AI'],
+  '{n}개 일하는 중': ['{n} busy', '{n} 个在工作'],
   '이 패널에 새 세션 열기': ['Open a new session in this panel', '在此面板中打开新会话'],
   '아직 Claude·Codex가 없어요.': ['No Claude or Codex here yet.', '这里还没有 Claude 或 Codex。'],
   '컴퓨터에 열린 패널이 없어요. 컴퓨터에서 패널을 먼저 만드세요.': ['No panels are open on the computer. Create one there first.', '电脑上没有打开的面板。请先在电脑上创建一个。'],
@@ -214,63 +220,118 @@ async function loadList() {
   } finally { listLoading = false; }
 }
 let lastPanels = [], choosing = '', creating = false;
+// Panels grouped under their project, in the computer's order (rows never
+// move on their own); a panel outside any project goes under "프로젝트 없음".
+function projectsOf(panels) {
+  const projects = [];
+  for (const panel of panels) {
+    const key = panel.projectId || `panel:${panel.id}`;
+    let project = projects.find(item => item.key === key);
+    if (!project) projects.push(project = { key, name: panel.projectId ? panel.project || t('프로젝트 없음') : panel.name || 'Panel', none: Boolean(panel.projectId) && !panel.project, panels: [] });
+    project.panels.push(panel);
+  }
+  return projects;
+}
+// How long the current turn has run, by the computer's clock.
+function elapsed(since) {
+  const minutes = Math.floor((Date.now() - Number(since)) / 60000);
+  if (!(Number(since) > 0) || minutes < 0) return '';
+  if (minutes < 1) return t('방금 시작');
+  if (minutes < 60) return t('{n}분째').replace('{n}', minutes);
+  return t('{h}시간 {m}분째').replace('{h}', Math.floor(minutes / 60)).replace('{m}', minutes % 60);
+}
+function renderSummary(panels) {
+  const summary = $('#summary'), terminals = panels.flatMap(panel => panel.terminals);
+  const working = terminals.filter(item => stateOf(item).kind === 'working').length;
+  const waiting = terminals.filter(item => stateOf(item).kind === 'waiting').length;
+  summary.hidden = !terminals.length;
+  summary.classList.toggle('has-waiting', waiting > 0);
+  summary.classList.toggle('is-quiet', !working && !waiting);
+  summary.textContent = !working && !waiting ? t('일하는 AI가 없어요')
+    : [working && `${t('작업 중')} ${working}`, waiting && `${t('답을 기다림')} ${waiting}`].filter(Boolean).join(' · ');
+}
 function renderList(panels) {
   lastPanels = panels;
+  renderSummary(panels);
   const root = $('#panels');
   root.replaceChildren();
   if (!panels.length) { const empty = document.createElement('p'); empty.className = 'empty'; empty.textContent = t('컴퓨터에 열린 패널이 없어요. 컴퓨터에서 패널을 먼저 만드세요.'); root.append(empty); return; }
-  for (const panel of panels) {
-    const section = document.createElement('section');
-    section.className = 'panel';
+  for (const project of projectsOf(panels)) {
+    const group = document.createElement('section');
+    group.className = 'project';
     const head = document.createElement('div');
-    head.className = 'panel-head';
-    const heading = document.createElement('h2');
-    heading.textContent = panel.name || 'Panel';
-    const add = document.createElement('button');
-    add.type = 'button'; add.className = 'add'; add.textContent = `+ ${t('새 세션')}`;
-    add.setAttribute('aria-label', t('이 패널에 새 세션 열기'));
-    add.setAttribute('aria-expanded', String(choosing === panel.id));
-    add.addEventListener('click', () => { choosing = choosing === panel.id ? '' : panel.id; renderList(lastPanels); });
-    head.append(heading, add);
-    section.append(head);
-    if (choosing === panel.id) {
-      const pick = document.createElement('div');
-      pick.className = 'new-pick';
-      for (const provider of ['claude', 'codex']) {
-        const button = document.createElement('button');
-        button.type = 'button'; button.dataset.provider = provider;
-        button.textContent = provider === 'codex' ? 'Codex' : 'Claude';
-        button.disabled = creating;
-        button.addEventListener('click', () => newSession(panel, provider));
-        pick.append(button);
-      }
-      section.append(pick);
+    head.className = 'project-head';
+    const name = document.createElement('h2');
+    name.textContent = project.name;
+    name.classList.toggle('is-none', project.none);
+    head.append(name);
+    const busy = project.panels.flatMap(panel => panel.terminals).filter(item => ['working', 'waiting'].includes(stateOf(item).kind));
+    if (busy.length) {
+      const count = document.createElement('span');
+      count.className = `project-count${busy.some(item => stateOf(item).kind === 'waiting') ? ' waiting' : ''}`;
+      count.textContent = t('{n}개 일하는 중').replace('{n}', busy.length);
+      head.append(count);
     }
-    if (!panel.terminals.length) { const none = document.createElement('p'); none.className = 'panel-empty'; none.textContent = t('아직 Claude·Codex가 없어요.'); section.append(none); }
-    for (const terminal of panel.terminals) {
-      const state = stateOf(terminal);
-      const row = document.createElement('button');
-      row.type = 'button';
-      row.className = 'row';
-      row.dataset.surface = terminal.id;
-      const dot = document.createElement('span');
-      dot.className = `dot ${state.kind}`;
-      const name = document.createElement('span');
-      name.className = 'name';
-      const title = document.createElement('strong');
-      title.textContent = terminal.title || terminal.provider || terminal.id;
-      const meta = document.createElement('span');
-      meta.textContent = [terminal.provider === 'codex' ? 'Codex' : 'Claude', state.label].join(' · ');
-      name.append(title, meta);
-      const chev = document.createElement('span');
-      chev.className = 'chev';
-      chev.textContent = '›';
-      row.append(dot, name, chev);
-      row.addEventListener('click', () => openChat({ id: terminal.id, panelId: panel.id, panel: panel.name, title: title.textContent, provider: terminal.provider }));
-      section.append(row);
-    }
-    root.append(section);
+    group.append(head);
+    for (const panel of project.panels) group.append(panelSection(panel, project));
+    root.append(group);
   }
+}
+function panelSection(panel, project) {
+  const section = document.createElement('section');
+  section.className = 'panel';
+  const head = document.createElement('div');
+  head.className = 'panel-head';
+  const heading = document.createElement('h3');
+  // The project already names it above; the panel shows its own name only.
+  heading.textContent = project.key.startsWith('panel:') ? '' : panel.panel || panel.name || 'Panel';
+  const add = document.createElement('button');
+  add.type = 'button'; add.className = 'add'; add.textContent = `+ ${t('새 세션')}`;
+  add.setAttribute('aria-label', t('이 패널에 새 세션 열기'));
+  add.setAttribute('aria-expanded', String(choosing === panel.id));
+  add.addEventListener('click', () => { choosing = choosing === panel.id ? '' : panel.id; renderList(lastPanels); });
+  head.append(heading, add);
+  section.append(head);
+  if (choosing === panel.id) {
+    const pick = document.createElement('div');
+    pick.className = 'new-pick';
+    for (const provider of ['claude', 'codex']) {
+      const button = document.createElement('button');
+      button.type = 'button'; button.dataset.provider = provider;
+      button.textContent = provider === 'codex' ? 'Codex' : 'Claude';
+      button.disabled = creating;
+      button.addEventListener('click', () => newSession(panel, provider));
+      pick.append(button);
+    }
+    section.append(pick);
+  }
+  if (!panel.terminals.length) { const none = document.createElement('p'); none.className = 'panel-empty'; none.textContent = t('아직 Claude·Codex가 없어요.'); section.append(none); }
+  const label = [project.key.startsWith('panel:') ? '' : project.name, panel.panel || panel.name].filter(Boolean).join(' · ');
+  for (const terminal of panel.terminals) {
+    const state = stateOf(terminal);
+    const row = document.createElement('button');
+    row.type = 'button';
+    row.className = `row is-${state.kind}`;
+    row.dataset.surface = terminal.id;
+    const name = document.createElement('span');
+    name.className = 'name';
+    const title = document.createElement('strong');
+    title.textContent = terminal.title || terminal.provider || terminal.id;
+    const meta = document.createElement('span');
+    meta.textContent = [terminal.provider === 'codex' ? 'Codex' : 'Claude', state.kind === 'working' ? elapsed(terminal.since) : ''].filter(Boolean).join(' · ');
+    name.append(title, meta);
+    // Working and waiting rows carry a coloured label; the rest a quiet word.
+    const status = document.createElement('span');
+    status.className = ['working', 'waiting'].includes(state.kind) ? `chip ${state.kind}` : 'state-text';
+    status.textContent = state.label;
+    const chev = document.createElement('span');
+    chev.className = 'chev';
+    chev.textContent = '›';
+    row.append(name, status, chev);
+    row.addEventListener('click', () => openChat({ id: terminal.id, panelId: panel.id, panel: label, title: title.textContent, provider: terminal.provider }));
+    section.append(row);
+  }
+  return section;
 }
 // A tapped notification names a terminal: open its chat once the list has it.
 let opening = new URLSearchParams(location.search).get('open') || '';

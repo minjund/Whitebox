@@ -490,6 +490,7 @@ class PhoneWeb extends EventEmitter {
 // Only terminals running Claude or Codex: the rest have no conversation to show.
 function chatList(value) {
   const panels = (value?.panels || []).map(panel => ({ id: panel.id, name: panel.name,
+    project: panel.project || '', projectId: panel.projectId || '', panel: panel.panel || '',
     terminals: (panel.terminals || []).filter(item => item.running && CHAT_PROVIDERS.has(item.provider)) }));
   // A panel with no Claude or Codex yet stays listed: its "+" starts one there.
   return { panels };
