@@ -37,19 +37,38 @@ button { font: inherit; color: inherit; }
 .hint { margin: 10px 16px 0; color: var(--muted); font-size: 13px; line-height: 1.45; }
 .notice { margin: 12px 16px; padding: 10px 12px; border-radius: 10px; background: #2a1f12; color: #f6d39a; font-size: 14px; }
 #panels { overflow-y: auto; flex: 1; padding: 4px 0 24px; }
-.panel h2 { margin: 16px 16px 6px; font-size: 13px; font-weight: 600; color: var(--muted); letter-spacing: .02em; }
-.panel-head { display: flex; align-items: center; gap: 8px; padding-right: 12px; }
-.panel-head h2 { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.panel-head .add { flex: none; margin-top: 10px; height: 30px; padding: 0 10px; border: 1px solid var(--line); border-radius: 8px; background: transparent; color: var(--text, inherit); font-size: 13px; }
+/* What is busy, before any scrolling. */
+.summary { margin: 10px 16px 0; padding: 9px 12px; border-radius: 10px; background: color-mix(in srgb, var(--working) 14%, var(--bg)); color: var(--working); font-size: 15px; font-weight: 600; }
+.summary.has-waiting { background: color-mix(in srgb, var(--waiting) 16%, var(--bg)); color: var(--waiting); }
+.summary.is-quiet { background: var(--panel); color: var(--muted); font-weight: 500; }
+/* A project is the big heading; its panels are small labels under it. */
+.project { margin-top: 14px; border-top: 1px solid var(--line); }
+.project:first-child { margin-top: 6px; border-top: 0; }
+.project-head { display: flex; align-items: center; gap: 10px; padding: 14px 16px 2px; }
+.project-head h2 { flex: 1; min-width: 0; margin: 0; font-size: 18px; font-weight: 700; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.project-head h2.is-none { color: var(--muted); font-weight: 600; }
+.project-count { flex: none; padding: 3px 9px; border-radius: 999px; background: color-mix(in srgb, var(--working) 18%, transparent); color: var(--working); font-size: 12px; font-weight: 700; }
+.project-count.waiting { background: color-mix(in srgb, var(--waiting) 20%, transparent); color: var(--waiting); }
+.panel-head { display: flex; align-items: center; gap: 8px; padding: 6px 12px 2px 16px; }
+.panel-head h3 { flex: 1; min-width: 0; margin: 0; font-size: 13px; font-weight: 600; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.panel-head .add { flex: none; height: 30px; padding: 0 10px; border: 1px solid var(--line); border-radius: 8px; background: transparent; color: var(--text, inherit); font-size: 13px; }
 .panel-head .add[aria-expanded=true] { border-color: var(--working); }
 .new-pick { display: flex; gap: 8px; padding: 4px 16px 12px; }
 .new-pick button { flex: 1; height: 44px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); font-size: 15px; font-weight: 600; }
 .new-pick button:disabled { opacity: .5; }
 .panel-empty { margin: 0 16px 8px; color: var(--muted); font-size: 13px; }
-.row { display: flex; align-items: center; gap: 12px; width: 100%; padding: 12px 16px; background: none; border: 0; border-bottom: 1px solid var(--line); text-align: left; cursor: pointer; }
+.row { display: flex; align-items: center; gap: 10px; width: 100%; padding: 12px 14px 12px 13px; background: none; border: 0; border-left: 3px solid transparent; border-bottom: 1px solid var(--line); text-align: left; cursor: pointer; }
+/* Busy rows stand out with a coloured edge and a light wash; idle ones step back. */
+.row.is-working { border-left-color: var(--working); background: color-mix(in srgb, var(--working) 7%, transparent); }
+.row.is-waiting { border-left-color: var(--waiting); background: color-mix(in srgb, var(--waiting) 8%, transparent); }
+.row.is-idle .name strong, .row.is-done .name strong, .row.is-unknown .name strong { color: var(--muted); font-weight: 400; }
+.chip { flex: none; padding: 4px 9px; border-radius: 999px; font-size: 12px; font-weight: 700; white-space: nowrap; }
+.chip.working { background: var(--working); color: #0b1220; }
+.chip.waiting { background: var(--waiting); color: #1f1405; }
+.state-text { flex: none; color: var(--muted); font-size: 12px; white-space: nowrap; }
 .row:active { background: var(--panel); }
 .row .name { flex: 1; min-width: 0; }
-.row .name strong { display: block; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.row .name strong { display: block; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .row .name span { color: var(--muted); font-size: 13px; }
 .row .chev { color: var(--muted); font-size: 20px; }
 .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--idle); flex: none; }

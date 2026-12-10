@@ -1845,6 +1845,8 @@
     // The user may move, close or reconnect a pane while we yield. Send the
     // current roster, and never attach an old screen to a replacement process.
     const panelGroups = owners().flatMap(owner => owner.tabs.filter(panel => !panel.pending).map(panel => ({ id: panel.id, name: `${owner.name} · ${panel.name}`, cwd: owner.cwd,
+      // The phone list groups panels under their project; a panel outside any project has none.
+      project: owner.standalone ? '' : owner.name, projectId: owner.id, panelName: panel.name,
       members: layout.ids(panel.layout).map(id => ({ ...sessions.get(id), title: title(id) })).filter(item => item.id && !trashed(item.id)) })));
     const frames = capturedFrames.filter(frame => panes.has(frame.id) && !trashed(frame.id)
       && sessions.has(frame.id) && sessions.get(frame.id).creationId === frame.creationId);

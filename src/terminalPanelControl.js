@@ -123,10 +123,13 @@ class TerminalPanelControl {
     const c = this.owner;
     const panels = this.remotePanels();
     if (method === 'remote.list') return { panels: panels.map(group => ({ id: group.id, name: group.name,
+      project: group.project || '', projectId: group.projectId || '', panel: group.panelName || '',
       terminals: group.surfaces.map(surface => {
         const member = group.members.find(item => item.id === surface.id);
+        // When the current turn started, for "working for 3 min" on the phone.
+        const since = Number(member?.activity?.turn?.since) || 0;
         return { id: surface.id, title: surface.title, running: Boolean(member), provider: member?.provider || '',
-          state: member ? member.activity?.state || 'unknown' : surface.status, ready: Boolean(member?.ready),
+          state: member ? member.activity?.state || 'unknown' : surface.status, ready: Boolean(member?.ready), since,
           watching: Boolean(member && c.viewers?.watched(member.id)) };
       }) })) };
     const { group, member, live } = await this.remoteMember(params);

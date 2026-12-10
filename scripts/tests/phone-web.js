@@ -103,8 +103,8 @@ function selfSigned(name) {
     whois: async () => { if (whoisFails) throw new Error('no whois'); return who; }
   };
   const calls = [];
-  const panels = [{ id: 'p1', name: 'Panel', terminals: [
-    { id: 't1', title: 'claude', running: true, provider: 'claude', state: 'working' },
+  const panels = [{ id: 'p1', name: 'Project · Panel', project: 'Project', projectId: 's1', panel: 'Panel', terminals: [
+    { id: 't1', title: 'claude', running: true, provider: 'claude', state: 'working', since: 1700000000000 },
     { id: 't2', title: 'zsh', running: true, provider: '', state: 'idle' },
     { id: 't3', title: 'gemini', running: true, provider: 'gemini', state: 'idle' },
     { id: 't4', title: 'codex', running: false, provider: 'codex', state: 'idle' }] },
@@ -175,7 +175,8 @@ function selfSigned(name) {
   assert.equal((await fetchRaw({ port, pathname: '/api/list' })).status, 401, 'the API needs the page token');
   const list = await fetchRaw({ port, pathname: '/api/list', headers: token });
   assert.equal(list.status, 200);
-  assert.deepEqual(JSON.parse(list.text), { panels: [{ id: 'p1', name: 'Panel', terminals: [panels[0].terminals[0]] }, { id: 'p2', name: 'Shells', terminals: [] }] },
+  assert.deepEqual(JSON.parse(list.text), { panels: [{ id: 'p1', name: 'Project · Panel', project: 'Project', projectId: 's1', panel: 'Panel', terminals: [panels[0].terminals[0]] },
+    { id: 'p2', name: 'Shells', project: '', projectId: '', panel: '', terminals: [] }] },
     'only running Claude and Codex terminals are listed; shells and Gemini are hidden, a panel without them stays for its "+"');
   assert.deepEqual(chatList({ panels: [{ id: 'p', name: 'n', terminals: [{ id: 'a', running: true, provider: 'codex' }] }] }).panels[0].terminals.map(item => item.id), ['a'], 'Codex is listed');
 

@@ -168,7 +168,8 @@ class TerminalCollaboration {
           title: String(member.title || live?.title || '').slice(0, 120), status: live?.status || 'removed' });
         if (live && live.creationId === member.creationId && live.pid === member.pid && live.status === 'running') members.push({ id: live.id, creationId: live.creationId, pid: live.pid, outputSequence: live.outputSequence, title: String(member.title || live.title).slice(0, 120) });
       }
-      this.groups.set(group.id, { id: group.id, name: String(group.name || '').slice(0, 120), cwd: group.cwd, members, surfaces });
+      this.groups.set(group.id, { id: group.id, name: String(group.name || '').slice(0, 120), cwd: group.cwd, members, surfaces,
+        project: String(group.project || '').slice(0, 120), projectId: String(group.projectId || '').slice(0, 120), panelName: String(group.panelName || '').slice(0, 120) });
     }
     const currentMembers = new Map([...this.groups.values()].flatMap(group => group.members).map(member => [member.id, member]));
     for (const [id, frame] of this.frames) {
