@@ -239,6 +239,9 @@ async function run({ evaluate, waitFor, manager, win, fixture }) {
   assert(await evaluate(`(() => { const log = document.querySelector(${q(`${pane} .wb-chat-log`)}).getBoundingClientRect(); const ai = document.querySelector(${q(`${pane} .wb-chat-ai-bubble`)}).getBoundingClientRect(); const me = [...document.querySelectorAll(${q(`${pane} .wb-chat-msg.is-user .wb-chat-bubble`)})].at(-1).getBoundingClientRect(); return ai.left - log.left < 40 && log.right - me.right < 40; })()`), 'the AI bubble sits on the left and mine on the right');
 
   // A question in the terminal shows in the chat with its options, and is answered there.
+  // It is asked from an idle prompt: on a slow machine the files message can
+  // still be working, and CHAT_PERMISSION would go in mid-turn instead.
+  await waitFor(`(document.querySelector(${q(`${pane} .wb-chat-log`)})?.textContent || '').includes('CODE_FILES_ATTACHED')`, 'the files message is answered first');
   await type('CHAT_PERMISSION');
   await waitFor(`!document.querySelector(${q(`${pane} .wb-chat-notice`)}).hidden`, 'an open terminal question shows in the chat');
   assert.equal(await evaluate(`document.querySelectorAll(${q(`${pane} .wb-chat-notice [data-chat-choice]`)}).length`), 3, 'each option is a button');

@@ -29,6 +29,8 @@ process.stdin.on('data', data => {
   }
   request = draft.split('\r')[0]; draft = '';
   if (request.includes('PERMISSION')) {
+    // An earlier turn's finish must not answer this question.
+    clearTimeout(timer); timer = null;
     waiting = true;
     draw("Edited src/example.js\r\nWould you like to make the following edits?\r\n1. Yes, proceed (y)\r\n2. Yes, and don't ask again (a)\r\n3. No, and tell Codex what to do differently (esc)");
   } else {

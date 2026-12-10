@@ -169,6 +169,8 @@
     panes: () => panes, readTerminal: id => terminal.readTerminal(id), readInputBox: (id, provider) => terminal.readInputBox(id, provider),
     visibleIds: () => { try { return layout.ids(canvasLayout()); } catch { return []; } },
     save: () => save(), report: (message, id) => report(new Error(message), 'chat', id),
+    // A refresh that starts now, so main's copy of each screen is newer than this call.
+    freshSync: async () => { await syncCollaboration().catch(() => {}); await syncCollaboration().catch(() => {}); },
     focusTerminal: id => requestAnimationFrame(() => terminal.focusTerminal(id)),
     // A message sent from the chat is a submitted turn for the review, like Enter in the terminal.
     submitted: job => {
