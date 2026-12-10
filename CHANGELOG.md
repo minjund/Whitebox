@@ -3,6 +3,10 @@
 Notable user-facing changes are documented here. Release tags and generated
 GitHub release notes remain the authoritative version history.
 
+## 2.13.7 - 2026-12-10
+
+- The phone list is easier to scan. Each project is a bold heading with how many of its AIs are working, and its panels sit under it in small text; panels outside a project gather under "프로젝트 없음". A working AI has a blue edge and a "작업 중" chip with how long it has been at it ("3분째"), one waiting for your answer has an amber edge and a "답을 기다림" chip, and idle or finished ones are dimmed. A line at the top counts what is working and what is waiting. Rows keep the computer's order.
+
 ## 2.13.6 - 2026-12-09
 
 - Choosing an answer in the chat right after the AI's question appears works the first time. Main checks the question on its own copy of the terminal screen, which is refreshed about once a second, so a quick click could fail with "승인 요청이 바뀌었거나 처리되었습니다". The chat now refreshes that copy and tries once more.
