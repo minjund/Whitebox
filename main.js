@@ -1036,6 +1036,8 @@ function startPhoneWeb() {
       create: payload => collaboration().remoteCreate(payload),
       commands: ({ surfaceId, provider, providerPid }) => slashCommandsFor(surfaceId, provider, providerPid),
       stop: payload => collaboration().chatStop(payload),
+      // A file attached on the phone goes where a desktop attachment does.
+      attach: payload => require('./src/chatAttachments').saveChatAttachment(userFile('chat-attachments'), payload),
     },
     root: __dirname,
     store: new PhoneWebStore(userFile('phone-web.json')),
