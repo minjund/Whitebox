@@ -451,12 +451,11 @@ class PhoneWeb extends EventEmitter {
     // desktop chat attachment, and the page puts the saved path in its message.
     if (url.pathname === '/api/chat/file') {
       if (!this.chat.attach) return this.fail(res, 404, 'Not found');
-      if (Number(req.headers['content-length']) > MAX_FILE) { res.setHeader('connection', 'close'); return this.fail(res, 413, '20MB보다 큰 파일은 첨부할 수 없어요.'); }
       let name = '';
       try { name = decodeURIComponent(String(req.headers['x-file-name'] || '')).slice(0, 200); } catch { /* a bad name falls back to "file" */ }
       let data;
       try { data = await readBytes(req, MAX_FILE); }
-      catch (error) { res.setHeader('connection', 'close'); return this.fail(res, 413, error.message); }
+      catch (error) { return this.fail(res, 413, error.message); }
       if (!data.length) return this.fail(res, 400, '첨부할 내용이 없어요.');
       const saved = await this.chat.attach({ name, type: String(req.headers['content-type'] || '').split(';')[0].trim(), data });
       return this.json(res, req, { path: saved.path });
@@ -544,9 +543,10 @@ function readBytes(req, limit) {
     let size = 0; const chunks = [];
     req.on('data', chunk => {
       size += chunk.length;
-      if (size > limit) { req.removeAllListeners('data'); req.resume(); reject(new Error('20MB보다 큰 파일은 첨부할 수 없어요.')); } else chunks.push(chunk);
+      // Too large: the rest is still read and dropped, so the phone gets the answer, not a cut connection.
+      if (size > limit) chunks.length = 0; else chunks.push(chunk);
     });
-    req.on('end', () => resolve(new Uint8Array(Buffer.concat(chunks))));
+    req.on('end', () => size > limit ? reject(new Error('20MB보다 큰 파일은 첨부할 수 없어요.')) : resolve(new Uint8Array(Buffer.concat(chunks))));
     req.on('error', reject);
   });
 }
