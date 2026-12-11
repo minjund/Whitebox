@@ -3,6 +3,10 @@
 Notable user-facing changes are documented here. Release tags and generated
 GitHub release notes remain the authoritative version history.
 
+## 2.14.0 - 2026-12-11
+
+- The phone chat can attach files and photos. The + button next to the input opens the phone's picker (photo library, camera or files); up to 10 files of 20MB each show as previews above the input and can be removed. On send they go up to the computer and are saved where desktop chat attachments go, and their paths are added to the message, so Claude or Codex opens them (an image as an image), as with the desktop chat.
+
 ## 2.13.7 - 2026-12-10
 
 - The phone list is easier to scan. Each project is a bold heading with how many of its AIs are working, and its panels sit under it in small text; panels outside a project gather under "프로젝트 없음". A working AI has a blue edge and a "작업 중" chip with how long it has been at it ("3분째"), one waiting for your answer has an amber edge and a "답을 기다림" chip, and idle or finished ones are dimmed. A line at the top counts what is working and what is waiting. Rows keep the computer's order.
