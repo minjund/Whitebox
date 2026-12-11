@@ -42,6 +42,8 @@ const PORT = 7790;
 const PORT_TRIES = 10;
 // A chat message of up to 60000 characters (Korean is 3 bytes each) fits.
 const MAX_BODY = 256 * 1024;
+// A file attached on the phone, the same limit as a desktop chat attachment.
+const MAX_FILE = 20 * 1024 * 1024;
 const CHAT_PROVIDERS = new Set(['claude', 'codex']);
 // The phone gets the latest 150 rows first and earlier ones as it scrolls back
 // (/api/chat/older), to the first conversation in the terminal.
@@ -234,7 +236,8 @@ class PhoneWeb extends EventEmitter {
     const encrypted = secure ? https.createServer({ cert: secure.cert, key: secure.key }, handle) : null;
     for (const inner of [plain, encrypted].filter(Boolean)) {
       inner.headersTimeout = 10000;
-      inner.requestTimeout = 15000;
+      // A 20MB photo over a slow phone link takes minutes; headers still have 10 s.
+      inner.requestTimeout = 5 * 60 * 1000;
     }
     // The first byte of a connection tells TLS (0x16, a handshake record) from plain http.
     const server = net.createServer(socket => {
@@ -444,6 +447,19 @@ class PhoneWeb extends EventEmitter {
       return this.json(res, req, { commands: (items || []).map(({ name, description, source, insert }) => ({ name, description, source, insert })) });
     }
     if (req.method !== 'POST') return this.fail(res, 404, 'Not found');
+    // A file attached on the phone: its bytes are saved on this computer like a
+    // desktop chat attachment, and the page puts the saved path in its message.
+    if (url.pathname === '/api/chat/file') {
+      if (!this.chat.attach) return this.fail(res, 404, 'Not found');
+      let name = '';
+      try { name = decodeURIComponent(String(req.headers['x-file-name'] || '')).slice(0, 200); } catch { /* a bad name falls back to "file" */ }
+      let data;
+      try { data = await readBytes(req, MAX_FILE); }
+      catch (error) { return this.fail(res, 413, error.message); }
+      if (!data.length) return this.fail(res, 400, '첨부할 내용이 없어요.');
+      const saved = await this.chat.attach({ name, type: String(req.headers['content-type'] || '').split(';')[0].trim(), data });
+      return this.json(res, req, { path: saved.path });
+    }
     const body = await readJson(req);
     const target = {
       groupId: String(body.panel_id || ''), targetId: String(body.surface_id || ''),
@@ -520,6 +536,19 @@ function probeWhitebox(peer, port = PORT, timeoutMs = PROBE_TIMEOUT_MS) {
     if (peer.ip && await reach(http, `http://${peer.ip}:${port}`)) return `http://${peer.ip}:${port}`;
     return '';
   })();
+}
+
+function readBytes(req, limit) {
+  return new Promise((resolve, reject) => {
+    let size = 0; const chunks = [];
+    req.on('data', chunk => {
+      size += chunk.length;
+      // Too large: the rest is still read and dropped, so the phone gets the answer, not a cut connection.
+      if (size > limit) chunks.length = 0; else chunks.push(chunk);
+    });
+    req.on('end', () => size > limit ? reject(new Error('20MB보다 큰 파일은 첨부할 수 없어요.')) : resolve(new Uint8Array(Buffer.concat(chunks))));
+    req.on('error', reject);
+  });
 }
 
 function readJson(req) {

@@ -88,6 +88,12 @@ const STRINGS = {
   '알림을 켜지 못했어요': ['Could not turn on notifications', '未能开启通知'],
   '푸시 서버가 답하지 않아요. 잠시 뒤 다시 눌러 보세요.': ['The push service did not answer. Try again in a moment.', '推送服务没有响应，请稍后再试。'],
   '알림을 껐어요. 다시 누르면 켜져요.': ['Turned off. Tap again to turn on.', '已关闭。再次点按即可开启。'],
+  '파일·사진 첨부': ['Attach files or photos', '附加文件或照片'],
+  '첨부 빼기': ['remove', '移除'],
+  '파일은 한 번에 10개까지 첨부할 수 있어요.': ['Attach up to 10 files at a time.', '一次最多附加 10 个文件。'],
+  '20MB보다 큰 파일은 첨부할 수 없어요.': ['Files over 20MB cannot be attached.', '不能附加超过 20MB 的文件。'],
+  '파일을 컴퓨터로 올리는 중… {i}/{n}': ['Uploading files to the computer… {i}/{n}', '正在把文件上传到电脑… {i}/{n}'],
+  '첨부한 파일을 올리지 못했어요': ['Could not upload the attached files', '未能上传附加的文件'],
   // chat-render.js
   '파일 {n}개 편집': ['Files edited: {n}', '编辑了 {n} 个文件'],
   '생각': ['Thinking', '思考'],
@@ -391,6 +397,7 @@ const same = (a, b) => String(a || '').replace(/\s+/gu, ' ').trim() === String(b
 function openChat(target) {
   clearInterval(listTimer); clearInterval(computersTimer);
   current = target; view = null; queue = []; lastHtml = ''; pinned = true; misses = 0;
+  drawFiles();
   $('#list').hidden = true;
   $('#chat').hidden = false;
   $('#chatTitle').textContent = target.title;
@@ -514,21 +521,93 @@ function draw() {
 }
 let flash = { text: '', until: 0 };
 function setOff(off) {
-  const line = $('#off'), text = off ? t('AI가 꺼져 있어요. 지난 대화만 볼 수 있어요.') : Date.now() < flash.until ? flash.text : '';
+  const line = $('#off'), text = off ? t('AI가 꺼져 있어요. 지난 대화만 볼 수 있어요.') : progress || (Date.now() < flash.until ? flash.text : '');
   line.hidden = !text; line.textContent = text;
-  $('#text').disabled = off; $('#send').disabled = off || !view?.providerPid; $('#force').disabled = off || !view?.providerPid;
+  $('#text').disabled = off; $('#send').disabled = off || !view?.providerPid; $('#force').disabled = off || !view?.providerPid; $('#attach').disabled = off;
 }
 
-function submit({ interrupt = false } = {}) {
-  const box = $('#text'), text = box.value.replace(/[\x00-\x08\x0b-\x0c\x0e-\x1f\x7f]/gu, '').trim();
-  if (!text || !current || !view || view.off || !view.providerPid) return;
+async function submit({ interrupt = false } = {}) {
+  const box = $('#text');
+  let text = box.value.replace(/[\x00-\x08\x0b-\x0c\x0e-\x1f\x7f]/gu, '').trim();
+  const files = attachments.get(current?.id) || [];
+  if ((!text && !files.length) || uploading || !current || !view || view.off || !view.providerPid) return;
+  const target = { panel_id: current.panelId, surface_id: current.id, creation_id: view.creationId, provider_pid: view.providerPid, provider: view.provider };
+  if (files.length) {
+    // Each file is saved on the computer first; its path goes into the message,
+    // and Claude and Codex open a path given in a request (an image as an image).
+    // The text stays as typed while the files go up.
+    uploading = true; box.readOnly = true; $('#compose').classList.add('is-saving');
+    const paths = [];
+    try {
+      for (const [index, item] of files.entries()) {
+        progressLine(t('파일을 컴퓨터로 올리는 중… {i}/{n}').replace('{i}', index + 1).replace('{n}', files.length));
+        paths.push(await upload(item.file, item.name));
+      }
+    } catch (error) {
+      progressLine(''); alertLine(`${t('첨부한 파일을 올리지 못했어요')}: ${error.message || error}`); return;
+    } finally { uploading = false; box.readOnly = false; $('#compose').classList.remove('is-saving'); }
+    progressLine('');
+    // Left for another chat meanwhile: the files stay attached to this one, unsent.
+    if (current?.id !== target.surface_id) return;
+    text = [text, ...paths].filter(Boolean).join('\n');
+    attachments.delete(target.surface_id); drawFiles();
+  }
   if (text.length > 60000) { alertLine(t('메시지가 너무 길어요. 60000자 이하로 나눠 보내 주세요.')); return; }
   menu.close();
-  queue.push({ id: uuid(), text, state: 'queued', reason: '', at: Date.now(), interrupt,
-    target: { panel_id: current.panelId, surface_id: current.id, creation_id: view.creationId, provider_pid: view.providerPid, provider: view.provider } });
+  queue.push({ id: uuid(), text, state: 'queued', reason: '', at: Date.now(), interrupt, target });
   box.value = ''; box.style.height = '';
   pinned = true; draw(); flush();
 }
+
+// --- Files and photos attached to the next message, per terminal.
+const MAX_FILES = 10, MAX_FILE_BYTES = 20 * 1024 * 1024;
+const attachments = new Map();
+let uploading = false;
+function addFiles(files) {
+  if (!current) return;
+  const list = attachments.get(current.id) || [];
+  for (const file of files) {
+    if (list.length >= MAX_FILES) { alertLine(t('파일은 한 번에 10개까지 첨부할 수 있어요.')); break; }
+    if (file.size > MAX_FILE_BYTES) { alertLine(`${file.name}: ${t('20MB보다 큰 파일은 첨부할 수 없어요.')}`); continue; }
+    const item = { key: uuid(), file, name: file.name || 'image.jpg', size: file.size, image: /^image\//u.test(file.type), url: '' };
+    list.push(item);
+    if (item.image) thumbnail(file).then(url => { item.url = url; drawFiles(); }).catch(() => { item.image = false; drawFiles(); });
+  }
+  attachments.set(current.id, list);
+  drawFiles();
+}
+// The page allows only data: images, so the preview is a small data: copy.
+async function thumbnail(file) {
+  const bitmap = await createImageBitmap(file);
+  const scale = Math.min(1, 128 / Math.max(bitmap.width, bitmap.height));
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.max(1, Math.round(bitmap.width * scale)); canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+  canvas.getContext('2d').drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+  bitmap.close?.();
+  return canvas.toDataURL('image/jpeg', 0.8);
+}
+const fileSize = bytes => bytes >= 1024 * 1024 ? `${(bytes / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`;
+function drawFiles() {
+  const box = $('#files'), list = (current && attachments.get(current.id)) || [];
+  box.hidden = !list.length;
+  box.innerHTML = list.map(item => item.image
+    ? `<div class="wb-chat-file is-image">${item.url ? `<img src="${esc(item.url)}" alt="${esc(item.name)}">` : ''}<button type="button" data-unattach="${esc(item.key)}" aria-label="${esc(item.name)} ${esc(t('첨부 빼기'))}">×</button></div>`
+    : `<div class="wb-chat-file"><i>${esc((item.name.split('.').pop() || 'FILE').slice(0, 4).toUpperCase())}</i><span><b>${esc(item.name)}</b><small>${esc(fileSize(item.size))}</small></span><button type="button" data-unattach="${esc(item.key)}" aria-label="${esc(item.name)} ${esc(t('첨부 빼기'))}">×</button></div>`).join('');
+}
+// The file's own bytes, not JSON: up to 20MB, so a slow link gets minutes.
+async function upload(file, name) {
+  const response = await fetch('/api/chat/file', {
+    method: 'POST',
+    headers: { 'x-whitebox-token': token, 'content-type': file.type || 'application/octet-stream', 'x-file-name': encodeURIComponent(name) },
+    body: file, cache: 'no-store', signal: AbortSignal.timeout?.(5 * 60 * 1000)
+  });
+  const value = await response.json().catch(() => ({}));
+  if (response.status === 401) reloadOnce();
+  if (!response.ok || !value.path) throw new Error(value.error || String(response.status));
+  return value.path;
+}
+let progress = '';
+function progressLine(text) { progress = text; setOff(Boolean(view?.off)); }
 function shownInChat(item) {
   return (view?.messages || []).some(message => message.role === 'user' && same(message.text, item.text) && Date.parse(message.timestamp) >= item.at - 5000);
 }
@@ -662,6 +741,16 @@ $('#text').placeholder = t('AI에게 보낼 메시지');
 $('#text').setAttribute('aria-label', t('AI에게 보낼 메시지'));
 $('#text').addEventListener('input', event => { event.target.style.height = 'auto'; event.target.style.height = `${Math.min(140, event.target.scrollHeight)}px`; });
 $('#compose').addEventListener('submit', event => { event.preventDefault(); submit(); });
+$('#attach').setAttribute('aria-label', t('파일·사진 첨부'));
+$('#attach').title = t('파일·사진 첨부');
+$('#attach').addEventListener('click', () => $('#filePick').click());
+$('#filePick').addEventListener('change', () => { addFiles([...$('#filePick').files]); $('#filePick').value = ''; });
+$('#files').addEventListener('click', event => {
+  const button = event.target.closest('button[data-unattach]');
+  if (!button || !current) return;
+  attachments.set(current.id, (attachments.get(current.id) || []).filter(item => item.key !== button.dataset.unattach));
+  drawFiles();
+});
 // "/" list of the open terminal's AI, read again after 30 s or another AI process.
 let commandCache = { key: '', at: 0, promise: null };
 function loadCommands() {

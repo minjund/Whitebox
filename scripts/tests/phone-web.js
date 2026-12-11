@@ -12,6 +12,7 @@ const os = require('node:os');
 const path = require('node:path');
 const zlib = require('node:zlib');
 const { PhoneWeb, PhoneWebStore, chatList } = require('../../src/phoneWeb');
+const { saveChatAttachment } = require('../../src/chatAttachments');
 const { parseStatus, parseWhois, parsePem, findCli } = require('../../src/tailscale');
 
 const root = path.join(__dirname, '..', '..');
@@ -29,7 +30,7 @@ function fetchRaw({ port, pathname = '/', host, method = 'GET', headers = {}, bo
       });
     });
     req.on('error', reject);
-    if (body) req.end(JSON.stringify(body)); else req.end();
+    if (body) req.end(Buffer.isBuffer(body) ? body : JSON.stringify(body)); else req.end();
   });
 }
 
@@ -121,6 +122,7 @@ function selfSigned(name) {
     stop: async payload => { chatCalls.push({ stop: payload }); return { ok: true }; },
     create: async params => { chatCalls.push({ create: params }); return { id: 'job', surfaceId: 'terminal:new', panel: 'Panel', provider: params.provider }; },
     commands: async params => { chatCalls.push({ commands: params }); return [{ name: 'compact', description: '대화 압축', source: 'builtin', insert: '/compact', file: '/secret/path' }]; },
+    attach: async payload => { chatCalls.push({ attach: { name: payload.name, type: payload.type, size: payload.data.length } }); return saveChatAttachment(path.join(dir, 'chat-attachments'), payload); },
   };
   const store = new PhoneWebStore(path.join(dir, 'phone-web.json'));
   const probed = [];
@@ -210,6 +212,23 @@ function selfSigned(name) {
   assert.deepEqual(chatCalls.at(-1), { commands: { surfaceId: 't1', provider: 'claude', providerPid: 42 } });
   assert.deepEqual(JSON.parse(commandList.text), { commands: [{ name: 'compact', description: '대화 압축', source: 'builtin', insert: '/compact' }] }, 'the "/" list carries names and what to type, nothing else');
   assert.equal((await fetchRaw({ port, pathname: '/api/commands?surface_id=t1' })).status, 401, 'the "/" list needs the page token');
+  // A file or photo attached on the phone: its bytes are saved on the computer and its path comes back.
+  const photo = crypto.randomBytes(300 * 1024);
+  const upload = (body, headers = {}) => fetchRaw({ port, pathname: '/api/chat/file', method: 'POST', headers: { ...token, 'content-type': 'image/jpeg', 'x-file-name': encodeURIComponent('화면 사진.jpg'), ...headers }, body });
+  const uploaded = await upload(photo);
+  assert.equal(uploaded.status, 200, uploaded.text);
+  const savedPath = JSON.parse(uploaded.text).path;
+  assert.equal(path.dirname(savedPath), path.join(dir, 'chat-attachments'), 'saved where desktop chat attachments go');
+  assert.match(path.basename(savedPath), /^화면-사진-[0-9a-f]{8}\.jpg$/u, 'the name keeps its words and extension (the AI opens a .jpg as an image)');
+  assert.deepEqual(fs.readFileSync(savedPath), photo, 'the exact bytes are saved');
+  assert.deepEqual(chatCalls.at(-1), { attach: { name: '화면 사진.jpg', type: 'image/jpeg', size: photo.length } });
+  const attachCalls = chatCalls.length;
+  assert.equal((await fetchRaw({ port, pathname: '/api/chat/file', method: 'POST', headers: { 'content-type': 'image/jpeg' }, body: photo })).status, 401, 'uploading needs the page token');
+  assert.equal((await upload(crypto.randomBytes(20 * 1024 * 1024 + 1))).status, 413, 'a file over 20MB is refused');
+  assert.equal((await upload(Buffer.alloc(0))).status, 400, 'an empty upload is refused');
+  assert.equal(chatCalls.length, attachCalls, 'a refused upload saves nothing');
+  assert.equal((await upload(Buffer.from('x'), { 'x-file-name': '%E0%A4%A' })).status, 200, 'a broken name still saves, as "file"');
+  assert.equal(chatCalls.at(-1).attach.name, '');
   assert.equal((await post('/api/chat/stop', target)).status, 200);
   assert.deepEqual(chatCalls.at(-1), { stop: { groupId: 'p1', targetId: 't1', targetCreationId: 'c1', targetProviderPid: 42, targetProvider: 'claude' } }, 'stop names the exact AI session');
   for (const key of ['1', '2', '3', 'enter', 'esc']) {
@@ -341,5 +360,5 @@ function selfSigned(name) {
   assert.equal((await fetchRaw({ port: failing.listening.port })).status, 200, 'the page still works on http');
   await failing.dispose();
   fs.rmSync(dir, { recursive: true, force: true });
-  console.log('PASS phone web: Tailscale address only, same Tailscale user, host check, page token, Claude/Codex list, gzipped conversation (latest 150), guarded send and stop, answer keys only, no terminal engine, busy port, switch saved; installable app: service worker, 192/512 icons, https from the Tailscale certificate on the same port with http redirect, cert-pending/https-off/cert-failed reasons; earlier rows by cursor and rows from a shown one; the user\'s other computers with a Whitebox page');
+  console.log('PASS phone web: Tailscale address only, same Tailscale user, host check, page token, Claude/Codex list, gzipped conversation (latest 150), guarded send and stop, answer keys only, no terminal engine, busy port, switch saved; installable app: service worker, 192/512 icons, https from the Tailscale certificate on the same port with http redirect, cert-pending/https-off/cert-failed reasons; earlier rows by cursor and rows from a shown one; the user\'s other computers with a Whitebox page; phone attachments saved like desktop ones (token, 20MB, exact bytes)');
 })().catch(error => { console.error(error); process.exit(1); });
