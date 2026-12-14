@@ -3,8 +3,9 @@
 Notable user-facing changes are documented here. Release tags and generated
 GitHub release notes remain the authoritative version history.
 
-## 2.14.1 - 2026-12-14
+## 2.15.0 - 2026-12-14
 
+- The phone chat answers a question with choices by its own words. When Claude asks whether to trust a new folder ("No, exit" / "Yes, I trust this folder"), the phone shows those rows as buttons; tapping "Yes, I trust this folder" starts the session. Before, only number keys and Enter were offered: the numbers did nothing on that menu, and Enter took the marked "No, exit", so Claude quit and the new session never started. ↑ and ↓ keys were added for other menus.
 - On macOS the Dock icon keeps the rounded shape macOS gives it when Whitebox starts. Before, it turned into a plain square once the app was running.
 
 ## 2.14.0 - 2026-12-11
