@@ -49,7 +49,7 @@ const CHAT_PROVIDERS = new Set(['claude', 'codex']);
 // (/api/chat/older), to the first conversation in the terminal.
 const PHONE_MESSAGES = 150;
 // Keys an AI's question is answered with. Nothing else reaches the terminal raw.
-const ANSWER_KEYS = new Set(['1', '2', '3', '4', '5', '6', '7', '8', '9', 'enter', 'esc']);
+const ANSWER_KEYS = new Set(['1', '2', '3', '4', '5', '6', '7', '8', '9', 'up', 'down', 'enter', 'esc']);
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
   '.png': 'image/png', '.webmanifest': 'application/manifest+json' };
 // Shared with the desktop chat panes so both draw a conversation the same way.
@@ -467,6 +467,13 @@ class PhoneWeb extends EventEmitter {
     };
     if (url.pathname === '/api/chat/send') return this.json(res, req, await this.chat.send({ id: String(body.id || ''), message: String(body.text || ''), interrupt: body.interrupt === true, ...target }));
     if (url.pathname === '/api/chat/stop') return this.json(res, req, await this.chat.stop(target));
+    // One choice of the dialog on the screen, checked against the screen again (the desktop chat's path).
+    if (url.pathname === '/api/chat/respond') {
+      if (!this.chat.respond) return this.fail(res, 404, 'Not found');
+      const fingerprint = String(body.fingerprint || '').slice(0, 1000), choiceId = String(body.choice_id || '').slice(0, 120);
+      if (!fingerprint || !choiceId) return this.fail(res, 400, 'Choose an answer');
+      return this.json(res, req, await this.chat.respond({ ...target, fingerprint, choiceId }));
+    }
     // A new Claude or Codex terminal in one panel; the page opens its chat.
     if (url.pathname === '/api/new') {
       if (!this.chat.create) return this.fail(res, 404, 'Not found');

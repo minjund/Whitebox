@@ -100,6 +100,10 @@ button { font: inherit; color: inherit; }
 .question { flex: none; margin: 0 8px 8px; padding: 10px 12px; border: 1px solid color-mix(in srgb, var(--waiting) 50%, transparent); border-radius: 12px; background: color-mix(in srgb, var(--waiting) 9%, var(--bg)); }
 .question strong { display: block; margin-bottom: 6px; color: var(--waiting); font-size: 14px; }
 .question pre { max-height: 32dvh; margin: 0 0 8px; overflow: auto; color: var(--text); font: 12px/1.45 var(--font-mono); white-space: pre-wrap; word-break: break-all; }
+.question .choices { display: flex; flex-direction: column; gap: 6px; margin: 0 0 8px; }
+.question .choices[hidden] { display: none; }
+.question .choices button { min-height: 44px; padding: 8px 12px; border: 1px solid color-mix(in srgb, var(--waiting) 55%, var(--line)); border-radius: 10px; background: var(--panel); color: var(--text); font-size: 15px; font-weight: 600; text-align: left; }
+.question .choices button:active, .question .choices button:disabled { background: var(--accent); color: #0b1220; }
 .keys { display: flex; gap: 6px; flex-wrap: wrap; }
 .keys button { flex: 1 0 44px; height: 40px; padding: 0 10px; border: 1px solid var(--line); border-radius: 9px; background: var(--panel); font-size: 15px; font-weight: 600; }
 .keys button:active { background: var(--accent); color: #0b1220; }

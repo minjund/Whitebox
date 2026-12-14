@@ -59,6 +59,9 @@ const STRINGS = {
   '메시지가 너무 길어요. 60000자 이하로 나눠 보내 주세요.': ['The message is too long. Send at most 60000 characters at a time.', '消息太长，请分成 60000 字以内发送。'],
   '멈추지 못했어요': ['Could not stop', '未能停止'],
   '키를 보내지 못했어요': ['Could not send the key', '未能发送按键'],
+  'AI가 답을 기다려요. 아래에서 답을 고르세요.': ['The AI is waiting for you. Choose an answer below.', 'AI 正在等待回复。请在下方选择回答。'],
+  '답을 보내지 못했어요': ['Could not send the answer', '未能发送回答'],
+  '아래 입력창에 답을 써서 보내세요.': ['Type your answer in the box below and send it.', '请在下方输入框中写下回答并发送。'],
   '작업을 멈추고 보내는 중…': ['Stopping the work and sending…', '正在停止工作并发送…'],
   '작업을 멈추고 보냈어요': ['Stopped the work and sent', '已停止工作并发送'],
   '작업 중에 넣었어요 · AI가 틈이 나면 읽어요': ['Sent while working · the AI reads it at its next pause', '已在工作中发送 · AI 会在下一个间隙读取'],
@@ -426,7 +429,7 @@ async function poll() {
     if (running) {
       // The AI runs but its log is not there yet (a fresh session): it can be written to.
       view = { ...(view || {}), messages: view?.messages || [], off: false, starting: false, fresh: Boolean(target.startedAt), working: result.state === 'working',
-        state: result.state, question: result.question || '', creationId: result.creationId, provider: result.provider, providerPid: result.providerPid, revision: '',
+        state: result.state, question: result.question || '', prompt: result.prompt || null, creationId: result.creationId, provider: result.provider, providerPid: result.providerPid, revision: '',
         // The computer falls back to the terminal's earlier transcripts, so no log at all means no conversation yet.
         error: '' };
       misses = 0;
@@ -441,7 +444,7 @@ async function poll() {
         error: view?.messages?.length ? '' : t('이 터미널의 대화 기록을 아직 찾지 못했어요.') };
     } else {
       misses = 0;
-      const base = { off: false, error: '', working: result.working || result.state === 'working', state: result.state, question: result.question || '',
+      const base = { off: false, error: '', working: result.working || result.state === 'working', state: result.state, question: result.question || '', prompt: result.prompt || null,
         creationId: result.creationId, provider: result.provider, providerPid: result.providerPid, revision: result.revision };
       if (result.unchanged && view) view = { ...view, ...base };
       else {
@@ -510,9 +513,22 @@ function draw() {
   const question = $('#question');
   question.hidden = !(view && !view.off && view.state === 'waiting' && view.question);
   if (!question.hidden) {
-    question.querySelector('strong').textContent = t('AI가 답을 기다려요. 화면 내용을 보고 키를 눌러 답하세요.');
+    const choices = view.prompt?.choices || [];
+    question.querySelector('strong').textContent = t(choices.length ? 'AI가 답을 기다려요. 아래에서 답을 고르세요.' : 'AI가 답을 기다려요. 화면 내용을 보고 키를 눌러 답하세요.');
     const pre = question.querySelector('pre');
     if (pre.textContent !== view.question) { pre.textContent = view.question; pre.scrollTop = pre.scrollHeight; }
+    // The dialog's own rows as buttons: a menu without numbers (Claude's folder
+    // trust) cannot be answered with number keys, and Enter takes the marked row.
+    const row = question.querySelector('.choices'), drawn = `${view.prompt?.fingerprint || ''}|${choices.map(choice => choice.label).join('|')}`;
+    row.hidden = !choices.length;
+    if (row.dataset.drawn !== drawn) {
+      row.dataset.drawn = drawn;
+      row.replaceChildren(...choices.map(choice => {
+        const button = document.createElement('button');
+        button.type = 'button'; button.dataset.choice = choice.id; button.textContent = choice.label;
+        return button;
+      }));
+    }
   }
   $('#stop').hidden = !(view?.working && !view.off);
   $('#force').hidden = $('#stop').hidden;
@@ -711,6 +727,20 @@ $('#log').addEventListener('click', event => {
   }
 });
 $('#question').addEventListener('click', async event => {
+  const pick = event.target.closest('button[data-choice]');
+  if (pick && current && view?.prompt) {
+    const row = pick.parentElement;
+    if (row.dataset.busy) return;
+    row.dataset.busy = '1'; pick.disabled = true;
+    try {
+      const result = await api('/api/chat/respond', { panel_id: current.panelId, surface_id: current.id, creation_id: view.creationId, provider_pid: view.providerPid, provider: view.provider,
+        fingerprint: view.prompt.fingerprint, choice_id: pick.dataset.choice });
+      if (result?.requiresText) { alertLine(t('아래 입력창에 답을 써서 보내세요.')); $('#text').focus(); }
+      setTimeout(poll, 600);
+    } catch (error) { alertLine(`${t('답을 보내지 못했어요')}: ${error.message}`); }
+    finally { delete row.dataset.busy; pick.disabled = false; }
+    return;
+  }
   const button = event.target.closest('button[data-key]');
   if (!button || !current) return;
   button.disabled = true;

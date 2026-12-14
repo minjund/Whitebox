@@ -1017,8 +1017,17 @@ function startPhoneWeb() {
         const member = [...(terminalCollaboration?.groups?.values() || [])].flatMap(group => group.members).find(item => item.id === surfaceId && item.creationId === live.creationId);
         const identity = !conversation.available && conversation.reason === 'log' && member?.providerPid > 0 && ['claude', 'codex'].includes(member.provider)
           ? { provider: member.provider, providerPid: member.providerPid } : {};
+        // A dialog with choices (Claude's folder trust, a permission prompt) is
+        // answered by choice, read from the frame chat-respond checks: a menu
+        // without numbers takes arrows, so number keys cannot pick its rows.
+        const frame = terminalCollaboration?.frames?.get(surfaceId);
+        const dialog = frame?.creationId === live.creationId ? require('./renderer/terminal-prompt').detectChatPrompt(frame.text) : null;
+        const prompt = dialog?.choices?.length && !dialog.multi && ['menu', 'choice', 'codex-edit-approval'].includes(dialog.kind)
+          ? { fingerprint: dialog.fingerprint, choices: dialog.choices.map(choice => ({ id: choice.id, label: choice.label, current: choice.current === true })) } : null;
         // An AI's question is shown as the screen's own words; the phone answers with keys.
-        return { ...conversation, ...identity, creationId: live.creationId, state, question: state === 'waiting' ? String(screen.text || '') : '' };
+        const waiting = state === 'waiting' || Boolean(prompt);
+        return { ...conversation, ...identity, creationId: live.creationId, state: waiting ? 'waiting' : state,
+          question: waiting ? String(screen?.text || frame?.text || '') : '', prompt };
       },
       // Earlier rows, back to the first conversation in the terminal.
       async older({ surfaceId, cursor }) {
@@ -1036,6 +1045,7 @@ function startPhoneWeb() {
       create: payload => collaboration().remoteCreate(payload),
       commands: ({ surfaceId, provider, providerPid }) => slashCommandsFor(surfaceId, provider, providerPid),
       stop: payload => collaboration().chatStop(payload),
+      respond: payload => collaboration().chatRespond(payload),
       // A file attached on the phone goes where a desktop attachment does.
       attach: payload => require('./src/chatAttachments').saveChatAttachment(userFile('chat-attachments'), payload),
     },
@@ -2982,7 +2992,9 @@ app.whenReady().then(async () => {
   installApplicationMenu();
   // Before any window exists, so every text input starts without substitutions.
   disableMacTextSubstitutions({ systemPreferences });
-  if (process.platform === 'darwin' && app.dock) {
+  // A packaged app keeps its bundle icon, which macOS draws in its rounded
+  // shape. Setting the raw square PNG here would replace that shape at launch.
+  if (process.platform === 'darwin' && app.dock && !app.isPackaged) {
     const dockIcon = nativeImage.createFromPath(BRAND_ICON_PATH);
     if (!dockIcon.isEmpty()) app.dock.setIcon(dockIcon);
   }
