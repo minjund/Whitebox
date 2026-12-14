@@ -2982,7 +2982,9 @@ app.whenReady().then(async () => {
   installApplicationMenu();
   // Before any window exists, so every text input starts without substitutions.
   disableMacTextSubstitutions({ systemPreferences });
-  if (process.platform === 'darwin' && app.dock) {
+  // A packaged app keeps its bundle icon, which macOS draws in its rounded
+  // shape. Setting the raw square PNG here would replace that shape at launch.
+  if (process.platform === 'darwin' && app.dock && !app.isPackaged) {
     const dockIcon = nativeImage.createFromPath(BRAND_ICON_PATH);
     if (!dockIcon.isEmpty()) app.dock.setIcon(dockIcon);
   }
