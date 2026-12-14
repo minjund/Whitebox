@@ -3,6 +3,10 @@
 Notable user-facing changes are documented here. Release tags and generated
 GitHub release notes remain the authoritative version history.
 
+## 2.14.1 - 2026-12-14
+
+- On macOS the Dock icon keeps the rounded shape macOS gives it when Whitebox starts. Before, it turned into a plain square once the app was running.
+
 ## 2.14.0 - 2026-12-11
 
 - The phone chat can attach files and photos. The + button next to the input opens the phone's picker (photo library, camera or files); up to 10 files of 20MB each show as previews above the input and can be removed. On send they go up to the computer and are saved where desktop chat attachments go, and their paths are added to the message, so Claude or Codex opens them (an image as an image), as with the desktop chat.
