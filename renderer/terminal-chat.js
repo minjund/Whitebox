@@ -380,6 +380,27 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
     line.setAttribute('aria-label', `${t('이 대화가 쓰는 컨텍스트와 계정의 사용 한도')}: ${text}`);
   }
 
+  // Only the rows whose HTML changed are put back. While the AI works the log
+  // changes about once a second; replacing all of it dropped a selection in the
+  // rows above, so text being copied there came out empty.
+  const drawnRows = new WeakMap();  // row element -> the HTML it was drawn from
+  function patchLog(log, html) {
+    const next = document.createElement('div');
+    next.className = 'wb-chat-column'; next.innerHTML = html;
+    const fresh = [...next.children], column = log.firstElementChild;
+    for (const row of fresh) drawnRows.set(row, row.outerHTML);
+    // Loose text between rows cannot be matched row by row: draw it all again.
+    if (!column?.classList.contains('wb-chat-column') || next.childNodes.length !== fresh.length) { log.replaceChildren(next); return next; }
+    const old = [...column.children];
+    fresh.forEach((row, index) => {
+      const current = old[index];
+      if (current && drawnRows.get(current) === drawnRows.get(row)) return;
+      if (current) current.replaceWith(row); else column.append(row);
+    });
+    for (const row of old.slice(fresh.length)) row.remove();
+    return column;
+  }
+
   function renderPane(id) {
     const node = nodes.get(id);
     if (!node || node.hidden) return;
@@ -388,10 +409,9 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
       if (!node.dataset.html) node.dataset.pinned = 'true';
       // Rows added above keep the reader's place: the kept distance from the bottom.
       const watcher = watchers.get(id), old = log.firstElementChild;
-      if (old) watcher?.unobserve(old);
-      log.innerHTML = `<div class="wb-chat-column">${html}</div>`; node.dataset.html = html;
+      const column = patchLog(log, html); node.dataset.html = html;
       // The content's own height (fonts, opened rows, re-wrap) keeps the place too.
-      watcher?.observe(log.firstElementChild);
+      if (column !== old) { if (old) watcher?.unobserve(old); watcher?.observe(column); }
       keepPlace(node);
     }
     node.querySelector('.wb-chat-stop').hidden = !working(id);
