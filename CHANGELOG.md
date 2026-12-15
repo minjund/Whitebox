@@ -3,6 +3,10 @@
 Notable user-facing changes are documented here. Release tags and generated
 GitHub release notes remain the authoritative version history.
 
+## 2.15.1 - 2026-12-15
+
+- Text selected in the chat while the AI works stays selected, so it can be copied. Before, the chat redrew all of its rows about once a second while a command ran, which dropped the selection and left the copy empty.
+
 ## 2.15.0 - 2026-12-14
 
 - The phone chat answers a question with choices by its own words. When Claude asks whether to trust a new folder ("No, exit" / "Yes, I trust this folder"), the phone shows those rows as buttons; tapping "Yes, I trust this folder" starts the session. Before, only number keys and Enter were offered: the numbers did nothing on that menu, and Enter took the marked "No, exit", so Claude quit and the new session never started. ↑ and ↓ keys were added for other menus.
