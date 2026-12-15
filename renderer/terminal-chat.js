@@ -106,7 +106,25 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
       const file = progress?.kind === 'edit' && progress.phase !== 'after' && progress.detail ? String(progress.detail) : '';
       parts.push(`<div class="wb-chat-working" role="status"${file ? ` title="${esc(file)}"` : ''}><i aria-hidden="true"></i><span class="wb-chat-working-doing">${esc(doing)}</span>${since ? `<span class="wb-chat-working-sep">·</span><time data-chat-since="${since}">${esc(elapsed(since))}</time>` : ''}</div>`);
     }
+    parts.push(backgroundHtml(activity));
     return parts.join('');
+  }
+
+  // Work the AI started that runs on without it (a helper AI, a background
+  // command, a monitor): its own row under the conversation, not "작업 중".
+  // The answer can be over while these still run.
+  const BACKGROUND_KIND = { agent: '도움 AI', command: '명령', monitor: '모니터' };
+  function backgroundHtml(activity) {
+    const items = (Array.isArray(activity?.background?.items) ? activity.background.items : [])
+      .filter(item => item && typeof item.label === 'string' && ['running', 'waiting'].includes(item.state));
+    if (!items.length) return '';
+    const count = Math.max(items.length, Number(activity.background.count) || 0);
+    const rows = items.slice(0, 6).map(item => {
+      const since = Date.parse(item.startedAt) || 0, kind = BACKGROUND_KIND[item.kind] || BACKGROUND_KIND.command;
+      return `<li data-kind="${esc(item.kind || 'command')}"><span class="wb-chat-background-kind">${esc(t(kind))}</span><span class="wb-chat-background-label">${esc(item.label)}</span>${since ? `<time data-chat-since="${since}">${esc(elapsed(since))}</time>` : ''}</li>`;
+    }).join('');
+    const more = count > 6 ? `<li class="wb-chat-background-more">${esc(t('외 {n}개').replace('{n}', String(count - 6)))}</li>` : '';
+    return `<div class="wb-chat-background" role="status"><div class="wb-chat-background-head"><i aria-hidden="true"></i><span>${esc(t('백그라운드에서 {n}개 돌고 있어요').replace('{n}', String(count)))}</span></div><ul>${rows}${more}</ul></div>`;
   }
 
   // Messages the AI holds that were not sent from this chat's own list (typed in

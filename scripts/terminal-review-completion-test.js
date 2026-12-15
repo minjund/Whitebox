@@ -85,6 +85,11 @@ module.exports = async function completionChecks() {
     assert.equal((await reader.observe(child)).state, 'working', 'unrelated or sidechain completion cannot release the wait');
     await append([{ type: 'system', subtype: 'stop_hook_summary', sessionId, uuid: 'hook-summary', parentUuid: 'answer-6000', timestamp: stamp(7900) }, turnEnd]);
     assert.equal((await reader.observe(child)).state, 'completed', 'linked completed turn is ready even while the background server stays alive');
+    // Claude 2.1.346 stays "busy" while a helper AI it launched in the background runs.
+    await setMeta({ status: 'busy', statusUpdatedAt: start + 7000 });
+    assert.equal((await reader.observe(child)).state, 'working', 'busy with no helper AI left running is still work');
+    await append([{ ...turnEnd, uuid: 'duration-agents', timestamp: stamp(8000), pendingBackgroundAgentCount: 1 }]);
+    assert.equal((await reader.observe(child)).state, 'completed', 'a turn that ended with helper AIs left running is over while Claude stays busy');
     await setMeta({ status: 'working', statusUpdatedAt: start + 8000 });
     assert.equal((await reader.observe(child)).state, 'working', 'active inference still blocks analysis');
     await setMeta({ status: 'shell', statusUpdatedAt: start + 5000 });

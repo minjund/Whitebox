@@ -246,6 +246,17 @@
 #terminalWorkspace .wb-chat-working-doing { color:var(--chat-text); min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 @keyframes wb-chat-spin { to { transform:rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { #terminalWorkspace .wb-chat-working i { animation:none; border-top-color:color-mix(in srgb, var(--chat-text) 22%, transparent); } }
+/* Background work: a calm bordered card, not the spinner. The answer above can be over. */
+#terminalWorkspace .wb-chat-background { margin:8px 0 10px 4px; padding:8px 10px; border:1px dashed color-mix(in srgb, var(--chat-text) 24%, transparent); border-radius:10px; font-size:12.5px; color:var(--chat-muted); max-width:min(560px, 100%); }
+#terminalWorkspace .wb-chat-background-head { display:flex; align-items:center; gap:8px; color:var(--chat-text); }
+#terminalWorkspace .wb-chat-background-head i { flex:none; width:8px; height:8px; border-radius:50%; border:2px solid var(--wb-panel-color, var(--chat-text)); animation:wb-chat-pulse 2.4s ease-in-out infinite; }
+#terminalWorkspace .wb-chat-background ul { list-style:none; margin:6px 0 0; padding:0 0 0 18px; display:grid; gap:3px; }
+#terminalWorkspace .wb-chat-background li { display:flex; align-items:baseline; gap:8px; min-width:0; }
+#terminalWorkspace .wb-chat-background-kind { flex:none; font-size:11px; padding:0 6px; border-radius:6px; background:color-mix(in srgb, var(--chat-text) 9%, transparent); color:var(--chat-text); }
+#terminalWorkspace .wb-chat-background li[data-kind="monitor"] .wb-chat-background-kind { background:color-mix(in srgb, var(--wb-panel-color, var(--chat-text)) 22%, transparent); }
+#terminalWorkspace .wb-chat-background-label { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+#terminalWorkspace .wb-chat-background time { flex:none; margin-left:auto; font-variant-numeric:tabular-nums; }
+@media (prefers-reduced-motion: reduce) { #terminalWorkspace .wb-chat-background-head i { animation:none; } }
 /* The folded work line of a finished turn: its own row under a thin rule, in text
    that keeps 4.5:1 contrast (the muted grey on the bubble did not). */
 #terminalWorkspace .wb-chat-ai-bubble .wb-chat-msg.is-ai + .wb-chat-work { margin-top:6px; padding-top:4px; border-top:1px solid var(--chat-line); }

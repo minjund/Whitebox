@@ -4,7 +4,7 @@ const { execFile } = require('child_process');
 const { promisify } = require('util');
 const { posixProcessRows, providerFromPosixProcess, utilityProcess } = require('./processMonitor');
 const { TerminalReviewCompletion } = require('./terminalReviewCompletion');
-const { conversationBackground, shellBackground } = require('./terminalBackground');
+const { conversationBackground, shellBackground, screenAgents } = require('./terminalBackground');
 const { detectPendingPrompt, detectDialogPrompt } = require('../renderer/terminal-prompt');
 const { isStartupRequest } = require('./terminalReviewTurns');
 const { shellActivity } = require('./terminalProgress');
@@ -65,7 +65,10 @@ function providerActivity({ text = '', native = {}, provider = '' } = {}) {
     // Gemini and Grok draw a braille spinner row while a turn runs; Grok's
     // "◎ waiting · send a message to interrupt" is a turn parked mid-run. Its
     // idle "◎ 2 commands still running" cue follows a finished turn instead.
-    if (/^\s*(?:[•●✻✽✶✢✳✺✼*]\s+.*(?:esc to (?:interrupt|cancel)|ctrl\+c to interrupt|waiting for \d+ background agents? to finish)|[◯○](?![^\n]*still running\s*$)\s+\S|[\u2801-\u28ff]\s+\S|[○◎◉]\s+waiting\b)/iu.test(line)) busy = index;
+    // Claude lists its background helper AIs under the input box ("⏺ main",
+    // "◯ general-purpose  Fetching … 1m 1s"): work the AI is not doing itself.
+    if (/^\s*(?:[•●✻✽✶✢✳✺✼*]\s+.*(?:esc to (?:interrupt|cancel)|ctrl\+c to interrupt|waiting for \d+ background agents? to finish)|[◯○](?![^\n]*still running\s*$)\s+\S|[\u2801-\u28ff]\s+\S|[○◎◉]\s+waiting\b)/iu.test(line)
+      && !(provider === 'claude' && /^\s*[◯○]\s/u.test(line))) busy = index;
   }
   if (native.available && (native.inputWaiting || ['completed', 'interrupted'].includes(native.state)) && busy <= prompt) return 'idle';
   if (busy > finished) return 'working';
@@ -200,6 +203,9 @@ class TerminalActivity {
       if (native.available && native.usage) { usage = native.usage; conversationId = native.conversationId || ''; usageStatus = 'observed'; }
       // A screen older than a few seconds no longer says what the AI does now.
       const screenFrame = frame && frame.creationId === member.creationId && this.now() - frame.at < 5000 ? frame : null;
+      // Helper AIs Claude itself lists as still running count when its log
+      // did not show them (a helper whose hand-back came before its work ended).
+      if (child?.provider === 'claude' && screenFrame && !background.some(item => item.kind === 'agent')) background.push(...screenAgents(screenFrame.readinessText ?? screenFrame.text));
       if (child) {
         if (native.available && native.requestId) { requestId = native.requestId; providerPid = child.pid; }
         // Unopened restored panels have no renderer buffer, and a pane off

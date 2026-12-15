@@ -53,7 +53,7 @@ function applyClaudeRow(state, row, sessionId) {
     if (request && row.uuid && Number.isFinite(at) && row.uuid !== state.requestId) {
       const continuationOf = state.awaitingResponse && acknowledgement(request) ? state.rootRequestId || state.requestId : '';
       archiveRequest(state);
-      Object.assign(state, { rootRequestId: continuationOf || row.uuid, continuationOf, aborted: false, awaitingResponse: false, request, requestId: row.uuid, requestAt: at, answer: '', complete: false, completedTail: '', turnFinishedAt: null, tools: [], toolsOmitted: 0, updates: [], updatesOmitted: 0, absorbed: [] });
+      Object.assign(state, { rootRequestId: continuationOf || row.uuid, continuationOf, aborted: false, awaitingResponse: false, request, requestId: row.uuid, requestAt: at, answer: '', complete: false, completedTail: '', turnFinishedAt: null, pendingBackgroundAgents: 0, tools: [], toolsOmitted: 0, updates: [], updatesOmitted: 0, absorbed: [] });
     }
   } else if (row.type === 'attachment' && row.attachment?.type === 'queued_command' && state.requestId) {
     // A message typed while Claude works joins the running turn. Claude logs it
@@ -68,6 +68,7 @@ function applyClaudeRow(state, row, sessionId) {
     state.complete = false;
     state.completedTail = '';
     state.turnFinishedAt = null;
+    state.pendingBackgroundAgents = 0;
   } else if (row.type === 'assistant' && state.requestId && row.message?.role === 'assistant' && at >= state.requestAt) {
     if (Array.isArray(row.message.content)) for (const item of row.message.content) {
       if (item?.type === 'tool_use') addCall(state, item.id, item.name, item.input);
@@ -84,7 +85,12 @@ function applyClaudeRow(state, row, sessionId) {
     // Claude can finish a reply while a background server keeps metadata in
     // `shell`. Require its linked turn-end record, not just a quiet shell.
     if (row.subtype === 'stop_hook_summary') state.completedTail = row.uuid;
-    else if (row.subtype === 'turn_duration') state.turnFinishedAt = at;
+    else if (row.subtype === 'turn_duration') {
+      state.turnFinishedAt = at;
+      // Helper AIs it launched in the background still run: Claude's session
+      // status stays "busy", but this turn is over.
+      state.pendingBackgroundAgents = Number(row.pendingBackgroundAgentCount) || 0;
+    }
   } else if (row.type === 'attachment' && /^hook_/u.test(row.attachment?.type || '') && state.complete && state.completedTail
     && row.parentUuid === state.completedTail && row.uuid && at >= state.completedAt) {
     // A Stop hook's own record (hook_success) sits between the answer and
@@ -285,7 +291,11 @@ class TerminalReviewCompletion {
         const finishedWithBackgroundShell = current.status === 'shell'
           && Number.isFinite(state.turnFinishedAt) && state.turnFinishedAt >= state.completedAt
           && Number(current.statusUpdatedAt) >= state.turnFinishedAt;
-        return { ...project(state, current.status === 'idle' || finishedWithBackgroundShell), conversationId: metadata.sessionId, source: state.source };
+        // Claude stays "busy" while helper AIs it left running in the background
+        // work; its own linked turn-end record says how many it left.
+        const finishedWithBackgroundAgents = current.status === 'busy' && state.complete
+          && Number.isFinite(state.turnFinishedAt) && state.turnFinishedAt >= state.completedAt && state.pendingBackgroundAgents > 0;
+        return { ...project(state, current.status === 'idle' || finishedWithBackgroundShell || finishedWithBackgroundAgents), conversationId: metadata.sessionId, source: state.source };
       }
       if (child.provider === 'codex' && ['darwin', 'linux'].includes(this.platform)) {
         const key = `${child.pid}:${child.startedAt}`;
