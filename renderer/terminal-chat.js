@@ -106,7 +106,25 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
       const file = progress?.kind === 'edit' && progress.phase !== 'after' && progress.detail ? String(progress.detail) : '';
       parts.push(`<div class="wb-chat-working" role="status"${file ? ` title="${esc(file)}"` : ''}><i aria-hidden="true"></i><span class="wb-chat-working-doing">${esc(doing)}</span>${since ? `<span class="wb-chat-working-sep">·</span><time data-chat-since="${since}">${esc(elapsed(since))}</time>` : ''}</div>`);
     }
+    parts.push(backgroundHtml(activity));
     return parts.join('');
+  }
+
+  // Work the AI started that runs on without it (a helper AI, a background
+  // command, a monitor): its own row under the conversation, not "작업 중".
+  // The answer can be over while these still run.
+  const BACKGROUND_KIND = { agent: '도움 AI', command: '명령', monitor: '모니터' };
+  function backgroundHtml(activity) {
+    const items = (Array.isArray(activity?.background?.items) ? activity.background.items : [])
+      .filter(item => item && typeof item.label === 'string' && ['running', 'waiting'].includes(item.state));
+    if (!items.length) return '';
+    const count = Math.max(items.length, Number(activity.background.count) || 0);
+    const rows = items.slice(0, 6).map(item => {
+      const since = Date.parse(item.startedAt) || 0, kind = BACKGROUND_KIND[item.kind] || BACKGROUND_KIND.command;
+      return `<li data-kind="${esc(item.kind || 'command')}"><span class="wb-chat-background-kind">${esc(t(kind))}</span><span class="wb-chat-background-label">${esc(item.label)}</span>${since ? `<time data-chat-since="${since}">${esc(elapsed(since))}</time>` : ''}</li>`;
+    }).join('');
+    const more = count > 6 ? `<li class="wb-chat-background-more">${esc(t('외 {n}개').replace('{n}', String(count - 6)))}</li>` : '';
+    return `<div class="wb-chat-background" role="status"><div class="wb-chat-background-head"><i aria-hidden="true"></i><span>${esc(t('백그라운드에서 {n}개 돌고 있어요').replace('{n}', String(count)))}</span></div><ul>${rows}${more}</ul></div>`;
   }
 
   // Messages the AI holds that were not sent from this chat's own list (typed in
@@ -227,7 +245,12 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
       if (link) { event.preventDefault(); if (/^https:\/\//u.test(link.href)) api.openExternal?.(link.href)?.catch?.(() => {}); return; }
       const button = event.target.closest('button');
       if (!button) return;
-      if (button.dataset.chatToggle) { toggle(id, button.dataset.chatToggle); renderPane(id); return; }
+      if (button.dataset.chatToggle) {
+        // The pressed row stays where it is on screen while it opens or closes.
+        const log = node.querySelector('.wb-chat-log');
+        anchors.set(node, { key: button.dataset.chatToggle, top: button.getBoundingClientRect().top - log.getBoundingClientRect().top, at: Date.now() });
+        toggle(id, button.dataset.chatToggle); renderPane(id); return;
+      }
       if (button.dataset.chatOlder !== undefined) { loadOlder(id); return; }
       if (button.dataset.chatCopy !== undefined) {
         const text = copies.get(id)?.[Number(button.dataset.chatCopy)];
@@ -276,7 +299,8 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
     // log again (a panel switch, the chat toggle) resets its position, and that
     // reset must not be read as the reader's scroll.
     let touchedAt = 0, touchedShow = '';
-    const touched = () => { touchedAt = performance.now(); touchedShow = node.dataset.show || ''; };
+    // The reader's own scroll or press ends a held row's place (a new press sets its own).
+    const touched = () => { touchedAt = performance.now(); touchedShow = node.dataset.show || ''; anchors.delete(node); };
     for (const type of ['wheel', 'touchmove', 'pointerdown', 'keydown']) log.addEventListener(type, touched, { passive: true });
     log.addEventListener('scroll', () => {
       // A scroll while hidden is the lost position, never the reader.
@@ -302,10 +326,29 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
     nodes.set(id, node);
     return node;
   }
+  const drawnRows = new WeakMap();  // row element -> the HTML it was drawn from
+  const anchors = new WeakMap();    // chat node -> { key, top, at } of the row just opened or closed
+  const ANCHOR_MS = 4000;
   function newShow(node) { node.dataset.show = String(Number(node.dataset.show || 0) + 1); }
   function keepPlace(node) {
     const log = node.querySelector('.wb-chat-log');
     if (!log?.clientHeight) return;
+    // A row just opened or closed (an earlier-conversation summary, a tool row
+    // whose whole text arrives a moment later) keeps its place on screen. The
+    // distance from the bottom alone moved it by the height it gained or lost.
+    const anchor = anchors.get(node);
+    if (anchor && Date.now() - anchor.at > ANCHOR_MS) anchors.delete(node);
+    else if (anchor) {
+      const row = [...log.querySelectorAll('[data-chat-toggle]')].find(item => item.dataset.chatToggle === anchor.key);
+      if (row) {
+        const moved = row.getBoundingClientRect().top - log.getBoundingClientRect().top - anchor.top;
+        if (Math.abs(moved) >= 1) log.scrollTop += moved;
+        const fromBottom = log.scrollHeight - log.clientHeight - log.scrollTop;
+        node.dataset.pinned = String(fromBottom < 48);
+        node.dataset.fromBottom = String(Math.max(0, fromBottom));
+        return;
+      }
+    }
     const end = log.scrollHeight - log.clientHeight;
     const top = node.dataset.pinned !== 'false' ? end : Math.max(0, end - Number(node.dataset.fromBottom || 0));
     if (Math.abs(log.scrollTop - top) >= 1) log.scrollTop = top;
@@ -380,6 +423,26 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
     line.setAttribute('aria-label', `${t('이 대화가 쓰는 컨텍스트와 계정의 사용 한도')}: ${text}`);
   }
 
+  // Only the rows whose HTML changed are put back. While the AI works the log
+  // changes about once a second; replacing all of it dropped a selection in the
+  // rows above, so text being copied there came out empty.
+  function patchLog(log, html) {
+    const next = document.createElement('div');
+    next.className = 'wb-chat-column'; next.innerHTML = html;
+    const fresh = [...next.children], column = log.firstElementChild;
+    for (const row of fresh) drawnRows.set(row, row.outerHTML);
+    // Loose text between rows cannot be matched row by row: draw it all again.
+    if (!column?.classList.contains('wb-chat-column') || next.childNodes.length !== fresh.length) { log.replaceChildren(next); return next; }
+    const old = [...column.children];
+    fresh.forEach((row, index) => {
+      const current = old[index];
+      if (current && drawnRows.get(current) === drawnRows.get(row)) return;
+      if (current) current.replaceWith(row); else column.append(row);
+    });
+    for (const row of old.slice(fresh.length)) row.remove();
+    return column;
+  }
+
   function renderPane(id) {
     const node = nodes.get(id);
     if (!node || node.hidden) return;
@@ -388,10 +451,9 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
       if (!node.dataset.html) node.dataset.pinned = 'true';
       // Rows added above keep the reader's place: the kept distance from the bottom.
       const watcher = watchers.get(id), old = log.firstElementChild;
-      if (old) watcher?.unobserve(old);
-      log.innerHTML = `<div class="wb-chat-column">${html}</div>`; node.dataset.html = html;
+      const column = patchLog(log, html); node.dataset.html = html;
       // The content's own height (fonts, opened rows, re-wrap) keeps the place too.
-      watcher?.observe(log.firstElementChild);
+      if (column !== old) { if (old) watcher?.unobserve(old); watcher?.observe(column); }
       keepPlace(node);
     }
     node.querySelector('.wb-chat-stop').hidden = !working(id);

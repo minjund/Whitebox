@@ -101,4 +101,25 @@ function shellBackground(rows, shell) {
     label: short(path.basename(row.name || '명령창')), state: 'running', startedAt: timestamp(row.startedAt) }));
 }
 
-module.exports = { conversationBackground, shellBackground };
+// Claude lists the helper AIs still running under its input box: a "⏺ main"
+// row, then one row per helper ("◯ general-purpose  Fetching … 1m 1s · ↓ 9k
+// tokens"). Only the rows right under that header count; a finished helper
+// leaves the list. The label is the helper's task, without time and tokens.
+function screenAgents(text) {
+  const lines = String(text || '').replace(/\s+$/u, '').split('\n').slice(-30);
+  const header = lines.findLastIndex(line => /^\s*⏺\s+main\s*$/u.test(line));
+  if (header < 0) return [];
+  const jobs = [];
+  for (const line of lines.slice(header + 1)) {
+    const row = line.match(/^\s*[◯○]\s+(\S+)\s{2,}(\S.*)$/u);
+    if (!row) break;
+    const task = row[2].replace(/\s+\d+(?:\.\d+)?[hms](?:\s*\d+(?:\.\d+)?[ms])*\s*(?:·.*)?$/u, '')
+      .replace(/^waiting on \d+ \S+\s*·\s*/iu, '').trim();
+    const label = short(task || row[1]);
+    jobs.push({ id: `screen-agent:${jobs.length}:${short(row[1], 40)}`, kind: 'agent', label, state: 'running', startedAt: null });
+    if (jobs.length >= 32) break;
+  }
+  return jobs;
+}
+
+module.exports = { conversationBackground, shellBackground, screenAgents };

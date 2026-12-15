@@ -3,6 +3,14 @@
 Notable user-facing changes are documented here. Release tags and generated
 GitHub release notes remain the authoritative version history.
 
+## 2.16.0 - 2026-12-15
+
+- Work the AI left running on its own (a helper AI, a background command, a monitor) gets its own card in the chat, on the computer and on the phone: "백그라운드에서 N개 돌고 있어요", each with its kind, task and time. The phone list and its summary say "백그라운드" for such a terminal.
+- The chat no longer says "작업 중" after Claude's answer is over while only helper AIs it launched in the background still run. Claude keeps its session "busy" then, and the helper list under its input box looked like work; the answer's own turn-end record now decides. The same fix ends the phone's "작업 중" in that case.
+- A helper AI that stopped while its own background work still runs is no longer counted as finished, so it stays in the background list until that work ends.
+- Text selected in the chat while the AI works stays selected, so it can be copied. Before, the chat redrew all of its rows about once a second while a command ran, which dropped the selection and left the copy empty.
+- Opening or closing a row in the chat (the earlier conversation summary, a tool row) keeps that row where it is on screen. Before, the chat kept its distance from the bottom instead, so opening the summary threw the view past it by the summary's whole height, and closing it threw it back.
+
 ## 2.15.0 - 2026-12-14
 
 - The phone chat answers a question with choices by its own words. When Claude asks whether to trust a new folder ("No, exit" / "Yes, I trust this folder"), the phone shows those rows as buttons; tapping "Yes, I trust this folder" starts the session. Before, only number keys and Enter were offered: the numbers did nothing on that menu, and Enter took the marked "No, exit", so Claude quit and the new session never started. ↑ and ↓ keys were added for other menus.

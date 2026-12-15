@@ -128,8 +128,10 @@ class TerminalPanelControl {
         const member = group.members.find(item => item.id === surface.id);
         // When the current turn started, for "working for 3 min" on the phone.
         const since = Number(member?.activity?.turn?.since) || 0;
+        // Work the AI left running on its own: the phone list names it apart from "작업 중".
+        const background = Number.isSafeInteger(member?.activity?.background?.count) ? member.activity.background.count : 0;
         return { id: surface.id, title: surface.title, running: Boolean(member), provider: member?.provider || '',
-          state: member ? member.activity?.state || 'unknown' : surface.status, ready: Boolean(member?.ready), since,
+          state: member ? member.activity?.state || 'unknown' : surface.status, ready: Boolean(member?.ready), since, background,
           watching: Boolean(member && c.viewers?.watched(member.id)) };
       }) })) };
     const { group, member, live } = await this.remoteMember(params);

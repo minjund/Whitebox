@@ -74,6 +74,7 @@ class TerminalCollaboration {
     this.createTerminal = createTerminal;
     this.onTerminalClosed = onTerminalClosed;
     this.activity = activity || new (require('./terminalActivity').TerminalActivity)({ completion, now, backgroundSnapshot, onLog });
+    this.activityAt = new Map();
     this.control = enableControl ? new (require('./terminalPanelControl').TerminalPanelControl)(this) : null;
     this.groups = new Map(); this.frames = new Map(); this.jobs = new Map(); this.connected = new Map(); this.chatPromptReceipts = new Set(); this.settledJobs = new Map(); this.pinnedJobIds = new Set(); this.queue = Promise.resolve(); this.restoredConnections = []; this.accessSnapshots = new Map();
     fs.mkdirSync(directory, { recursive: true, mode: 0o700 });
@@ -207,6 +208,9 @@ class TerminalCollaboration {
       member.ready = Boolean(child && frame && frame.creationId === member.creationId && frame.outputSequence === member.outputSequence
         && this.now() - frame.at <= 10000 && !frame.inputDraft && inputReady(frame.readinessText ?? frame.text, child.provider));
       member.activity = activity.get(member.id);
+      // When it was observed (kept apart from the stored roster): the phone does
+      // not take an old observation as now.
+      this.activityAt.set(member.id, this.now());
     }
     for (const [id, connection] of this.connected) {
       const group = [...this.groups.values()].find(group => group.members.some(member => member.id === id));

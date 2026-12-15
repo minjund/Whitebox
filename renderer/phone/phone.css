@@ -65,6 +65,7 @@ button { font: inherit; color: inherit; }
 .chip { flex: none; padding: 4px 9px; border-radius: 999px; font-size: 12px; font-weight: 700; white-space: nowrap; }
 .chip.working { background: var(--working); color: #0b1220; }
 .chip.waiting { background: var(--waiting); color: #1f1405; }
+.chip.background { background: transparent; color: var(--text); border: 1px dashed var(--muted); }
 .state-text { flex: none; color: var(--muted); font-size: 12px; white-space: nowrap; }
 .row:active { background: var(--panel); }
 .row .name { flex: 1; min-width: 0; }

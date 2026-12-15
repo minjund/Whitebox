@@ -95,6 +95,10 @@ function createClaudeParser(dependencies) {
       return null; // Not a subagent completion: never touches spawn records.
     }
     if (!/^(?:completed|failed|error|cancelled)$/.test(notification.status)) return null;
+    // A helper that stopped while its own background work still runs reports
+    // "completed" too ("… is waiting on its own background work"); it is not done.
+    if (notification.status === 'completed'
+      && /waiting on its own background work|stopped with background work of its own still running/i.test(notification.text)) return null;
     for (const taskId of notification.taskIds.length ? notification.taskIds : ['']) {
       state.executionTracker.recordOutput({
         name: 'bash',

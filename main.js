@@ -1026,8 +1026,15 @@ function startPhoneWeb() {
           ? { fingerprint: dialog.fingerprint, choices: dialog.choices.map(choice => ({ id: choice.id, label: choice.label, current: choice.current === true })) } : null;
         // An AI's question is shown as the screen's own words; the phone answers with keys.
         const waiting = state === 'waiting' || Boolean(prompt);
+        // Work the AI left running on its own (helper AIs, background commands,
+        // monitors): shown as such on the phone, not as "작업 중".
+        const fresh = member && Math.abs(Date.now() - (Number(terminalCollaboration?.activityAt?.get(member.id)) || 0)) < 15000;
+        const background = (fresh && Array.isArray(member.activity?.background?.items) ? member.activity.background.items : [])
+          .filter(item => item && typeof item.label === 'string' && ['running', 'waiting'].includes(item.state)).slice(0, 6)
+          .map(item => ({ kind: ['agent', 'command', 'monitor'].includes(item.kind) ? item.kind : 'command', label: String(item.label).slice(0, 200), startedAt: item.startedAt || null }));
         return { ...conversation, ...identity, creationId: live.creationId, state: waiting ? 'waiting' : state,
-          question: waiting ? String(screen?.text || frame?.text || '') : '', prompt };
+          question: waiting ? String(screen?.text || frame?.text || '') : '', prompt,
+          background, backgroundCount: fresh ? Math.max(background.length, Number(member.activity?.background?.count) || 0) : 0 };
       },
       // Earlier rows, back to the first conversation in the terminal.
       async older({ surfaceId, cursor }) {

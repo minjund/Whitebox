@@ -66,6 +66,12 @@ const STRINGS = {
   '작업을 멈추고 보냈어요': ['Stopped the work and sent', '已停止工作并发送'],
   '작업 중에 넣었어요 · AI가 틈이 나면 읽어요': ['Sent while working · the AI reads it at its next pause', '已在工作中发送 · AI 会在下一个间隙读取'],
   '멈추고 보내기': ['Stop and send', '停止并发送'],
+  '백그라운드': ['Background', '后台'],
+  '백그라운드에서 {n}개 돌고 있어요': ['{n} running in the background', '{n} 个在后台运行'],
+  '도움 AI': ['Helper AI', '辅助 AI'],
+  '명령': ['Command', '命令'],
+  '모니터': ['Monitor', '监视'],
+  '외 {n}개': ['{n} more', '另外 {n} 个'],
   'AI에게 보낼 메시지 · / 명령·스킬': ['Message to the AI · / commands and skills', '发给 AI 的消息 · / 命令和技能'],
   '맞는 명령이나 스킬이 없어요': ['No matching command or skill', '没有匹配的命令或技能'],
   '기본 명령': ['Built-in', '内置命令'],
@@ -133,6 +139,8 @@ function stateOf(terminal) {
   const state = String(terminal.state || '');
   if (state === 'working' || state === 'running') return { kind: 'working', label: t('작업 중') };
   if (/wait|input|question|permission|needs/.test(state)) return { kind: 'waiting', label: t('답을 기다림') };
+  // The answer is over; only work it left running on its own goes on.
+  if (Number(terminal.background) > 0 && ['idle', 'completed', 'done'].includes(state)) return { kind: 'background', label: t('백그라운드') };
   if (state === 'completed' || state === 'done') return { kind: 'done', label: t('끝남') };
   if (state === 'idle') return { kind: 'idle', label: t('쉬는 중') };
   // The computer could not tell this time; never call that idle.
@@ -253,11 +261,12 @@ function renderSummary(panels) {
   const summary = $('#summary'), terminals = panels.flatMap(panel => panel.terminals);
   const working = terminals.filter(item => stateOf(item).kind === 'working').length;
   const waiting = terminals.filter(item => stateOf(item).kind === 'waiting').length;
+  const background = terminals.filter(item => stateOf(item).kind === 'background').length;
   summary.hidden = !terminals.length;
   summary.classList.toggle('has-waiting', waiting > 0);
   summary.classList.toggle('is-quiet', !working && !waiting);
-  summary.textContent = !working && !waiting ? t('일하는 AI가 없어요')
-    : [working && `${t('작업 중')} ${working}`, waiting && `${t('답을 기다림')} ${waiting}`].filter(Boolean).join(' · ');
+  summary.textContent = !working && !waiting && !background ? t('일하는 AI가 없어요')
+    : [working && `${t('작업 중')} ${working}`, waiting && `${t('답을 기다림')} ${waiting}`, background && `${t('백그라운드')} ${background}`].filter(Boolean).join(' · ');
 }
 function renderList(panels) {
   lastPanels = panels;
@@ -331,7 +340,7 @@ function panelSection(panel, project) {
     name.append(title, meta);
     // Working and waiting rows carry a coloured label; the rest a quiet word.
     const status = document.createElement('span');
-    status.className = ['working', 'waiting'].includes(state.kind) ? `chip ${state.kind}` : 'state-text';
+    status.className = ['working', 'waiting', 'background'].includes(state.kind) ? `chip ${state.kind}` : 'state-text';
     status.textContent = state.label;
     const chev = document.createElement('span');
     chev.className = 'chev';
@@ -445,6 +454,7 @@ async function poll() {
     } else {
       misses = 0;
       const base = { off: false, error: '', working: result.working || result.state === 'working', state: result.state, question: result.question || '', prompt: result.prompt || null,
+        background: Array.isArray(result.background) ? result.background : [], backgroundCount: Number(result.backgroundCount) || 0,
         creationId: result.creationId, provider: result.provider, providerPid: result.providerPid, revision: result.revision };
       if (result.unchanged && view) view = { ...view, ...base };
       else {
@@ -494,7 +504,23 @@ function logHtml() {
     parts.push(`<div class="wb-chat-msg is-user is-pending" data-state="${esc(item.state)}"><div class="wb-chat-bubble">${render.userTextHtml(item.text)}</div><div class="wb-chat-status">${esc(status)}${actions}</div></div>`);
   }
   if (view?.working) parts.push(`<div class="wb-chat-working"><i aria-hidden="true"></i>${esc(t('작업 중'))}</div>`);
+  parts.push(backgroundHtml(view));
   return `<div class="wb-chat-column">${parts.join('')}</div>`;
+}
+
+// Work the AI left running on its own, under the conversation: the answer
+// above can be over while it goes on. Same card as the computer's chat.
+const BACKGROUND_KIND = { agent: '도움 AI', command: '명령', monitor: '모니터' };
+function backgroundHtml(view) {
+  const items = view?.off ? [] : view?.background || [];
+  if (!items.length) return '';
+  const count = Math.max(items.length, view.backgroundCount || 0);
+  const rows = items.map(item => {
+    const since = Date.parse(item.startedAt) || 0;
+    return `<li data-kind="${esc(item.kind)}"><span class="wb-chat-background-kind">${esc(t(BACKGROUND_KIND[item.kind] || '명령'))}</span><span class="wb-chat-background-label">${esc(item.label)}</span>${since ? `<time>${esc(elapsed(since))}</time>` : ''}</li>`;
+  }).join('');
+  const more = count > items.length ? `<li class="wb-chat-background-more">${esc(t('외 {n}개').replace('{n}', String(count - items.length)))}</li>` : '';
+  return `<div class="wb-chat-background" role="status"><div class="wb-chat-background-head"><i aria-hidden="true"></i><span>${esc(t('백그라운드에서 {n}개 돌고 있어요').replace('{n}', String(count)))}</span></div><ul>${rows}${more}</ul></div>`;
 }
 
 function draw() {
