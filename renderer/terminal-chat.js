@@ -227,7 +227,12 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
       if (link) { event.preventDefault(); if (/^https:\/\//u.test(link.href)) api.openExternal?.(link.href)?.catch?.(() => {}); return; }
       const button = event.target.closest('button');
       if (!button) return;
-      if (button.dataset.chatToggle) { toggle(id, button.dataset.chatToggle); renderPane(id); return; }
+      if (button.dataset.chatToggle) {
+        // The pressed row stays where it is on screen while it opens or closes.
+        const log = node.querySelector('.wb-chat-log');
+        anchors.set(node, { key: button.dataset.chatToggle, top: button.getBoundingClientRect().top - log.getBoundingClientRect().top, at: Date.now() });
+        toggle(id, button.dataset.chatToggle); renderPane(id); return;
+      }
       if (button.dataset.chatOlder !== undefined) { loadOlder(id); return; }
       if (button.dataset.chatCopy !== undefined) {
         const text = copies.get(id)?.[Number(button.dataset.chatCopy)];
@@ -276,7 +281,8 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
     // log again (a panel switch, the chat toggle) resets its position, and that
     // reset must not be read as the reader's scroll.
     let touchedAt = 0, touchedShow = '';
-    const touched = () => { touchedAt = performance.now(); touchedShow = node.dataset.show || ''; };
+    // The reader's own scroll or press ends a held row's place (a new press sets its own).
+    const touched = () => { touchedAt = performance.now(); touchedShow = node.dataset.show || ''; anchors.delete(node); };
     for (const type of ['wheel', 'touchmove', 'pointerdown', 'keydown']) log.addEventListener(type, touched, { passive: true });
     log.addEventListener('scroll', () => {
       // A scroll while hidden is the lost position, never the reader.
@@ -302,10 +308,29 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
     nodes.set(id, node);
     return node;
   }
+  const drawnRows = new WeakMap();  // row element -> the HTML it was drawn from
+  const anchors = new WeakMap();    // chat node -> { key, top, at } of the row just opened or closed
+  const ANCHOR_MS = 4000;
   function newShow(node) { node.dataset.show = String(Number(node.dataset.show || 0) + 1); }
   function keepPlace(node) {
     const log = node.querySelector('.wb-chat-log');
     if (!log?.clientHeight) return;
+    // A row just opened or closed (an earlier-conversation summary, a tool row
+    // whose whole text arrives a moment later) keeps its place on screen. The
+    // distance from the bottom alone moved it by the height it gained or lost.
+    const anchor = anchors.get(node);
+    if (anchor && Date.now() - anchor.at > ANCHOR_MS) anchors.delete(node);
+    else if (anchor) {
+      const row = [...log.querySelectorAll('[data-chat-toggle]')].find(item => item.dataset.chatToggle === anchor.key);
+      if (row) {
+        const moved = row.getBoundingClientRect().top - log.getBoundingClientRect().top - anchor.top;
+        if (Math.abs(moved) >= 1) log.scrollTop += moved;
+        const fromBottom = log.scrollHeight - log.clientHeight - log.scrollTop;
+        node.dataset.pinned = String(fromBottom < 48);
+        node.dataset.fromBottom = String(Math.max(0, fromBottom));
+        return;
+      }
+    }
     const end = log.scrollHeight - log.clientHeight;
     const top = node.dataset.pinned !== 'false' ? end : Math.max(0, end - Number(node.dataset.fromBottom || 0));
     if (Math.abs(log.scrollTop - top) >= 1) log.scrollTop = top;
@@ -383,7 +408,6 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
   // Only the rows whose HTML changed are put back. While the AI works the log
   // changes about once a second; replacing all of it dropped a selection in the
   // rows above, so text being copied there came out empty.
-  const drawnRows = new WeakMap();  // row element -> the HTML it was drawn from
   function patchLog(log, html) {
     const next = document.createElement('div');
     next.className = 'wb-chat-column'; next.innerHTML = html;

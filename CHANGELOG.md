@@ -6,6 +6,7 @@ GitHub release notes remain the authoritative version history.
 ## 2.15.1 - 2026-12-15
 
 - Text selected in the chat while the AI works stays selected, so it can be copied. Before, the chat redrew all of its rows about once a second while a command ran, which dropped the selection and left the copy empty.
+- Opening or closing a row in the chat (the earlier conversation summary, a tool row) keeps that row where it is on screen. Before, the chat kept its distance from the bottom instead, so opening the summary threw the view past it by the summary's whole height, and closing it threw it back.
 
 ## 2.15.0 - 2026-12-14
 
