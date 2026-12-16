@@ -60,6 +60,9 @@ const STRINGS = {
   '멈추지 못했어요': ['Could not stop', '未能停止'],
   '키를 보내지 못했어요': ['Could not send the key', '未能发送按键'],
   'AI가 답을 기다려요. 아래에서 답을 고르세요.': ['The AI is waiting for you. Choose an answer below.', 'AI 正在等待回复。请在下方选择回答。'],
+  '다음 질문으로': ['Next question', '下一个问题'],
+  'AI가 묻고 있어요. 답을 고르세요.': ['The AI is asking. Choose an answer.', 'AI 正在提问。请选择回答。'],
+  '답 보내기': ['Send answer', '发送回答'],
   '답을 보내지 못했어요': ['Could not send the answer', '未能发送回答'],
   '아래 입력창에 답을 써서 보내세요.': ['Type your answer in the box below and send it.', '请在下方输入框中写下回答并发送。'],
   '작업을 멈추고 보내는 중…': ['Stopping the work and sending…', '正在停止工作并发送…'],
@@ -455,6 +458,7 @@ async function poll() {
       misses = 0;
       const base = { off: false, error: '', working: result.working || result.state === 'working', state: result.state, question: result.question || '', prompt: result.prompt || null,
         background: Array.isArray(result.background) ? result.background : [], backgroundCount: Number(result.backgroundCount) || 0,
+        held: Array.isArray(result.held?.questions) && typeof result.held.key === 'string' ? result.held : null,
         creationId: result.creationId, provider: result.provider, providerPid: result.providerPid, revision: result.revision };
       if (result.unchanged && view) view = { ...view, ...base };
       else {
@@ -537,21 +541,35 @@ function draw() {
   const state = view?.off ? { kind: 'idle' } : stateOf({ state: view?.working ? 'working' : view?.state });
   $('#chatState').className = `dot ${state.kind}`;
   const question = $('#question');
-  question.hidden = !(view && !view.off && view.state === 'waiting' && view.question);
-  if (!question.hidden) {
+  const held = view && !view.off ? view.held : null;
+  question.hidden = !(view && !view.off && (held || view.state === 'waiting' && view.question));
+  for (const part of ['pre', '.keys']) question.querySelector(part).hidden = Boolean(held);
+  drawHeld(question.querySelector('.held'), held);
+  if (held) { question.querySelector(':scope > .choices').hidden = true; question.querySelector('strong').textContent = t('AI가 묻고 있어요. 답을 고르세요.'); }
+  else if (!question.hidden) {
     const choices = view.prompt?.choices || [];
     question.querySelector('strong').textContent = t(choices.length ? 'AI가 답을 기다려요. 아래에서 답을 고르세요.' : 'AI가 답을 기다려요. 화면 내용을 보고 키를 눌러 답하세요.');
     const pre = question.querySelector('pre');
     if (pre.textContent !== view.question) { pre.textContent = view.question; pre.scrollTop = pre.scrollHeight; }
+    // As many number keys as the screen has numbered rows: a question can have
+    // more than three options (at least 1-3, at most 1-9).
+    const numbers = question.querySelector('.numbers'), count = numberCount(view.question);
+    if (numbers.childElementCount !== count) numbers.replaceChildren(...Array.from({ length: count }, (_, index) => {
+      const button = document.createElement('button');
+      button.type = 'button'; button.dataset.key = String(index + 1); button.textContent = String(index + 1);
+      return button;
+    }));
     // The dialog's own rows as buttons: a menu without numbers (Claude's folder
     // trust) cannot be answered with number keys, and Enter takes the marked row.
-    const row = question.querySelector('.choices'), drawn = `${view.prompt?.fingerprint || ''}|${choices.map(choice => choice.label).join('|')}`;
+    const row = question.querySelector(':scope > .choices'), drawn = `${view.prompt?.fingerprint || ''}|${choices.map(choice => `${choice.label}${choice.checked ? '*' : ''}`).join('|')}`;
     row.hidden = !choices.length;
     if (row.dataset.drawn !== drawn) {
       row.dataset.drawn = drawn;
       row.replaceChildren(...choices.map(choice => {
         const button = document.createElement('button');
-        button.type = 'button'; button.dataset.choice = choice.id; button.textContent = choice.label;
+        button.type = 'button'; button.dataset.choice = choice.id;
+        button.textContent = choice.next ? t('다음 질문으로') : typeof choice.checked === 'boolean' ? `${choice.checked ? '☑' : '☐'} ${choice.label}` : choice.label;
+        if (typeof choice.checked === 'boolean') button.setAttribute('aria-pressed', String(choice.checked));
         return button;
       }));
     }
@@ -560,6 +578,55 @@ function draw() {
   $('#force').hidden = $('#stop').hidden;
   if ($('#stop').hidden) $('#stopConfirm').hidden = true;
   setOff(Boolean(view?.off));
+}
+// A question Whitebox's question hook holds (not on the screen yet): its
+// options as buttons, answered as in the computer's popup. One question with
+// one answer goes as soon as it is picked; otherwise "답 보내기" sends them.
+const heldPicks = new Map();        // question key -> { [question]: Set of labels }
+function drawHeld(box, held) {
+  box.hidden = !held;
+  if (!held) { delete box.dataset.drawn; return; }
+  const picks = heldPicks.get(held.key) || {};
+  const single = held.questions.length === 1 && !held.questions[0].multiSelect;
+  const drawn = JSON.stringify([held.key, held.questions.map(question => [...(picks[question.question] || [])])]);
+  if (box.dataset.drawn === drawn) return;
+  box.dataset.drawn = drawn;
+  box.replaceChildren(...held.questions.map((question, index) => {
+    const part = document.createElement('div');
+    part.className = 'held-q';
+    if (question.header) { const chip = document.createElement('span'); chip.className = 'chip'; chip.textContent = question.header; part.append(chip); }
+    const words = document.createElement('p'); words.textContent = question.question; part.append(words);
+    const options = document.createElement('div'); options.className = 'choices';
+    options.append(...question.options.map(option => {
+      const button = document.createElement('button');
+      const chosen = Boolean(picks[question.question]?.has(option.label));
+      button.type = 'button'; button.dataset.heldQ = String(index); button.dataset.heldLabel = option.label;
+      button.setAttribute('aria-pressed', String(chosen));
+      button.textContent = `${question.multiSelect ? `${chosen ? '☑' : '☐'} ` : ''}${option.label}`;
+      if (option.description && option.description !== option.label) { const small = document.createElement('small'); small.textContent = option.description; button.append(small); }
+      return button;
+    }));
+    part.append(options);
+    return part;
+  }), ...(single ? [] : [(() => {
+    const send = document.createElement('button');
+    send.type = 'button'; send.className = 'held-send'; send.dataset.heldSend = '1'; send.textContent = t('답 보내기');
+    send.disabled = !held.questions.every(question => picks[question.question]?.size);
+    return send;
+  })()]));
+}
+async function answerHeld(held) {
+  const picks = heldPicks.get(held.key) || {};
+  const answers = Object.fromEntries(held.questions.map(question => [question.question, [...(picks[question.question] || [])]]));
+  try {
+    await api('/api/chat/answer', { panel_id: current.panelId, surface_id: current.id, creation_id: view.creationId, key: held.key, answers });
+    heldPicks.delete(held.key);
+    setTimeout(poll, 600);
+  } catch (error) { alertLine(`${t('답을 보내지 못했어요')}: ${error.message}`); }
+}
+function numberCount(screen) {
+  const numbers = String(screen || '').split('\n').slice(-40).map(line => Number(/^\s*(?:[❯›>]\s*)?(\d)\.\s+\S/u.exec(line)?.[1]) || 0);
+  return Math.min(9, Math.max(3, ...numbers));
 }
 let flash = { text: '', until: 0 };
 function setOff(off) {
@@ -753,6 +820,19 @@ $('#log').addEventListener('click', event => {
   }
 });
 $('#question').addEventListener('click', async event => {
+  const option = event.target.closest('button[data-held-q]'), held = view?.held;
+  if (option && held && current) {
+    const question = held.questions[Number(option.dataset.heldQ)];
+    if (!question) return;
+    const picks = heldPicks.get(held.key) || {}, chosen = picks[question.question] || new Set(), label = option.dataset.heldLabel;
+    if (question.multiSelect) { if (chosen.has(label)) chosen.delete(label); else chosen.add(label); }
+    else { chosen.clear(); chosen.add(label); }
+    picks[question.question] = chosen; heldPicks.set(held.key, picks);
+    if (held.questions.length === 1 && !question.multiSelect) { option.disabled = true; await answerHeld(held); return; }
+    drawHeld($('#question .held'), held);
+    return;
+  }
+  if (event.target.closest('button[data-held-send]') && held && current) { event.target.closest('button').disabled = true; await answerHeld(held); return; }
   const pick = event.target.closest('button[data-choice]');
   if (pick && current && view?.prompt) {
     const row = pick.parentElement;

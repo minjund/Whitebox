@@ -474,6 +474,15 @@ class PhoneWeb extends EventEmitter {
       if (!fingerprint || !choiceId) return this.fail(res, 400, 'Choose an answer');
       return this.json(res, req, await this.chat.respond({ ...target, fingerprint, choiceId }));
     }
+    // A question Whitebox's question hook holds (not on the screen yet): answered as in the popup.
+    if (url.pathname === '/api/chat/answer') {
+      if (!this.chat.answer) return this.fail(res, 404, 'Not found');
+      const key = String(body.key || '').slice(0, 300), given = body.answers && typeof body.answers === 'object' && !Array.isArray(body.answers) ? body.answers : {};
+      const answers = Object.fromEntries(Object.entries(given).slice(0, 8).map(([question, labels]) => [String(question).slice(0, 1000),
+        (Array.isArray(labels) ? labels : [labels]).slice(0, 20).map(label => String(label).slice(0, 512))]));
+      if (!key || !Object.keys(answers).length) return this.fail(res, 400, 'Choose an answer');
+      return this.json(res, req, await this.chat.answer({ ...target, key, answers }));
+    }
     // A new Claude or Codex terminal in one panel; the page opens its chat.
     if (url.pathname === '/api/new') {
       if (!this.chat.create) return this.fail(res, 404, 'Not found');

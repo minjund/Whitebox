@@ -1022,8 +1022,10 @@ function startPhoneWeb() {
         // without numbers takes arrows, so number keys cannot pick its rows.
         const frame = terminalCollaboration?.frames?.get(surfaceId);
         const dialog = frame?.creationId === live.creationId ? require('./renderer/terminal-prompt').detectChatPrompt(frame.text) : null;
-        const prompt = dialog?.choices?.length && !dialog.multi && ['menu', 'choice', 'codex-edit-approval'].includes(dialog.kind)
-          ? { fingerprint: dialog.fingerprint, choices: dialog.choices.map(choice => ({ id: choice.id, label: choice.label, current: choice.current === true })) } : null;
+        // A multi-select page ticks a row per press and goes on with "next" (Tab).
+        const prompt = dialog?.choices?.length && ['menu', 'choice', 'codex-edit-approval'].includes(dialog.kind)
+          ? { fingerprint: dialog.fingerprint, multi: dialog.multi === true, choices: dialog.choices.map(choice => ({ id: choice.id, label: choice.label, current: choice.current === true,
+            ...(typeof choice.checked === 'boolean' ? { checked: choice.checked } : {}), ...(choice.next ? { next: true } : {}) })) } : null;
         // An AI's question is shown as the screen's own words; the phone answers with keys.
         const waiting = state === 'waiting' || Boolean(prompt);
         // Work the AI left running on its own (helper AIs, background commands,
@@ -1032,8 +1034,11 @@ function startPhoneWeb() {
         const background = (fresh && Array.isArray(member.activity?.background?.items) ? member.activity.background.items : [])
           .filter(item => item && typeof item.label === 'string' && ['running', 'waiting'].includes(item.state)).slice(0, 6)
           .map(item => ({ kind: ['agent', 'command', 'monitor'].includes(item.kind) ? item.kind : 'command', label: String(item.label).slice(0, 200), startedAt: item.startedAt || null }));
-        return { ...conversation, ...identity, creationId: live.creationId, state: waiting ? 'waiting' : state,
-          question: waiting ? String(screen?.text || frame?.text || '') : '', prompt,
+        // A question Whitebox's question hook holds is not on the screen yet: it is answered here, as in the popup.
+        const hookQuestion = heldQuestionFor(member);
+        const held = hookQuestion ? { key: hookQuestion.key, questions: hookQuestion.questions.map(({ header, question, multiSelect, options }) => ({ header, question, multiSelect, options })) } : null;
+        return { ...conversation, ...identity, creationId: live.creationId, state: waiting || held ? 'waiting' : state,
+          question: waiting ? String(screen?.text || frame?.text || '') : '', prompt, held,
           background, backgroundCount: fresh ? Math.max(background.length, Number(member.activity?.background?.count) || 0) : 0 };
       },
       // Earlier rows, back to the first conversation in the terminal.
@@ -1053,6 +1058,12 @@ function startPhoneWeb() {
       commands: ({ surfaceId, provider, providerPid }) => slashCommandsFor(surfaceId, provider, providerPid),
       stop: payload => collaboration().chatStop(payload),
       respond: payload => collaboration().chatRespond(payload),
+      // Only the question held for that terminal's own conversation.
+      async answer({ targetId, targetCreationId, key, answers }) {
+        const member = [...(terminalCollaboration?.groups?.values() || [])].flatMap(group => group.members).find(item => item.id === targetId && item.creationId === targetCreationId);
+        if (!member || heldQuestionFor(member)?.key !== key) throw new Error('이 질문은 이미 답했거나 사라졌어요.');
+        return answerHookQuestion({ key, answers });
+      },
       // A file attached on the phone goes where a desktop attachment does.
       attach: payload => require('./src/chatAttachments').saveChatAttachment(userFile('chat-attachments'), payload),
     },
@@ -1077,6 +1088,36 @@ function startPhoneWeb() {
   });
   phoneWeb.on('change', () => sendTerminal('phone:status', phoneWebStatus()));
   phoneWeb.start().catch(error => reportRecoverableError('phone-web', error));
+}
+
+// An AI's question that Whitebox's own question hook holds (the popup): a chat
+// pane and the phone show it and answer it the same way the popup does.
+function heldHookQuestions() {
+  return [...hookAttentionRequests.values()]
+    .filter(request => request.kind === 'question' && attentionHookServer?.pending?.has(request.key))
+    .slice(0, 20)
+    .map(request => ({ key: request.key, provider: request.provider, sessionId: request.sessionId, agentId: request.agentId || '',
+      questions: request.questions.map(question => ({ id: question.id, header: question.header, question: question.question, multiSelect: question.multiSelect,
+        options: question.options.map(option => ({ label: option.label, description: option.description })) })) }));
+}
+function answerHookQuestion(payload) {
+  const key = typeof payload?.key === 'string' ? payload.key : '';
+  const request = hookAttentionRequests.get(key);
+  if (!request || request.kind !== 'question') throw new Error('이 질문은 이미 답했거나 사라졌어요.');
+  const answers = {};
+  for (const question of request.questions) {
+    const value = payload.answers?.[question.question];
+    const text = (Array.isArray(value) ? value : [value]).map(item => popupText(item, 512)).filter(Boolean).join(', ');
+    if (text) answers[question.question] = text;
+  }
+  if (Object.keys(answers).length !== request.questions.length) throw new Error('모든 질문에 답해 주세요.');
+  if (!attentionHookServer?.resolve(key, { action: 'answer', answers })) throw new Error('이 질문은 이미 답했거나 사라졌어요.');
+  return { ok: true };
+}
+// The held question of one terminal's own conversation (the desktop chat's match).
+function heldQuestionFor(member) {
+  const conversation = member?.activity?.sessionId || member?.activity?.conversationId;
+  return conversation ? heldHookQuestions().find(item => item.provider === member.provider && item.sessionId === conversation) || null : null;
 }
 
 function phoneWebStatus() {
@@ -2864,26 +2905,8 @@ function registerIpcHandlers() {
   handleTrusted('providers:usage', () => require('./src/providerUsage').collectProviderUsage({ cacheFile: userFile('provider-usage.json') }));
   // An AI's question that Whitebox's own question hook holds (the popup), so a
   // chat pane can show it and answer it the same way the popup does.
-  handleTrusted('attention:hook-questions', () => [...hookAttentionRequests.values()]
-    .filter(request => request.kind === 'question' && attentionHookServer?.pending?.has(request.key))
-    .slice(0, 20)
-    .map(request => ({ key: request.key, provider: request.provider, sessionId: request.sessionId, agentId: request.agentId || '',
-      questions: request.questions.map(question => ({ id: question.id, header: question.header, question: question.question, multiSelect: question.multiSelect,
-        options: question.options.map(option => ({ label: option.label, description: option.description })) })) })));
-  handleTrusted('attention:hook-answer', payload => {
-    const key = typeof payload?.key === 'string' ? payload.key : '';
-    const request = hookAttentionRequests.get(key);
-    if (!request || request.kind !== 'question') throw new Error('이 질문은 이미 답했거나 사라졌어요.');
-    const answers = {};
-    for (const question of request.questions) {
-      const value = payload.answers?.[question.question];
-      const text = (Array.isArray(value) ? value : [value]).map(item => popupText(item, 512)).filter(Boolean).join(', ');
-      if (text) answers[question.question] = text;
-    }
-    if (Object.keys(answers).length !== request.questions.length) throw new Error('모든 질문에 답해 주세요.');
-    if (!attentionHookServer?.resolve(key, { action: 'answer', answers })) throw new Error('이 질문은 이미 답했거나 사라졌어요.');
-    return { ok: true };
-  });
+  handleTrusted('attention:hook-questions', () => heldHookQuestions());
+  handleTrusted('attention:hook-answer', payload => answerHookQuestion(payload));
   handleTrusted('terminals:conversation-older', payload => terminalConversation().older(payload));
   handleTrusted('terminals:conversation-detail', payload => terminalConversation().detail(payload));
   handleTrusted('terminals:jev-status', () => terminalReview.jev.status());
