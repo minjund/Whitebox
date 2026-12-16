@@ -333,14 +333,15 @@
     expanded = false; root.classList.remove('terminal-expanded');
     markUsed(owner.activeSurface);
   }
-  // A split is always a group, and a group brings its split back. A saved split
-  // that no group holds (ungrouped while another place was shown, or a terminal
-  // an AI added while the panel was off screen) is not brought back by opening
-  // the project or panel: that would make a group the person never made. The
-  // selected terminal shows alone, as pressing it in the sidebar does.
+  // A split that mixes panels is a group, and a group brings its split back. A
+  // saved mixed split that no group holds (ungrouped while another place was
+  // shown) is not brought back by opening the project or panel: that would
+  // make a group the person never made. The selected terminal shows alone, as
+  // pressing it in the sidebar does. A split inside one panel is that panel's
+  // own screen and comes back as it was.
   function soloUngroupedSplit(owner) {
     const panel = owner?.tabs.find(item => item.id === owner.activeTab), ids = layout.ids(owner?.viewLayout);
-    if (!panel || panel.pending || ids.length < 2 || groups.owns(owner.viewLayout)) return;
+    if (!panel || panel.pending || ids.length < 2 || !groups.mixed(owner.viewLayout) || groups.owns(owner.viewLayout)) return;
     const id = [owner.activeSurface, panel.activePane].find(item => ids.includes(item)) || ids[0];
     owner.viewLayout = panel.viewLayout = { id };
     owner.activeSurface = panel.activePane = id;

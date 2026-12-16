@@ -699,9 +699,12 @@ app.whenReady().then(async () => {
         assert.equal(await evaluate('WhiteboxWorkspace.getState().activeId'), id, 'real click selects its terminal without starting a drag');
         assert.deepEqual(await evaluate('[...document.querySelectorAll("#wbCanvas .wb-pane")].map(node => node.dataset.terminalId)'), [id], 'a sidebar terminal opens alone');
       }
-      // The split is a group; the group brings it back.
-      await evaluate('document.querySelector("#wbGroups [data-group-open]").click()');
-      await waitFor('document.querySelectorAll("#wbCanvas .wb-pane").length === 2', 'the group brings the split back');
+      // A split inside one panel is no group, so a drag puts it back on screen.
+      assert.equal(await evaluate('document.querySelectorAll("#wbGroups .wb-group-row").length'), 0, 'a split inside one panel made no group');
+      assert.equal(await drag(second.id, `#wbCanvas [data-terminal-id="${first.id}"]`, .85, .5), true);
+      await waitFor('document.querySelectorAll("#wbCanvas .wb-pane").length === 2', 'the drag brings the split back');
+      await evaluate(`document.querySelector('[data-pane-tab="${first.id}"]').click()`);
+      await waitFor(`WhiteboxWorkspace.getState().activeId === ${JSON.stringify(first.id)}`, 'the first terminal selected in the split');
       const before = await evaluate('JSON.stringify(WhiteboxWorkspace.getState().spaces.map(o=>({id:o.id,view:o.viewLayout,active:o.activeSurface})))');
       const point = await evaluate(`(() => {const r=document.querySelector('[data-terminal-id="${first.id}"]>header').getBoundingClientRect();return {x:r.left+r.width/2,y:r.top+r.height/2};})()`);
       await mouse({type:'mousePressed',...point,button:'left',buttons:1,clickCount:1});
