@@ -66,6 +66,12 @@ function registerTerminalPromptTests({ test }) {
     assert.equal(code.url, 'https://claude.ai/oauth/authorize?code=true&client_id=abc&state=LhyHEr6faM', 'the wrapped address is joined');
     assert.equal(detectDialogPrompt(CODE.replace('claude.ai/', 'claude.ai.evil.example/')).url, '', 'only Claude sign-in addresses are opened');
     assert.equal(detectDialogPrompt([TOP, '  Some new panel', '  Press any key'].join('\n')).kind, 'panel');
+    // From a person's report (Claude Code 2.1.348) with the address replaced: Enter is its only answer.
+    const DONE = [TOP, '  Login', '', '  Logged in as one@example.com', '', '  ✔ Login successful. Press Enter to continue…'].join('\n');
+    assert.deepEqual([detectDialogPrompt(DONE).kind, detectDialogPrompt(DONE).choices.map(choice => choice.key)], ['continue', ['Enter']]);
+    assert.equal(detectDialogPrompt(DONE.replace(TOP, '')).kind, 'continue', 'without a top rule too');
+    assert.equal(detectDialogPrompt([DONE, '', '⏺ Welcome back.', RULE, '❯ ', RULE].join('\n')), null, 'a sign-in that was continued');
+    assert.equal(detectDialogPrompt(['⏺ It said "Login successful. Press Enter to continue" before.', RULE, '❯ ', RULE].join('\n')), null, 'the words in a reply');
     for (const value of [ACCOUNT, API_KEY, LOGIN, CODE]) assert.equal(detectPendingPrompt(value), null);
   });
   test('닫힌 화면과 여러 줄 입력은 메뉴로 읽지 않는다', () => {

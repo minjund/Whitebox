@@ -121,6 +121,7 @@ function selfSigned(name) {
     send: async payload => { chatCalls.push({ send: payload }); return { ok: true, job: { id: payload.id } }; },
     stop: async payload => { chatCalls.push({ stop: payload }); return { ok: true }; },
     respond: async payload => { chatCalls.push({ respond: payload }); return { ok: true }; },
+    answer: async payload => { chatCalls.push({ answer: payload }); return { ok: true }; },
     create: async params => { chatCalls.push({ create: params }); return { id: 'job', surfaceId: 'terminal:new', panel: 'Panel', provider: params.provider }; },
     commands: async params => { chatCalls.push({ commands: params }); return [{ name: 'compact', description: '대화 압축', source: 'builtin', insert: '/compact', file: '/secret/path' }]; },
     attach: async payload => { chatCalls.push({ attach: { name: payload.name, type: payload.type, size: payload.data.length } }); return saveChatAttachment(path.join(dir, 'chat-attachments'), payload); },
@@ -241,6 +242,13 @@ function selfSigned(name) {
   assert.equal((await post('/api/chat/respond', { ...target, fingerprint: 'menu:x' })).status, 400, 'and a choice');
   assert.equal((await fetchRaw({ port, pathname: '/api/chat/respond', method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ...target, fingerprint: 'menu:x', choice_id: '1' }) })).status, 401, 'answering needs the page token');
   assert.equal(chatCalls.length, responded, 'a refused choice never reaches the terminal');
+  // A question the question hook holds is answered by its options' labels, for that terminal.
+  assert.equal((await post('/api/chat/answer', { ...target, key: 'claude:k1', answers: { 'Which fruits?': ['Apple', 'Durian'] } })).status, 200);
+  assert.deepEqual(chatCalls.at(-1), { answer: { groupId: 'p1', targetId: 't1', targetCreationId: 'c1', targetProviderPid: 42, targetProvider: 'claude', key: 'claude:k1', answers: { 'Which fruits?': ['Apple', 'Durian'] } } });
+  const answered = chatCalls.length;
+  assert.equal((await post('/api/chat/answer', { ...target, answers: { q: ['a'] } })).status, 400, 'an answer needs the question it was read from');
+  assert.equal((await post('/api/chat/answer', { ...target, key: 'claude:k1', answers: [] })).status, 400, 'and an answer');
+  assert.equal(chatCalls.length, answered, 'a refused answer goes nowhere');
   for (const key of ['1', '2', '3', 'up', 'down', 'enter', 'esc']) {
     assert.equal((await post('/api/key', { surface_id: 't1', key })).status, 200);
     assert.deepEqual(calls.at(-1), { method: 'remote.key', params: { surface_id: 't1', key } });

@@ -200,6 +200,16 @@
     return { kind: 'code', fingerprint: 'code:sign-in', title: '', question: '', detail: '', url: SIGN_IN_HOSTS.test(url) ? url : '', multi: false, tabs: [], choices: [] };
   }
 
+  // Claude's sign-in that went through ("Login" · "Logged in as …" · "✔ Login
+  // successful. Press Enter to continue"): Enter is its only answer, so the
+  // app gives it (src/terminalCollaboration.js) and the chat shows no card.
+  function detectContinuePrompt(value) {
+    const tail = lastRows(value), at = tail.findLastIndex(line => /Login successful\./u.test(line));
+    if (at < 0 || tail.length - at > 6 || inputRow(tail, at)) return null;
+    if (!/Login successful\.\s*Press Enter to continue/u.test(tail.slice(at, at + 2).map(line => line.trim()).join(' '))) return null;
+    return { kind: 'continue', fingerprint: 'continue:login', title: '', question: '', detail: '', multi: false, tabs: [], choices: [{ id: 'continue', key: 'Enter', label: 'Continue' }] };
+  }
+
   // Any other panel Claude opens over its input box (a top rule of "▔" and no
   // input row under it): shown as it is, answered in the terminal.
   function detectPanelPrompt(value) {
@@ -209,7 +219,7 @@
     return body ? { kind: 'panel', fingerprint: `panel:${body}`.slice(0, 900), title: '', question: body, detail: '', multi: false, tabs: [], choices: [] } : null;
   }
   function detectDialogPrompt(value) {
-    return detectChoicePrompt(value) || detectMenuPrompt(value) || detectCodePrompt(value) || detectPanelPrompt(value);
+    return detectChoicePrompt(value) || detectMenuPrompt(value) || detectCodePrompt(value) || detectContinuePrompt(value) || detectPanelPrompt(value);
   }
   // What a chat pane shows and answers: Codex's edit approval or a dialog in the terminal.
   function detectChatPrompt(value) {

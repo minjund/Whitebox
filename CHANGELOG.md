@@ -3,6 +3,14 @@
 Notable user-facing changes are documented here. Release tags and generated
 GitHub release notes remain the authoritative version history.
 
+## 2.17.0 - 2026-12-16
+
+- ↑ in the chat's message box brings back what was sent before, newest first, as in the AI's own input; ↓ goes forward again, and past the newest the box is empty. It works from an empty box and from the first line, so moving inside a long message is unchanged.
+- The phone answers a question the AI asks while Whitebox's question popup holds it: its options are buttons (ticked ones marked on a multi-select question), with "답 보내기" when more than one pick is needed. Before, the phone showed "작업 중" and nothing to answer with until the popup let the question go (up to 9 minutes).
+- The phone's number keys follow the question on the screen: a question with four or more numbered options gets keys up to that number (at most 9). Before, only 1-3 were offered, so a fourth option could not be picked. A multi-select question shown by the AI itself is answered with its own option buttons and "다음 질문으로".
+- A /clear (or /new, /reset) sent from the chat leaves its "보냈어요" bubble as soon as the "여기서 새 대화를 시작했어요" line comes. Before, the bubble stayed under that line until the command's job ended.
+- After Claude's /login says "Login successful. Press Enter to continue", Whitebox presses that Enter itself. The chat took the screen for a question and held every message behind it, so nothing it sent reached Claude.
+
 ## 2.16.0 - 2026-12-15
 
 - Work the AI left running on its own (a helper AI, a background command, a monitor) gets its own card in the chat, on the computer and on the phone: "백그라운드에서 N개 돌고 있어요", each with its kind, task and time. The phone list and its summary say "백그라운드" for such a terminal.

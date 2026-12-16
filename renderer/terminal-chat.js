@@ -143,6 +143,7 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
   // A sent message leaves once the conversation shows it. Until then it stays
   // while the AI holds it or its delivery still runs, however long that is. An
   // attached image is recorded in other words, so its message goes by time.
+  const lastDivider = view => (view?.messages || []).findLast(message => message.role === 'divider')?.id || '';
   function gone(item, view, users) {
     const shown = users.some(message => same(message.text, item.text) && Date.parse(message.timestamp) >= item.at - 5000);
     // A send reported as failed can still have reached the AI (its answer was
@@ -152,6 +153,10 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
     if (item.state === 'failed' && item.tried) return shown || (view?.waiting || []).some(row => same(row.text, item.text));
     if (item.state !== 'sent') return false;
     if (shown) return true;
+    // A sent /clear (/new, /reset, /resume) is shown as the new-conversation line:
+    // its own bubble goes when that line comes, not when its job ends.
+    if (typeof item.divider === 'string' && window.WhiteboxTerminalReviewTurns?.conversationReset?.(item.text) === 'clear'
+      && lastDivider(view) && lastDivider(view) !== item.divider) return true;
     if (/^[/!]/u.test(item.text.trim()) && item.job?.state && item.job.state !== 'running' && !(view.waiting || []).some(row => same(row.text, item.text))) return true;
     if (Date.now() - item.sentAt <= (item.job?.midTurn ? 900000 : 120000)) return false;
     if ((view.waiting || []).some(row => same(row.text, item.text))) return false;
@@ -207,9 +212,12 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
     const menu = slashMenu({ input, box: node.querySelector('.wb-chat-slash'), load: () => slashCommands(id) });
     menus.set(id, menu);
     input.addEventListener('keydown', event => {
-      if (menu.keydown(event)) return;
+      // A recalled "/command" would open the command list; ↑/↓ keep going through what was sent.
+      if (!(recalls.get(input)?.shown === input.value && /^Arrow(?:Up|Down)$/u.test(event.key)) && menu.keydown(event)) return;
       // Tab takes the AI's own suggestion shown in the empty box, as in the terminal.
       if (event.key === 'Tab' && !event.shiftKey && !input.value && node.dataset.suggestion) { event.preventDefault(); input.value = node.dataset.suggestion; input.dispatchEvent(new Event('input', { bubbles: true })); return; }
+      if ((event.key === 'ArrowUp' || event.key === 'ArrowDown') && !event.shiftKey && !event.altKey && !event.metaKey && !event.ctrlKey && !event.isComposing
+        && recall(id, input, event.key === 'ArrowUp')) { event.preventDefault(); return; }
       if (event.key === 'Enter' && !event.shiftKey && !event.isComposing && event.keyCode !== 229) { event.preventDefault(); submit(id, input, { interrupt: event.metaKey || event.ctrlKey }); }
     });
     node.querySelector('form').addEventListener('submit', event => { event.preventDefault(); submit(id, input); });
@@ -479,7 +487,15 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
     return conversation ? hookQuestions.find(item => item.provider === m.provider && item.sessionId === conversation) || null : null;
   }
   function terminalQuestion(id) {
-    return window.WhiteboxTerminalPrompts?.detectChatPrompt?.(context.readTerminal(id) || '') || null;
+    const prompt = window.WhiteboxTerminalPrompts?.detectChatPrompt?.(context.readTerminal(id) || '') || null;
+    // A finished sign-in is answered by the app itself (Enter), not shown.
+    return prompt?.kind === 'continue' ? null : prompt;
+  }
+  // Number keys for a screen read as it is: as many as its numbered rows (a
+  // question can have more than three options), at least 1-3, at most 1-9.
+  function numberKeys(screen) {
+    const numbers = String(screen || '').split('\n').map(line => Number(/^\s*(?:[❯›>]\s*)?(\d)\.\s+\S/u.exec(line)?.[1]) || 0);
+    return Array.from({ length: Math.min(9, Math.max(3, ...numbers)) }, (_, index) => String(index + 1));
   }
   function renderQuestion(id, node) {
     // What the terminal shows wins: a held question is answered there once its hook let go.
@@ -491,7 +507,7 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
     let html;
     if (unread) {
       const lines = String(context.readTerminal(id) || '').replace(/\s+$/u, '').split('\n').slice(-14).join('\n');
-      html = `<div class="wb-chat-q-head"><b>${esc(t('AI가 터미널에서 답을 기다려요'))}</b>${view}</div><pre class="wb-chat-q-screen">${esc(lines)}</pre><div class="wb-chat-q-keys">${['1', '2', '3', 'Enter', 'Esc'].map(key => `<button type="button" data-chat-key="${key}">${esc(key)}</button>`).join('')}</div>`;
+      html = `<div class="wb-chat-q-head"><b>${esc(t('AI가 터미널에서 답을 기다려요'))}</b>${view}</div><pre class="wb-chat-q-screen">${esc(lines)}</pre><div class="wb-chat-q-keys">${[...numberKeys(lines), 'Enter', 'Esc'].map(key => `<button type="button" data-chat-key="${key}">${esc(key)}</button>`).join('')}</div>`;
     } else if (held) {
       const picks = hookPicks.get(held.key) || {};
       const single = held.questions.length === 1 && !held.questions[0].multiSelect;
@@ -717,6 +733,31 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
     return paths;
   }
   // A cancelled message goes back first; anything already typed stays below it.
+  // ↑ in the message box brings back what was sent before, newest first, as
+  // the AI's own input does; ↓ goes forward and past the newest empties the box.
+  // Only from an empty box, or one still showing what ↑ put there, and only from
+  // its first (↑) or last (↓) line, so moving inside a long message still works.
+  const recalls = new WeakMap();    // textarea -> { list, index, shown }
+  function sentTexts(id) {
+    const texts = [...(views.get(id)?.messages || []).filter(row => row.role === 'user').map(row => row.text), ...(queues.get(id) || []).map(item => item.text)]
+      .map(text => String(text || '').trim()).filter(Boolean);
+    return texts.filter((text, index) => text !== texts[index - 1]);
+  }
+  function recall(id, input, back) {
+    let state = recalls.get(input);
+    if (state && input.value !== state.shown) { recalls.delete(input); state = null; }
+    if (!state && (!back || input.value.trim())) return false;
+    if (back ? input.value.slice(0, input.selectionStart).includes('\n') : input.value.slice(input.selectionEnd).includes('\n')) return false;
+    state ||= { list: sentTexts(id), index: -1, shown: '' };
+    const index = state.index + (back ? 1 : -1);
+    if (index >= state.list.length) return state.index >= 0;
+    if (index < 0) { recalls.delete(input); input.value = ''; }
+    else { Object.assign(state, { index, shown: state.list[state.list.length - 1 - index] }); recalls.set(input, state); input.value = state.shown; }
+    input.setSelectionRange(input.value.length, input.value.length);
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    menus.get(id)?.close();
+    return true;
+  }
   function restoreDraft(input, text) {
     if (!input) return;
     input.value = input.value.trim() ? `${text}\n\n${input.value}` : text;
@@ -784,7 +825,7 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
       const result = await api.terminalCollaboration({ operation: 'chat-send', id: item.id, groupId: context.groupId(id), targetId: id, message: item.text, interrupt: item.interrupt === true,
         targetCreationId: item.targetCreationId, targetProviderPid: item.targetProviderPid, targetProvider: item.targetProvider });
       if (result?.deferred) Object.assign(item, { state: 'queued', reason: result.reason });
-      else if (result?.ok) { Object.assign(item, { state: 'sent', sentAt: Date.now(), job: result.job }); context.submitted?.(result.job); }
+      else if (result?.ok) { Object.assign(item, { state: 'sent', sentAt: Date.now(), job: result.job, divider: lastDivider(views.get(id)) }); context.submitted?.(result.job); }
       else Object.assign(item, { state: 'failed', error: result?.job?.error || t('터미널을 확인해 주세요.') });
     } catch (error) {
       Object.assign(item, { state: 'failed', error: String(error.message || error) });
