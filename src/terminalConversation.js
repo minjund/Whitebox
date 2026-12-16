@@ -10,6 +10,7 @@
 // Tool rows and thinking carry a short preview; their whole text (a tool's full
 // input and its output) is read on request, when the row is opened (detail()).
 const fs = require('fs');
+const path = require('path');
 const crypto = require('crypto');
 const { exactProcess } = require('./terminalReview');
 const { scanProcesses } = require('./processMonitor');
@@ -24,6 +25,10 @@ const LIVE_MAX_BYTES = 16 * 1024 * 1024;
 // Earlier parts are read this much at a time; they never change, so they are cached.
 const PAGE_BYTES = 4 * 1024 * 1024;
 const MAX_PAGES_PER_READ = 40;
+// Reading a transcript for the sessions it copies: chunk size, overlap with the last read, files remembered.
+const LINEAGE_CHUNK = 1024 * 1024;
+const DERIVED_TAIL = 64 * 1024;
+const MAX_LINEAGE_FILES = 400;
 // Rows the chat pane gets by default; the phone asks for fewer.
 const LIVE_MESSAGES = 300;
 const MAX_FROM_MESSAGES = 3000;
@@ -218,6 +223,48 @@ class TerminalConversation {
     this.pages = new Map();
     // The transcript last read for each terminal (when no log list is kept).
     this.current = new Map();
+    // Which earlier Claude sessions each transcript is a copy of (see copiedFrom).
+    this.lineage = new Map();
+  }
+
+  // Claude sometimes goes on in a new transcript that starts with a copy of the
+  // one it wrote before (after /login, or in the middle of work): a
+  // "derived-from" row names that session "via": "fork" or "branch", and the
+  // copied rows keep their uuids. Read once per file, then only what was added.
+  copiedFrom(entry) {
+    if (entry?.provider !== 'claude' || typeof entry.file !== 'string') return [];
+    const stat = (() => { try { return fs.statSync(entry.file); } catch { return null; } })();
+    if (!stat?.isFile()) return [];
+    let known = this.lineage.get(entry.file);
+    if (known && known.size === stat.size) return known.ids;
+    const from = known && known.size < stat.size ? Math.max(0, known.size - DERIVED_TAIL) : 0;
+    const ids = new Set(known?.ids || []);
+    let handle = null;
+    try {
+      handle = fs.openSync(entry.file, 'r');
+      const chunk = Buffer.alloc(LINEAGE_CHUNK);
+      let carry = '';
+      for (let at = from; at < stat.size; at += LINEAGE_CHUNK) {
+        const read = fs.readSync(handle, chunk, 0, Math.min(LINEAGE_CHUNK, stat.size - at), at);
+        if (!read) break;
+        const text = carry + chunk.toString('utf8', 0, read);
+        const lines = text.split('\n');
+        carry = lines.pop();
+        if (carry.length > DERIVED_TAIL * 64) carry = '';
+        for (const line of lines) {
+          if (!line.includes('"derived-from"')) continue;
+          try {
+            const row = JSON.parse(line);
+            if (row?.type !== 'derived-from' || !Array.isArray(row.sessions)) continue;
+            for (const item of row.sessions.slice(0, 200)) if ((item?.via === 'fork' || item?.via === 'branch') && typeof item.id === 'string') ids.add(item.id);
+          } catch { /* a cut or damaged line */ }
+        }
+      }
+    } catch { /* unreadable: nothing is taken as copied */ } finally { if (handle !== null) try { fs.closeSync(handle); } catch { /* closed */ } }
+    known = { size: stat.size, ids: [...ids] };
+    this.lineage.delete(entry.file); this.lineage.set(entry.file, known);
+    while (this.lineage.size > MAX_LINEAGE_FILES) this.lineage.delete(this.lineage.keys().next().value);
+    return known.ids;
   }
 
   parser(provider) {
@@ -278,12 +325,21 @@ class TerminalConversation {
     return rows;
   }
 
-  // This terminal's transcripts, newest first.
+  // This terminal's transcripts, newest first. An earlier transcript that a
+  // later one carries as a copy (Claude's fork or branch) is the same
+  // conversation, already read in the copy: it is left out, so no divider and
+  // no row twice.
   transcripts(id, creationId) {
     const listed = this.logs ? this.logs.files(id, creationId) : [];
     const current = this.current.get(`${id}|${creationId}`);
     if (current && listed.at(-1)?.file !== current.file) listed.push(current);
-    return listed.reverse();
+    const copied = new Set(), out = [];
+    for (const item of listed.reverse()) {
+      if (item.provider === 'claude' && copied.has(path.basename(item.file, '.jsonl'))) continue;
+      out.push(item);
+      for (const sessionId of this.copiedFrom(item)) copied.add(sessionId);
+    }
+    return out;
   }
 
   // Where reading back continues after `hidden` rows of the live part.
