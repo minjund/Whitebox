@@ -271,6 +271,15 @@ const { TerminalCollaboration } = require('../src/terminalCollaboration');
     assert.deepEqual(writes.slice(codeWrites).map(write => write.data), ['\x1b[200~SECRET-CODE-1\x1b[201~', '\r']);
     await assert.rejects(c.chatCode({ ...claudeRequest(''), code: 'bad\ncode' }), error => !/bad/u.test(error.message));
     assert(!JSON.stringify([...c.jobs.values()]).includes('SECRET-CODE-1') && fs.readdirSync(directory).every(name => !fs.readFileSync(path.join(directory, name), 'utf8').includes('SECRET-CODE-1')), 'the code is kept nowhere');
+    // Claude's finished sign-in waits on Enter alone: the app gives it once per
+    // drawing, so a chat message is not held behind it.
+    const continued = responses.length;
+    now += 1000; text = ['  Login', '', '  Logged in as one@example.com', '', '  ✔ Login successful. Press Enter to continue…'].join('\n'); session.outputSequence++; await sync();
+    assert.deepEqual(responses.slice(continued).map(item => item.key), ['Enter']);
+    now += 1000; await sync();
+    assert.equal(responses.length, continued + 1, 'one Enter for one drawing');
+    now += 1000; text = '─────────\n❯ \n─────────'; session.outputSequence++; await sync();
+    assert.equal(responses.length, continued + 1, 'nothing once it has gone');
     console.log('PASS summary chat guarded delivery: busy/draft queue, Unicode, exact AI/session, foreign/shell rejection, no duplicate/restart/unknown replay, current approval and duplicate-choice guard, unsend, open question waits and is answered by number');
   } finally { fs.rmSync(directory, { recursive: true, force: true }); }
 })().catch(error => { console.error(error); process.exitCode = 1; });

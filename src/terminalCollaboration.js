@@ -76,7 +76,7 @@ class TerminalCollaboration {
     this.activity = activity || new (require('./terminalActivity').TerminalActivity)({ completion, now, backgroundSnapshot, onLog });
     this.activityAt = new Map();
     this.control = enableControl ? new (require('./terminalPanelControl').TerminalPanelControl)(this) : null;
-    this.groups = new Map(); this.frames = new Map(); this.jobs = new Map(); this.connected = new Map(); this.chatPromptReceipts = new Set(); this.settledJobs = new Map(); this.pinnedJobIds = new Set(); this.queue = Promise.resolve(); this.restoredConnections = []; this.accessSnapshots = new Map();
+    this.groups = new Map(); this.frames = new Map(); this.jobs = new Map(); this.connected = new Map(); this.chatPromptReceipts = new Set(); this.continuedLogins = new Set(); this.settledJobs = new Map(); this.pinnedJobIds = new Set(); this.queue = Promise.resolve(); this.restoredConnections = []; this.accessSnapshots = new Map();
     fs.mkdirSync(directory, { recursive: true, mode: 0o700 });
     this.helper = path.join(directory, 'panel-agent.cjs');
     fs.copyFileSync(path.join(__dirname, '../bin/panel-agent.js'), this.helper);
@@ -211,6 +211,7 @@ class TerminalCollaboration {
       // When it was observed (kept apart from the stored roster): the phone does
       // not take an old observation as now.
       this.activityAt.set(member.id, this.now());
+      if (child?.provider === 'claude' && member.outputSequence === frame?.outputSequence) await this.continueLogin(member, child, frame);
     }
     for (const [id, connection] of this.connected) {
       const group = [...this.groups.values()].find(group => group.members.some(member => member.id === id));
@@ -404,6 +405,17 @@ class TerminalCollaboration {
       await this.manager().respond(targetId, choice.key, { deliveryId, expectedOutputSequence: target.live.outputSequence });
       return { ok: true, requiresText: choice.requiresText === true };
     }, 'chatRespond');
+  }
+  // Claude's "Login successful. Press Enter to continue" waits on an Enter that
+  // says nothing: a chat message was held behind it and never went in. It is
+  // given once per drawing of that screen, only while the screen is current.
+  async continueLogin(member, child, frame) {
+    if (require('../renderer/terminal-prompt').detectChatPrompt(frame.text)?.kind !== 'continue') return;
+    const receipt = JSON.stringify([member.id, member.creationId, child.pid, frame.outputSequence]);
+    if (this.continuedLogins.has(receipt)) return;
+    this.continuedLogins.add(receipt);
+    if (this.continuedLogins.size > MAX_CHAT_PROMPT_RECEIPTS) this.continuedLogins.delete(this.continuedLogins.values().next().value);
+    await this.manager().respond(member.id, 'Enter', { deliveryId: `chat-continue:${randomUUID()}`, expectedOutputSequence: frame.outputSequence }).catch(() => {});
   }
   // Outside the queue: the frames it waits for arrive through sync().
   async confirmMenu(targetId, fingerprint, choiceId, deliveryId, since) {
