@@ -3,6 +3,11 @@
 Notable user-facing changes are documented here. Release tags and generated
 GitHub release notes remain the authoritative version history.
 
+## 2.17.1 - 2026-12-16
+
+- A group is made only when you mean it: by dropping a terminal or panel on "새 그룹", or by putting terminals of two or more panels on one screen. A split inside one panel ("+ 터미널", a terminal an AI made, a drag within the panel) no longer turns into "그룹 N"; it stays that panel's own screen and comes back when you open the project. Groups made before stay as they are.
+- "여기서 새 대화를 시작했어요" no longer shows up in the middle of one conversation. Claude sometimes goes on in a new log that starts with a copy of the conversation so far (after /login, and at times during work); the chat took each copy for a new conversation, drew the line there and could show earlier messages twice. A copy is now read as the same conversation; /clear still draws the line.
+
 ## 2.17.0 - 2026-12-16
 
 - ↑ in the chat's message box brings back what was sent before, newest first, as in the AI's own input; ↓ goes forward again, and past the newest the box is empty. It works from an empty box and from the first line, so moving inside a long message is unchanged.
