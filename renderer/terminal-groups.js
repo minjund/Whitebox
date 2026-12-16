@@ -1,10 +1,13 @@
 'use strict';
-// Named groups: every screen split (two or more terminals on screen) is a group.
-// Clicking a terminal in the sidebar shows that terminal alone; clicking a
-// group brings its split back. A split made by dragging a terminal onto the
-// screen becomes "그룹 N" with its name open for editing; a split made another
-// way (a new terminal beside one, or a split saved before groups existed) gets
-// a name without opening it. Later changes to that screen change the group.
+// Named groups: a group is made only when the person means it. A terminal or
+// panel dropped on "새 그룹" makes one; a screen that mixes terminals of two or
+// more panels becomes one. A split inside one panel ("+ 터미널", an AI's new
+// terminal, a drag within the panel) stays that panel's own screen and makes
+// no group. Clicking a terminal in the sidebar shows that terminal alone;
+// clicking a group brings its split back. A mixed split made by dragging gets
+// "그룹 N" with its name open for editing; one made another way gets a name
+// without opening it. Later changes to a group's screen change that group,
+// also when they leave only one panel's terminals on it.
 // A terminal or panel dropped on the group section's "새 그룹" makes a group by
 // hand (`made`): it can hold one terminal and stays when one is left.
 // Panels, their membership and colours are unchanged.
@@ -19,6 +22,8 @@ window.WhiteboxTerminalGroups = function createTerminalGroups(context) {
   const available = () => new Set(allPanels().flatMap(({ panel }) => layout.ids(panel.layout)));
   const panelsIn = view => [...new Set(layout.ids(view).map(id => context.panelFor(id)?.id).filter(Boolean))];
   const isSplit = view => layout.ids(view).length > 1;
+  // Terminals of two or more panels on one screen: the only split that becomes a group by itself.
+  const mixed = view => isSplit(view) && panelsIn(view).length > 1;
   const sameSet = (a, b) => a.length === b.length && a.every(id => b.includes(id));
   // The panel that shows a group's split: where it was made, or else the panel of its first terminal.
   function anchor(group) {
@@ -57,15 +62,15 @@ window.WhiteboxTerminalGroups = function createTerminalGroups(context) {
     migrated = true;
     for (const { owner, panel } of allPanels()) {
       const view = layout.fit(panel.viewLayout, ids);
-      if (view && isSplit(view) && !groupOf(view) && groups.length < 50) create(view, owner.id, panel.id);
+      if (view && mixed(view) && !groupOf(view) && groups.length < 50) create(view, owner.id, panel.id);
     }
     context.save();
   }
 
-  // Called on every screen render. A split on screen always belongs to a
-  // group: a change to the group's own screen changes that group, any other
-  // split becomes a new group. Showing one terminal alone leaves groups as
-  // they are, so the group still brings its split back.
+  // Called on every screen render. A change to a group's own screen changes
+  // that group; any other split that mixes panels becomes a new group; a split
+  // inside one panel stays the panel's screen. Showing one terminal alone
+  // leaves groups as they are, so the group still brings its split back.
   function sync() {
     const ids = available();
     groups = groups.filter(group => {
@@ -82,14 +87,14 @@ window.WhiteboxTerminalGroups = function createTerminalGroups(context) {
       if (armed) {
         // A drop continues the group whose screen it changed.
         group = groups.find(item => item.id === armedFrom) || group;
-        if (split && !group) { group = create(now.view, now.owner.id, now.panel.id); editing = group.id; announce(group); }
+        if (mixed(now.view) && !group) { group = create(now.view, now.owner.id, now.panel.id); editing = group.id; announce(group); }
         if (group && holds(group, now.view)) adopt(group, now);
         else if (group && !group.named) remove(group);
       } else if (split && !group) {
         // A terminal added to or hidden from the group's screen: same group.
         const previous = place === lastPlace && groups.find(item => item.id === lastActive);
-        group = previous || announce(create(now.view, now.owner.id, now.panel.id));
-        adopt(group, now);
+        group = previous || (mixed(now.view) ? announce(create(now.view, now.owner.id, now.panel.id)) : null);
+        if (group) adopt(group, now);
       } else if (group && split) group.layout = now.view;
       lastActive = group && holds(group, now.view) ? group.id : '';
       lastPlace = place;
@@ -259,6 +264,7 @@ window.WhiteboxTerminalGroups = function createTerminalGroups(context) {
     sync, render, active, holding, open, add, make, rename, dissolve, hide,
     // Whether a group holds this split, i.e. showing it would not make a new group.
     owns: view => isSplit(view) && Boolean(groupOf(view)),
+    mixed,
     // A terminal joined a group's split while that screen was not shown (an AI
     // made it in the panel): the group takes it in, as it does on screen.
     follow(before, after) {

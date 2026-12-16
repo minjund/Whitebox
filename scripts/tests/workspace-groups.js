@@ -142,34 +142,39 @@ module.exports = async function groupChecks({ evaluate, waitFor, win, manager })
   assert.deepEqual(identities().filter(item => item.id !== third), before, 'groups never start, stop or replace a terminal');
   assert.equal(await evaluate('WhiteboxWorkspace.getState().spaces[0].tabs.length'), 3, 'every panel remains');
   assert.deepEqual(new Set(await visible()).size >= 1, true);
-  // 5. A sidebar terminal shows alone; a split made in one panel is a group too,
-  //    named without opening the name, and the group brings the split back.
+  // 5. A split made inside one panel ("+ 터미널", a new terminal beside one)
+  //    makes no group: it stays that panel's own screen, comes back with its
+  //    project, and survives a reload. An old saved state without groups does
+  //    not turn it into one either.
   await evaluate(`document.querySelector('[data-instance=' + ${lit(JSON.stringify(first))} + ']').click()`);
   await waitFor(`JSON.stringify([...document.querySelectorAll('#wbCanvas .wb-pane')].map(node => node.dataset.terminalId)) === ${lit(JSON.stringify([first]))}`, 'a sidebar terminal opens alone');
-  await evaluate(`window.bornSeen = false; window.bornObserver = new MutationObserver(() => { if (document.querySelector('#wbGroups .wb-group-born[role=status]')) window.bornSeen = true; }); bornObserver.observe(document.querySelector('#wbGroups'), { childList: true, subtree: true })`);
   await evaluate('WhiteboxWorkspace.createTerminal("row")');
   await waitFor(`document.querySelectorAll('#wbCanvas .wb-pane').length === 2 && !WhiteboxWorkspace.getState().busy`, 'a new terminal beside it');
   const added = await activeId();
-  await waitFor(`document.querySelectorAll('#wbGroups .wb-group-row').length === 1`, 'a split inside one panel becomes a group');
-  assert.deepEqual(await rows(), [{ name: numbered(3), active: true, editing: false }], 'named in order, name not opened for a split that was not dragged');
-  assert.equal(await evaluate('bornObserver.disconnect(), bornSeen'), true, 'a split says that it made a group');
-  await waitFor('!document.querySelector("#wbGroups .is-born")', 'the born effect ends by itself', 5000);
-  await evaluate(`document.querySelector('[data-instance=' + ${lit(JSON.stringify(added))} + ']').click()`);
-  await waitFor(`JSON.stringify([...document.querySelectorAll('#wbCanvas .wb-pane')].map(node => node.dataset.terminalId)) === ${lit(JSON.stringify([added]))}`, 'a terminal of the group opens alone');
-  assert.deepEqual(await rows(), [{ name: numbered(3), active: false, editing: false }], 'showing one terminal keeps the group');
-  await evaluate('document.querySelector("#wbGroups [data-group-open]").click()');
-  await waitFor(`document.querySelectorAll('#wbCanvas .wb-pane').length === 2 && document.querySelector('#wbGroups .wb-group-row').classList.contains('active')`, 'the group brings its split back');
-  assert.deepEqual(new Set(await visible()), new Set([first, added]));
-
-  // 6. A split saved before every split was a group is named once on load.
-  await evaluate('new Promise(resolve => setTimeout(resolve, 150))'); // let the app's own save (save()) land before the fixture rewrites it
+  await new Promise(resolve => setTimeout(resolve, 400));
+  assert.equal((await rows()).length, 0, 'a split inside one panel makes no group');
+  assert.equal(await evaluate('document.querySelector("#wbGroups").hidden'), true, 'no group section for a split inside one panel');
+  await evaluate(`document.querySelector('[data-add-panel-terminal]') && document.querySelector('#wbSpaces [data-space]').click()`);
+  await new Promise(resolve => setTimeout(resolve, 300));
+  assert.deepEqual(new Set(await visible()), new Set([first, added]), 'pressing the project keeps the panel\'s own split');
+  assert.equal((await rows()).length, 0, 'pressing the project makes no group of it');
+  await evaluate('new Promise(resolve => setTimeout(resolve, 150))'); // let the app's own save land before the fixture rewrites it
   await evaluate(`(() => { const state = JSON.parse(localStorage.getItem('whitebox:workspace:v2')); delete state.groups; localStorage.setItem('whitebox:workspace:v2', JSON.stringify(state)); })()`);
   await win.reload();
-  await waitFor('Boolean(window.WhiteboxWorkspace) && document.querySelectorAll("#wbGroups .wb-group-row").length === 1', 'an existing split becomes a group after update', 15000);
-  assert.deepEqual(await rows(), [{ name: numbered(1), active: true, editing: false }], 'the existing split gets a numbered name');
-  await win.reload();
-  await waitFor('Boolean(window.WhiteboxWorkspace) && Boolean(document.querySelector("#wbGroups strong"))', 'groups after second reload', 15000);
-  assert.equal((await rows()).length, 1, 'migration runs once, not on every start');
+  await waitFor('Boolean(window.WhiteboxWorkspace) && document.querySelectorAll("#wbCanvas .wb-pane").length === 2', 'the panel split after reload', 15000);
+  await new Promise(resolve => setTimeout(resolve, 400));
+  assert.equal((await rows()).length, 0, 'a split saved inside one panel is not turned into a group on load');
+  console.log('PASS groups: a split inside one panel makes no group and stays the panel screen');
+
+  // 6. The person makes it a group: the terminal dropped on "새 그룹", then the
+  //    other one dropped on that group.
+  assert.equal(await drag(first, '#wbGroups .wb-group-new', .5, .5), true, 'the "새 그룹" row takes the drop');
+  await waitFor(`Boolean(document.querySelector('#wbGroups input[data-group-name]'))`, 'the hand-made group opens its name');
+  await typeName(numbered(1), 'Escape');
+  assert.equal(await drag(added, '#wbGroups .wb-group-row', .5, .5), true);
+  await waitFor(`document.querySelectorAll('#wbCanvas .wb-pane').length === 2 && document.querySelector('#wbGroups .wb-group-row')?.classList.contains('active')`, 'the second terminal joins the group');
+  assert.deepEqual(new Set(await visible()), new Set([first, added]));
+  assert.equal((await rows()).length, 1, 'one group made by hand');
   // 7. Dragging a whole panel onto a group adds its terminals beside the
   //    group's selected terminal, like "+ 터미널" adds to a panel.
   const thirdPanel = await evaluate(`WhiteboxWorkspace.getState().spaces[0].tabs.find(panel => JSON.stringify(panel.layout).includes(${lit(third)})).id`);
@@ -251,6 +256,6 @@ module.exports = async function groupChecks({ evaluate, waitFor, win, manager })
     await waitFor(`document.querySelector('#wbStaleCount').textContent === '0' && document.querySelector('#wbStaleCleanup').disabled`, 'nothing left to clean');
   } finally { await evaluate('Date.now = realNow; true'); }
   console.log('PASS groups: cleaning sessions unused for 3 days asks, then moves them to the trash and keeps the one in use');
-  console.log('PASS groups: a mixed split by drag becomes "그룹 N" with its name open, rename, same group on re-split, reopen and reload, unnamed group dropped when unmixed, ungroup keeps PTYs and panels, sidebar terminal alone and group restores the split, one-panel split is a group, existing splits migrate once');
+  console.log('PASS groups: a mixed split by drag becomes "그룹 N" with its name open, rename, same group on re-split, reopen and reload, unnamed group dropped when unmixed, ungroup keeps PTYs and panels, a split inside one panel makes no group (also on load), a group made by hand from it');
   await new Promise(resolve => process.stdout.write('', resolve));
 };
