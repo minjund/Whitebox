@@ -143,6 +143,7 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
   // A sent message leaves once the conversation shows it. Until then it stays
   // while the AI holds it or its delivery still runs, however long that is. An
   // attached image is recorded in other words, so its message goes by time.
+  const lastDivider = view => (view?.messages || []).findLast(message => message.role === 'divider')?.id || '';
   function gone(item, view, users) {
     const shown = users.some(message => same(message.text, item.text) && Date.parse(message.timestamp) >= item.at - 5000);
     // A send reported as failed can still have reached the AI (its answer was
@@ -152,6 +153,10 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
     if (item.state === 'failed' && item.tried) return shown || (view?.waiting || []).some(row => same(row.text, item.text));
     if (item.state !== 'sent') return false;
     if (shown) return true;
+    // A sent /clear (/new, /reset, /resume) is shown as the new-conversation line:
+    // its own bubble goes when that line comes, not when its job ends.
+    if (typeof item.divider === 'string' && window.WhiteboxTerminalReviewTurns?.conversationReset?.(item.text) === 'clear'
+      && lastDivider(view) && lastDivider(view) !== item.divider) return true;
     if (/^[/!]/u.test(item.text.trim()) && item.job?.state && item.job.state !== 'running' && !(view.waiting || []).some(row => same(row.text, item.text))) return true;
     if (Date.now() - item.sentAt <= (item.job?.midTurn ? 900000 : 120000)) return false;
     if ((view.waiting || []).some(row => same(row.text, item.text))) return false;
@@ -820,7 +825,7 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
       const result = await api.terminalCollaboration({ operation: 'chat-send', id: item.id, groupId: context.groupId(id), targetId: id, message: item.text, interrupt: item.interrupt === true,
         targetCreationId: item.targetCreationId, targetProviderPid: item.targetProviderPid, targetProvider: item.targetProvider });
       if (result?.deferred) Object.assign(item, { state: 'queued', reason: result.reason });
-      else if (result?.ok) { Object.assign(item, { state: 'sent', sentAt: Date.now(), job: result.job }); context.submitted?.(result.job); }
+      else if (result?.ok) { Object.assign(item, { state: 'sent', sentAt: Date.now(), job: result.job, divider: lastDivider(views.get(id)) }); context.submitted?.(result.job); }
       else Object.assign(item, { state: 'failed', error: result?.job?.error || t('터미널을 확인해 주세요.') });
     } catch (error) {
       Object.assign(item, { state: 'failed', error: String(error.message || error) });
