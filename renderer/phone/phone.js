@@ -48,6 +48,10 @@ const STRINGS = {
   '앞 작업이 끝나면 보낼게요': ['Sends when the current work finishes', '当前工作结束后发送'],
   '쓰던 글이 입력창에 있어서 기다려요': ['Waiting: the AI input has unsent text', '等待中：输入框中有未发送的文字'],
   'AI의 질문에 먼저 답해 주세요': ["Answer the AI's question first", '请先回答 AI 的问题'],
+  '모델': ['Model', '模型'],
+  '모델 바꾸기': ['Change model', '更换模型'],
+  '모델 바꾸기 · 지금 {model}': ['Change model · now {model}', '更换模型 · 当前 {model}'],
+  '작업이 끝나면 모델을 바꿀 수 있어요': ['You can change the model when the work is done', '工作结束后可以更换模型'],
   '터미널 상태를 확인하는 중이에요': ['Checking the terminal', '正在确认终端状态'],
   '보낼 차례를 기다려요': ['Waiting to send', '等待发送'],
   '보내는 중…': ['Sending…', '正在发送…'],
@@ -464,11 +468,13 @@ async function poll() {
       else {
         // Rows read back while this request was out stay.
         const history = render.history.live(view?.history || held, result);
-        view = { ...base, history, messages: render.history.messages(history), waiting: result.waiting || [] };
+        view = { ...base, history, messages: render.history.messages(history), waiting: result.waiting || [], model: typeof result.model === 'string' ? result.model.slice(0, 60) : '' };
       }
     }
     // A sent message leaves the queue once the conversation shows it, and so
     // does one reported as failed that reached the AI anyway.
+    // The model chip's "/model" has done its part once the AI's menu is up (Codex does not log it).
+    queue = queue.filter(item => !(item.state === 'sent' && item.model && (view.state === 'waiting' || Date.now() - item.sentAt > 10000)));
     queue = queue.filter(item => !(item.state === 'sent' && (shownInChat(item) || Date.now() - item.sentAt > (item.job?.midTurn ? 900000 : 120000) && !(view.waiting || []).some(row => same(row.text, item.text))) || delivered(item)));
   } catch (error) {
     if (current === target) view = { ...(view || { messages: [] }), error: view?.messages?.length ? '' : String(error.message || error) };
@@ -576,6 +582,7 @@ function draw() {
   }
   $('#stop').hidden = !(view?.working && !view.off);
   $('#force').hidden = $('#stop').hidden;
+  drawModel();
   if ($('#stop').hidden) $('#stopConfirm').hidden = true;
   setOff(Boolean(view?.off));
 }
@@ -633,6 +640,31 @@ function setOff(off) {
   const line = $('#off'), text = off ? t('AI가 꺼져 있어요. 지난 대화만 볼 수 있어요.') : progress || (Date.now() < flash.until ? flash.text : '');
   line.hidden = !text; line.textContent = text;
   $('#text').disabled = off; $('#send').disabled = off || !view?.providerPid; $('#force').disabled = off || !view?.providerPid; $('#attach').disabled = off;
+}
+
+// The model chip in the chat's top bar: the model this conversation uses now (from
+// its own log). Pressing it sends "/model", so the AI's own model menu comes up as
+// the question box's choices, answered as any other: the real list, as on the computer.
+function modelBusy() {
+  return !current || !view || view.off || !view.providerPid || view.working || view.state === 'waiting' || Boolean(view.held) || queue.some(item => item.state !== 'failed');
+}
+function drawModel() {
+  const chip = $('#model');
+  chip.hidden = !(view && !view.off && view.providerPid > 0);
+  if (chip.hidden) return;
+  const name = view.model || '', busy = modelBusy();
+  const label = name || t('모델'), title = busy ? t('작업이 끝나면 모델을 바꿀 수 있어요') : name ? t('모델 바꾸기 · 지금 {model}').replace('{model}', name) : t('모델 바꾸기');
+  const text = chip.querySelector('span');
+  if (text.textContent !== label) text.textContent = label;
+  chip.title = title; chip.setAttribute('aria-label', title);
+  chip.disabled = busy;
+}
+function pickModel() {
+  if (modelBusy()) return;
+  const target = { panel_id: current.panelId, surface_id: current.id, creation_id: view.creationId, provider_pid: view.providerPid, provider: view.provider };
+  menu.close();
+  queue.push({ id: uuid(), text: '/model', state: 'queued', reason: '', at: Date.now(), interrupt: false, target, model: true });
+  pinned = true; draw(); flush();
 }
 
 async function submit({ interrupt = false } = {}) {
@@ -860,6 +892,7 @@ $('#question').addEventListener('click', async event => {
   finally { button.disabled = false; }
 });
 $('#stop').textContent = t('멈추기');
+$('#model').addEventListener('click', pickModel);
 $('#stop').addEventListener('click', () => { $('#stopConfirm').hidden = false; });
 $('#stopConfirm span').textContent = t('지금 작업을 멈출까요?');
 $('#stopConfirm [data-stop=yes]').textContent = t('멈추기');

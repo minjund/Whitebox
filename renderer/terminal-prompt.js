@@ -135,6 +135,8 @@
       for (let row = top; row >= 0 && top - row < 10 && !RULE_ROW.test(tail[row]) && !TOP_RULE_ROW.test(tail[row]); row--) if (tail[row].trim() && !DASH_ROW.test(tail[row])) context.unshift(tail[row].trim());
       detail = context.join('\n').slice(0, 600);
     }
+    // A rule drawn on the same rows as the words (Claude's /model menu) is not part of the question.
+    question = question.replace(/[─━═▔]{3,}/gu, ' ').replace(/\s+/gu, ' ').trim();
     const footer = below.some(line => CHOICE_FOOTER.test(line));
     // "Select login method:" has no footer: its options are the last thing drawn.
     const closes = /[:：]\s*$/u.test(question) && last === tail.length - 1;

@@ -93,6 +93,9 @@ button { font: inherit; color: inherit; }
 #terminalWorkspace .wb-chat-composer textarea { min-height: 40px; max-height: 140px; resize: none; font-size: 16px; }
 #terminalWorkspace .wb-chat-send { min-height: 40px; padding: 0 16px; border-radius: 10px; font-size: 15px; }
 #terminalWorkspace .wb-chat-composer:has(textarea:disabled) { opacity: .5; }
+.model { flex: none; display: inline-flex; align-items: center; gap: 4px; max-width: 132px; height: 32px; padding: 0 10px; border: 1px solid var(--line); border-radius: 999px; background: transparent; color: var(--muted); font-size: 12.5px; font-weight: 500; }
+.model span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.model:disabled { opacity: .55; }
 .stop { flex: none; height: 32px; padding: 0 12px; border: 1px solid color-mix(in srgb, var(--danger) 55%, transparent); border-radius: 8px; background: transparent; color: var(--danger); font-size: 13px; font-weight: 600; }
 .confirm { display: flex; align-items: center; gap: 8px; padding: 10px 16px; background: #2a1414; color: #ffb4ad; font-size: 14px; flex: none; }
 .confirm span { flex: 1; }
