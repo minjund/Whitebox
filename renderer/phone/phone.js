@@ -717,7 +717,12 @@ async function upload(file, name) {
 }
 let progress = '';
 function progressLine(text) { progress = text; setOff(Boolean(view?.off)); }
+// A /clear (/new, /reset, /resume) is shown as the new-conversation line, not as
+// a message: its bubble goes when a divider newer than the one at sending comes.
+const lastDivider = messages => (messages || []).findLast(message => message.role === 'divider')?.id || '';
+const resetsConversation = text => /^\/(clear|reset|new|resume)$/iu.test(String(text || '').trim());
 function shownInChat(item) {
+  if (typeof item.divider === 'string' && resetsConversation(item.text) && lastDivider(view?.messages) && lastDivider(view?.messages) !== item.divider) return true;
   return (view?.messages || []).some(message => message.role === 'user' && same(message.text, item.text) && Date.parse(message.timestamp) >= item.at - 5000);
 }
 // A send that failed on the way back (the phone gave up waiting) can still have
@@ -737,7 +742,7 @@ async function flush() {
   try {
     const result = await api('/api/chat/send', { id: item.id, text: item.text, interrupt: item.interrupt === true, ...item.target });
     if (result?.deferred) Object.assign(item, { state: 'queued', reason: result.reason });
-    else if (result?.ok) Object.assign(item, { state: 'sent', sentAt: Date.now(), job: { midTurn: result.job?.midTurn === true, interrupted: result.job?.interrupted === true } });
+    else if (result?.ok) Object.assign(item, { state: 'sent', sentAt: Date.now(), divider: lastDivider(view?.messages), job: { midTurn: result.job?.midTurn === true, interrupted: result.job?.interrupted === true } });
     else Object.assign(item, { state: 'failed', error: result?.job?.error || '' });
   } catch (error) {
     // No answer came back: whether it went in is unknown (see the retry below).

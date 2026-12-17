@@ -3,6 +3,11 @@
 Notable user-facing changes are documented here. Release tags and generated
 GitHub release notes remain the authoritative version history.
 
+## 2.18.0 - 2026-12-17
+
+- The chat's usage line now says when each limit starts over, beside its gauge ("5시간 12% 3시간 20분 뒤 초기화"); before it showed only on hover. The countdown moves on while the chat is idle. In a very narrow pane only the 5-hour reset stays.
+- A /clear (/new, /reset, /resume) sent from the phone no longer stays as a "보냈어요" bubble under the "여기서 새 대화를 시작했어요" line: it goes when that line comes, as on the computer.
+
 ## 2.17.1 - 2026-12-16
 
 - A group is made only when you mean it: by dropping a terminal or panel on "새 그룹", or by putting terminals of two or more panels on one screen. A split inside one panel ("+ 터미널", a terminal an AI made, a drag within the panel) no longer turns into "그룹 N"; it stays that panel's own screen and comes back when you open the project. Groups made before stay as they are.
