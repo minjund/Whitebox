@@ -3,6 +3,11 @@
 Notable user-facing changes are documented here. Release tags and generated
 GitHub release notes remain the authoritative version history.
 
+## 2.19.0 - 2026-12-17
+
+- The chat (on the computer and the phone) shows the model the conversation uses now, as a chip ("Haiku 5.5", "gpt-6.1-sol · high"). Pressing it opens the AI's own model menu as the choice card, so the model is changed from the chat without typing /model. The chip waits while the AI works or asks something.
+- A claude typed by hand in a Whitebox zsh terminal now runs through Whitebox again, so it gets the reply-language guidance and the panel tools. A login zsh profile that put its own folders first (Homebrew, ~/.local/bin) had moved Whitebox's launcher behind the real claude, which is why answers sometimes came back in English to a Korean message. Terminals opened before the update keep their old PATH until they are opened again.
+
 ## 2.18.0 - 2026-12-17
 
 - The chat's usage line now says when each limit starts over, beside its gauge ("5시간 12% 3시간 20분 뒤 초기화"); before it showed only on hover. The countdown moves on while the chat is idle. In a very narrow pane only the 5-hour reset stays.
