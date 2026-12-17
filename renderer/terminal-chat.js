@@ -25,6 +25,7 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
     plus: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>',
     up: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6"/></svg>',
     stop: '<svg viewBox="0 0 24 24" width="12" height="12" fill="currentColor" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2.5"/></svg>',
+    down: '<svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>',
   };
   let modeKey = '';
 
@@ -206,7 +207,7 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
     // The composer follows affectUI's free parts: a 14px card with a 1px ring, a Text Area
     // (13.5px / 20px, growing with the text) and 32px icon buttons. Files and images ride
     // above the text; they reach the AI as file paths it can open.
-    node.innerHTML = `<div class="wb-chat-log" role="log" aria-live="polite" tabindex="0"></div><div class="wb-chat-notice" hidden></div><div class="wb-chat-usage" hidden></div><form class="wb-chat-composer is-rich"><div class="wb-chat-slash" role="listbox" aria-label="${esc(t('명령과 스킬'))}" hidden></div><div class="wb-chat-files" hidden></div><textarea rows="1" aria-label="${esc(t('AI에게 보낼 메시지'))}" placeholder="${esc(t('AI에게 보낼 메시지'))}"></textarea><div class="wb-chat-bar"><button type="button" class="wb-chat-tool" data-chat-attach title="${esc(t('파일·이미지 첨부'))}" aria-label="${esc(t('파일·이미지 첨부'))}">${CHAT_ICONS.plus}</button><span class="wb-chat-hint">${esc(t('이미지는 끌어 놓거나 붙여 넣어도 돼요'))}</span><span class="wb-chat-spacer"></span><button type="button" class="wb-chat-stop" title="${esc(t('지금 하던 작업을 멈춰요'))}" aria-label="${esc(stopLabel())}" hidden>${CHAT_ICONS.stop}<span>${esc(stopLabel())}</span></button><button type="submit" class="wb-chat-send" title="${esc(t('보내기'))} (Enter)">${CHAT_ICONS.up}<span class="wb-chat-sr">${esc(t('보내기'))}</span></button></div><input type="file" multiple hidden data-chat-file-input></form><div class="wb-chat-drop" hidden>${esc(t('여기에 놓으면 첨부돼요'))}</div>`;
+    node.innerHTML = `<div class="wb-chat-log" role="log" aria-live="polite" tabindex="0"></div><div class="wb-chat-notice" hidden></div><div class="wb-chat-usage" hidden></div><form class="wb-chat-composer is-rich"><div class="wb-chat-slash" role="listbox" aria-label="${esc(t('명령과 스킬'))}" hidden></div><div class="wb-chat-files" hidden></div><textarea rows="1" aria-label="${esc(t('AI에게 보낼 메시지'))}" placeholder="${esc(t('AI에게 보낼 메시지'))}"></textarea><div class="wb-chat-bar"><button type="button" class="wb-chat-tool" data-chat-attach title="${esc(t('파일·이미지 첨부'))}" aria-label="${esc(t('파일·이미지 첨부'))}">${CHAT_ICONS.plus}</button><button type="button" class="wb-chat-model" data-chat-model hidden><span class="wb-chat-model-name"></span>${CHAT_ICONS.down}</button><span class="wb-chat-hint">${esc(t('이미지는 끌어 놓거나 붙여 넣어도 돼요'))}</span><span class="wb-chat-spacer"></span><button type="button" class="wb-chat-stop" title="${esc(t('지금 하던 작업을 멈춰요'))}" aria-label="${esc(stopLabel())}" hidden>${CHAT_ICONS.stop}<span>${esc(stopLabel())}</span></button><button type="submit" class="wb-chat-send" title="${esc(t('보내기'))} (Enter)">${CHAT_ICONS.up}<span class="wb-chat-sr">${esc(t('보내기'))}</span></button></div><input type="file" multiple hidden data-chat-file-input></form><div class="wb-chat-drop" hidden>${esc(t('여기에 놓으면 첨부돼요'))}</div>`;
     pane.node.querySelector('.wb-terminal-mount').after(node);
     const input = node.querySelector('textarea');
     const menu = slashMenu({ input, box: node.querySelector('.wb-chat-slash'), load: () => slashCommands(id) });
@@ -260,6 +261,7 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
         toggle(id, button.dataset.chatToggle); renderPane(id); return;
       }
       if (button.dataset.chatOlder !== undefined) { loadOlder(id); return; }
+      if (button.dataset.chatModel !== undefined) { pickModel(id); return; }
       if (button.dataset.chatCopy !== undefined) {
         const text = copies.get(id)?.[Number(button.dataset.chatCopy)];
         if (typeof text === 'string') Promise.resolve(api.writeClipboard ? api.writeClipboard(text) : navigator.clipboard?.writeText(text)).then(() => { button.dataset.copied = 'true'; setTimeout(() => delete button.dataset.copied, 1200); }).catch(() => {});
@@ -466,6 +468,7 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
       keepPlace(node);
     }
     node.querySelector('.wb-chat-stop').hidden = !working(id);
+    renderModel(id, node);
     suggest(id);
     renderQuestion(id, node);
     refreshAccount(); renderUsage(id);
@@ -805,6 +808,38 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
     renderPane(id); flush(id);
   }
 
+  // The model chip: the model this conversation uses now (from its own log). Pressing it
+  // sends "/model" to the terminal, so the AI's own model menu (Claude's, Codex's model
+  // and effort) comes up as the choice card above the composer: the real list, not one
+  // Whitebox keeps. Not while the AI works or waits on a question, or while a message
+  // from here is still on its way.
+  function modelBusy(id) {
+    return working(id) || Boolean(terminalQuestion(id) || heldQuestion(id)) || (queues.get(id) || []).some(item => item.state !== 'failed');
+  }
+  function renderModel(id, node) {
+    const chip = node.querySelector('[data-chat-model]');
+    if (!chip) return;
+    chip.hidden = !supported(id);
+    if (chip.hidden) return;
+    const name = views.get(id)?.model || '', busy = modelBusy(id);
+    const label = name || t('모델');
+    const title = busy ? t('작업이 끝나면 모델을 바꿀 수 있어요') : name ? t('모델 바꾸기 · 지금 {model}').replace('{model}', name) : t('모델 바꾸기');
+    const text = chip.querySelector('.wb-chat-model-name');
+    if (text.textContent !== label) text.textContent = label;
+    if (chip.title !== title) { chip.title = title; chip.setAttribute('aria-label', title); }
+    chip.disabled = busy;
+  }
+  function pickModel(id) {
+    if (!supported(id) || modelBusy(id)) return;
+    const m = member(id), s = session(id), queue = queues.get(id) || [];
+    menus.get(id)?.close();
+    queue.push({ id: crypto.randomUUID(), text: '/model', state: 'queued', reason: '', at: Date.now(), interrupt: false, model: true,
+      targetCreationId: s.creationId, targetProviderPid: m.providerPid, targetProvider: m.provider });
+    queues.set(id, queue);
+    renderPane(id);
+    flush(id);
+  }
+
   async function flush(id) {
     const queue = queues.get(id) || [];
     const item = queue.find(entry => entry.state === 'queued');
@@ -851,13 +886,15 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
       else if (result.unchanged) views.set(id, { ...previous, working: result.working });
       else {
         const history = chatRender.history.live(current, result);
-        views.set(id, { creationId: s.creationId, revision: result.revision, history, messages: chatRender.history.messages(history), working: result.working, waiting: result.waiting || [], error: '' });
+        views.set(id, { creationId: s.creationId, revision: result.revision, history, messages: chatRender.history.messages(history), working: result.working, waiting: result.waiting || [], model: typeof result.model === 'string' ? result.model : '', error: '' });
       }
       // A typed message leaves the queue once the transcript shows it.
       const users = (views.get(id).messages || []).filter(message => message.role === 'user');
       const queue = queues.get(id);
       // A mid-turn message shows up when the AI takes it in, which can take a long tool run.
       if (queue) queues.set(id, queue.filter(item => !gone(item, views.get(id), users)));
+      // The model chip's "/model" has done its part once the AI's menu is up (Codex does not log it).
+      if (queues.get(id)) queues.set(id, queues.get(id).filter(item => !(item.model && item.state === 'sent' && (terminalQuestion(id) || Date.now() - item.sentAt > 10000))));
     } catch (error) {
       views.set(id, { ...(views.get(id) || { messages: [] }), error: String(error.message || error) });
     } finally {

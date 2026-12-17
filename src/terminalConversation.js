@@ -169,6 +169,48 @@ function waitingRows(queue, since) {
     .filter(row => row.text && !/^(?:<|\[SYSTEM NOTIFICATION)/u.test(row.text) && !(Date.parse(row.timestamp) < since)).slice(0, 20);
 }
 
+// The model the AI in this transcript uses now: the last one the file names,
+// in file order. Claude: the result of "/model" ("Set model to `Opus 5.5`",
+// written at once) or the model of a reply; Codex: its turn record (model and
+// reasoning effort). `carry` goes on from an earlier scan, as above.
+const SET_MODEL = /"content":"<local-command-stdout>(?:\\u001b\[[0-9;]*m)*Set model to (?:\\u001b\[[0-9;]*m)*`?([^`"\\<]{1,60}?)`?(?:\\u001b\[[0-9;]*m)*(?: and | for |<|\s\(|\\n)/u;
+function claudeModelLabel(id) {
+  const match = /^claude-(?:(\d+)-(\d+)-)?([a-z]+)(?:-(\d+)(?:-(\d{1,2})(?=-|$))?)?/u.exec(id);
+  if (!match) return id;
+  const version = match[1] ? `${match[1]}.${match[2]}` : match[4] && match[4].length <= 2 ? [match[4], match[5]].filter(Boolean).join('.') : '';
+  return `${match[3][0].toUpperCase()}${match[3].slice(1)}${version ? ` ${version}` : ''}`;
+}
+function lineModel(provider, line) {
+  if (provider === 'codex') {
+    if (!line.includes('"type":"turn_context"')) return '';
+    try {
+      const payload = JSON.parse(line)?.payload;
+      if (typeof payload?.model !== 'string' || !payload.model) return '';
+      return [payload.model, typeof payload.effort === 'string' ? payload.effort : ''].filter(Boolean).join(' · ').slice(0, 60);
+    } catch { return ''; }
+  }
+  if (line.includes('Set model to') && line.includes('<local-command-stdout>')) {
+    const match = SET_MODEL.exec(line);
+    if (match?.[1]?.trim()) return match[1].trim();
+  }
+  if (line.includes('"type":"assistant"') && !line.includes('"isSidechain":true')) {
+    const match = /"model":"(claude-[a-z0-9.-]{1,60})"/u.exec(line);
+    if (match) return claudeModelLabel(match[1]);
+  }
+  return '';
+}
+function modelFrom(provider, file, start, end, carry = null) {
+  const on = carry && carry.start === start && carry.scanned >= start && carry.scanned <= end;
+  const { bytes, textStart } = rangeSlice(file, on ? carry.scanned : start, end);
+  const whole = bytes.lastIndexOf(10) + 1;
+  let model = on ? carry.model : '';
+  for (const line of bytes.subarray(0, whole).toString('utf8').split('\n')) {
+    const found = lineModel(provider, line);
+    if (found) model = found;
+  }
+  return { start, scanned: whole ? textStart + whole : on ? carry.scanned : start, model };
+}
+
 // The text of the lines that start inside [start, end) (the same rule as the
 // parser's ranged read: a line belongs to the range it starts in).
 function rangeText(file, start, end) {
@@ -301,7 +343,8 @@ class TerminalConversation {
     // from where it stopped.
     const scan = { carry: cached && cached.anchor === anchor && stat.size >= cached.size ? cached.queued : null };
     cached = { key: `${stat.mtimeMs}:${stat.size}`, size: stat.size, anchor, rows: this.parseRange(provider, file, stat, anchor, stat.size, scan), queued: scan.carry,
-      waiting: provider === 'claude' ? this.waiting(file, anchor, stat.size, cached && cached.anchor === anchor && stat.size >= cached.size ? cached.waiting : null) : null };
+      waiting: provider === 'claude' ? this.waiting(file, anchor, stat.size, cached && cached.anchor === anchor && stat.size >= cached.size ? cached.waiting : null) : null,
+      model: this.model(provider, file, anchor, stat.size, cached && cached.anchor === anchor && stat.size >= cached.size ? cached.model : null) };
     this.cache.delete(file);
     this.cache.set(file, cached);
     while (this.cache.size > MAX_CACHE) this.cache.delete(this.cache.keys().next().value);
@@ -310,6 +353,10 @@ class TerminalConversation {
 
   waiting(file, anchor, size, carry) {
     try { return claudeWaitingFrom(file, anchor, size, carry); } catch { return null; }
+  }
+
+  model(provider, file, anchor, size, carry) {
+    try { return modelFrom(provider, file, anchor, size, carry); } catch { return carry; }
   }
 
   // An earlier part never changes (transcripts only grow), so it is kept.
@@ -377,6 +424,8 @@ class TerminalConversation {
     const part = this.live(child.provider, file, stat);
     // Only while it works, and only what was typed to this run of the AI.
     base.waiting = base.working && part.waiting ? waitingRows(part.waiting.queue, Date.parse(child.startedAt) || 0) : [];
+    // The model it uses now, for the chat's model chip ('' until the transcript names one).
+    base.model = part.model?.model || '';
     const count = Math.max(1, Math.min(LIVE_MESSAGES, Number(limit) || LIVE_MESSAGES));
     // A reader holding earlier rows asks from the first live row it shows, so
     // nothing between them and the newest rows is skipped.
@@ -571,4 +620,4 @@ function decodeCursor(value) {
   } catch { return null; }
 }
 
-module.exports = { TerminalConversation, claudeDetail, codexDetail, chatRows, cleanUserText, claudeQueued, claudeQueuedFrom, mergeQueued, encodeCursor, decodeCursor, claudeWaitingFrom, waitingRows };
+module.exports = { TerminalConversation, claudeModelLabel, lineModel, modelFrom, claudeDetail, codexDetail, chatRows, cleanUserText, claudeQueued, claudeQueuedFrom, mergeQueued, encodeCursor, decodeCursor, claudeWaitingFrom, waitingRows };
