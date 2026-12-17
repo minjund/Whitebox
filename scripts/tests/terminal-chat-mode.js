@@ -299,6 +299,8 @@ async function run({ evaluate, waitFor, manager, win, fixture }) {
   const gauges = JSON.parse(await evaluate(`JSON.stringify([...${usageLine}.querySelectorAll('.wb-gauge')].map(gauge => ({ percent: gauge.querySelector('b').textContent, width: gauge.querySelector('.wb-gauge-bar i').style.width, level: gauge.dataset.level, title: gauge.title })))`));
   assert.deepEqual(gauges.map(gauge => [gauge.percent, gauge.width, gauge.level]), [['42%', '42%', 'ok'], ['12%', '12%', 'ok'], ['0%', '0%', 'ok']], 'three gauges: context, 5-hour and weekly');
   assert.match(gauges[1].title, /(3시간 (19|20)분 뒤 초기화|resets in 3h (19|20)m)/u, 'the reset time is on the 5-hour gauge');
+  assert.match(await evaluate(`${usageLine}.querySelectorAll('.wb-gauge')[1].querySelector('.wb-gauge-reset')?.textContent || ''`), /^(3시간 (19|20)분 뒤 초기화|resets in 3h (19|20)m)$/u, 'the 5-hour reset time is shown beside its percent');
+  assert.ok(await evaluate(`(() => { const r = ${usageLine}.querySelector('.wb-gauge-reset'); return Boolean(r) && r.getBoundingClientRect().width > 0; })()`), 'the reset time is visible, not only a tooltip');
   console.log('PASS chat pane: a panel switch, a resize or a returning window keeps the reader\'s place; no sideways scroll; usage gauges above the composer');
 
   // Reading back: reading at the top above already brought in the earlier rows

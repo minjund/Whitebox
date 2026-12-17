@@ -395,7 +395,8 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
       for (const [label, value] of [['5시간', limits.shortWindow], ['주간', limits.weekly]]) {
         if (!value || !Number.isFinite(Number(value.usedPercent))) continue;
         const passed = value.resetsAt && Date.parse(value.resetsAt) <= Date.now();
-        gauges.push({ label: t(label), percent: passed ? 0 : Number(value.usedPercent), title: limitText(label, value) + note, stale: Boolean(age) });
+        // When the limit starts over is shown beside its percent, not only on hover.
+        gauges.push({ label: t(label), percent: passed ? 0 : Number(value.usedPercent), title: limitText(label, value) + note, stale: Boolean(age), reset: passed ? '' : resetText(value.resetsAt), kind: label === '5시간' ? 'short' : 'weekly' });
       }
     }
     return gauges.map(gauge => ({ ...gauge, percent: gauge.percent === null ? null : Math.max(0, Math.min(100, Math.round(gauge.percent))) }));
@@ -424,7 +425,7 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
     if (!line || node.hidden) return;
     const text = usageText(id), gauges = usageGauges(id);
     line.hidden = !gauges.length;
-    const html = gauges.map(gauge => `<span class="wb-gauge" data-level="${gauge.percent === null ? 'none' : gauge.percent >= 90 ? 'high' : gauge.percent >= 70 ? 'warn' : 'ok'}"${gauge.stale ? ' data-stale="true"' : ''} title="${esc(gauge.title)}"><span class="wb-gauge-label">${esc(gauge.label)}</span><span class="wb-gauge-bar" aria-hidden="true"><i style="width:${gauge.percent || 0}%"></i></span><b>${gauge.percent === null ? '–' : `${gauge.percent}%`}</b></span>`).join('');
+    const html = gauges.map(gauge => `<span class="wb-gauge" data-level="${gauge.percent === null ? 'none' : gauge.percent >= 90 ? 'high' : gauge.percent >= 70 ? 'warn' : 'ok'}"${gauge.stale ? ' data-stale="true"' : ''} title="${esc(gauge.title)}"><span class="wb-gauge-label">${esc(gauge.label)}</span><span class="wb-gauge-bar" aria-hidden="true"><i style="width:${gauge.percent || 0}%"></i></span><b>${gauge.percent === null ? '–' : `${gauge.percent}%`}</b>${gauge.reset ? `<span class="wb-gauge-reset" data-reset="${gauge.kind}">${esc(gauge.reset)}</span>` : ''}</span>`).join('');
     if (line.dataset.html !== html) { line.innerHTML = html; line.dataset.html = html; }
     line.dataset.text = text;
     line.setAttribute('role', 'group');
@@ -960,6 +961,8 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
     for (const id of shown) load(id);
     if (shown.length) refreshHookQuestions();
   }, POLL_MS);
+  // The limits' reset countdown moves on while nothing else redraws the chat.
+  setInterval(() => { for (const [id, node] of nodes) if (!node.hidden) renderUsage(id); }, 30000);
   // The working row's elapsed time ticks without redrawing the log.
   setInterval(() => {
     for (const node of nodes.values()) if (!node.hidden) for (const time of node.querySelectorAll('[data-chat-since]')) { const text = elapsed(Number(time.dataset.chatSince)); if (time.textContent !== text) time.textContent = text; }

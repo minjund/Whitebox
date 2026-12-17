@@ -129,9 +129,10 @@
 #terminalWorkspace .wb-gauge[data-level=high] .wb-gauge-bar i { background:var(--wb-danger, #d0564b); }
 #terminalWorkspace .wb-gauge b { flex:none; font-weight:600; color:var(--clean-text, var(--wb-text)); }
 #terminalWorkspace .wb-gauge[data-level=high] b { color:var(--wb-danger, #d0564b); }
+#terminalWorkspace .wb-gauge-reset { flex:none; color:var(--clean-muted, var(--wb-muted)); }
 #terminalWorkspace .wb-gauge[data-level=none] b, #terminalWorkspace .wb-gauge[data-stale=true] b { font-weight:500; color:var(--clean-muted, var(--wb-muted)); }
 @container terminal-pane (max-width:520px) { #terminalWorkspace .wb-gauge-bar { width:32px; } #terminalWorkspace .wb-chat-usage { column-gap:10px; } }
-@container terminal-pane (max-width:380px) { #terminalWorkspace .wb-gauge-bar { display:none; } }
+@container terminal-pane (max-width:380px) { #terminalWorkspace .wb-gauge-bar, #terminalWorkspace .wb-gauge-reset[data-reset=weekly] { display:none; } }
 #terminalWorkspace .wb-chat-usage[hidden] { display:none; }
 #terminalWorkspace .wb-chat-notice span { flex:1; }
 #terminalWorkspace .wb-chat-notice button, #terminalWorkspace .wb-chat-send { width:auto; min-height:30px; padding:0 12px; border:1px solid var(--clean-line, var(--wb-line)); border-radius:7px; background:var(--clean-surface, var(--wb-panel)); color:var(--clean-text, var(--wb-text)); font-size:12px; cursor:pointer; }
