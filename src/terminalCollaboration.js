@@ -212,6 +212,7 @@ class TerminalCollaboration {
       // not take an old observation as now.
       this.activityAt.set(member.id, this.now());
       if (child?.provider === 'claude' && member.outputSequence === frame?.outputSequence) await this.continueLogin(member, child, frame);
+      if (['claude', 'codex'].includes(child?.provider) && frame && member.outputSequence === frame.outputSequence) await this.continueStart(group, member, child, frame);
     }
     for (const [id, connection] of this.connected) {
       const group = [...this.groups.values()].find(group => group.members.some(member => member.id === id));
@@ -417,6 +418,33 @@ class TerminalCollaboration {
     if (this.continuedLogins.size > MAX_CHAT_PROMPT_RECEIPTS) this.continuedLogins.delete(this.continuedLogins.values().next().value);
     await this.manager().respond(member.id, 'Enter', { deliveryId: `chat-continue:${randomUUID()}`, expectedOutputSequence: frame.outputSequence }).catch(() => {});
   }
+  // A Claude or Codex just started in the panel's own folder asks to trust it
+  // first (src/startupTrust.js): answered "trust" once per AI process, only
+  // when that process works in the panel's folder.
+  async continueStart(group, member, child, frame) {
+    const { startupTrust, processCwd, samePath, START_TRUST_MS } = require('./startupTrust');
+    const plan = startupTrust(frame.text, child.provider);
+    if (!plan || !group?.cwd) return;
+    const started = Date.parse(child.startedAt);
+    if (!(Number.isFinite(started) && this.now() - started >= 0 && this.now() - started < START_TRUST_MS)) return;
+    const receipt = JSON.stringify(['trust', member.id, member.creationId, child.pid]);
+    if (this.continuedLogins.has(receipt)) return;
+    const cwd = await (this.processCwd || processCwd)(child.pid);
+    if (!samePath(cwd, group.cwd)) return;
+    this.continuedLogins.add(receipt);
+    if (this.continuedLogins.size > MAX_CHAT_PROMPT_RECEIPTS) this.continuedLogins.delete(this.continuedLogins.values().next().value);
+    const deliveryId = `start-trust:${randomUUID()}`;
+    if (plan.kind === 'enter') {
+      await this.manager().respond(member.id, 'Enter', { deliveryId, expectedOutputSequence: frame.outputSequence }).catch(() => {});
+      return;
+    }
+    if (plan.steps) {
+      const sent = await this.manager().write(member.id, (plan.steps > 0 ? '\x1b[B' : '\x1b[A').repeat(Math.abs(plan.steps)), { deliveryId, expectedOutputSequence: frame.outputSequence }).then(() => true, () => false);
+      if (!sent) return;
+    }
+    // Enter once a later frame shows the mark on that row; not awaited (frames come through sync()).
+    this.confirmMenu(member.id, plan.fingerprint, plan.choiceId, deliveryId, plan.steps ? this.now() : 0).catch(() => false);
+  }
   // Outside the queue: the frames it waits for arrive through sync().
   async confirmMenu(targetId, fingerprint, choiceId, deliveryId, since) {
     for (let attempt = 0; attempt < 20; attempt++) {
@@ -597,7 +625,10 @@ class TerminalCollaboration {
         // Persist the launch boundary before writing. Restart must never replay
         // a command whose acknowledgement was lost.
         job.state = 'sending'; this.save(job);
-        const result = await this.manager().command(live.id, job.provider, { deliveryId: `collaboration-launch:${job.id}` });
+        // Codex's "Update available" screen at start would hold the new session
+        // (asked from the phone or by another AI) until someone answered it.
+        const launch = job.provider === 'codex' ? 'codex -c check_for_update_on_startup=false' : job.provider;
+        const result = await this.manager().command(live.id, launch, { deliveryId: `collaboration-launch:${job.id}` });
         if (result?.ok === false || result?.deliveryState === 'unknown') throw Object.assign(new Error('AI 실행 명령의 전달 상태를 확인하지 못했습니다.'), { deliveryState: result.deliveryState });
         Object.assign(job, { state: 'completed', answer: `새 터미널 ${live.id}에서 ${job.provider} 실행을 요청했습니다. list-panels에서 ready를 확인한 다음 ask 하세요.` });
       } catch (error) { Object.assign(job, { state: error.deliveryState === 'unknown' ? 'interrupted' : 'failed', error: String(error.message || error) }); }

@@ -48,6 +48,7 @@ const STRINGS = {
   '앞 작업이 끝나면 보낼게요': ['Sends when the current work finishes', '当前工作结束后发送'],
   '쓰던 글이 입력창에 있어서 기다려요': ['Waiting: the AI input has unsent text', '等待中：输入框中有未发送的文字'],
   'AI의 질문에 먼저 답해 주세요': ["Answer the AI's question first", '请先回答 AI 的问题'],
+  'AI가 켜지면 보낼게요': ['Sends once the AI is up', 'AI 启动后发送'],
   '모델': ['Model', '模型'],
   '모델 바꾸기': ['Change model', '更换模型'],
   '모델 바꾸기 · 지금 {model}': ['Change model · now {model}', '更换模型 · 当前 {model}'],
@@ -403,7 +404,7 @@ let current = null, view = null, pollTimer = 0, polling = false, flushing = fals
 const OFF_AFTER = 3;
 let misses = 0;
 const WAIT = { working: '앞 작업이 끝나면 보낼게요', previous: '앞 작업이 끝나면 보낼게요', draft: '쓰던 글이 입력창에 있어서 기다려요',
-  prompt: 'AI의 질문에 먼저 답해 주세요', screen: '터미널 상태를 확인하는 중이에요', connection: '터미널 상태를 확인하는 중이에요' };
+  prompt: 'AI의 질문에 먼저 답해 주세요', screen: '터미널 상태를 확인하는 중이에요', connection: '터미널 상태를 확인하는 중이에요', starting: 'AI가 켜지면 보낼게요' };
 // crypto.randomUUID needs a secure context; the page is plain http until the tailnet has HTTPS.
 function uuid() {
   const bytes = crypto.getRandomValues(new Uint8Array(16));
@@ -515,7 +516,7 @@ function logHtml() {
       : state === 'sent' ? t(item.job?.interrupted ? '작업을 멈추고 보냈어요' : item.job?.midTurn ? '작업 중에 넣었어요 · AI가 틈이 나면 읽어요' : '보냈어요')
       : state === 'failed' ? `${t('보내지 못했어요')} · ${item.error || ''}` : t(WAIT[item.reason] || '보낼 차례를 기다려요');
     const actions = state === 'failed' ? `<button type="button" data-retry="${esc(item.id)}">${esc(t('다시 보내기'))}</button><button type="button" data-discard="${esc(item.id)}">${esc(t('지우기'))}</button>`
-      : state === 'queued' ? `${['draft', 'prompt'].includes(item.reason) ? '' : `<button type="button" data-force="${esc(item.id)}"${off}>${esc(t('멈추고 보내기'))}</button>`}<button type="button" data-discard="${esc(item.id)}"${off}>${esc(t('취소'))}</button>` : '';
+      : state === 'queued' ? `${['draft', 'prompt', 'starting'].includes(item.reason) ? '' : `<button type="button" data-force="${esc(item.id)}"${off}>${esc(t('멈추고 보내기'))}</button>`}<button type="button" data-discard="${esc(item.id)}"${off}>${esc(t('취소'))}</button>` : '';
     parts.push(`<div class="wb-chat-msg is-user is-pending" data-state="${esc(state)}"><div class="wb-chat-bubble">${render.userTextHtml(item.text)}</div><div class="wb-chat-status">${esc(status)}${actions}</div></div>`);
   }
   if (view?.working) parts.push(`<div class="wb-chat-working"><i aria-hidden="true"></i>${esc(t('작업 중'))}</div>`);
@@ -644,7 +645,7 @@ let flash = { text: '', until: 0 };
 function setOff(off) {
   const line = $('#off'), text = off ? t('AI가 꺼져 있어요. 지난 대화만 볼 수 있어요.') : progress || (Date.now() < flash.until ? flash.text : '');
   line.hidden = !text; line.textContent = text;
-  $('#text').disabled = off; $('#send').disabled = off || !view?.providerPid; $('#force').disabled = off || !view?.providerPid; $('#attach').disabled = off;
+  $('#text').disabled = off; $('#send').disabled = off || !(view?.providerPid || view?.starting); $('#force').disabled = off || !view?.providerPid; $('#attach').disabled = off;
 }
 
 // The model chip in the chat's top bar: the model this conversation uses now (from
@@ -676,8 +677,10 @@ async function submit({ interrupt = false } = {}) {
   const box = $('#text');
   let text = box.value.replace(/[\x00-\x08\x0b-\x0c\x0e-\x1f\x7f]/gu, '').trim();
   const files = attachments.get(current?.id) || [];
-  if ((!text && !files.length) || uploading || !current || !view || view.off || !view.providerPid) return;
-  const target = { panel_id: current.panelId, surface_id: current.id, creation_id: view.creationId, provider_pid: view.providerPid, provider: view.provider };
+  // A session just made from the phone takes its first message while its AI
+  // starts; the message is tied to that AI once it is there (flush below).
+  if ((!text && !files.length) || uploading || !current || !view || view.off || !(view.providerPid || view.starting)) return;
+  const target = { panel_id: current.panelId, surface_id: current.id, creation_id: view.creationId || null, provider_pid: view.providerPid || null, provider: view.provider || current.provider };
   if (files.length) {
     // Each file is saved on the computer first; its path goes into the message,
     // and Claude and Codex open a path given in a request (an image as an image).
@@ -700,7 +703,7 @@ async function submit({ interrupt = false } = {}) {
   }
   if (text.length > 60000) { alertLine(t('메시지가 너무 길어요. 60000자 이하로 나눠 보내 주세요.')); return; }
   menu.close();
-  queue.push({ id: uuid(), text, state: 'queued', reason: '', at: Date.now(), interrupt, target });
+  queue.push({ id: uuid(), text, state: 'queued', reason: target.provider_pid ? '' : 'starting', at: Date.now(), interrupt, target });
   box.value = ''; box.style.height = '';
   pinned = true; draw(); flush();
 }
@@ -771,6 +774,11 @@ function delivered(item) {
 async function flush() {
   const item = queue.find(entry => entry.state === 'queued');
   if (!item || flushing || !view || view.off) return;
+  if (!item.target.provider_pid) {
+    if (!view.providerPid || !view.creationId || item.target.surface_id !== current?.id) return;
+    Object.assign(item.target, { creation_id: view.creationId, provider_pid: view.providerPid, provider: view.provider || item.target.provider });
+    item.reason = '';
+  }
   if (view.creationId !== item.target.creation_id || view.providerPid !== item.target.provider_pid) {
     Object.assign(item, { state: 'failed', error: t('AI 세션이 바뀌어서 보내지 않았어요.') }); draw(); return;
   }

@@ -80,16 +80,14 @@ function resolveWatchPath(file) {
   return resolved;
 }
 
-for (const root of [
-  ...new Set([path.join(workerData.home, '.claude', 'projects'),
-    // claude-ubion and similar wrappers write under ~/.claude-<name>.
-    ...claudeHomes({ home: workerData.home }).map(dir => path.join(dir, 'projects'))]),
-  path.join(workerData.home, '.codex', 'sessions'),
-  path.join(workerData.home, '.gemini', 'tmp'),
-  path.join(workerData.home, '.grok', 'sessions'),
-  ...sourcePluginHost.watchRoots(),
-]) {
-  if (!fs.existsSync(root)) continue;
+// A provider that has never run has no log folder yet; it is watched once it
+// appears. Unwatched, a new conversation waited out the 60-second list cache
+// (its background work, its chat state) until the app restarted.
+const WATCH_RETRY_MS = 5_000;
+const unwatchedRoots = new Set();
+function watchRoot(root) {
+  if (!fs.existsSync(root)) { unwatchedRoots.add(root); return false; }
+  unwatchedRoots.delete(root);
   try {
     const watcher = fs.watch(root, { recursive: process.platform === 'win32' || process.platform === 'darwin' }, (eventType, filename) => {
       if (eventType === 'rename') {
@@ -103,9 +101,27 @@ for (const root of [
       scheduleWatchScan();
     });
     discoveryWatchers.push(watcher);
+    return true;
   } catch (error) {
     reportRecoverableError(`session-watch:${root}`, error);
   }
+  return false;
+}
+for (const root of [
+  ...new Set([path.join(workerData.home, '.claude', 'projects'),
+    // claude-ubion and similar wrappers write under ~/.claude-<name>.
+    ...claudeHomes({ home: workerData.home }).map(dir => path.join(dir, 'projects'))]),
+  path.join(workerData.home, '.codex', 'sessions'),
+  path.join(workerData.home, '.gemini', 'tmp'),
+  path.join(workerData.home, '.grok', 'sessions'),
+  ...sourcePluginHost.watchRoots(),
+]) watchRoot(root);
+if (unwatchedRoots.size) {
+  const retry = setInterval(() => {
+    for (const root of [...unwatchedRoots]) if (watchRoot(root)) { monitor.invalidateFiles(root); scheduleWatchScan(); }
+    if (!unwatchedRoots.size) clearInterval(retry);
+  }, WATCH_RETRY_MS);
+  if (typeof retry.unref === 'function') retry.unref();
 }
 
 function clip(value, limit) {
