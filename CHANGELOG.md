@@ -3,6 +3,13 @@
 Notable user-facing changes are documented here. Release tags and generated
 GitHub release notes remain the authoritative version history.
 
+## 2.20.0 - 2026-12-22
+
+- A new session made from the phone starts without stopping: Whitebox answers the AI's first "Trust this folder / repository?" question when the AI runs in the panel's own folder (a question that also grants the home folder still asks), and Codex started by Whitebox skips its "Update available" screen. The same applies to sessions started on the computer.
+- The first message can be written and sent while the AI is still starting; it waits as "AI가 켜지면 보낼게요" and goes in once the AI is up.
+- A "/" command sent from the chat while the AI worked looked as if it never ran: the command disappeared from the chat once Claude ran it. It now stays as your message, and a command that prints something (such as /context) shows its output under it.
+- The phone's "백그라운드에서 N개 돌고 있어요" card no longer drops for a moment when one check cannot tell what is running; it keeps the last list for up to a minute. A conversation started right after the AI's log folder first appeared is noticed at once instead of up to a minute later, so the card shows from the start.
+
 ## 2.19.1 - 2026-12-22
 
 - A chat message sent with an image while Claude worked showed twice, and stayed "AI가 틈이 나면 읽어요" after Claude had already read and answered it (so it looked unsent and was sent again). It now shows once and leaves that line as soon as Claude takes it in, on the computer and on the phone.

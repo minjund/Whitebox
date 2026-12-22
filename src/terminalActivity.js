@@ -10,6 +10,8 @@ const { isStartupRequest } = require('./terminalReviewTurns');
 const { shellActivity } = require('./terminalProgress');
 const executeFile = promisify(execFile);
 const OBSERVE_CONCURRENCY = 3;
+// How long background work last seen is kept through looks that could not tell.
+const BACKGROUND_HOLD_MS = 60_000;
 
 // `npx @openai/codex` runs node, then node again, then the native binary that
 // owns the session log. A package-runner root is followed down to the deepest
@@ -166,7 +168,7 @@ class TerminalActivity {
     Object.assign(this, { completion, execute, platform, now, backgroundSnapshot, onLog });
     // When each AI was first seen working, for the elapsed-time line when its
     // log does not say when the request started (Gemini, Grok, or no log).
-    this.workSince = new Map();
+    this.workSince = new Map(); this.backgroundHeld = new Map();
   }
   async observe(members, frames, fallbackSnapshot = {}) {
     let rows = [], available = false;
@@ -181,7 +183,7 @@ class TerminalActivity {
     }
     const result = new Map();
     const backgroundSnapshot = this.backgroundSnapshot();
-    const workSince = new Map();
+    const workSince = new Map(), backgroundHeld = new Map();
     // At most three terminals at a time: a first observation reads up to 32 MB
     // of each AI's log, and twenty at once left hundreds of MB of garbage.
     await eachLimited(members, OBSERVE_CONCURRENCY, async member => {
@@ -198,8 +200,17 @@ class TerminalActivity {
       if (child && native?.source?.file && ['claude', 'codex'].includes(child.provider)) {
         try { this.onLog({ id: member.id, creationId: member.creationId, provider: child.provider, file: native.source.file }); } catch { /* the list is a convenience */ }
       }
-      const background = child ? conversationBackground(native, child, backgroundSnapshot, this.now(), available ? rows : [])
+      const heldKey = `${member.id}:${member.creationId}:${child?.pid || 0}`;
+      let background = child ? conversationBackground(native, child, backgroundSnapshot, this.now(), available ? rows : [])
         : available && !providers.length ? shellBackground(rows, shell) : [];
+      // A look that could not tell (a slow monitor scan, a log not found this
+      // time) keeps what the last good look saw: the phone's background card
+      // came and went with every missed look.
+      if (background === null) {
+        const held = this.backgroundHeld.get(heldKey);
+        background = held && this.now() - held.at < BACKGROUND_HOLD_MS ? held.items.map(item => ({ ...item })) : [];
+        if (held && this.now() - held.at < BACKGROUND_HOLD_MS) backgroundHeld.set(heldKey, held);
+      } else backgroundHeld.set(heldKey, { at: this.now(), items: background.map(item => ({ ...item })) });
       if (native.available && native.usage) { usage = native.usage; conversationId = native.conversationId || ''; usageStatus = 'observed'; }
       // A screen older than a few seconds no longer says what the AI does now.
       const screenFrame = frame && frame.creationId === member.creationId && this.now() - frame.at < 5000 ? frame : null;
@@ -254,7 +265,7 @@ class TerminalActivity {
         ...(native.available && typeof native.conversationId === 'string' && native.conversationId ? { sessionId: native.conversationId } : {}),
         background: { count: background.length, items: background.slice(0, 32) }, creationId: member.creationId, pid: member.pid });
     });
-    this.workSince = workSince;
+    this.workSince = workSince; this.backgroundHeld = backgroundHeld;
     return result;
   }
 }

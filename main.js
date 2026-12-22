@@ -1029,8 +1029,10 @@ function startPhoneWeb() {
         // An AI's question is shown as the screen's own words; the phone answers with keys.
         const waiting = state === 'waiting' || Boolean(prompt);
         // Work the AI left running on its own (helper AIs, background commands,
-        // monitors): shown as such on the phone, not as "작업 중".
-        const fresh = member && Math.abs(Date.now() - (Number(terminalCollaboration?.activityAt?.get(member.id)) || 0)) < 15000;
+        // monitors): shown as such on the phone, not as "작업 중". A slow panel
+        // refresh leaves the last look in place for up to a minute; dropping it
+        // after 15 s made the card come and go.
+        const fresh = member && Math.abs(Date.now() - (Number(terminalCollaboration?.activityAt?.get(member.id)) || 0)) < 60000;
         const background = (fresh && Array.isArray(member.activity?.background?.items) ? member.activity.background.items : [])
           .filter(item => item && typeof item.label === 'string' && ['running', 'waiting'].includes(item.state)).slice(0, 6)
           .map(item => ({ kind: ['agent', 'command', 'monitor'].includes(item.kind) ? item.kind : 'command', label: String(item.label).slice(0, 200), startedAt: item.startedAt || null }));
