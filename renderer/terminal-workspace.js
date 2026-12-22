@@ -314,6 +314,8 @@
     const view = owner.viewLayout || current.viewLayout, present = layout.ids(view);
     owner.viewLayout = present.length && present.length === new Set(present).size && present.every(id => available.has(id))
       ? view : layout.fit(view, available) || layout.fit(current.layout, available);
+    // A terminal in its own window is not on this screen too.
+    for (const id of outside.keys()) if (layout.ids(owner.viewLayout).includes(id)) owner.viewLayout = layout.remove(owner.viewLayout, id);
     current.viewLayout = owner.viewLayout;
     return owner.viewLayout;
   }
@@ -406,6 +408,9 @@
   }
   const DRAG_TYPE = 'application/x-whitebox-workspace-terminal';
   let draggingId = '', draggingPanelId = '', pointerDrag = null, suppressDragClick = false, consumedDragEscape = false;
+  // Terminals pulled out into windows of their own: id -> where they were
+  // (their creation, panel and the screen arrangement they left).
+  const outside = new Map();
   let projectDrag = null;
   let arrangingId = '';
   let pendingCreation = null;
@@ -440,7 +445,7 @@
       const tabs = owner.tabs.filter(panel => !panel.pending);
       return { ...owner, tabs, activeTab: tabs.some(panel => panel.id === owner.activeTab) ? owner.activeTab : tabs[0]?.id || '' };
     };
-    try { localStorage.setItem(KEY, JSON.stringify({ version: 2, chatModes: chat.serialize(), groups: groups.serialize(), spaces: spaces.map(storedOwner), standalone: storedOwner(standalone), trash, selectedSpace, pinnedPanels, fontSize, fontFamily, uiFont, handledCollaborations: [...handledCollaborations].slice(-200), reviewHistory: [...reviewHistory.values()], terminalUsageHistory: [...terminalUsageHistory.values()], lastUsed: [...lastUsed.values()] })); }
+    try { localStorage.setItem(KEY, JSON.stringify({ version: 2, chatModes: chat.serialize(), groups: groups.serialize(), spaces: spaces.map(storedOwner), standalone: storedOwner(standalone), trash, selectedSpace, pinnedPanels, fontSize, fontFamily, uiFont, handledCollaborations: [...handledCollaborations].slice(-200), outside: Object.fromEntries(outside), reviewHistory: [...reviewHistory.values()], terminalUsageHistory: [...terminalUsageHistory.values()], lastUsed: [...lastUsed.values()] })); }
     catch (error) { report(error); }
   }
   function savedReview(session) {
@@ -924,7 +929,7 @@
       return msg`<section class="wb-panel-group ${visible ? 'active' : ''}" style="--wb-panel-color:${panelColor(item)}" data-drop-panel="${esc(item.id)}" data-drag-panel="${esc(item.id)}" role="group" aria-label="${esc(name)}" ${item.pending ? 'aria-busy="true"' : ''}><div class="wb-panel-head" data-panel-head="${esc(item.id)}" title="${esc(name)} · ${t('끌어서 옮기기')}"><button type="button" class="wb-panel-color-button" data-panel-color="${esc(item.id)}" title="${t('패널 색 바꾸기')}" aria-label="${esc(name)} ${t('패널 색 바꾸기')}" aria-haspopup="dialog"><i aria-hidden="true"></i></button><span class="wb-panel-name">${esc(name)}</span><span class="wb-panel-count">${ids.length}</span><button class="wb-panel-add" data-add-panel-terminal="${esc(item.id)}" aria-label="${esc(name)}에 터미널 추가" title="이 패널에 터미널 추가" ${busy ? 'disabled' : ''}>${icon('plus')}<span>${pendingCreation?.panelId === item.id ? t('생성 중…') : t('터미널')}</span></button></div><div class="wb-panel-members" id="wbMembers-${esc(item.id)}">${item.pending ? '<div class="wb-panel-pending" role="status">터미널 연결 중…</div>' : ''}${ids.map(id => {
         const value = terminalState(id);
         const background = backgroundBadge(id), counts = backgroundCounts(terminalBackground(id));
-        return msg`<div class="wb-instance-row ${background ? 'has-background' : ''} ${counts.background > 9 || counts.monitors > 9 ? 'has-many-background' : ''} ${counts.monitors && counts.background ? 'has-two-badges' : ''}"><button class="wb-instance ${id === activeId() ? 'active' : ''}" data-instance="${esc(id)}" data-drag-terminal="${esc(id)}" draggable="false" aria-current="${id === activeId()}" title="${esc(title(id))} · ${esc(value.label)}">${providerChip(id)}<span class="wb-instance-copy"><strong>${esc(title(id))}</strong>${stateBadge(value)}</span></button>${background}<button data-trash-terminal="${esc(id)}" class="wb-trash-instance" title="${t('휴지통으로 이동')}" aria-label="${esc(title(id))} ${t('휴지통으로 이동')}">${icon('trash')}</button></div>`;
+        return msg`<div class="wb-instance-row ${outside.has(id) ? 'is-outside' : ''} ${background ? 'has-background' : ''} ${counts.background > 9 || counts.monitors > 9 ? 'has-many-background' : ''} ${counts.monitors && counts.background ? 'has-two-badges' : ''}"><button class="wb-instance ${id === activeId() ? 'active' : ''}" data-instance="${esc(id)}" data-drag-terminal="${esc(id)}" draggable="false" aria-current="${id === activeId()}" title="${esc(title(id))} · ${esc(value.label)}${outside.has(id) ? ` · ${esc(t('별도 창에서 보는 중'))}` : ''}">${providerChip(id)}<span class="wb-instance-copy"><strong>${esc(title(id))}</strong>${stateBadge(value)}</span></button>${background}<button data-trash-terminal="${esc(id)}" class="wb-trash-instance" title="${t('휴지통으로 이동')}" aria-label="${esc(title(id))} ${t('휴지통으로 이동')}">${icon('trash')}</button></div>`;
       }).join('')}</div></section>`;
     }).join('') + msg`<button class="wb-new-panel-drop" data-drop-owner="${esc(owner.id)}" data-new-panel="${esc(owner.id)}" ${busy ? 'disabled' : ''}>${icon('plus')}<span>새 패널</span><small>여기로 끌어 분리</small></button>`;
   }
@@ -1034,6 +1039,7 @@
   });
 
   function selectInstance(id) {
+    if (outside.has(id)) { focusOutside(id); return; }
     const owner = owners().find(item => item.tabs.some(tab => layout.ids(tab.layout).includes(id)));
     const target = owner?.tabs.find(item => layout.ids(item.layout).includes(id));
     if (!target) return;
@@ -1043,6 +1049,7 @@
 
   // Change only the saved view; all PTYs and logical panel memberships survive.
   function showTerminalAlone(id) {
+    if (outside.has(id)) { focusOutside(id); return; }
     if (!sessions.has(id) || trashed(id)) return;
     const panel = panelFor(id), owner = panelOwner(panel?.id);
     if (!owner) return;
@@ -1251,6 +1258,10 @@
     }
     finishDrag();
     const dragged = drag.panelId ? layout.ids(panelOwner(drag.panelId)?.tabs.find(item => item.id === drag.panelId)?.layout) : [drag.id];
+    // A terminal let go outside the window opens in a window of its own there.
+    const left = !cancelled && event.clientX !== undefined
+      && (event.clientX < 0 || event.clientY < 0 || event.clientX >= window.innerWidth || event.clientY >= window.innerHeight);
+    if (!target && left && !drag.panelId) { popOut(drag.id, { x: event.screenX, y: event.screenY }).catch(report); return; }
     if (target?.groupId) groups.add(target.groupId, dragged);
     else if (target?.newGroup) groups.make(dragged);
     else if (target) {
@@ -1555,6 +1566,7 @@
   }
 
   function removeTerminalLocally(id) {
+    if (outside.delete(id)) api.terminalWindowClose?.(id)?.catch?.(report);
     const pane = panes.get(id); pane?.dispose?.(); pane?.node.remove();
     chat.forget(id); aiMembers.delete(id);
     panes.delete(id); sessions.delete(id); reviews.delete(id); reviewHistory.delete(id); submissions.delete(id); interruptions.delete(id);
@@ -1575,6 +1587,160 @@
     rememberCanvas(owner);
     expanded = false; root.classList.remove('terminal-expanded');
     renderLayout(false);
+  }
+
+  // ---- Terminals in windows of their own ----
+  function focusOutside(id) {
+    const panel = panelFor(id);
+    api.terminalWindowOpen?.(id, { title: title(id), color: panel ? panelColor(panel) : '' })?.catch?.(report);
+  }
+  async function popOut(id, point = null) {
+    if (busy || !api.terminalWindowOpen || !sessions.has(id) || trashed(id) || outside.has(id)) return false;
+    const panel = panelFor(id), owner = panelOwner(panel?.id);
+    const pane = panes.get(id);
+    if (!panel || !owner || pane?.loading) return false;
+    // Where it was on screen: the project showing it now, else its panel's own view.
+    const shownIn = [space(), ...owners()].find(item => item && !item.canvasHidden && layout.ids(item.viewLayout).includes(id));
+    const view = shownIn ? shownIn.viewLayout : panel.viewLayout || panel.layout;
+    const box = pane?.node.isConnected ? pane.node.getBoundingClientRect() : null;
+    const size = box && box.width > 200 && box.height > 120 ? { width: Math.round(box.width), height: Math.round(box.height) } : null;
+    const session = sessions.get(id);
+    if (shownIn === space() && layout.ids(canvasLayout()).includes(id)) { groups.arm(); groups.hide(id); }
+    outside.set(id, { creationId: session.creationId, ownerId: (shownIn || owner).id, panelId: panel.id, view: JSON.parse(JSON.stringify(view || { id })) });
+    // The pane goes; its terminal view stays in this window, off screen.
+    pane?.dispose?.(); pane?.node.remove(); panes.delete(id);
+    await terminal.keepTerminal?.(id).catch(report);
+    for (const item of owners()) {
+      if (layout.ids(item.viewLayout).includes(id)) {
+        item.viewLayout = layout.remove(item.viewLayout, id);
+        if (!item.viewLayout) item.canvasHidden = true;
+        if (item.activeSurface === id) item.activeSurface = layout.ids(item.viewLayout)[0] || '';
+        rememberCanvas(item);
+      }
+    }
+    expanded = false; root.classList.remove('terminal-expanded');
+    renderLayout(false);
+    try {
+      await api.terminalWindowOpen(id, { title: title(id), color: panelColor(panel), point, size });
+    } catch (error) {
+      report(error);
+      bringBack(id);
+    }
+    save();
+    return true;
+  }
+  // The leaf beside `id` in a saved arrangement, and on which side it was.
+  function besideIn(tree, id) {
+    if (!tree || tree.id) return null;
+    if (tree.first?.id === id) return { neighbor: layout.ids(tree.second)[0], axis: tree.axis, before: true };
+    if (tree.second?.id === id) return { neighbor: layout.ids(tree.first).at(-1), axis: tree.axis, before: false };
+    return besideIn(tree.first, id) || besideIn(tree.second, id);
+  }
+  // Its window closed: the terminal goes back where it was, on screen.
+  function bringBack(id, record = outside.get(id)) {
+    outside.delete(id);
+    const panel = panelFor(id);
+    if (!record || !sessions.has(id) || trashed(id) || !panel || sessions.get(id).creationId !== record.creationId) { save(); renderInstances(); return false; }
+    const owner = owners().find(item => item.id === record.ownerId && (item.tabs.some(tab => tab.id === item.activeTab))) || panelOwner(panel.id);
+    selectedSpace = owner.id; owner.canvasHidden = false; owner.collapsed = false;
+    const current = canvasLayout(owner);
+    const shown = layout.ids(current).filter(item => item !== id);
+    const before = layout.ids(record.view).filter(item => item !== id);
+    let next;
+    if (shown.length === before.length && shown.every(item => before.includes(item))) next = layout.fit(record.view, new Set([...shown, id]));
+    if (!next) {
+      const side = besideIn(record.view, id);
+      next = !current ? { id }
+        : side && shown.includes(side.neighbor) ? layout.drop(current, side.neighbor, id, side.axis, side.before)
+          : layout.split(current, shown[0], id);
+    }
+    owner.viewLayout = next; owner.activeSurface = id;
+    rememberCanvas(owner);
+    expanded = false; root.classList.remove('terminal-expanded');
+    renderLayout();
+    return true;
+  }
+  // A terminal window let go over this window: a panel or a place on the
+  // screen under the pointer takes it back there.
+  function dropFromWindow({ id, clientX, clientY }) {
+    const node = document.elementFromPoint(clientX, clientY);
+    if (!outside.has(id) || !node || busy) return false;
+    const record = outside.get(id);
+    draggingId = id;
+    let target = null;
+    try { target = dropTarget({ target: node, clientX, clientY }); } finally { draggingId = ''; }
+    if (target?.groupId || target?.newGroup) target = null;
+    if (!target) {
+      // Over an empty screen (or anywhere else in it): back where it was.
+      if (!node.closest('#wbCanvas')) return false;
+      return bringBack(id, record);
+    }
+    outside.delete(id);
+    if (!sessions.has(id) || trashed(id)) return false;
+    moveTerminal(id, target);
+    if (layout.ids(canvasLayout()).includes(id)) return true;
+    // The move did not place it (a stale target): back where it was.
+    return bringBack(id, record);
+  }
+  function hoverFromWindow({ id, over, clientX, clientY }) {
+    clearDrop();
+    if (!over || !outside.has(id)) { root.classList.remove('is-dragging-terminal'); return; }
+    root.classList.add('is-dragging-terminal');
+    const node = document.elementFromPoint(clientX, clientY);
+    if (!node) return;
+    draggingId = id;
+    let target = null;
+    try { target = dropTarget({ target: node, clientX, clientY }); } finally { draggingId = ''; }
+    if (target?.groupId || target?.newGroup) target = null;
+    const label = { new: '새 패널로 분리', left: '왼쪽에 배치', right: '오른쪽에 배치', up: '위에 배치', down: '아래에 배치', join: '이 패널로 옮기기' };
+    if (target) {
+      target.node.dataset.dropDirection = target.direction;
+      target.node.dataset.dropLabel = t(label[target.direction]);
+    } else if (node.closest('#wbCanvas')) {
+      $('#wbCanvas').dataset.dropDirection = 'back';
+      $('#wbCanvas').dataset.dropLabel = t('원래 자리로 돌려놓기');
+    }
+  }
+  // The window's header follows the terminal's name and its panel's colour.
+  const outsideTitles = new Map();
+  function syncOutsideTitles() {
+    for (const id of outside.keys()) {
+      const panel = panelFor(id), value = { title: title(id), color: panel ? panelColor(panel) : '' };
+      const key = `${value.title}\u0000${value.color}`;
+      if (outsideTitles.get(id) === key) continue;
+      outsideTitles.set(id, key);
+      api.terminalWindowTitle?.(id, value)?.catch?.(report);
+    }
+    for (const id of outsideTitles.keys()) if (!outside.has(id)) outsideTitles.delete(id);
+  }
+  api?.onTerminalWindowChanged?.(payload => {
+    const id = String(payload?.id || '');
+    if (payload?.open === false && outside.has(id)) bringBack(id);
+  });
+  api?.onTerminalWindowHover?.(payload => hoverFromWindow({ ...payload, id: String(payload?.id || '') }));
+  api?.onTerminalWindowDrop?.(payload => {
+    let docked = false;
+    try { docked = dropFromWindow({ ...payload, id: String(payload?.id || '') }); } catch (error) { report(error); }
+    root.classList.remove('is-dragging-terminal'); clearDrop();
+    api.terminalWindowDropResult?.(payload?.requestId, docked)?.catch?.(report);
+  });
+  // Windows that were open when the app closed open again, where they were.
+  function restoreOutside(saved) {
+    const records = saved && typeof saved === 'object' && !Array.isArray(saved) ? saved : {};
+    for (const [id, record] of Object.entries(records)) {
+      const session = sessions.get(id);
+      if (!record || !session || session.status !== 'running' || session.creationId !== record.creationId || trashed(id) || !panelFor(id)) continue;
+      outside.set(id, { creationId: record.creationId, ownerId: String(record.ownerId || ''), panelId: String(record.panelId || ''), view: record.view && typeof record.view === 'object' ? record.view : { id } });
+    }
+  }
+  async function reopenOutside() {
+    const known = await api.terminalWindowList?.().catch(() => null);
+    for (const id of known?.saved || []) if (!outside.has(id)) api.terminalWindowClose?.(id)?.catch?.(report);
+    for (const id of outside.keys()) {
+      await terminal.keepTerminal?.(id).catch(report);
+      const panel = panelFor(id);
+      api.terminalWindowOpen?.(id, { title: title(id), color: panel ? panelColor(panel) : '' })?.catch?.(error => { report(error); bringBack(id); });
+    }
   }
 
   function trashed(id) { return trash.some(item => item.id === id && trashSession(item)); }
@@ -1610,6 +1776,8 @@
 
   async function trashInstance(id) {
     if (busy || trashed(id)) return;
+    // Its own window closes; the terminal goes to the trash from its panel.
+    if (outside.delete(id)) { api.terminalWindowClose?.(id)?.catch?.(report); save(); }
     const owner = owners().find(item => item.tabs.some(tab => layout.ids(tab.layout).includes(id)));
     const target = owner?.tabs.find(item => layout.ids(item.layout).includes(id));
     const session = sessions.get(id);
@@ -1830,9 +1998,9 @@
     const due = framesDue(), readAt = Date.now();
     for (const id of frameReadAt.keys()) if (!panes.has(id)) frameReadAt.delete(id);
     let sliceStarted = performance.now();
-    for (const id of [...panes.keys()]) {
+    for (const id of new Set([...panes.keys(), ...outside.keys()])) {
       const session = sessions.get(id);
-      if (!session || trashed(id) || !panes.has(id)) continue;
+      if (!session || trashed(id) || !(panes.has(id) || outside.has(id))) continue;
       if (!due.has(id) && readAt - (frameReadAt.get(id) || 0) < HIDDEN_FRAME_MS) continue;
       frameReadAt.set(id, readAt);
       capturedFrames.push({ id, creationId: session.creationId, ...terminal.readTerminalSnapshot(id) });
@@ -2185,6 +2353,7 @@
     for (const [id, pane] of panes) { pane.dispose?.(); pane.node.remove(); panes.delete(id); }
     Promise.all(mountedIds.map(id => sessions.get(id)).filter(session => session && !trashed(session.id)).map(session => ensurePane(session)))
       .then(() => renderLayout()).catch(report);
+    for (const id of outside.keys()) terminal.keepTerminal?.(id).catch(report);
   });
   function initializeWorkspace() {
     if (initialization || initialized) return initialization;
@@ -2302,6 +2471,7 @@
     // The saved canvas can intentionally show only some members of a panel.
     // Older profiles without a canvas may still recover their pinned panels.
     if (pinnedPanels.length && !space()?.viewLayout && !tab()?.viewLayout) space().viewLayout = layout.reconcile(canvasLayout(), visiblePanels().map(panel => panel.layout));
+    if (api.terminalWindowOpen) restoreOutside(saved.outside);
     // Hydrate visible panes first; unopened panels retain their PTYs without allocating views.
     $('#wbFont').value = fontSize;
     renderUpdates();
@@ -2336,12 +2506,14 @@
     // a busy machine must not make an update look failed and roll it back.
     await api.rendererReady();
     await Promise.all(layout.ids(canvasLayout()).map(id => ensurePane(sessions.get(id))));
+    if (api.terminalWindowOpen) reopenOutside().catch(error => report(error, 'terminal-window'));
     if (!Array.isArray(saved.spaces) && space() && !space().tabs.length && sessions.size === 0 && trash.length === 0) await createTerminal();
     // The main process forwards terminal state only after the ready signal,
     // so a PID published while startup panes were created was dropped. Every
     // later PID event is delivered; read the earlier ones once.
     reconcileMissingPids().then(() => { refreshPaneChrome(); renderInstances(); }).catch(error => report(error, 'terminal-pid'));
     setInterval(() => {
+      syncOutsideTitles();
       // A completed sync renders the chrome and sidebar itself; render here
       // only for time-based state while a slow sync is in flight or failed.
       const renderTimedState = () => { refreshPaneChrome(); renderInstances(); };
@@ -2352,7 +2524,7 @@
     }, 1000);
     setInterval(() => captureReviews(), 2500);
     setInterval(() => { if (reviews.get(activeId())?.state === 'reviewing' || reviews.get(activeId())?.retryAt > Date.now()) renderChatState(); }, 1000);
-    window.WhiteboxWorkspace = { createTerminal, selectPane, captureReviews, trashInstance, getState: () => ({ busy, spaces, standalone, trash, selectedSpace, pinnedPanels, activeId: activeId(), sessions: [...sessions.values()] }) };
+    window.WhiteboxWorkspace = { createTerminal, selectPane, captureReviews, trashInstance, popOut, getState: () => ({ busy, spaces, standalone, trash, selectedSpace, pinnedPanels, activeId: activeId(), sessions: [...sessions.values()], outside: [...outside.keys()] }) };
     initialized = true;
     if ($('#wbError').dataset.scope === 'startup') $('#wbError').hidden = true;
     document.title = `Whitebox ${bootstrap.versions.app}`;

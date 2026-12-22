@@ -20,6 +20,16 @@ window.WhiteboxTerminalWorkbench = function createModule(context) {
     if (payload.phone) phoneSized.add(id); else phoneSized.delete(id);
     for (const host of document.querySelectorAll(`[data-terminal-screen="${CSS.escape(id)}"]`)) markPhone(host, id);
   });
+  // A terminal shown in a window of its own sets the PTY grid. This window
+  // keeps its copy off screen meanwhile (reviews and the chat read it), so the
+  // copy takes the same grid; a mounted pane fits itself and is left alone.
+  window.whitebox.onTerminalGrid?.(payload => {
+    const entry = state.terminals.get(String(payload?.id || ''));
+    const cols = Number(payload?.cols), rows = Number(payload?.rows);
+    if (!entry || entry.terminal.disposed || entry.host.dataset.groupTerminal || !Number.isSafeInteger(cols) || !Number.isSafeInteger(rows) || cols < 1 || rows < 1) return;
+    if (entry.outputHydrating) return;
+    try { entry.terminal.resize(cols, rows); } catch (error) { window.WhiteboxRendererUtils.reportRecoverableError('terminal-grid', error); }
+  });
   // Bound large replay reads across mounting and fallback prompt detection.
   const replayReads = new Map(), replayQueue = [];
   let activeReplayReads = 0;

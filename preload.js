@@ -181,6 +181,32 @@ contextBridge.exposeInMainWorld('whitebox', {
     ipcRenderer.on('agents:terminal-prompt-resolved', handler);
     return () => ipcRenderer.removeListener('agents:terminal-prompt-resolved', handler);
   },
+  // A terminal pulled out into a window of its own.
+  terminalWindowOpen: (id, options) => ipcRenderer.invoke('terminal-window:open', id, options),
+  terminalWindowClose: id => ipcRenderer.invoke('terminal-window:close', id),
+  terminalWindowList: () => ipcRenderer.invoke('terminal-window:list'),
+  terminalWindowTitle: (id, options) => ipcRenderer.invoke('terminal-window:title', id, options),
+  terminalWindowDropResult: (requestId, docked) => ipcRenderer.invoke('terminal-window:drop-result', requestId, Boolean(docked)),
+  onTerminalWindowChanged: callback => {
+    const handler = (_event, payload) => callback(payload);
+    ipcRenderer.on('terminal-window:changed', handler);
+    return () => ipcRenderer.removeListener('terminal-window:changed', handler);
+  },
+  onTerminalWindowHover: callback => {
+    const handler = (_event, payload) => callback(payload);
+    ipcRenderer.on('terminal-window:hover', handler);
+    return () => ipcRenderer.removeListener('terminal-window:hover', handler);
+  },
+  onTerminalWindowDrop: callback => {
+    const handler = (_event, payload) => callback(payload);
+    ipcRenderer.on('terminal-window:drop', handler);
+    return () => ipcRenderer.removeListener('terminal-window:drop', handler);
+  },
+  onTerminalGrid: callback => {
+    const handler = (_event, payload) => callback(payload);
+    ipcRenderer.on('terminals:grid', handler);
+    return () => ipcRenderer.removeListener('terminals:grid', handler);
+  },
   onUpdateState: callback => {
     const handler = (_event, update) => callback(update);
     ipcRenderer.on('app:update-state', handler);

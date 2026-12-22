@@ -270,6 +270,8 @@
   ["터미널은 그대로", "terminals stay", "终端保留"],
   ["그룹 관리", "group options", "分组选项"],
   ["이 패널로 옮기기", "Move into this panel", "移入此面板"],
+  ["원래 자리로 돌려놓기", "Put it back where it was", "放回原处"],
+  ["별도 창에서 보는 중", "Open in its own window", "在单独窗口中"],
   ["그룹에 추가", "Add to group", "添加到分组"],
   ["새 그룹 만들기", "Make a new group", "新建分组"],
   ["새 그룹", "New group", "新分组"],

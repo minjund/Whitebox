@@ -194,6 +194,38 @@ let pendingAttentionSessionId = '';
 let pendingAttentionEvent = 'attention';
 let pendingAttentionTarget = {};
 let rendererBootstrapped = false;
+// Terminals pulled out of the main window into windows of their own.
+let terminalWindowsInstance = null;
+const terminalWindowDrops = new Map();
+let terminalWindowDropSequence = 0;
+function terminalWindows() {
+  if (terminalWindowsInstance) return terminalWindowsInstance;
+  const { DetachedTerminals } = require('./src/detachedTerminals');
+  const brandWindowIcon = nativeImage.createFromPath(BRAND_WINDOW_ICON_PATH);
+  terminalWindowsInstance = new DetachedTerminals({
+    BrowserWindow, screen,
+    storeFile: userFile('terminal-windows.json'),
+    preload: path.join(__dirname, 'preload-detached.js'),
+    page: path.join(__dirname, 'renderer', 'detached.html'),
+    icon: brandWindowIcon.isEmpty() ? BRAND_ICON_PATH : brandWindowIcon,
+    background: () => '#171717',
+    mainWindow: () => mainWindow,
+    onChange: payload => sendMainWindow('terminal-window:changed', payload),
+    onHover: payload => sendMainWindow('terminal-window:hover', payload),
+    // Let go over the main window: the workspace says whether a panel there
+    // takes the terminal back. No answer within a few seconds keeps it out.
+    onDrop: payload => new Promise(resolve => {
+      const requestId = `drop:${++terminalWindowDropSequence}`;
+      const timer = setTimeout(() => { terminalWindowDrops.delete(requestId); resolve(false); }, 3_000);
+      terminalWindowDrops.set(requestId, docked => { clearTimeout(timer); terminalWindowDrops.delete(requestId); resolve(docked === true); });
+      if (!sendMainWindow('terminal-window:drop', { ...payload, requestId })) terminalWindowDrops.get(requestId)?.(false);
+    }),
+    // Windows closed by quitting open again at the next start.
+    quitting: () => isQuitting,
+    log: error => reportRecoverableError('terminal-window', error),
+  });
+  return terminalWindowsInstance;
+}
 let wslDistroCache = { checkedAt: 0, values: [], pending: null };
 const tmuxController = new TmuxController({
   platform: process.platform,
@@ -657,6 +689,7 @@ function persistDirectRunsForWindowsSessionEnd() {
 
 function createWindow() {
   rendererBootstrapped = false;
+  terminalWindowsInstance?.resume();
   const brandWindowIcon = nativeImage.createFromPath(BRAND_WINDOW_ICON_PATH);
   mainWindow = new BrowserWindow({
     width: 1600,
@@ -725,6 +758,9 @@ function createWindow() {
   mainWindow.on('closed', () => {
     clearTimeout(showFallback);
     mainWindow = null;
+    // The pulled-out windows belong to the workspace: they close with it and
+    // open again where they were when it comes back.
+    terminalWindowsInstance?.closeAll();
     trayPopover?.release();
   });
 }
@@ -948,6 +984,32 @@ function trustedSender(event) {
   }
 }
 
+// The terminal a pulled-out terminal window shows, when the request comes
+// from one of those windows and its own page.
+function terminalWindowSender(event) {
+  if (!terminalWindowsInstance || !event?.sender) return '';
+  const id = terminalWindowsInstance.owner(event.sender);
+  if (!id) return '';
+  const senderUrl = event.senderFrame && event.senderFrame.url || event.sender.getURL();
+  try {
+    const senderPath = path.resolve(fileURLToPath(senderUrl));
+    const allowedPath = path.resolve(__dirname, 'renderer', 'detached.html');
+    const same = process.platform === 'win32' ? senderPath.toLowerCase() === allowedPath.toLowerCase() : senderPath === allowedPath;
+    return same ? id : '';
+  } catch {
+    return '';
+  }
+}
+
+// The main window, or the window of that one terminal (any terminal's window
+// when no id is named, for the inventory).
+function requireTerminalSender(event, id) {
+  if (trustedSender(event)) return 'main';
+  const owned = terminalWindowSender(event);
+  if (owned && (id === undefined || String(id || '') === owned)) return owned;
+  throw new Error('안전을 위해 이 명령창 요청을 차단했습니다.');
+}
+
 function requireTrustedSender(event) {
   if (!trustedSender(event)) throw new Error('안전을 위해 이 명령창 요청을 차단했습니다.');
 }
@@ -978,9 +1040,12 @@ async function slashCommandsFor(id, provider, providerPid) {
   return require('./src/slashCommandCatalog').listSlashCommands({ provider, cwd: session?.cwd || '', ...(claudeDir ? { claudeDir } : {}) });
 }
 
+// A pulled-out terminal window reads the same start-up facts (platform).
+const TERMINAL_WINDOW_CHANNELS = new Set(['app:bootstrap']);
 function handleTrusted(channel, handler) {
   ipcMain.handle(channel, (event, ...args) => {
-    requireTrustedSender(event);
+    if (TERMINAL_WINDOW_CHANNELS.has(channel)) requireTerminalSender(event);
+    else requireTrustedSender(event);
     return handler(...args);
   });
 }
@@ -1137,7 +1202,15 @@ function phoneWebStatus() {
   return { available: true, ...status, qr };
 }
 
+function sendMainWindow(channel, payload) {
+  if (!mainWindow || mainWindow.isDestroyed() || !rendererBootstrapped) return false;
+  const contents = mainWindow.webContents;
+  if (!contents || contents.isDestroyed() || contents.isLoadingMainFrame()) return false;
+  try { contents.send(channel, payload); return true; } catch (error) { reportRecoverableError(`ipc-send:${channel}`, error); return false; }
+}
+
 function sendTerminal(channel, payload) {
+  terminalWindowsInstance?.send(channel, payload);
   // PTY output can arrive many times per second. During a renderer reload the
   // BrowserWindow may still exist while its frame is already disposed; trying
   // every send then floods diagnostics and blocks useful terminal work. The
@@ -1146,6 +1219,40 @@ function sendTerminal(channel, payload) {
   const contents = mainWindow.webContents;
   if (!contents || contents.isDestroyed() || contents.isLoadingMainFrame()) return;
   try { mainWindow.webContents.send(channel, payload); } catch (error) { reportRecoverableError(`ipc-send:${channel}`, error); }
+}
+
+function registerTerminalWindowIpc() {
+  const text = (value, limit = 200) => String(value || '').slice(0, limit);
+  const point = value => (value && Number.isFinite(Number(value.x)) && Number.isFinite(Number(value.y)) ? { x: Number(value.x), y: Number(value.y) } : null);
+  // From the workspace.
+  handleTrusted('terminal-window:open', (id, options = {}) => {
+    const result = terminalWindows().open(text(id), { title: text(options?.title), point: point(options?.point), size: options?.size });
+    terminalWindows().setTitle(text(id), text(options?.title));
+    const window = terminalWindows().windowFor(text(id));
+    window?.webContents.once('did-finish-load', () => window.isDestroyed() || window.webContents.send('detached:title', { title: text(options?.title), color: text(options?.color, 40) }));
+    return result;
+  });
+  handleTrusted('terminal-window:close', id => terminalWindows().close(text(id)));
+  handleTrusted('terminal-window:list', () => ({ open: [...terminalWindows().windows.keys()], saved: terminalWindows().list() }));
+  handleTrusted('terminal-window:title', (id, options = {}) => {
+    const window = terminalWindows().windowFor(text(id));
+    if (!window) return false;
+    window.setTitle(text(options?.title) || 'Terminal');
+    window.webContents.send('detached:title', { title: text(options?.title), color: text(options?.color, 40) });
+    return true;
+  });
+  handleTrusted('terminal-window:drop-result', (requestId, docked) => {
+    terminalWindowDrops.get(text(requestId, 40))?.(docked === true);
+    return true;
+  });
+  // From a terminal window, about itself.
+  ipcMain.handle('terminal-window:drag-start', (event, value) => terminalWindows().dragStart(requireTerminalSender(event, terminalWindowSender(event) || '\u0000'), point(value)));
+  ipcMain.on('terminal-window:drag-move', (event, value) => {
+    const id = terminalWindowSender(event);
+    if (id) terminalWindows().dragMove(id, point(value));
+  });
+  ipcMain.handle('terminal-window:drag-end', (event, value, cancelled) => terminalWindows().dragEnd(requireTerminalSender(event, terminalWindowSender(event) || '\u0000'), point(value), cancelled === true));
+  ipcMain.handle('terminal-window:toggle-maximize', event => terminalWindows().toggleMaximize(requireTerminalSender(event, terminalWindowSender(event) || '\u0000')));
 }
 
 function terminalPromptResolutionKey(payload = {}) {
@@ -2928,6 +3035,8 @@ function registerIpcHandlers() {
     isCmuxEnabled: () => isSourcePluginEnabled(sourcePluginSettingsStore?.snapshot(), 'builtin.cmux'),
     ipcMain,
     requireTrustedSender,
+    requireTerminalSender,
+    onWindowResize: (id, cols, rows) => sendMainWindow('terminals:grid', { id, cols, rows }),
     trustedSender,
     manager: () => terminalManager,
     viewers: () => terminalViewers,
@@ -2936,6 +3045,7 @@ function registerIpcHandlers() {
     listWslDistros,
     sendError: payload => sendTerminal('terminals:error', payload),
   });
+  registerTerminalWindowIpc();
   registerTmuxIpc({ handleTrusted, controller: tmuxController, refresh: refreshMonitor });
   registerWorkspaceIpc({
     handleTrusted,

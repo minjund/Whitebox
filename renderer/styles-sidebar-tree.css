@@ -225,3 +225,6 @@
 #terminalWorkspace.is-dragging-terminal .wb-group-new { display:flex; }
 #terminalWorkspace.is-dragging-terminal .wb-sidebar .wb-groups[hidden] { display:block !important; }
 #terminalWorkspace .wb-group-new[data-drop-direction=make] { border-style:solid; border-color:var(--tv-blue); background:color-mix(in srgb, var(--tv-blue) 12%, transparent); color:var(--tv-ink); }
+
+/* A terminal shown in a window of its own: a small arrow after its name. */
+#terminalWorkspace .wb-instance-row.is-outside .wb-instance-copy strong::after { content:" ↗"; opacity:.65; font-weight:400; }
