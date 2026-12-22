@@ -392,5 +392,13 @@
     },
   };
 
-  return { markdown, inline, svg, isOpen, toggle, copies, details, workLabel, toolDetail, toolKind, rowsHtml, userHtml, userTextHtml, turnHtml, turnsOf, slashMenu, history };
+  // Whether a message the chat sent is the one the AI logged. An attached image
+  // goes as its file's path on a line of its own; Claude logs it as "[Image #9]"
+  // (and "[Image: source: …]"). Compared as they were, such a message never
+  // matched: it showed twice, and as still waiting after the AI had read it.
+  const IMAGE_PATH_LINE = /^[ \t]*(?:\/|[A-Za-z]:\\)[^\n]*\.(?:png|jpe?g|gif|webp)[ \t]*$/gimu;
+  const messageKey = text => String(text || '').replace(IMAGE_PATH_LINE, ' ').replace(/\[Image(?: #\d+|: source: [^\]\n]*)\]/gu, ' ').replace(/\s+/gu, ' ').trim();
+  const sameMessage = (a, b) => messageKey(a) === messageKey(b);
+
+  return { markdown, inline, svg, isOpen, toggle, copies, details, workLabel, toolDetail, toolKind, rowsHtml, userHtml, userTextHtml, turnHtml, turnsOf, slashMenu, history, sameMessage };
 });

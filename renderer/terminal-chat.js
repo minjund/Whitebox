@@ -69,7 +69,7 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
     screen: '터미널 상태를 확인하는 중이에요',
     connection: '터미널 상태를 확인하는 중이에요',
   };
-  const same = (a, b) => String(a || '').replace(/\s+/gu, ' ').trim() === String(b || '').replace(/\s+/gu, ' ').trim();
+  const same = (a, b) => chatRender.sameMessage(a, b);
 
   function logHtml(id) {
     const view = views.get(id), parts = [];
@@ -86,18 +86,23 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
     }
     for (const row of waitingElsewhere(id, view)) parts.push(`<div class="wb-chat-msg is-user is-pending" data-state="waiting"><div class="wb-chat-bubble">${chatRender.userTextHtml(row.text)}</div><div class="wb-chat-status">${esc(t('작업 중에 넣었어요 · AI가 틈이 나면 읽어요'))}</div></div>`);
     for (const item of queues.get(id) || []) {
-      const status = item.state === 'sending' ? t(item.interrupt ? '작업을 멈추고 보내는 중…' : '보내는 중…')
-        : item.state === 'sent' && item.cancelling ? t('보내기를 취소하는 중…')
-        : item.state === 'sent' ? t(item.job?.interrupted || item.stopping ? '작업을 멈추고 보냈어요' : item.taken ? 'AI가 이미 이 메시지를 읽고 작업 중이에요' : item.job?.midTurn ? '작업 중에 넣었어요 · AI가 틈이 나면 읽어요' : '보냈어요')
-          : item.state === 'failed' ? `${t('보내지 못했어요')} · ${item.error || ''}`
+      // A message main put off is offered again at each refresh. Shown as
+      // "보내는 중…" for that moment, its line and buttons blinked: it keeps its
+      // waiting line, and its buttons wait (disabled) for the answer.
+      const retrying = item.state === 'sending' && Boolean(item.reason) && !item.interrupt;
+      const state = retrying ? 'queued' : item.state, off = retrying ? ' disabled' : '';
+      const status = state === 'sending' ? t(item.interrupt ? '작업을 멈추고 보내는 중…' : '보내는 중…')
+        : state === 'sent' && item.cancelling ? t('보내기를 취소하는 중…')
+        : state === 'sent' ? t(item.job?.interrupted || item.stopping ? '작업을 멈추고 보냈어요' : item.taken ? 'AI가 이미 이 메시지를 읽고 작업 중이에요' : item.job?.midTurn ? '작업 중에 넣었어요 · AI가 틈이 나면 읽어요' : '보냈어요')
+          : state === 'failed' ? `${t('보내지 못했어요')} · ${item.error || ''}`
             : t(WAIT[item.reason] || '보낼 차례를 기다려요');
-      const actions = item.state === 'failed' ? `<button type="button" data-chat-retry="${esc(item.id)}">${esc(t('다시 보내기'))}</button><button type="button" data-chat-discard="${esc(item.id)}">${esc(t('지우기'))}</button>`
-        : item.state === 'queued' ? `${item.reason === 'draft' ? `<button type="button" data-chat-clear="${esc(item.id)}">${esc(t('그 글 지우고 보내기'))}</button>` : item.reason === 'prompt' ? '' : `<button type="button" data-chat-force="${esc(item.id)}">${esc(t('멈추고 보내기'))}</button>`}<button type="button" data-chat-discard="${esc(item.id)}">${esc(t('취소'))}</button>`
+      const actions = state === 'failed' ? `<button type="button" data-chat-retry="${esc(item.id)}">${esc(t('다시 보내기'))}</button><button type="button" data-chat-discard="${esc(item.id)}">${esc(t('지우기'))}</button>`
+        : state === 'queued' ? `${item.reason === 'draft' ? `<button type="button" data-chat-clear="${esc(item.id)}"${off}>${esc(t('그 글 지우고 보내기'))}</button>` : item.reason === 'prompt' ? '' : `<button type="button" data-chat-force="${esc(item.id)}"${off}>${esc(t('멈추고 보내기'))}</button>`}<button type="button" data-chat-discard="${esc(item.id)}"${off}>${esc(t('취소'))}</button>`
           // Sent while the AI works: it waits for the AI's next gap; this stops the turn so it goes now.
           // Claude still holds it in its queue: it can also be taken back (into the composer).
           : item.state === 'sent' && item.job?.midTurn && !item.stopping && !item.cancelling && !item.taken && working(id) && waitingInTerminal(id)
             ? `<button type="button" data-chat-stopsend="${esc(item.id)}">${esc(t('멈추고 보내기'))}</button>${member(id)?.provider === 'claude' ? `<button type="button" data-chat-unsend="${esc(item.id)}">${esc(t('보내기 취소'))}</button>` : ''}` : '';
-      parts.push(`<div class="wb-chat-msg is-user is-pending" data-state="${esc(item.state)}"><div class="wb-chat-bubble">${chatRender.userTextHtml(item.text)}</div><div class="wb-chat-status">${esc(status)}${actions}</div></div>`);
+      parts.push(`<div class="wb-chat-msg is-user is-pending" data-state="${esc(state)}"><div class="wb-chat-bubble">${chatRender.userTextHtml(item.text)}</div><div class="wb-chat-status">${esc(status)}${actions}</div></div>`);
     }
     const activity = member(id)?.activity;
     if (working(id)) {

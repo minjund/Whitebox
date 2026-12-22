@@ -129,11 +129,16 @@ function claudeQueuedFrom(file, start, end, carry = null) {
       if (!line.includes('"queued_command"')) continue;
       let row; try { row = JSON.parse(line); } catch { continue; }
       const item = row?.attachment;
-      if (item?.type !== 'queued_command' || typeof item.prompt !== 'string' || row.isSidechain) continue;
+      // With an attached image the prompt is a list of parts ("[Image #9]…" and
+      // the image): its words are the message. Skipped, a message sent with an
+      // image while Claude worked never showed, and the chat said it still waited.
+      const prompt = typeof item?.prompt === 'string' ? item.prompt
+        : Array.isArray(item?.prompt) ? item.prompt.filter(part => part?.type === 'text' && typeof part.text === 'string').map(part => part.text).join('\n') : '';
+      if (item?.type !== 'queued_command' || !prompt || row.isSidechain) continue;
       if (item.origin?.kind && item.origin.kind !== 'human' || item.commandMode && item.commandMode !== 'prompt') continue;
       const typed = Date.parse(row.timestamp);
       const at = Math.max(Number.isFinite(typed) ? typed : 0, latest);
-      rows.push({ id: `queued:${row.uuid || rows.length}`, role: 'user', text: item.prompt, timestamp: at ? new Date(at).toISOString() : '' });
+      rows.push({ id: `queued:${row.uuid || rows.length}`, role: 'user', text: prompt, timestamp: at ? new Date(at).toISOString() : '' });
     }
     return { rows, latest };
   };
