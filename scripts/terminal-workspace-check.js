@@ -80,6 +80,8 @@ app.whenReady().then(async () => {
     ipcMain.handle('terminals:conversation', (_event, payload) => chatFixture ? chatFixture.conversation(payload) : { available: false, reason: 'log' });
     ipcMain.handle('terminals:conversation-older', (_event, payload) => chatFixture ? chatFixture.older(payload) : { messages: [], older: null });
     ipcMain.handle('terminals:chat-attachment', (_event, payload) => require('../src/chatAttachments').saveChatAttachment(path.join(profile, 'chat-attachments'), payload));
+    // No terminal is pulled out into its own window in these checks.
+    ipcMain.handle('terminal-window:list', () => ({ open: [], saved: [] }));
     let initialInventoryReads = 0, rendererReadyCalls = 0, inventoryUnavailable = false;
     ipcMain.handle('app:renderer-ready', () => {
       assert(initialInventoryReads >= 3, 'renderer readiness must follow recovery of the initial host connection');

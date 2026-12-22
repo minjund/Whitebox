@@ -1,0 +1,14 @@
+/* A terminal in a window of its own: a thin header and the terminal, as in a
+   terminal app. The colors are the workspace panes' (always dark). */
+html, body { margin: 0; height: 100%; background: #0c0c0c; overflow: hidden; }
+.wb-detached { --head: 30px; display: flex; flex-direction: column; height: 100vh; color: #d0d0d0; font: 12px/1.4 var(--font-sans, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif); }
+.wb-detached-head { position: relative; display: flex; align-items: center; justify-content: center; flex-shrink: 0; height: var(--head); padding: 0 12px; background: #171717; border-bottom: 1px solid #292929; color: #999; user-select: none; cursor: default; }
+.wb-detached-head::before { content: ''; position: absolute; left: 0; right: 0; top: 0; height: 2px; background: var(--wb-panel-color, transparent); }
+html[data-platform="darwin"] .wb-detached-head { padding-left: 78px; }
+html[data-platform="win32"] .wb-detached-head { padding-right: 140px; justify-content: flex-start; }
+.wb-detached-head.is-dragging { cursor: grabbing; }
+.wb-detached-title { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 12px; font-weight: 500; color: #bbb; }
+.wb-detached-mount { position: relative; flex: 1; min-height: 0; min-width: 0; overflow: hidden; background: #0c0c0c; }
+.wb-detached-mount > .terminal-screen { position: absolute; inset: 8px 4px 4px 10px; width: auto; height: auto; min-height: 0; border: 0; border-radius: 0; overflow: hidden; background: #0c0c0c; }
+.wb-detached-mount > .terminal-screen > .ghostty-terminal { padding: 0; border: 0; border-radius: 0; }
+.wb-detached-note { position: absolute; left: 0; right: 0; top: 45%; margin: 0; text-align: center; color: #888; font-size: 13px; }

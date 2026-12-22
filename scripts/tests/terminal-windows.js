@@ -1,0 +1,140 @@
+'use strict';
+// A terminal pulled out into a window of its own (src/detachedTerminals.js):
+// where a remembered window opens again, which window gets which output, who
+// may drive which terminal, and that closing puts the terminal back while
+// quitting keeps the window for the next start.
+const assert = require('assert/strict');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const { EventEmitter } = require('events');
+const { DetachedTerminals, visibleBounds, boundsAtPoint } = require('../../src/detachedTerminals');
+
+const primary = { workArea: { x: 0, y: 25, width: 1440, height: 875 } };
+const second = { workArea: { x: 1440, y: 0, width: 1920, height: 1080 } };
+
+// A window remembered on a monitor that is still there opens there.
+assert.deepEqual(visibleBounds({ x: 1600, y: 100, width: 800, height: 500 }, [primary, second], primary), { x: 1600, y: 100, width: 800, height: 500 });
+// The monitor is gone: centred on the main display instead of off screen.
+const moved = visibleBounds({ x: 1600, y: 100, width: 800, height: 500 }, [primary], primary);
+assert.deepEqual(moved, { x: 320, y: 213, width: 800, height: 500 });
+// A header above the top of every screen cannot be grabbed: moved too.
+assert.notEqual(visibleBounds({ x: 100, y: -200, width: 800, height: 500 }, [primary], primary).y, -200);
+// A new window opens with its header under the pointer, the pane's size.
+assert.deepEqual(boundsAtPoint({ x: 700, y: 300 }, { width: 900, height: 600 }, [primary], primary), { x: 540, y: 285, width: 900, height: 600 });
+
+let nextId = 1;
+class FakeWindow extends EventEmitter {
+  constructor(options) {
+    super();
+    this.options = options; this.bounds = { x: options.x, y: options.y, width: options.width, height: options.height };
+    this.destroyed = false; this.maximized = false; this.sent = []; this.visible = true;
+    this.webContents = { id: nextId++, sent: this.sent, send: (channel, payload) => this.sent.push([channel, payload]), isDestroyed: () => this.destroyed, isLoadingMainFrame: () => false, setWindowOpenHandler() {}, on() {}, once() {} };
+  }
+  loadURL(url) { this.url = url; }
+  isDestroyed() { return this.destroyed; }
+  isMaximized() { return this.maximized; }
+  isMinimized() { return false; }
+  isVisible() { return this.visible; }
+  getBounds() { return { ...this.bounds }; }
+  getNormalBounds() { return { ...this.bounds }; }
+  getContentBounds() { return { ...this.bounds, y: this.bounds.y + 28, height: this.bounds.height - 28 }; }
+  setBounds(bounds) { this.bounds = { ...this.bounds, ...bounds }; this.emit('move'); }
+  setTitle(title) { this.title = title; }
+  setMenuBarVisibility() {}
+  show() {} focus() {} restore() {}
+  maximize() { this.maximized = true; } unmaximize() { this.maximized = false; }
+  close() { if (this.destroyed) return; this.destroyed = true; this.emit('closed'); }
+}
+
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wb-terminal-windows-'));
+const storeFile = path.join(dir, 'terminal-windows.json');
+const main = new FakeWindow({ x: 0, y: 25, width: 1200, height: 800 });
+const changes = [], hovers = [], drops = [];
+let dropAnswer = true;
+const make = () => new DetachedTerminals({
+  BrowserWindow: FakeWindow,
+  screen: { getAllDisplays: () => [primary, second], getPrimaryDisplay: () => primary },
+  storeFile, preload: '/app/preload-detached.js', page: '/app/renderer/detached.html',
+  mainWindow: () => main,
+  onChange: payload => changes.push(payload),
+  onHover: payload => hovers.push(payload),
+  onDrop: async payload => { drops.push(payload); return dropAnswer; },
+});
+
+(async () => {
+  const windows = make();
+  const opened = windows.open('terminal:b', { title: 'zsh', point: { x: 1500, y: 300 }, size: { width: 700, height: 400 } });
+  assert.equal(opened.ok, true);
+  const win = windows.windowFor('terminal:b');
+  assert.match(win.url, /detached\.html\?terminal=terminal%3Ab$/u, 'the page is told its terminal');
+  assert.equal(win.options.webPreferences.preload, '/app/preload-detached.js', 'with the narrow bridge');
+  assert.equal(win.options.webPreferences.sandbox, true);
+  assert.equal(windows.owner(win.webContents), 'terminal:b');
+  assert.equal(windows.owner(main.webContents), '', 'the main window is no terminal window');
+  assert.deepEqual(changes.at(-1), { id: 'terminal:b', open: true });
+  // Opening it again only brings it forward.
+  assert.equal(windows.open('terminal:b').existing, true);
+
+  // Output: only its own terminal's; the inventory to every window.
+  windows.send('terminals:data', { id: 'terminal:a', data: 'x' });
+  windows.send('terminals:data', { id: 'terminal:b', data: 'y' });
+  windows.send('terminals:state', { sessions: [] });
+  assert.deepEqual(win.sent.map(([channel, payload]) => [channel, payload.data || '']), [['terminals:data', 'y'], ['terminals:state', '']]);
+
+  // The header drag moves the window; over the main window it shows where it would land.
+  assert.equal(windows.dragStart('terminal:b', { x: 1700, y: 315 }), true);
+  windows.dragMove('terminal:b', { x: 1800, y: 400 });
+  assert.deepEqual([win.bounds.x, win.bounds.y], [1440, 370], 'the window keeps the grab point under the pointer');
+  assert.equal(hovers.length, 0, 'away from the main window nothing is highlighted');
+  windows.dragMove('terminal:b', { x: 600, y: 400 });
+  assert.deepEqual(hovers.at(-1), { id: 'terminal:b', clientX: 600, clientY: 400 - 53, over: true });
+  // Let go there: the workspace takes it, the window closes, nothing comes back.
+  const docked = await windows.dragEnd('terminal:b', { x: 600, y: 400 });
+  assert.deepEqual(docked, { docked: true });
+  assert.deepEqual(drops.at(-1), { id: 'terminal:b', clientX: 600, clientY: 347 });
+  assert.equal(win.destroyed, true);
+  assert.equal(changes.some(item => item.open === false), false, 'a docked window does not also ask to put the terminal back');
+  assert.deepEqual(windows.list(), [], 'and is not reopened at the next start');
+
+  // A window let go where no panel takes it stays out.
+  windows.open('terminal:c', { title: 'codex' });
+  windows.dragStart('terminal:c', { x: 500, y: 300 });
+  dropAnswer = false;
+  assert.deepEqual(await windows.dragEnd('terminal:c', { x: 500, y: 300 }), { docked: false });
+  assert.equal(windows.windowFor('terminal:c')?.isDestroyed(), false);
+
+  // The person closes it: the terminal goes back, and it is forgotten.
+  windows.open('terminal:d', { title: 'shell' });
+  windows.windowFor('terminal:d').close();
+  assert.deepEqual(changes.at(-1), { id: 'terminal:d', open: false, reason: 'closed' });
+  assert.deepEqual(windows.list(), ['terminal:c']);
+
+  // Quitting (or the main window closing) keeps the open ones for the next start.
+  const before = changes.length;
+  windows.windowFor('terminal:c').setBounds({ x: 1500, y: 120, width: 640, height: 420 });
+  windows.closeAll();
+  assert.equal(changes.length, before, 'closing with the app is not putting it back');
+  const saved = JSON.parse(fs.readFileSync(storeFile, 'utf8'));
+  assert.deepEqual(saved.windows.map(item => [item.id, item.bounds]), [['terminal:c', { x: 1500, y: 120, width: 640, height: 420 }]]);
+  const again = make();
+  assert.deepEqual(again.list(), ['terminal:c']);
+  again.open('terminal:c', { title: 'codex' });
+  assert.deepEqual(again.windowFor('terminal:c').bounds, { x: 1500, y: 120, width: 640, height: 420 }, 'it opens where it was');
+
+  // Quitting closes the windows one by one, maybe before the main window: kept too.
+  let quitting = false;
+  const quitter = new DetachedTerminals({ BrowserWindow: FakeWindow, screen: { getAllDisplays: () => [primary], getPrimaryDisplay: () => primary }, storeFile, preload: 'p', page: '/app/renderer/detached.html', quitting: () => quitting, onChange: payload => changes.push(payload) });
+  quitter.open('terminal:q', { title: 'q' });
+  const beforeQuit = changes.length;
+  quitting = true;
+  quitter.windowFor('terminal:q').close();
+  assert.equal(changes.length, beforeQuit, 'a window closed by quitting does not put its terminal back');
+  assert.ok(new DetachedTerminals({ BrowserWindow: FakeWindow, screen: { getAllDisplays: () => [primary], getPrimaryDisplay: () => primary }, storeFile }).list().includes('terminal:q'));
+
+  // Main ends a window the workspace no longer wants (trash, gone terminal).
+  assert.equal(again.close('terminal:c'), true);
+  assert.deepEqual(again.list(), []);
+  fs.rmSync(dir, { recursive: true, force: true });
+  console.log('PASS terminal windows: reopen on a monitor that is still there, own output only, header drag docks or stays, close puts back, quit keeps');
+})().catch(error => { console.error(error); process.exit(1); });
