@@ -3,6 +3,11 @@
 Notable user-facing changes are documented here. Release tags and generated
 GitHub release notes remain the authoritative version history.
 
+## 2.19.1 - 2026-12-22
+
+- A chat message sent with an image while Claude worked showed twice, and stayed "AI가 틈이 나면 읽어요" after Claude had already read and answered it (so it looked unsent and was sent again). It now shows once and leaves that line as soon as Claude takes it in, on the computer and on the phone.
+- A message waiting to be sent no longer blinks: its line and its "멈추고 보내기 / 취소" buttons stay put while the computer tries it again.
+
 ## 2.19.0 - 2026-12-17
 
 - The chat (on the computer and the phone) shows the model the conversation uses now, as a chip ("Haiku 5.5", "gpt-6.1-sol · high"). Pressing it opens the AI's own model menu as the choice card, so the model is changed from the chat without typing /model. The chip waits while the AI works or asks something.
