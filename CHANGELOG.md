@@ -3,6 +3,12 @@
 Notable user-facing changes are documented here. Release tags and generated
 GitHub release notes remain the authoritative version history.
 
+## 2.21.0 - 2026-12-22
+
+- A terminal can be pulled out of the main window into a window of its own: drag its header outside the main window and let go. The window holds only that terminal and its title bar; the AI keeps running, and chat, reviews and the phone still follow it.
+- Closing that window puts the terminal back where it was. Dragging the window's title bar over a panel in the main window docks it there, with a mark showing where it will land. A double click on the title bar maximizes the window.
+- A pulled-out window opens again where it was after Whitebox restarts (on a screen that is still connected). The sidebar marks such a terminal with ↗.
+
 ## 2.20.0 - 2026-12-22
 
 - A new session made from the phone starts without stopping: Whitebox answers the AI's first "Trust this folder / repository?" question when the AI runs in the panel's own folder (a question that also grants the home folder still asks), and Codex started by Whitebox skips its "Update available" screen. The same applies to sessions started on the computer.
