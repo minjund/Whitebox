@@ -197,6 +197,7 @@ let rendererBootstrapped = false;
 // Terminals pulled out of the main window into windows of their own.
 let terminalWindowsInstance = null;
 const terminalWindowDrops = new Map();
+const terminalWindowSyncs = new Map();
 let terminalWindowDropSequence = 0;
 function terminalWindows() {
   if (terminalWindowsInstance) return terminalWindowsInstance;
@@ -223,6 +224,7 @@ function terminalWindows() {
     // Windows closed by quitting open again at the next start.
     quitting: () => isQuitting,
     log: error => reportRecoverableError('terminal-window', error),
+    openLink: openLinkInBrowser,
   });
   return terminalWindowsInstance;
 }
@@ -731,7 +733,9 @@ function createWindow() {
     });
   }
   mainWindow.loadFile(path.join(__dirname, 'renderer', 'index.html'));
-  mainWindow.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  // A link the page opens (a terminal's ⌘/Ctrl-click on a URL) goes to the
+  // default browser; the app itself never opens a window for it.
+  mainWindow.webContents.setWindowOpenHandler(openLinkInBrowser);
   const allowedUrl = pathToFileURL(path.join(__dirname, 'renderer', 'index.html')).href;
   mainWindow.webContents.on('will-navigate', (event, url) => { if (url !== allowedUrl) event.preventDefault(); });
   const showWindow = () => {
@@ -1040,12 +1044,33 @@ async function slashCommandsFor(id, provider, providerPid) {
   return require('./src/slashCommandCatalog').listSlashCommands({ provider, cwd: session?.cwd || '', ...(claudeDir ? { claudeDir } : {}) });
 }
 
-// A pulled-out terminal window reads the same start-up facts (platform).
-const TERMINAL_WINDOW_CHANNELS = new Set(['app:bootstrap']);
+// What a pulled-out terminal window may ask for: the start-up facts
+// (platform) and its chat. A request about a terminal must name the window's
+// own terminal; collaboration only for the chat's own operations on it.
+const ANY_TERMINAL_WINDOW = Symbol('any terminal window');
+const ownTerminal = payload => String(payload?.id || '');
+const TERMINAL_WINDOW_CHANNELS = new Map([
+  ['app:bootstrap', () => ANY_TERMINAL_WINDOW],
+  ['terminals:conversation', ownTerminal],
+  ['terminals:conversation-older', ownTerminal],
+  ['terminals:conversation-detail', ownTerminal],
+  ['terminals:slash-commands', ownTerminal],
+  ['terminals:collaboration', payload => (/^chat-(send|respond|stop|code|cancel)$/.test(String(payload?.operation || '')) ? String(payload?.targetId || '') : null)],
+  ['terminals:chat-attachment', () => ANY_TERMINAL_WINDOW],
+  ['providers:usage', () => ANY_TERMINAL_WINDOW],
+  ['attention:hook-questions', () => ANY_TERMINAL_WINDOW],
+  ['attention:hook-answer', () => ANY_TERMINAL_WINDOW],
+  ['clipboard:write', () => ANY_TERMINAL_WINDOW],
+  ['external:open', () => ANY_TERMINAL_WINDOW],
+]);
 function handleTrusted(channel, handler) {
   ipcMain.handle(channel, (event, ...args) => {
-    if (TERMINAL_WINDOW_CHANNELS.has(channel)) requireTerminalSender(event);
-    else requireTrustedSender(event);
+    if (!trustedSender(event)) {
+      const scope = TERMINAL_WINDOW_CHANNELS.get(channel);
+      const id = scope ? scope(args[0]) : null;
+      if (id === null || id === '') requireTrustedSender(event);
+      else requireTerminalSender(event, id === ANY_TERMINAL_WINDOW ? undefined : id);
+    }
     return handler(...args);
   });
 }
@@ -1202,6 +1227,19 @@ function phoneWebStatus() {
   return { available: true, ...status, qr };
 }
 
+// Only web addresses leave the app for the browser (not file:, custom schemes, javascript:).
+function webLink(value) {
+  try {
+    const url = new URL(String(value || ''));
+    return ['http:', 'https:'].includes(url.protocol) && url.hostname ? url.href : '';
+  } catch { return ''; }
+}
+function openLinkInBrowser({ url } = {}) {
+  const link = webLink(url);
+  if (link) setImmediate(() => shell.openExternal(link).catch(error => reportRecoverableError('open-link', error)));
+  return { action: 'deny' };
+}
+
 function sendMainWindow(channel, payload) {
   if (!mainWindow || mainWindow.isDestroyed() || !rendererBootstrapped) return false;
   const contents = mainWindow.webContents;
@@ -1233,7 +1271,29 @@ function registerTerminalWindowIpc() {
     return result;
   });
   handleTrusted('terminal-window:close', id => terminalWindows().close(text(id)));
-  handleTrusted('terminal-window:list', () => ({ open: [...terminalWindows().windows.keys()], saved: terminalWindows().list() }));
+  handleTrusted('terminal-window:list', () => ({ open: [...terminalWindows().windows].filter(([, item]) => !item.preview).map(([id]) => id), saved: terminalWindows().list() }));
+  // A picture of a pane while it is dragged: the main window's own pixels.
+  handleTrusted('terminal-window:snapshot', async rect => {
+    if (!mainWindow || mainWindow.isDestroyed()) return '';
+    const content = mainWindow.getContentBounds();
+    const x = Math.max(0, Math.round(Number(rect?.x) || 0)), y = Math.max(0, Math.round(Number(rect?.y) || 0));
+    const width = Math.min(content.width - x, Math.round(Number(rect?.width) || 0)), height = Math.min(content.height - y, Math.round(Number(rect?.height) || 0));
+    if (!(width > 20 && height > 20)) return '';
+    const image = await mainWindow.webContents.capturePage({ x, y, width, height });
+    if (image.isEmpty()) return '';
+    const fitted = image.getSize().width > 1000 ? image.resize({ width: 1000 }) : image;
+    return `data:image/jpeg;base64,${fitted.toJPEG(82).toString('base64')}`;
+  });
+  const picture = value => (typeof value === 'string' && value.startsWith('data:image/jpeg;base64,') && value.length < 4_000_000 ? value : '');
+  const size = value => (value && Number.isFinite(Number(value.width)) && Number.isFinite(Number(value.height)) ? { width: Number(value.width), height: Number(value.height) } : null);
+  // Tearing a pane off: the window is made near the edge and follows the pointer outside.
+  handleTrusted('terminal-window:prepare', (id, options = {}) => terminalWindows().prepare(text(id), { title: text(options?.title), size: size(options?.size), snapshot: picture(options?.snapshot), color: text(options?.color, 40) }));
+  ipcMain.on('terminal-window:tear-move', (event, id, value) => { if (trustedSender(event)) terminalWindows().tearMove(text(id), point(value)); });
+  handleTrusted('terminal-window:tear-hide', id => terminalWindows().tearHide(text(id)));
+  handleTrusted('terminal-window:tear-cancel', id => terminalWindows().tearCancel(text(id)));
+  // The workspace tells a window what it knows of its terminal's AI and chat.
+  handleTrusted('terminal-window:state', (id, state) => terminalWindows().sendState(text(id), state && typeof state === 'object' ? state : {}));
+  handleTrusted('terminal-window:sync-done', requestId => { terminalWindowSyncs.get(text(requestId, 40))?.(); return true; });
   handleTrusted('terminal-window:title', (id, options = {}) => {
     const window = terminalWindows().windowFor(text(id));
     if (!window) return false;
@@ -1253,6 +1313,28 @@ function registerTerminalWindowIpc() {
   });
   ipcMain.handle('terminal-window:drag-end', (event, value, cancelled) => terminalWindows().dragEnd(requireTerminalSender(event, terminalWindowSender(event) || '\u0000'), point(value), cancelled === true));
   ipcMain.handle('terminal-window:toggle-maximize', event => terminalWindows().toggleMaximize(requireTerminalSender(event, terminalWindowSender(event) || '\u0000')));
+  // A window's chat: messages still on their way, and the view the person chose.
+  ipcMain.on('terminal-window:chat-jobs', (event, value) => {
+    const id = terminalWindowSender(event);
+    if (!id) return;
+    const pending = (Array.isArray(value?.pending) ? value.pending : []).slice(0, 50).filter(job => job && job.targetId === id)
+      .map(job => ({ id: text(job.id, 100), targetId: id, targetCreationId: text(job.targetCreationId, 100), targetProviderPid: Number.isSafeInteger(job.targetProviderPid) ? job.targetProviderPid : 0, targetProvider: text(job.targetProvider, 20) }));
+    sendMainWindow('terminal-window:chat-jobs', { id, pending, busy: value?.busy === true });
+  });
+  ipcMain.on('terminal-window:mode', (event, mode) => {
+    const id = terminalWindowSender(event);
+    if (id) sendMainWindow('terminal-window:mode', { id, mode: mode === 'chat' ? 'chat' : 'terminal' });
+  });
+  // The chat wants main's view of the screen to be newer than now.
+  ipcMain.handle('terminal-window:fresh-sync', event => {
+    requireTerminalSender(event, terminalWindowSender(event) || '\u0000');
+    return new Promise(resolve => {
+      const requestId = `sync:${++terminalWindowDropSequence}`;
+      const timer = setTimeout(() => { terminalWindowSyncs.delete(requestId); resolve(false); }, 6_000);
+      terminalWindowSyncs.set(requestId, () => { clearTimeout(timer); terminalWindowSyncs.delete(requestId); resolve(true); });
+      if (!sendMainWindow('terminal-window:sync-request', { requestId })) terminalWindowSyncs.get(requestId)?.();
+    });
+  });
 }
 
 function terminalPromptResolutionKey(payload = {}) {
@@ -3078,8 +3160,8 @@ function registerIpcHandlers() {
       return result.canceled ? null : result.filePaths[0];
     },
     openExternal: async target => {
-      const value = String(target || '');
-      if (!/^https:\/\//i.test(value)) return { ok: false };
+      const value = webLink(target);
+      if (!value) return { ok: false };
       await shell.openExternal(value);
       return { ok: true };
     },

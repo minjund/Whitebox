@@ -35,6 +35,8 @@ function applyClaudeRow(state, row, sessionId) {
   observeClaudeUsage(state, row, sessionId);
   if (row.sessionId !== sessionId || row.isSidechain || row.isMeta || row.isCompactSummary === true) return;
   if (row.type === 'assistant') observeRunSettings(state, row.message?.model, row.effort);
+  // Anything the AI itself did in this conversation: a call to the model or a reply.
+  if (row.type === 'api-request' || row.type === 'assistant') state.engaged = true;
   if (row.type === 'system' || row.type === 'api-request') observeNotice(state, row);
   const at = Date.parse(row.timestamp);
   if (row.type === 'user' && row.message?.role === 'user') {
@@ -295,7 +297,11 @@ class TerminalReviewCompletion {
         // work; its own linked turn-end record says how many it left.
         const finishedWithBackgroundAgents = current.status === 'busy' && state.complete
           && Number.isFinite(state.turnFinishedAt) && state.turnFinishedAt >= state.completedAt && state.pendingBackgroundAgents > 0;
-        return { ...project(state, current.status === 'idle' || finishedWithBackgroundShell || finishedWithBackgroundAgents), conversationId: metadata.sessionId, source: state.source };
+        // A conversation with no request and no model call yet does no work of its
+        // own. After /clear Claude starts one while the background shells and
+        // helper AIs of the cleared one keep its status "shell" or "busy".
+        const nothingAsked = !state.requestId && !state.engaged;
+        return { ...project(state, current.status === 'idle' || finishedWithBackgroundShell || finishedWithBackgroundAgents || nothingAsked), conversationId: metadata.sessionId, source: state.source };
       }
       if (child.provider === 'codex' && ['darwin', 'linux'].includes(this.platform)) {
         const key = `${child.pid}:${child.startedAt}`;

@@ -187,6 +187,13 @@ contextBridge.exposeInMainWorld('whitebox', {
   terminalWindowList: () => ipcRenderer.invoke('terminal-window:list'),
   terminalWindowTitle: (id, options) => ipcRenderer.invoke('terminal-window:title', id, options),
   terminalWindowDropResult: (requestId, docked) => ipcRenderer.invoke('terminal-window:drop-result', requestId, Boolean(docked)),
+  terminalWindowSnapshot: rect => ipcRenderer.invoke('terminal-window:snapshot', rect),
+  terminalWindowPrepare: (id, options) => ipcRenderer.invoke('terminal-window:prepare', id, options),
+  terminalWindowTearMove: (id, point) => ipcRenderer.send('terminal-window:tear-move', id, point),
+  terminalWindowTearHide: id => ipcRenderer.invoke('terminal-window:tear-hide', id),
+  terminalWindowTearCancel: id => ipcRenderer.invoke('terminal-window:tear-cancel', id),
+  terminalWindowState: (id, state) => ipcRenderer.invoke('terminal-window:state', id, state),
+  terminalWindowSyncDone: requestId => ipcRenderer.invoke('terminal-window:sync-done', requestId),
   onTerminalWindowChanged: callback => {
     const handler = (_event, payload) => callback(payload);
     ipcRenderer.on('terminal-window:changed', handler);
@@ -201,6 +208,21 @@ contextBridge.exposeInMainWorld('whitebox', {
     const handler = (_event, payload) => callback(payload);
     ipcRenderer.on('terminal-window:drop', handler);
     return () => ipcRenderer.removeListener('terminal-window:drop', handler);
+  },
+  onTerminalWindowChatJobs: callback => {
+    const handler = (_event, payload) => callback(payload);
+    ipcRenderer.on('terminal-window:chat-jobs', handler);
+    return () => ipcRenderer.removeListener('terminal-window:chat-jobs', handler);
+  },
+  onTerminalWindowMode: callback => {
+    const handler = (_event, payload) => callback(payload);
+    ipcRenderer.on('terminal-window:mode', handler);
+    return () => ipcRenderer.removeListener('terminal-window:mode', handler);
+  },
+  onTerminalWindowSyncRequest: callback => {
+    const handler = (_event, payload) => callback(payload);
+    ipcRenderer.on('terminal-window:sync-request', handler);
+    return () => ipcRenderer.removeListener('terminal-window:sync-request', handler);
   },
   onTerminalGrid: callback => {
     const handler = (_event, payload) => callback(payload);

@@ -13,11 +13,12 @@
   function inline(value) {
     const codes = [];
     return esc(value)
-      .replace(/`([^`\n]+)`/gu, (_, code) => `\u0000${codes.push(`<code>${code}</code>`) - 1}\u0000`)
+      // A web address in backticks (an AI's usual `http://localhost:3000`) is a link too.
+      .replace(/`([^`\n]+)`/gu, (_, code) => `\u0000${codes.push(/^https?:\/\/[^\s<>]+$/u.test(code) ? `<a href="${code}" data-chat-link><code>${code}</code></a>` : `<code>${code}</code>`) - 1}\u0000`)
       .replace(/\*\*([^*\n]+)\*\*/gu, '<strong>$1</strong>')
-      .replace(/\[([^\]\n]+)\]\((https:\/\/[^)\s]+)\)/gu, (_, text, url) => `<a href="${url}" data-chat-link>${text}</a>`)
+      .replace(/\[([^\]\n]+)\]\((https?:\/\/[^)\s]+)\)/gu, (_, text, url) => `<a href="${url}" data-chat-link>${text}</a>`)
       .replace(/\[([^\]\n]+)\]\([^)\n]+\)/gu, '$1')
-      .replace(/(^|[\s(（])(https:\/\/[^\s<>()（）]+[^\s<>()（）.,;:!?。，、'"])/gu, (_, lead, url) => `${lead}<a href="${url}" data-chat-link>${url}</a>`)
+      .replace(/(^|[\s(（])(https?:\/\/[^\s<>()（）]+[^\s<>()（）.,;:!?。，、'"])/gu, (_, lead, url) => `${lead}<a href="${url}" data-chat-link>${url}</a>`)
       .replace(/\u0000(\d+)\u0000/gu, (_, index) => codes[Number(index)]);
   }
   function markdown(text) {

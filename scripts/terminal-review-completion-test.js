@@ -185,6 +185,27 @@ module.exports = async function completionChecks() {
       assert.equal(reviews, 1, provider + ' completion after reconnect starts analysis');
       await poll(); assert.equal(reviews, 1, 'reconnected completion is analyzed exactly once');
     }
-    console.log('PASS native Claude/Codex completion: exact process/turn, no footer, IME echo, partial UTF-8, busy/tool/old-answer rejection, single analysis');
+    // /clear while a background shell (or helper AI) still runs: Claude starts a new
+    // conversation whose log holds only the /clear command, and its status stays "shell".
+    {
+      const cleared = 'b7a3f1c2-5d4e-4f6a-8b9c-0d1e2f3a4b5c';
+      const clearedLog = path.join(claudeHome, 'projects/-project', `${cleared}.jsonl`);
+      const row = (extra, at) => JSON.stringify({ sessionId: cleared, timestamp: stamp(at), ...extra }) + '\n';
+      await fs.writeFile(clearedLog, [
+        row({ type: 'attachment', uuid: 'c-hook', attachment: { type: 'hook_success', hookEvent: 'SessionStart' } }, 200000),
+        row({ type: 'user', uuid: 'c-caveat', isMeta: true, message: { role: 'user', content: '<local-command-caveat>The command below was run directly in Claude Code.</local-command-caveat>' } }, 200001),
+        row({ type: 'user', uuid: 'c-clear', message: { role: 'user', content: '<command-name>/clear</command-name>\n<command-message>clear</command-message>\n<command-args></command-args>' } }, 200002),
+        row({ type: 'system', subtype: 'local_command', uuid: 'c-local' }, 200003),
+      ].join(''));
+      for (const status of ['shell', 'busy']) {
+        await setMeta({ sessionId: cleared, status, statusUpdatedAt: start + 200004 });
+        assert.notEqual((await reader.observe(child)).state, 'working', `after /clear, nothing asked yet: a lasting "${status}" is the old conversation's background work`);
+      }
+      await fs.appendFile(clearedLog, row({ type: 'api-request' }, 200100));
+      assert.equal((await reader.observe(child)).state, 'working', 'once the AI calls its model in the new conversation it works');
+      await fs.appendFile(clearedLog, row({ type: 'user', uuid: 'c-ask', message: { role: 'user', content: [{ type: 'text', text: '다음 일' }] } }, 200200));
+      assert.equal((await reader.observe(child)).state, 'working', 'a request in the new conversation is work');
+    }
+    console.log('PASS native Claude/Codex completion: exact process/turn, no footer, IME echo, partial UTF-8, busy/tool/old-answer rejection, single analysis, nothing asked after /clear is not work');
   } finally { await fs.rm(root, { recursive: true, force: true }); }
 };
