@@ -8,6 +8,8 @@ GitHub release notes remain the authoritative version history.
 - Dragging a terminal shows it coming off: a small copy of its pane follows the pointer, and past the main window's edge its own window appears under the pointer before you let go. Bring it back inside and the window goes away again.
 - A terminal you read as chat stays chat in its own window. Its header has the same chat switch, and the chat works there as in the main window (sending while the AI works, stop and send, files, question cards, the model chip, the / list, the usage gauge). Closing the window or docking it keeps the view you chose.
 - A terminal in its own window kept being read for the phone and the chat, but that screen was then dropped; they now see it current.
+- After /clear the chat no longer keeps saying the AI is working when a background shell or helper AI from before is still running. The new conversation has nothing asked yet, so it is not work.
+- Links open in the default browser: ⌘-click (Ctrl-click) on a web address in a terminal used to do nothing, and in the chat only https addresses were links. http addresses (a local dev server such as http://localhost:3000) and addresses in backticks are links now too.
 
 ## 2.21.0 - 2026-12-22
 

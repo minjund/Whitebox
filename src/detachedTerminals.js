@@ -53,8 +53,8 @@ function boundsAtPoint(point, size, displays, primary) {
 }
 
 class DetachedTerminals {
-  constructor({ BrowserWindow, screen, storeFile, preload, page, icon, background = () => '#111111', mainWindow = () => null, onChange = () => {}, onHover = () => {}, onDrop = async () => false, quitting = () => false, log = () => {} }) {
-    Object.assign(this, { BrowserWindow, screen, storeFile, preload, page, icon, background, mainWindow, onChange, onHover, onDrop, quitting, log });
+  constructor({ BrowserWindow, screen, storeFile, preload, page, icon, background = () => '#111111', mainWindow = () => null, onChange = () => {}, onHover = () => {}, onDrop = async () => false, quitting = () => false, log = () => {}, openLink = () => ({ action: 'deny' }) }) {
+    Object.assign(this, { BrowserWindow, screen, storeFile, preload, page, icon, background, mainWindow, onChange, onHover, onDrop, quitting, log, openLink });
     this.windows = new Map(); // terminal id -> { window, title, drag }
     this.saved = this.read();
     this.keepOnClose = false;
@@ -141,7 +141,7 @@ class DetachedTerminals {
     const item = { window, title, drag: null, preview, size: { width: bounds.width, height: bounds.height }, snapshot: '', color: '', activated: false };
     this.windows.set(key, item);
     window.setMenuBarVisibility?.(false);
-    window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+    window.webContents.setWindowOpenHandler(details => this.openLink(details));
     const url = new URL(require('url').pathToFileURL(this.page).href);
     url.searchParams.set('terminal', key);
     if (preview) url.searchParams.set('preview', '1');

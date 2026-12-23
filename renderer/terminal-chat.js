@@ -256,7 +256,7 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
     });
     node.addEventListener('click', event => {
       const link = event.target.closest('a[data-chat-link]');
-      if (link) { event.preventDefault(); if (/^https:\/\//u.test(link.href)) api.openExternal?.(link.href)?.catch?.(() => {}); return; }
+      if (link) { event.preventDefault(); if (/^https?:\/\//u.test(link.href)) api.openExternal?.(link.href)?.catch?.(() => {}); return; }
       const button = event.target.closest('button');
       if (!button) return;
       if (button.dataset.chatToggle) {

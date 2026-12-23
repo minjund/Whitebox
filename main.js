@@ -224,6 +224,7 @@ function terminalWindows() {
     // Windows closed by quitting open again at the next start.
     quitting: () => isQuitting,
     log: error => reportRecoverableError('terminal-window', error),
+    openLink: openLinkInBrowser,
   });
   return terminalWindowsInstance;
 }
@@ -732,7 +733,9 @@ function createWindow() {
     });
   }
   mainWindow.loadFile(path.join(__dirname, 'renderer', 'index.html'));
-  mainWindow.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  // A link the page opens (a terminal's ⌘/Ctrl-click on a URL) goes to the
+  // default browser; the app itself never opens a window for it.
+  mainWindow.webContents.setWindowOpenHandler(openLinkInBrowser);
   const allowedUrl = pathToFileURL(path.join(__dirname, 'renderer', 'index.html')).href;
   mainWindow.webContents.on('will-navigate', (event, url) => { if (url !== allowedUrl) event.preventDefault(); });
   const showWindow = () => {
@@ -1222,6 +1225,19 @@ function phoneWebStatus() {
     } catch {}
   }
   return { available: true, ...status, qr };
+}
+
+// Only web addresses leave the app for the browser (not file:, custom schemes, javascript:).
+function webLink(value) {
+  try {
+    const url = new URL(String(value || ''));
+    return ['http:', 'https:'].includes(url.protocol) && url.hostname ? url.href : '';
+  } catch { return ''; }
+}
+function openLinkInBrowser({ url } = {}) {
+  const link = webLink(url);
+  if (link) setImmediate(() => shell.openExternal(link).catch(error => reportRecoverableError('open-link', error)));
+  return { action: 'deny' };
 }
 
 function sendMainWindow(channel, payload) {
@@ -3144,8 +3160,8 @@ function registerIpcHandlers() {
       return result.canceled ? null : result.filePaths[0];
     },
     openExternal: async target => {
-      const value = String(target || '');
-      if (!/^https:\/\//i.test(value)) return { ok: false };
+      const value = webLink(target);
+      if (!value) return { ok: false };
       await shell.openExternal(value);
       return { ok: true };
     },
