@@ -3,6 +3,12 @@
 Notable user-facing changes are documented here. Release tags and generated
 GitHub release notes remain the authoritative version history.
 
+## 2.23.0 - 2026-12-23
+
+- A terminal in its own window can be pinned above every other window, other apps' too: the pin at the right of its header. Press it again to unpin. A pinned window opens pinned again after a restart; closing or docking it forgets the pin.
+- When Claude gives up on a turn and writes its own error as the reply, the chat no longer keeps saying the AI is writing its answer. The turn ended; a retry or a new message is work again.
+- When Claude refuses a session that belongs to another account, the chat says so in a note: Claude sent nothing, and the next message only picks the account (Claude does not pass it to the AI), so send it again after.
+
 ## 2.22.0 - 2026-12-23
 
 - Dragging a terminal shows it coming off: a small copy of its pane follows the pointer, and past the main window's edge its own window appears under the pointer before you let go. Bring it back inside and the window goes away again.
