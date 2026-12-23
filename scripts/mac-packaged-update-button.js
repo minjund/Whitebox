@@ -172,6 +172,9 @@ function ownedExecutablePids() {
     '2.22.0': process.arch === 'arm64'
       ? {size:125872974,sha256:'fea4b1fe44c4c9c047a076da05023efd858d99bf05153a573aba280c5fad26da'}
       : {size:129656283,sha256:'3d3c932a5b5a150ec4c037fdda8efe6f61a3b464512767f6d413f660c4738928'},
+    '2.23.0': process.arch === 'arm64'
+      ? {size:125874257,sha256:'8558cfdaf7e8d2517e69c01c54a152cdda9b19ce251c799f8373f337895922c3'}
+      : {size:129662664,sha256:'ce625bd9f12b1870a1dfe9d83ebe247e4ddbd12f122a17474adde744332108ea'},
     '2.11.0': process.arch === 'arm64'
       ? {size:125808847,sha256:'bfda580f6fa6e74badc14cc445f1d2477424249d9906eba0bd0cd469e81a9fa4'}
       : {size:129607869,sha256:'88b0bc1f79890e54e0ec63b299fafa83c9e28bc0d3bd067f59317c1105a746ef'},
