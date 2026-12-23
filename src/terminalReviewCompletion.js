@@ -39,6 +39,13 @@ function applyClaudeRow(state, row, sessionId) {
   if (row.type === 'api-request' || row.type === 'assistant') state.engaged = true;
   if (row.type === 'system' || row.type === 'api-request') observeNotice(state, row);
   const at = Date.parse(row.timestamp);
+  // Claude gave up on the turn and wrote its own error as the reply (a refused
+  // login, a request it could not send): the turn is over, not still working.
+  // A new model call (a retry) or a new request starts work again.
+  if (row.type === 'assistant' && row.isApiErrorMessage === true && state.requestId && !(at < state.requestAt)) {
+    Object.assign(state, { aborted: true, failed: true, complete: false, apiError: String(row.apiError || row.error || 'api_error').slice(0, 80) });
+    return;
+  }
   if (row.type === 'user' && row.message?.role === 'user') {
     const results = Array.isArray(row.message.content) ? row.message.content.filter(item => item?.type === 'tool_result') : [];
     if (results.length) {
@@ -55,7 +62,7 @@ function applyClaudeRow(state, row, sessionId) {
     if (request && row.uuid && Number.isFinite(at) && row.uuid !== state.requestId) {
       const continuationOf = state.awaitingResponse && acknowledgement(request) ? state.rootRequestId || state.requestId : '';
       archiveRequest(state);
-      Object.assign(state, { rootRequestId: continuationOf || row.uuid, continuationOf, aborted: false, awaitingResponse: false, request, requestId: row.uuid, requestAt: at, answer: '', complete: false, completedTail: '', turnFinishedAt: null, pendingBackgroundAgents: 0, tools: [], toolsOmitted: 0, updates: [], updatesOmitted: 0, absorbed: [] });
+      Object.assign(state, { rootRequestId: continuationOf || row.uuid, continuationOf, aborted: false, failed: false, apiError: '', awaitingResponse: false, request, requestId: row.uuid, requestAt: at, answer: '', complete: false, completedTail: '', turnFinishedAt: null, pendingBackgroundAgents: 0, tools: [], toolsOmitted: 0, updates: [], updatesOmitted: 0, absorbed: [] });
     }
   } else if (row.type === 'attachment' && row.attachment?.type === 'queued_command' && state.requestId) {
     // A message typed while Claude works joins the running turn. Claude logs it
@@ -67,6 +74,8 @@ function applyClaudeRow(state, row, sessionId) {
     }
   } else if (row.type === 'api-request') {
     state.aborted = false;
+    state.failed = false;
+    state.apiError = '';
     state.complete = false;
     state.completedTail = '';
     state.turnFinishedAt = null;
@@ -148,7 +157,7 @@ function project(state, idle = true) {
   const evidence = state.requestId && state.answer ? `USER:\n${request}\n\nASSISTANT (${completed ? 'completed answer' : 'current report'}):\n${bounded(state.answer, 16000)}` : '';
   return { available: true, inputWaiting: idle, state: state.aborted ? 'interrupted' : completed ? 'completed' : idle ? 'unconfirmed' : 'working',
     request, requestId: state.requestId, rootRequestId: state.rootRequestId || state.requestId,
-    requestAt: state.requestAt, completedAt: state.completedAt, awaitingResponse: Boolean(state.awaitingResponse), failed: Boolean(state.failed),
+    requestAt: state.requestAt, completedAt: state.completedAt, awaitingResponse: Boolean(state.awaitingResponse), failed: Boolean(state.failed), apiError: state.apiError || '',
     absorbed: (state.absorbed || []).map(item => ({ text: item.text, at: item.at })),
     model: state.model || '', effort: state.effort || '',
     tools: toolEvidence(state), context: reviewContext(state), updates: assistantUpdates(state),

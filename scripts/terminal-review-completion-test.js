@@ -205,7 +205,18 @@ module.exports = async function completionChecks() {
       assert.equal((await reader.observe(child)).state, 'working', 'once the AI calls its model in the new conversation it works');
       await fs.appendFile(clearedLog, row({ type: 'user', uuid: 'c-ask', message: { role: 'user', content: [{ type: 'text', text: '다음 일' }] } }, 200200));
       assert.equal((await reader.observe(child)).state, 'working', 'a request in the new conversation is work');
+      // Claude refuses a session of another account and writes the refusal as its reply
+      // (isApiErrorMessage, model <synthetic>) while its status stays "busy": that turn is over.
+      await fs.appendFile(clearedLog, row({ type: 'assistant', uuid: 'c-refused', isApiErrorMessage: true, apiError: 'stored_login_refused', error: 'invalid_request',
+        message: { role: 'assistant', model: '<synthetic>', stop_reason: 'stop_sequence', content: [{ type: 'text', text: 'This session belongs to another account, so nothing was sent. Send a message to choose which account to use.' }] } }, 200300));
+      const refused = await reader.observe(child);
+      assert.equal(refused.state, 'interrupted', 'an error Claude wrote as its reply ends the turn, whatever its status says');
+      assert.equal(refused.failed, true);
+      assert.equal(refused.apiError, 'stored_login_refused');
+      assert.equal(refused.evidence, '', 'the error is no answer to review');
+      await fs.appendFile(clearedLog, row({ type: 'api-request' }, 200400));
+      assert.equal((await reader.observe(child)).state, 'working', 'a retry is work again');
     }
-    console.log('PASS native Claude/Codex completion: exact process/turn, no footer, IME echo, partial UTF-8, busy/tool/old-answer rejection, single analysis, nothing asked after /clear is not work');
+    console.log('PASS native Claude/Codex completion: exact process/turn, no footer, IME echo, partial UTF-8, busy/tool/old-answer rejection, single analysis, nothing asked after /clear is not work, an error written as the reply ends the turn');
   } finally { await fs.rm(root, { recursive: true, force: true }); }
 };
