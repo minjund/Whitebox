@@ -62,7 +62,11 @@ function cleanUserText(text) {
 // a stopped turn, and the output of a "! command" (its input is the person's).
 const STOPPED = /^\s*\[Request interrupted by user(?: for tool use)?\]\s*$/u;
 const tagged = (text, tag) => [...String(text).matchAll(new RegExp(`<${tag}>([\\s\\S]*?)</${tag}>`, 'gu'))].map(match => match[1]).join('\n');
+// Claude refused to send because the session was signed in with another
+// account; its next message only picks the account (it reaches no AI).
+const OTHER_ACCOUNT = /^\s*This session belongs to another account, so nothing was sent\./u;
 function eventOf(message) {
+  if (message.role === 'assistant' && OTHER_ACCOUNT.test(String(message.text || ''))) return { kind: 'account', text: '' };
   if (message.role !== 'user') return null;
   const text = String(message.text || '');
   if (STOPPED.test(text)) return { kind: 'stopped', text: '' };

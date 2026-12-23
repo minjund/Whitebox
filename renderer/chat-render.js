@@ -209,6 +209,7 @@
   // A stopped turn says so in words; a "! command" shows what it printed.
   function eventHtml(row) {
     if (row.kind === 'stopped') return `<div class="wb-chat-event is-stopped" role="note">${esc(t('여기서 멈췄어요'))}</div>`;
+    if (row.kind === 'account') return `<div class="wb-chat-event is-account" role="note"><strong>${esc(t('다른 계정의 세션이라 Claude가 보내지 않았어요'))}</strong><span>${esc(t('다음에 보내는 글은 쓸 계정을 고르는 데만 쓰이고 AI에는 가지 않아요. 계정을 고른 뒤 하려던 말을 다시 보내 주세요.'))}</span></div>`;
     return `<pre class="wb-chat-event is-output">${esc(row.text || t('출력 없음'))}</pre>`;
   }
   // What the AI says while it works: a smaller line with a dot, in full, so the

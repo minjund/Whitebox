@@ -376,6 +376,8 @@
 /* A stopped turn and a "! command"'s output inside the AI's bubble. */
 #terminalWorkspace .wb-chat-event.is-stopped { display:flex; align-items:center; gap:8px; margin:6px 0; color:var(--chat-muted); font-size:12.5px; }
 #terminalWorkspace .wb-chat-event.is-stopped::before { content:""; width:8px; height:8px; border-radius:2px; background:var(--chat-muted); }
+#terminalWorkspace .wb-chat-event.is-account { display:flex; flex-direction:column; gap:3px; margin:8px 0; padding:9px 12px; border:1px solid color-mix(in srgb, #d9a441 45%, transparent); border-radius:8px; background:color-mix(in srgb, #d9a441 10%, transparent); color:var(--chat-text, inherit); font-size:13px; line-height:1.5; }
+#terminalWorkspace .wb-chat-event.is-account span { color:var(--chat-muted); font-size:12.5px; }
 #terminalWorkspace .wb-chat-event.is-output { margin:6px 0; padding:8px 10px; max-height:240px; overflow:auto; border-radius:8px; background:var(--chat-s3); font:12.5px/1.5 var(--font-mono, ui-monospace, monospace); white-space:pre-wrap; }
 
 /* On a 1x display (an external monitor) thin light text on the dark chat looks

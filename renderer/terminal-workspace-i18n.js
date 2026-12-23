@@ -71,6 +71,8 @@
   ['보내기를 취소하는 중…', 'Taking the message back…', '正在撤回消息…'],
   ['보내기 취소', 'Unsend', '撤回'],
   ['여기서 멈췄어요', 'Stopped here', '在这里停止了'],
+  ['다른 계정의 세션이라 Claude가 보내지 않았어요', 'Claude sent nothing: this session belongs to another account', 'Claude 未发送：此会话属于另一个账户'],
+  ['다음에 보내는 글은 쓸 계정을 고르는 데만 쓰이고 AI에는 가지 않아요. 계정을 고른 뒤 하려던 말을 다시 보내 주세요.', 'Your next message only picks the account to use and does not reach the AI. Once the account is chosen, send what you meant to say again.', '下一条消息只用于选择账户，不会发给 AI。选好账户后请重新发送你想说的话。'],
   ['그 글 지우고 보내기', 'Clear it and send', '清除后发送'],
   ['출력 없음', 'No output', '没有输出'],
   ['AI가 묻고 있어요', 'The AI is asking', 'AI 正在提问'],

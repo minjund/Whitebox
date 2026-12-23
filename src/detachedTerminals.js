@@ -64,12 +64,12 @@ class DetachedTerminals {
     try {
       const value = JSON.parse(fs.readFileSync(this.storeFile, 'utf8'));
       const list = Array.isArray(value?.windows) ? value.windows : [];
-      return new Map(list.filter(item => typeof item?.id === 'string' && item.id).map(item => [item.id, { bounds: cleanBounds(item.bounds), maximized: item.maximized === true }]));
+      return new Map(list.filter(item => typeof item?.id === 'string' && item.id).map(item => [item.id, { bounds: cleanBounds(item.bounds), maximized: item.maximized === true, pinned: item.pinned === true }]));
     } catch { return new Map(); }
   }
 
   persist() {
-    const windows = [...this.saved].map(([id, value]) => ({ id, bounds: value.bounds, maximized: value.maximized }));
+    const windows = [...this.saved].map(([id, value]) => ({ id, bounds: value.bounds, maximized: value.maximized, pinned: value.pinned === true }));
     try {
       fs.mkdirSync(path.dirname(this.storeFile), { recursive: true });
       const temporary = `${this.storeFile}.${process.pid}.tmp`;
@@ -105,6 +105,7 @@ class DetachedTerminals {
     const bounds = point ? boundsAtPoint(point, size, displays, primary) : visibleBounds(remembered?.bounds, displays, primary);
     const item = this.create(key, bounds, { title });
     if (remembered?.maximized && !point) item.window.once('ready-to-show', () => item.window.maximize());
+    if (remembered?.pinned) this.pin(item, true);
     item.window.once('ready-to-show', () => { if (!item.window.isDestroyed()) { item.window.show(); item.window.focus(); } });
     item.remember();
     this.onChange({ id: key, open: true });
@@ -138,7 +139,7 @@ class DetachedTerminals {
         backgroundThrottling: false,
       },
     });
-    const item = { window, title, drag: null, preview, size: { width: bounds.width, height: bounds.height }, snapshot: '', color: '', activated: false };
+    const item = { window, title, drag: null, preview, size: { width: bounds.width, height: bounds.height }, snapshot: '', color: '', activated: false, pinned: false };
     this.windows.set(key, item);
     window.setMenuBarVisibility?.(false);
     window.webContents.setWindowOpenHandler(details => this.openLink(details));
@@ -156,7 +157,7 @@ class DetachedTerminals {
       if (window.isDestroyed() || item.preview) return;
       const maximized = window.isMaximized();
       const current = this.saved.get(key) || {};
-      this.saved.set(key, { bounds: maximized ? current.bounds || window.getNormalBounds() : window.getBounds(), maximized });
+      this.saved.set(key, { bounds: maximized ? current.bounds || window.getNormalBounds() : window.getBounds(), maximized, pinned: item.pinned === true });
       clearTimeout(item.persistTimer);
       item.persistTimer = setTimeout(() => this.persist(), 400);
     };
@@ -185,7 +186,27 @@ class DetachedTerminals {
     try {
       if (item.snapshot || item.color) contents.send('detached:preview', { snapshot: item.snapshot, title: item.title, color: item.color });
       if (item.activated) contents.send('detached:activate');
+      contents.send('detached:pinned', item.pinned === true);
     } catch (error) { this.log(error); }
+  }
+
+  // Kept above every other window (other apps' too) until unpinned. The
+  // choice is remembered with the window's place, so a restart keeps it.
+  pin(item, value) {
+    const pinned = value === true;
+    item.pinned = pinned;
+    if (!item.window.isDestroyed()) item.window.setAlwaysOnTop(pinned);
+    return pinned;
+  }
+
+  setPinned(id, value) {
+    const key = String(id || '');
+    const item = this.windows.get(key);
+    if (!item || item.window.isDestroyed() || item.preview) return false;
+    const pinned = this.pin(item, value);
+    item.remember();
+    this.deliver(item);
+    return pinned;
   }
 
   // Made as soon as a dragged pane nears the main window's edge, hidden, so
