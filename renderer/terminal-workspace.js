@@ -181,7 +181,7 @@
   // Every screen split is a named group (renderer/terminal-groups.js).
   const groups = window.WhiteboxTerminalGroups({
     root, t, esc, layout, owners: () => owners(), panelFor: id => panelFor(id), space: () => space(), tab: () => tab(),
-    canvasLayout: () => canvasLayout(), activate: (owner, panel, id) => activatePanel(owner, panel, id),
+    canvasLayout: () => canvasLayout(), activate: (owner, panel, id) => activatePanel(owner, panel, id), isOutside: id => outside.has(id),
     renderLayout: () => renderLayout(), save: () => save(), panelColor: panel => panelColor(panel), refreshNav: () => renderNav(),
   });
   const backgroundPopup = document.createElement('section');
@@ -1674,8 +1674,10 @@
     const box = pane?.node.isConnected ? pane.node.getBoundingClientRect() : null;
     const size = box && box.width > 200 && box.height > 120 ? { width: Math.round(box.width), height: Math.round(box.height) } : null;
     const session = sessions.get(id);
-    if (shownIn === space() && layout.ids(canvasLayout()).includes(id)) { groups.arm(); groups.hide(id); }
-    outside.set(id, { creationId: session.creationId, ownerId: (shownIn || owner).id, panelId: panel.id, view: JSON.parse(JSON.stringify(view || { id })) });
+    // A terminal of the group on screen stays that group's while it is out.
+    let groupId = '';
+    if (shownIn === space() && layout.ids(canvasLayout()).includes(id)) { groups.arm(); groupId = groups.hide(id, { away: true }); }
+    outside.set(id, { creationId: session.creationId, ownerId: (shownIn || owner).id, panelId: panel.id, groupId, view: JSON.parse(JSON.stringify(view || { id })) });
     // The pane goes; its terminal view stays in this window, off screen.
     pane?.dispose?.(); pane?.node.remove(); panes.delete(id);
     await terminal.keepTerminal?.(id).catch(report);
@@ -1707,10 +1709,13 @@
   }
   // Its window closed: the terminal goes back where it was, on screen.
   function bringBack(id, record = outside.get(id)) {
-    outside.delete(id);
     const panel = panelFor(id);
-    if (!record || !sessions.has(id) || trashed(id) || !panel || sessions.get(id).creationId !== record.creationId) { save(); renderInstances(); return false; }
-    const owner = owners().find(item => item.id === record.ownerId && (item.tabs.some(tab => tab.id === item.activeTab))) || panelOwner(panel.id);
+    if (!record || !sessions.has(id) || trashed(id) || !panel || sessions.get(id).creationId !== record.creationId) { outside.delete(id); save(); renderInstances(); return false; }
+    // Back into the group it left, on that group's screen; else where it was.
+    // The group is shown while the terminal still counts as out, so it is still that group's.
+    const regrouped = Boolean(record.groupId) && groups.rejoin(record.groupId, id);
+    outside.delete(id);
+    const owner = regrouped ? space() : owners().find(item => item.id === record.ownerId && (item.tabs.some(tab => tab.id === item.activeTab))) || panelOwner(panel.id);
     selectedSpace = owner.id; owner.canvasHidden = false; owner.collapsed = false;
     const current = canvasLayout(owner);
     const shown = layout.ids(current).filter(item => item !== id);
@@ -1830,7 +1835,7 @@
     for (const [id, record] of Object.entries(records)) {
       const session = sessions.get(id);
       if (!record || !session || session.status !== 'running' || session.creationId !== record.creationId || trashed(id) || !panelFor(id)) continue;
-      outside.set(id, { creationId: record.creationId, ownerId: String(record.ownerId || ''), panelId: String(record.panelId || ''), view: record.view && typeof record.view === 'object' ? record.view : { id } });
+      outside.set(id, { creationId: record.creationId, ownerId: String(record.ownerId || ''), panelId: String(record.panelId || ''), groupId: typeof record.groupId === 'string' ? record.groupId : '', view: record.view && typeof record.view === 'object' ? record.view : { id } });
     }
   }
   async function reopenOutside() {
