@@ -54,6 +54,8 @@ contextBridge.exposeInMainWorld('whitebox', {
     dragMove: point => ipcRenderer.send('terminal-window:drag-move', point),
     dragEnd: (point, cancelled = false) => ipcRenderer.invoke('terminal-window:drag-end', point, Boolean(cancelled)),
     toggleMaximize: () => ipcRenderer.invoke('terminal-window:toggle-maximize'),
+    setPinned: value => ipcRenderer.invoke('terminal-window:pin', value === true),
+    onPinned: listen('detached:pinned'),
     onTitle: listen('detached:title'),
     onPreview: listen('detached:preview'),
     onActivate: listen('detached:activate'),

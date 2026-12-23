@@ -1313,6 +1313,7 @@ function registerTerminalWindowIpc() {
   });
   ipcMain.handle('terminal-window:drag-end', (event, value, cancelled) => terminalWindows().dragEnd(requireTerminalSender(event, terminalWindowSender(event) || '\u0000'), point(value), cancelled === true));
   ipcMain.handle('terminal-window:toggle-maximize', event => terminalWindows().toggleMaximize(requireTerminalSender(event, terminalWindowSender(event) || '\u0000')));
+  ipcMain.handle('terminal-window:pin', (event, value) => terminalWindows().setPinned(requireTerminalSender(event, terminalWindowSender(event) || '\u0000'), value === true));
   // A window's chat: messages still on their way, and the view the person chose.
   ipcMain.on('terminal-window:chat-jobs', (event, value) => {
     const id = terminalWindowSender(event);

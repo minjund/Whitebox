@@ -45,6 +45,19 @@
   }
   api?.onTitle?.(setTitle);
 
+  // Pinned: the window stays above every other window until unpinned.
+  const pinButton = document.getElementById('detachedPin');
+  function showPinned(value) {
+    const pinned = value === true;
+    pinButton.setAttribute('aria-pressed', String(pinned));
+    const label = pinned ? '고정 풀기' : '항상 위에 고정';
+    pinButton.title = label; pinButton.setAttribute('aria-label', label);
+  }
+  api?.onPinned?.(showPinned);
+  pinButton.addEventListener('click', async () => {
+    try { showPinned(await api?.setPinned?.(pinButton.getAttribute('aria-pressed') !== 'true')); } catch {}
+  });
+
   function showNote(text) { note.textContent = text; note.hidden = false; }
 
   // While the window is being torn off it only shows the pane's picture.

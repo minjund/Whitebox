@@ -47,6 +47,7 @@ class FakeWindow extends EventEmitter {
   showInactive() { this.visible = true; this.shownInactive = true; }
   hide() { this.visible = false; }
   setIgnoreMouseEvents(value) { this.ignoresMouse = value; }
+  setAlwaysOnTop(value) { this.alwaysOnTop = value; }
   destroy() { this.close(); }
   maximize() { this.maximized = true; } unmaximize() { this.maximized = false; }
   close() { if (this.destroyed) return; this.destroyed = true; this.emit('closed'); }
@@ -183,5 +184,32 @@ const make = () => new DetachedTerminals({
   assert.equal(again.close('terminal:c'), true);
   assert.deepEqual(again.list(), []);
   fs.rmSync(dir, { recursive: true, force: true });
-  console.log('PASS terminal windows: reopen on a monitor that is still there, own output only, header drag docks or stays, close puts back, quit keeps, tear-off preview kept or thrown away');
+  // Pinned above every other window, kept across a restart, unpinned on request.
+  {
+    const pinning = make();
+    pinning.open('terminal:p', { title: 'pin', point: { x: 300, y: 300 }, size: { width: 600, height: 400 } });
+    const pinWin = pinning.windowFor('terminal:p');
+    assert.notEqual(pinWin.alwaysOnTop, true, 'a new window is not pinned');
+    pinWin.webContents.emit('did-finish-load');
+    assert.deepEqual(pinWin.sent.filter(([channel]) => channel === 'detached:pinned').at(-1), ['detached:pinned', false], 'the page learns it is not pinned');
+    assert.equal(pinning.setPinned('terminal:p', true), true);
+    assert.equal(pinWin.alwaysOnTop, true, 'pinned: above other windows');
+    assert.deepEqual(pinWin.sent.at(-1), ['detached:pinned', true], 'the header shows it pinned');
+    pinning.persist();
+    assert.equal(JSON.parse(fs.readFileSync(storeFile, 'utf8')).windows.find(item => item.id === 'terminal:p').pinned, true, 'remembered with its place');
+    const restarted = make();
+    restarted.open('terminal:p');
+    assert.equal(restarted.windowFor('terminal:p').alwaysOnTop, true, 'pinned again after a restart');
+    assert.equal(restarted.setPinned('terminal:p', false), false);
+    assert.equal(restarted.windowFor('terminal:p').alwaysOnTop, false, 'unpinned');
+    restarted.persist();
+    assert.equal(JSON.parse(fs.readFileSync(storeFile, 'utf8')).windows.find(item => item.id === 'terminal:p').pinned, false);
+    assert.equal(restarted.setPinned('terminal:none', true), false, 'no window, nothing pinned');
+    restarted.prepare('terminal:pv', { title: 'preview', size: { width: 500, height: 300 } });
+    assert.equal(restarted.setPinned('terminal:pv', true), false, 'a window still being torn off cannot be pinned');
+    restarted.tearCancel('terminal:pv');
+    restarted.windowFor('terminal:p').close();
+    pinWin.close();
+  }
+  console.log('PASS terminal windows: reopen on a monitor that is still there, own output only, header drag docks or stays, close puts back, quit keeps, tear-off preview kept or thrown away, pinned on top and kept');
 })().catch(error => { console.error(error); process.exit(1); });
