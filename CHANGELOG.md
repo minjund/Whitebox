@@ -3,6 +3,12 @@
 Notable user-facing changes are documented here. Release tags and generated
 GitHub release notes remain the authoritative version history.
 
+## 2.22.0 - 2026-12-23
+
+- Dragging a terminal shows it coming off: a small copy of its pane follows the pointer, and past the main window's edge its own window appears under the pointer before you let go. Bring it back inside and the window goes away again.
+- A terminal you read as chat stays chat in its own window. Its header has the same chat switch, and the chat works there as in the main window (sending while the AI works, stop and send, files, question cards, the model chip, the / list, the usage gauge). Closing the window or docking it keeps the view you chose.
+- A terminal in its own window kept being read for the phone and the chat, but that screen was then dropped; they now see it current.
+
 ## 2.21.0 - 2026-12-22
 
 - A terminal can be pulled out of the main window into a window of its own: drag its header outside the main window and let go. The window holds only that terminal and its title bar; the AI keeps running, and chat, reviews and the phone still follow it.
