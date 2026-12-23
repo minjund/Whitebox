@@ -201,6 +201,15 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
 
   // The button's word, not the state "멈춤" (Stopped) the shared table already has.
   const stopLabel = () => ({ en: 'Stop', 'zh-CN': '停止' })[window.WhiteboxI18n?.getLocale?.()] || '멈춤';
+  // The stop button's word is not in the shared table ('멈춤' there means stopped).
+  window.addEventListener('whitebox:locale-changed', () => {
+    for (const node of nodes.values()) {
+      const button = node.querySelector('.wb-chat-stop');
+      if (!button) continue;
+      button.setAttribute('aria-label', stopLabel());
+      button.querySelector('span').textContent = stopLabel();
+    }
+  });
   function chatNode(id) {
     let node = nodes.get(id);
     if (node?.isConnected) return node;
@@ -212,7 +221,7 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
     // The composer follows affectUI's free parts: a 14px card with a 1px ring, a Text Area
     // (13.5px / 20px, growing with the text) and 32px icon buttons. Files and images ride
     // above the text; they reach the AI as file paths it can open.
-    node.innerHTML = `<div class="wb-chat-log" role="log" aria-live="polite" tabindex="0"></div><div class="wb-chat-notice" hidden></div><div class="wb-chat-usage" hidden></div><form class="wb-chat-composer is-rich"><div class="wb-chat-slash" role="listbox" aria-label="${esc(t('명령과 스킬'))}" hidden></div><div class="wb-chat-files" hidden></div><textarea rows="1" aria-label="${esc(t('AI에게 보낼 메시지'))}" placeholder="${esc(t('AI에게 보낼 메시지'))}"></textarea><div class="wb-chat-bar"><button type="button" class="wb-chat-tool" data-chat-attach title="${esc(t('파일·이미지 첨부'))}" aria-label="${esc(t('파일·이미지 첨부'))}">${CHAT_ICONS.plus}</button><button type="button" class="wb-chat-model" data-chat-model hidden><span class="wb-chat-model-name"></span>${CHAT_ICONS.down}</button><span class="wb-chat-hint">${esc(t('이미지는 끌어 놓거나 붙여 넣어도 돼요'))}</span><span class="wb-chat-spacer"></span><button type="button" class="wb-chat-stop" title="${esc(t('지금 하던 작업을 멈춰요'))}" aria-label="${esc(stopLabel())}" hidden>${CHAT_ICONS.stop}<span>${esc(stopLabel())}</span></button><button type="submit" class="wb-chat-send" title="${esc(t('보내기'))} (Enter)">${CHAT_ICONS.up}<span class="wb-chat-sr">${esc(t('보내기'))}</span></button></div><input type="file" multiple hidden data-chat-file-input></form><div class="wb-chat-drop" hidden>${esc(t('여기에 놓으면 첨부돼요'))}</div>`;
+    window.WhiteboxWorkspaceI18n.mount(node)`<div class="wb-chat-log" role="log" aria-live="polite" tabindex="0"></div><div class="wb-chat-notice" hidden></div><div class="wb-chat-usage" hidden></div><form class="wb-chat-composer is-rich"><div class="wb-chat-slash" role="listbox" aria-label="명령과 스킬" hidden></div><div class="wb-chat-files" hidden></div><textarea rows="1" aria-label="AI에게 보낼 메시지" placeholder="AI에게 보낼 메시지"></textarea><div class="wb-chat-bar"><button type="button" class="wb-chat-tool" data-chat-attach title="파일·이미지 첨부" aria-label="파일·이미지 첨부">${CHAT_ICONS.plus}</button><button type="button" class="wb-chat-model" data-chat-model hidden><span class="wb-chat-model-name"></span>${CHAT_ICONS.down}</button><span class="wb-chat-hint">이미지는 끌어 놓거나 붙여 넣어도 돼요</span><span class="wb-chat-spacer"></span><button type="button" class="wb-chat-stop" title="지금 하던 작업을 멈춰요" aria-label="${esc(stopLabel())}" hidden>${CHAT_ICONS.stop}<span>${esc(stopLabel())}</span></button><button type="submit" class="wb-chat-send" title="보내기 (Enter)">${CHAT_ICONS.up}<span class="wb-chat-sr">보내기</span></button></div><input type="file" multiple hidden data-chat-file-input></form><div class="wb-chat-drop" hidden>여기에 놓으면 첨부돼요</div>`;
     pane.node.querySelector('.wb-terminal-mount').after(node);
     const input = node.querySelector('textarea');
     const menu = slashMenu({ input, box: node.querySelector('.wb-chat-slash'), load: () => slashCommands(id) });
