@@ -522,3 +522,13 @@ html[data-workspace="terminal"] body { margin: 0; overflow: hidden; }
 #terminalWorkspace .wb-content-table table{border-collapse:collapse;font-size:13px;line-height:1.5;min-width:100%}
 #terminalWorkspace .wb-content-table th,#terminalWorkspace .wb-content-table td{border:1px solid var(--wb-line);padding:6px 8px;text-align:left;vertical-align:top}
 #terminalWorkspace .wb-content-table th{font-weight:600}
+
+/* A terminal being dragged: a small copy of its pane follows the pointer
+   (renderer/terminal-workspace.js, tearStart). Past the window's edge its own
+   window takes over. */
+#terminalWorkspace .wb-drag-ghost { position: fixed; left: 0; top: 0; z-index: 1000; width: 280px; pointer-events: none; border: 2px solid var(--wb-panel-color, #888); border-radius: 8px; overflow: hidden; background: #0c0c0c; box-shadow: 0 14px 36px rgba(0, 0, 0, .45); opacity: .92; will-change: transform; }
+#terminalWorkspace .wb-drag-ghost[hidden] { display: none; }
+#terminalWorkspace .wb-drag-ghost > header { display: flex; align-items: center; gap: 6px; height: 22px; padding: 0 8px; background: #171717; color: #bbb; font: 500 11px/1 var(--font-sans); white-space: nowrap; overflow: hidden; }
+#terminalWorkspace .wb-drag-ghost > header i { flex: none; width: 7px; height: 7px; border-radius: 2px; background: var(--wb-panel-color, #888); }
+#terminalWorkspace .wb-drag-ghost > header span { overflow: hidden; text-overflow: ellipsis; }
+#terminalWorkspace .wb-drag-ghost-screen { height: var(--ghost-h, 150px); background: #0c0c0c left top / cover no-repeat; }

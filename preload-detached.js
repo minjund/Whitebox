@@ -1,8 +1,8 @@
 'use strict';
 
 // The bridge of a terminal window pulled out of the main window. It carries
-// only what one terminal view needs: its output, input, size and the drag of
-// its own header. Main checks each request against the terminal this window
+// only what one terminal needs: its output, input, size, its chat and the
+// drag of its own header. Main checks each request against the terminal this window
 // shows.
 const { contextBridge, ipcRenderer } = require('electron');
 
@@ -37,11 +37,29 @@ contextBridge.exposeInMainWorld('whitebox', {
   onTerminalError: listen('terminals:error'),
   onTerminalConnection: listen('terminals:connection'),
   onTerminalViewers: listen('terminals:viewers'),
+  // The chat of this window's terminal (main accepts them for that terminal only).
+  terminalCollaboration: payload => ipcRenderer.invoke('terminals:collaboration', payload),
+  slashCommands: payload => ipcRenderer.invoke('terminals:slash-commands', payload),
+  terminalConversation: payload => ipcRenderer.invoke('terminals:conversation', payload),
+  terminalConversationOlder: payload => ipcRenderer.invoke('terminals:conversation-older', payload),
+  terminalConversationDetail: payload => ipcRenderer.invoke('terminals:conversation-detail', payload),
+  providerUsage: () => ipcRenderer.invoke('providers:usage'),
+  hookQuestions: () => ipcRenderer.invoke('attention:hook-questions'),
+  answerHookQuestion: payload => ipcRenderer.invoke('attention:hook-answer', payload),
+  saveChatAttachment: payload => ipcRenderer.invoke('terminals:chat-attachment', payload),
+  writeClipboard: value => ipcRenderer.invoke('clipboard:write', value),
+  openExternal: url => ipcRenderer.invoke('external:open', url),
   terminalWindow: {
     dragStart: point => ipcRenderer.invoke('terminal-window:drag-start', point),
     dragMove: point => ipcRenderer.send('terminal-window:drag-move', point),
     dragEnd: (point, cancelled = false) => ipcRenderer.invoke('terminal-window:drag-end', point, Boolean(cancelled)),
     toggleMaximize: () => ipcRenderer.invoke('terminal-window:toggle-maximize'),
     onTitle: listen('detached:title'),
+    onPreview: listen('detached:preview'),
+    onActivate: listen('detached:activate'),
+    onState: listen('detached:state'),
+    chatJobs: value => ipcRenderer.send('terminal-window:chat-jobs', value),
+    setMode: mode => ipcRenderer.send('terminal-window:mode', mode),
+    freshSync: () => ipcRenderer.invoke('terminal-window:fresh-sync'),
   },
 });

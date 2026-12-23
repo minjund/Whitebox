@@ -1232,19 +1232,81 @@
   root.addEventListener('pointermove', event => {
     if (!pointerDrag || pointerDrag.pointerId !== event.pointerId) return;
     if (!pointerDrag.started && Math.hypot(event.clientX - pointerDrag.x, event.clientY - pointerDrag.y) < 6) return;
-    if (!pointerDrag.started) root.setPointerCapture(event.pointerId);
+    if (!pointerDrag.started) {
+      root.setPointerCapture(event.pointerId);
+      if (!pointerDrag.panelId) tearStart(pointerDrag.id);
+    }
     pointerDrag.started = true; draggingId = pointerDrag.id; draggingPanelId = pointerDrag.panelId;
     root.classList.add('is-dragging-terminal'); clearDrop();
-    const target = pointerDropTarget(event);
+    tearMove(event);
+    const target = tear.out ? null : pointerDropTarget(event);
     if (target) {
       target.node.dataset.dropDirection = target.direction;
       target.node.dataset.dropLabel = t({ new: '새 패널로 분리', left: '왼쪽에 배치', right: '오른쪽에 배치', up: '위에 배치', down: '아래에 배치', group: '그룹에 추가', make: '새 그룹 만들기', join: '이 패널로 옮기기' }[target.direction]);
     }
     event.preventDefault();
   });
+  // While a terminal is dragged a small copy of its pane follows the pointer.
+  // Near the window's edge its own window is made, hidden; past the edge that
+  // window shows under the pointer, so the pane is seen tearing off. Let go
+  // out there and it stays; come back in and it hides again.
+  const tear = { id: '', ghost: null, snapshot: '', prepared: null, out: false, size: null };
+  function tearStart(id) {
+    tearEnd(false);
+    const pane = panes.get(id), panel = panelFor(id);
+    const box = pane?.node.isConnected ? pane.node.getBoundingClientRect() : null;
+    Object.assign(tear, { id, snapshot: '', prepared: null, out: false,
+      size: box && box.width > 200 && box.height > 120 ? { width: Math.round(box.width), height: Math.round(box.height) } : null });
+    const ghost = document.createElement('div');
+    ghost.className = 'wb-drag-ghost';
+    ghost.setAttribute('aria-hidden', 'true');
+    ghost.innerHTML = `<header><i></i><span>${esc(title(id))}</span></header><div class="wb-drag-ghost-screen"></div>`;
+    if (panel) ghost.style.setProperty('--wb-panel-color', panelColor(panel));
+    const header = pane?.node.querySelector(':scope > header');
+    const top = header ? header.offsetHeight : 0;
+    if (box) ghost.style.setProperty('--ghost-h', `${Math.round(Math.min(200, Math.max(90, 280 * (box.height - top) / box.width)))}px`);
+    ghost.hidden = true;
+    root.append(ghost);
+    tear.ghost = ghost;
+    if (box && api.terminalWindowSnapshot) {
+      api.terminalWindowSnapshot({ x: box.left, y: box.top + top, width: box.width, height: box.height - top }).then(url => {
+        if (tear.id !== id || typeof url !== 'string' || !url) return;
+        tear.snapshot = url;
+        ghost.querySelector('.wb-drag-ghost-screen').style.backgroundImage = `url("${url}")`;
+        if (tear.prepared) tear.prepared.then(() => api.terminalWindowPrepare(id, { snapshot: url })).catch(() => {});
+      }).catch(() => {});
+    }
+  }
+  function tearMove(event) {
+    if (!tear.id || !tear.ghost) return;
+    const { clientX: x, clientY: y } = event;
+    const beyond = x < 0 || y < 0 || x >= window.innerWidth || y >= window.innerHeight;
+    const near = x < 80 || y < 80 || x >= window.innerWidth - 80 || y >= window.innerHeight - 80;
+    if ((near || beyond) && !tear.prepared && api.terminalWindowPrepare) {
+      const id = tear.id, panel = panelFor(id);
+      tear.prepared = api.terminalWindowPrepare(id, { title: title(id), color: panel ? panelColor(panel) : '', size: tear.size, snapshot: tear.snapshot }).catch(() => false);
+    }
+    if (beyond && tear.prepared) {
+      const id = tear.id, point = { x: event.screenX, y: event.screenY };
+      tear.out = true; tear.ghost.hidden = true;
+      tear.prepared.then(ready => { if (ready && tear.id === id && tear.out) api.terminalWindowTearMove(id, point); });
+      return;
+    }
+    if (tear.out) { tear.out = false; const id = tear.id; tear.prepared?.then(() => api.terminalWindowTearHide?.(id)).catch(() => {}); }
+    tear.ghost.hidden = false;
+    tear.ghost.style.transform = `translate(${Math.round(x + 14)}px, ${Math.round(y + 12)}px)`;
+  }
+  // Kept: popOut turns the torn-off window into the terminal's own window.
+  function tearEnd(kept) {
+    const { id, prepared, ghost } = tear;
+    ghost?.remove();
+    Object.assign(tear, { id: '', ghost: null, snapshot: '', prepared: null, out: false, size: null });
+    if (id && prepared && !kept) prepared.then(() => api.terminalWindowTearCancel?.(id)).catch(() => {});
+    return prepared;
+  }
   const finishPointerDrag = (event, cancelled = false) => {
     if (!pointerDrag || pointerDrag.pointerId !== event.pointerId) return;
-    const drag = pointerDrag, target = !cancelled && drag.started ? pointerDropTarget(event) : null;
+    const drag = pointerDrag, target = !cancelled && drag.started && !tear.out ? pointerDropTarget(event) : null;
     pointerDrag = null;
     if (root.hasPointerCapture(event.pointerId)) root.releasePointerCapture(event.pointerId);
     if (!drag.started) {
@@ -1261,7 +1323,14 @@
     // A terminal let go outside the window opens in a window of its own there.
     const left = !cancelled && event.clientX !== undefined
       && (event.clientX < 0 || event.clientY < 0 || event.clientX >= window.innerWidth || event.clientY >= window.innerHeight);
-    if (!target && left && !drag.panelId) { popOut(drag.id, { x: event.screenX, y: event.screenY }).catch(report); return; }
+    if (!target && left && !drag.panelId) {
+      const id = drag.id, prepared = tearEnd(true) || Promise.resolve(false);
+      prepared.then(() => popOut(id, { x: event.screenX, y: event.screenY }))
+        .then(opened => { if (!opened) api.terminalWindowTearCancel?.(id)?.catch?.(() => {}); })
+        .catch(error => { report(error); api.terminalWindowTearCancel?.(id)?.catch?.(() => {}); });
+      return;
+    }
+    tearEnd(false);
     if (target?.groupId) groups.add(target.groupId, dragged);
     else if (target?.newGroup) groups.make(dragged);
     else if (target) {
@@ -1713,9 +1782,40 @@
     }
     for (const id of outsideTitles.keys()) if (!outside.has(id)) outsideTitles.delete(id);
   }
+  // A pulled-out window's chat: what this window knows of its AI, after each
+  // refresh, and the messages it still has on their way (merged into the refresh).
+  const outsideChat = new Map(); // id -> { pending, busy }
+  function pushOutsideState(only = '') {
+    if (!api.terminalWindowState) return;
+    for (const id of outside.keys()) {
+      if (only && id !== only) continue;
+      const session = sessions.get(id), panel = panelFor(id);
+      if (!session) continue;
+      api.terminalWindowState(id, {
+        session, member: aiMembers.get(id) || null, groupId: panel?.id || '',
+        jobs: collaborationJobs.filter(job => job.operation === 'chat' && job.targetId === id),
+        mode: chat.modeOf(id), title: title(id), color: panel ? panelColor(panel) : '',
+      }).catch(() => {});
+    }
+  }
+  api?.onTerminalWindowChatJobs?.(payload => {
+    const id = String(payload?.id || '');
+    if (!outside.has(id)) { outsideChat.delete(id); return; }
+    outsideChat.set(id, { pending: Array.isArray(payload.pending) ? payload.pending.filter(job => job?.targetId === id) : [], busy: payload.busy === true });
+  });
+  api?.onTerminalWindowMode?.(payload => {
+    const id = String(payload?.id || '');
+    if (outside.has(id) && chat.setModeOf(id, payload.mode)) save();
+  });
+  api?.onTerminalWindowSyncRequest?.(async payload => {
+    await syncCollaboration().catch(() => {}); await syncCollaboration().catch(() => {});
+    api.terminalWindowSyncDone?.(payload?.requestId)?.catch?.(report);
+  });
   api?.onTerminalWindowChanged?.(payload => {
     const id = String(payload?.id || '');
     if (payload?.open === false && outside.has(id)) bringBack(id);
+    if (payload?.open === false) outsideChat.delete(id);
+    if (payload?.open === true) pushOutsideState(id);
   });
   api?.onTerminalWindowHover?.(payload => hoverFromWindow({ ...payload, id: String(payload?.id || '') }));
   api?.onTerminalWindowDrop?.(payload => {
@@ -1988,6 +2088,8 @@
     // A terminal another AI or the chat is talking to must stay current.
     for (const job of collaborationJobs) if (!['completed', 'failed', 'interrupted', 'stopped'].includes(job.state)) { due.add(job.targetId); due.add(job.sourceId); }
     for (const id of chat.busyTargets?.() || []) due.add(id);
+    // A terminal in its own window is in view there.
+    for (const id of outside.keys()) due.add(id);
     return due;
   }
   async function syncCollaborationNow(generation = collaborationGeneration) {
@@ -2017,16 +2119,18 @@
       // The phone list groups panels under their project; a panel outside any project has none.
       project: owner.standalone ? '' : owner.name, projectId: owner.id, panelName: panel.name,
       members: layout.ids(panel.layout).map(id => ({ ...sessions.get(id), title: title(id) })).filter(item => item.id && !trashed(item.id)) })));
-    const frames = capturedFrames.filter(frame => panes.has(frame.id) && !trashed(frame.id)
+    // A terminal in its own window is still on screen, there.
+    const shown = id => panes.has(id) || outside.has(id);
+    const frames = capturedFrames.filter(frame => shown(frame.id) && !trashed(frame.id)
       && sessions.has(frame.id) && sessions.get(frame.id).creationId === frame.creationId);
     for (const frame of frames) syncedScreens.set(frame.id, { creationId: frame.creationId, text: frame.text, at: performance.now() });
-    for (const id of syncedScreens.keys()) if (!panes.has(id)) syncedScreens.delete(id);
+    for (const id of syncedScreens.keys()) if (!shown(id)) syncedScreens.delete(id);
     // Up to 24 KB of screen text per pane: resend it only when it changed (or
     // on the tracker's freshness beat); an unchanged pane sends a marker.
     const delta = collaborationFrames?.prepare(frames, new Map(frames.map(frame => [frame.id, `${sessions.get(frame.id)?.pid ?? ''}`])));
     collaborationStep = 'main';
     const stalled = collaborationStall;
-    const result = await api.terminalCollaboration({ operation: 'sync', groups: panelGroups, frames: delta ? delta.frames : frames, chatJobs: chat.pendingJobs(), stalled });
+    const result = await api.terminalCollaboration({ operation: 'sync', groups: panelGroups, frames: delta ? delta.frames : frames, chatJobs: [...chat.pendingJobs(), ...[...outsideChat].filter(([id]) => outside.has(id)).flatMap(([, value]) => value.pending)], stalled });
     if (!current()) return;
     if (stalled === collaborationStall) collaborationStall = null;
     delta?.commit();
@@ -2045,6 +2149,7 @@
     refreshPaneChrome(); renderInstances();
     collaborationJobs = result.jobs || [];
     chat.observe(collaborationJobs);
+    pushOutsideState();
     pruneCollaborationRecords();
     for (const job of collaborationJobs) {
       if (job.terminal && !handledCollaborations.has(`new:${job.id}`)) {

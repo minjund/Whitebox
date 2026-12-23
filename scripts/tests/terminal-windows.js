@@ -29,7 +29,8 @@ class FakeWindow extends EventEmitter {
     super();
     this.options = options; this.bounds = { x: options.x, y: options.y, width: options.width, height: options.height };
     this.destroyed = false; this.maximized = false; this.sent = []; this.visible = true;
-    this.webContents = { id: nextId++, sent: this.sent, send: (channel, payload) => this.sent.push([channel, payload]), isDestroyed: () => this.destroyed, isLoadingMainFrame: () => false, setWindowOpenHandler() {}, on() {}, once() {} };
+    const page = new EventEmitter();
+    this.webContents = Object.assign(page, { id: nextId++, sent: this.sent, send: (channel, payload) => this.sent.push([channel, payload]), isDestroyed: () => this.destroyed, isLoadingMainFrame: () => false, setWindowOpenHandler() {} });
   }
   loadURL(url) { this.url = url; }
   isDestroyed() { return this.destroyed; }
@@ -42,7 +43,11 @@ class FakeWindow extends EventEmitter {
   setBounds(bounds) { this.bounds = { ...this.bounds, ...bounds }; this.emit('move'); }
   setTitle(title) { this.title = title; }
   setMenuBarVisibility() {}
-  show() {} focus() {} restore() {}
+  show() { this.visible = true; this.shownInactive = false; } focus() { this.focused = true; } restore() {}
+  showInactive() { this.visible = true; this.shownInactive = true; }
+  hide() { this.visible = false; }
+  setIgnoreMouseEvents(value) { this.ignoresMouse = value; }
+  destroy() { this.close(); }
   maximize() { this.maximized = true; } unmaximize() { this.maximized = false; }
   close() { if (this.destroyed) return; this.destroyed = true; this.emit('closed'); }
 }
@@ -132,9 +137,51 @@ const make = () => new DetachedTerminals({
   assert.equal(changes.length, beforeQuit, 'a window closed by quitting does not put its terminal back');
   assert.ok(new DetachedTerminals({ BrowserWindow: FakeWindow, screen: { getAllDisplays: () => [primary], getPrimaryDisplay: () => primary }, storeFile }).list().includes('terminal:q'));
 
+  // Tearing a pane off: a hidden window with the pane's picture follows the
+  // pointer outside the main window and takes no clicks; thrown away, the
+  // terminal never left; let go, the same window becomes the terminal's own.
+  const tearing = make();
+  const beforeTear = changes.length;
+  assert.equal(tearing.prepare('terminal:t', { title: 'tear', size: { width: 700, height: 400 }, snapshot: 'data:image/jpeg;base64,AA==', color: '#5a9' }), true);
+  const torn = tearing.windowFor('terminal:t');
+  assert.match(torn.url, /preview=1/);
+  assert.equal(torn.ignoresMouse, true, 'the preview lets the pointer through');
+  assert.equal(torn.options.show, false);
+  torn.webContents.emit('did-start-loading'); torn.webContents.emit('did-finish-load');
+  assert.deepEqual(torn.sent.find(([channel]) => channel === 'detached:preview')?.[1], { snapshot: 'data:image/jpeg;base64,AA==', title: 'tear', color: '#5a9' });
+  torn.visible = false;
+  assert.equal(tearing.tearMove('terminal:t', { x: 1300, y: 400 }), true);
+  assert.deepEqual(torn.bounds, { x: 1140, y: 385, width: 700, height: 400 }, 'the header sits under the pointer');
+  assert.equal(torn.shownInactive, true, 'shown without taking the focus from the main window');
+  assert.equal(tearing.tearHide('terminal:t'), true);
+  assert.equal(torn.visible, false);
+  assert.equal(tearing.tearCancel('terminal:t'), true);
+  assert.equal(torn.destroyed, true);
+  assert.equal(changes.length, beforeTear, 'a thrown-away preview changes nothing');
+  assert.equal(tearing.windowFor('terminal:t'), null);
+  assert.ok(!tearing.list().includes('terminal:t'), 'nor is it remembered');
+  tearing.prepare('terminal:t', { title: 'tear', size: { width: 700, height: 400 } });
+  const kept = tearing.windowFor('terminal:t');
+  kept.webContents.emit('did-finish-load');
+  const result = tearing.open('terminal:t', { title: 'tear', point: { x: 1500, y: 300 } });
+  assert.deepEqual(result, { ok: true, id: 'terminal:t' });
+  assert.equal(tearing.windowFor('terminal:t'), kept, 'the same window is kept');
+  assert.equal(kept.ignoresMouse, false);
+  assert.equal(kept.focused, true);
+  assert.ok(kept.sent.some(([channel]) => channel === 'detached:activate'), 'the page is told to show the terminal');
+  assert.deepEqual(changes.at(-1), { id: 'terminal:t', open: true });
+  assert.ok(tearing.list().includes('terminal:t'), 'a kept window is remembered');
+  // A kept window is not a preview: the drag calls leave it alone.
+  assert.equal(tearing.tearCancel('terminal:t'), false);
+  assert.equal(tearing.prepare('terminal:t', {}), false);
+  // Its chat state arrives once its page has loaded.
+  assert.equal(tearing.sendState('terminal:t', { mode: 'chat' }), true);
+  assert.deepEqual(kept.sent.at(-1), ['detached:state', { mode: 'chat' }]);
+  tearing.close('terminal:t');
+
   // Main ends a window the workspace no longer wants (trash, gone terminal).
   assert.equal(again.close('terminal:c'), true);
   assert.deepEqual(again.list(), []);
   fs.rmSync(dir, { recursive: true, force: true });
-  console.log('PASS terminal windows: reopen on a monitor that is still there, own output only, header drag docks or stays, close puts back, quit keeps');
+  console.log('PASS terminal windows: reopen on a monitor that is still there, own output only, header drag docks or stays, close puts back, quit keeps, tear-off preview kept or thrown away');
 })().catch(error => { console.error(error); process.exit(1); });

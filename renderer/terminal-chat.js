@@ -1016,6 +1016,14 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
 
   return {
     render, isChat, focus,
+    // The view chosen for one terminal, whether or not its AI runs now: a
+    // terminal pulled out into its own window keeps it there and back.
+    modeOf: id => mode(id),
+    setModeOf(id, value) {
+      if (mode(id) === (value === 'chat' ? 'chat' : 'terminal')) return false;
+      setMode(id, value);
+      return true;
+    },
     // Exposed for tests: the escaped Markdown and the request bubble.
     markdown, turnsOf, workLabel, toolDetail, gone,
     // Called after each collaboration sync with the backend's job list.

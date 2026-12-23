@@ -94,6 +94,7 @@ class DetachedTerminals {
     const key = String(id || '');
     if (!key) throw new Error('터미널을 찾을 수 없습니다.');
     const existing = this.windowFor(key);
+    if (existing && this.windows.get(key).preview) return this.adopt(key, point);
     if (existing) {
       if (existing.isMinimized()) existing.restore();
       existing.show(); existing.focus();
@@ -102,6 +103,19 @@ class DetachedTerminals {
     const displays = this.screen.getAllDisplays(), primary = this.screen.getPrimaryDisplay();
     const remembered = this.saved.get(key);
     const bounds = point ? boundsAtPoint(point, size, displays, primary) : visibleBounds(remembered?.bounds, displays, primary);
+    const item = this.create(key, bounds, { title });
+    if (remembered?.maximized && !point) item.window.once('ready-to-show', () => item.window.maximize());
+    item.window.once('ready-to-show', () => { if (!item.window.isDestroyed()) { item.window.show(); item.window.focus(); } });
+    item.remember();
+    this.onChange({ id: key, open: true });
+    return { ok: true, id: key };
+  }
+
+  // The window itself. A preview is made while a pane is still being dragged
+  // out of the main window: it shows a picture of the pane, follows the
+  // pointer and takes no clicks; letting go keeps it (adopt), coming back in
+  // throws it away. Its terminal is shown only once it is kept.
+  create(key, bounds, { title = '', preview = false } = {}) {
     const window = new this.BrowserWindow({
       ...bounds,
       minWidth: MIN_WIDTH,
@@ -124,28 +138,35 @@ class DetachedTerminals {
         backgroundThrottling: false,
       },
     });
-    const item = { window, title, drag: null };
+    const item = { window, title, drag: null, preview, size: { width: bounds.width, height: bounds.height }, snapshot: '', color: '', activated: false };
     this.windows.set(key, item);
     window.setMenuBarVisibility?.(false);
     window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
     const url = new URL(require('url').pathToFileURL(this.page).href);
     url.searchParams.set('terminal', key);
+    if (preview) url.searchParams.set('preview', '1');
     window.webContents.on('will-navigate', (event, next) => { if (next !== url.href) event.preventDefault(); });
+    if (preview) window.setIgnoreMouseEvents?.(true);
+    // isLoadingMainFrame() can still be true inside did-finish-load; the page
+    // counts as loaded from that event on.
+    window.webContents.on('did-start-loading', () => { item.loaded = false; });
+    window.webContents.on('did-finish-load', () => { item.loaded = true; this.deliver(item); });
     window.loadURL(url.href);
-    if (remembered?.maximized && !point) window.once('ready-to-show', () => window.maximize());
-    window.once('ready-to-show', () => { window.show(); window.focus(); });
     const remember = () => {
-      if (window.isDestroyed()) return;
+      if (window.isDestroyed() || item.preview) return;
       const maximized = window.isMaximized();
       const current = this.saved.get(key) || {};
       this.saved.set(key, { bounds: maximized ? current.bounds || window.getNormalBounds() : window.getBounds(), maximized });
       clearTimeout(item.persistTimer);
       item.persistTimer = setTimeout(() => this.persist(), 400);
     };
+    item.remember = remember;
     for (const event of ['resize', 'move', 'maximize', 'unmaximize']) window.on(event, remember);
     window.on('closed', () => {
       clearTimeout(item.persistTimer);
       if (this.windows.get(key) === item) this.windows.delete(key);
+      // A preview thrown away: the terminal never left its panel.
+      if (item.preview) return;
       // Quitting (or the main window going away) keeps the window for the
       // next start; the person closing it puts the terminal back.
       if (this.keepOnClose || this.quitting()) { this.persist(); return; }
@@ -154,9 +175,86 @@ class DetachedTerminals {
       this.persist();
       this.onChange({ id: key, open: false, reason: 'closed' });
     });
-    remember();
+    return item;
+  }
+
+  // The page learns its picture, and whether it is kept, once it has loaded.
+  deliver(item) {
+    const contents = item.window.isDestroyed() ? null : item.window.webContents;
+    if (!contents || contents.isDestroyed() || !item.loaded) return;
+    try {
+      if (item.snapshot || item.color) contents.send('detached:preview', { snapshot: item.snapshot, title: item.title, color: item.color });
+      if (item.activated) contents.send('detached:activate');
+    } catch (error) { this.log(error); }
+  }
+
+  // Made as soon as a dragged pane nears the main window's edge, hidden, so
+  // it can appear the moment the pointer leaves.
+  prepare(id, { title = '', size = null, snapshot = '', color = '' } = {}) {
+    const key = String(id || '');
+    if (!key) return false;
+    let item = this.windows.get(key);
+    if (item && !item.window.isDestroyed() && !item.preview) return false;
+    if (!item || item.window.isDestroyed()) {
+      const width = cleanBounds({ x: 0, y: 0, ...size })?.width || DEFAULT_WIDTH;
+      const height = cleanBounds({ x: 0, y: 0, ...size })?.height || DEFAULT_HEIGHT;
+      item = this.create(key, { x: -20000, y: -20000, width, height }, { title, preview: true });
+    }
+    Object.assign(item, { title: title || item.title, snapshot: snapshot || item.snapshot, color: color || item.color });
+    this.deliver(item);
+    return true;
+  }
+
+  // The pointer is outside the main window: the preview sits under it.
+  tearMove(id, point) {
+    const item = this.windows.get(String(id || ''));
+    const x = finite(point?.x), y = finite(point?.y);
+    if (!item?.preview || item.window.isDestroyed() || x === null || y === null) return false;
+    const { width, height } = item.size;
+    item.window.setBounds({ x: x - Math.min(160, Math.round(width / 3)), y: y - Math.round(HEADER_HEIGHT / 2), width, height });
+    if (!item.window.isVisible()) item.window.showInactive();
+    return true;
+  }
+
+  // Back over the main window: the preview hides until the pointer leaves again.
+  tearHide(id) {
+    const item = this.windows.get(String(id || ''));
+    if (!item?.preview || item.window.isDestroyed()) return false;
+    item.window.hide();
+    return true;
+  }
+
+  tearCancel(id) {
+    const item = this.windows.get(String(id || ''));
+    if (!item?.preview || item.window.isDestroyed()) return false;
+    item.window.destroy();
+    return true;
+  }
+
+  // Let go outside the main window: the preview becomes the terminal's window.
+  adopt(key, point) {
+    const item = this.windows.get(key);
+    const { window } = item;
+    item.preview = false; item.activated = true;
+    window.setIgnoreMouseEvents?.(false);
+    const x = finite(point?.x), y = finite(point?.y);
+    if (x !== null && y !== null) {
+      const displays = this.screen.getAllDisplays(), primary = this.screen.getPrimaryDisplay();
+      window.setBounds(boundsAtPoint(point, item.size, displays, primary));
+    }
+    window.show(); window.focus();
+    this.deliver(item);
+    item.remember();
     this.onChange({ id: key, open: true });
     return { ok: true, id: key };
+  }
+
+  // The workspace's view of the terminal (its AI, chat jobs, chosen view).
+  sendState(id, state) {
+    const item = this.windows.get(String(id || ''));
+    const contents = item && !item.window.isDestroyed() ? item.window.webContents : null;
+    if (!contents || contents.isDestroyed() || !item.loaded) return false;
+    try { contents.send('detached:state', state); return true; } catch (error) { this.log(error); return false; }
   }
 
   // The workspace took the terminal back (dropped on a panel, closed, trashed).
