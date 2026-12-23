@@ -3,6 +3,10 @@
 Notable user-facing changes are documented here. Release tags and generated
 GitHub release notes remain the authoritative version history.
 
+## 2.23.1 - 2026-12-23
+
+- A terminal pulled out of a group into its own window goes back into that group when its window is closed or it is dropped back on the screen, also when another screen was shown meanwhile. Before, the group lost it (a group of two went away) and putting it back made a new group.
+
 ## 2.23.0 - 2026-12-23
 
 - A terminal in its own window can be pinned above every other window, other apps' too: the pin at the right of its header. Press it again to unpin. A pinned window opens pinned again after a restart; closing or docking it forgets the pin.

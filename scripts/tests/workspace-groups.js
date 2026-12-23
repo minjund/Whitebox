@@ -239,6 +239,43 @@ module.exports = async function groupChecks({ evaluate, waitFor, win, manager })
   assert.equal((await visible()).length, 1, 'the project shows one terminal, not the old split');
   console.log('PASS groups: pressing a project after ungrouping elsewhere shows one terminal and makes no group');
 
+  // 8b. A terminal pulled out of a group into its own window stays that group's;
+  //     closing the window puts it back into that same group, also from another
+  //     screen, and makes no new group. Two terminals: the group has one left on screen.
+  const savedGroups = () => evaluate(`(() => { const ids = t => t ? (t.id ? [t.id] : [...ids(t.first), ...ids(t.second)]) : []; const saved = JSON.parse(localStorage.getItem('whitebox:workspace:v2') || '{}'); return (saved.groups?.groups || []).map(g => ({ id: g.id, ids: ids(g.layout).sort() })); })()`);
+  const home = await activeId();
+  await evaluate('document.querySelector("[data-new-panel]").click()');
+  await waitFor(`WhiteboxWorkspace.getState().activeId !== ${lit(home)} && !WhiteboxWorkspace.getState().busy`, 'a panel to group with');
+  const mate = await activeId();
+  await evaluate(`document.querySelector('[data-instance=' + ${lit(JSON.stringify(home))} + ']').click()`);
+  await waitFor(`JSON.stringify([...document.querySelectorAll('#wbCanvas .wb-pane')].map(node => node.dataset.terminalId)) === ${lit(JSON.stringify([home]))}`, 'home alone');
+  for (const elsewhere of [false, true]) {
+    assert.equal(await drag(mate, pane(home), .85, .5), true);
+    await waitFor(`document.querySelectorAll('#wbCanvas .wb-pane').length === 2 && document.querySelectorAll('#wbGroups .wb-group-row').length === 1`, 'a group of two');
+    await evaluate(`(() => { const input = document.querySelector('#wbGroups input[data-group-name]'); if (input) input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })); })()`);
+    const made = await savedGroups();
+    assert.equal(made.length, 1);
+    assert.equal(await evaluate(`WhiteboxWorkspace.popOut(${lit(mate)})`), true, 'the terminal goes out into its own window');
+    await waitFor(`WhiteboxWorkspace.getState().outside.includes(${lit(mate)}) && document.querySelectorAll('#wbCanvas .wb-pane').length === 1`, 'out of the screen');
+    const away = await savedGroups();
+    assert.deepEqual(away.map(group => group.id), [made[0].id], 'the group stays while its terminal is out');
+    if (elsewhere) {
+      await evaluate('document.querySelector("[data-new-panel]").click()');
+      await waitFor(`![${lit(home)}, ${lit(mate)}].includes(WhiteboxWorkspace.getState().activeId) && !WhiteboxWorkspace.getState().busy`, 'another screen while it is out');
+    }
+    win.webContents.send('terminal-window:changed', { id: mate, open: false });
+    await waitFor(`!WhiteboxWorkspace.getState().outside.length && document.querySelectorAll('#wbCanvas .wb-pane').length === 2`, 'back on the group\'s screen');
+    const back = await savedGroups();
+    assert.deepEqual(back, [{ id: made[0].id, ids: [home, mate].sort() }], `back in the same group, no new one${elsewhere ? ' (from another screen)' : ''}`);
+    assert.deepEqual((await visible()).sort(), [home, mate].sort());
+    await evaluate('document.querySelector("#wbGroups [data-group-menu]").click()');
+    await evaluate('document.querySelector("#wbGroups [data-group-dissolve]").click()');
+    await waitFor('document.querySelectorAll("#wbGroups .wb-group-row").length === 0', 'ungrouped for the next round');
+    await evaluate(`document.querySelector('[data-instance=' + ${lit(JSON.stringify(home))} + ']').click()`);
+    await waitFor(`JSON.stringify([...document.querySelectorAll('#wbCanvas .wb-pane')].map(node => node.dataset.terminalId)) === ${lit(JSON.stringify([home]))}`, 'home alone again');
+  }
+  console.log('PASS groups: a terminal pulled out of a group and put back is in the same group again, also from another screen');
+
   // 9. "3일간 안 쓴 세션 정리" (above the trash) moves terminals unused for 3 days to the trash, after asking.
   const total = await evaluate(`WhiteboxWorkspace.getState().spaces.concat(WhiteboxWorkspace.getState().standalone).flatMap(owner => owner.tabs).flatMap(panel => JSON.stringify(panel.layout).match(/"id":"[^"]+"/gu) || []).length`);
   const keep = await activeId();
