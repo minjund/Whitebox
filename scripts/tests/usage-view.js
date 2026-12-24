@@ -206,7 +206,59 @@ async function run({ evaluate, waitFor, win, manager, fixture, setUsage, usageCa
   win.setContentSize(1450, 900);
   await evaluate("WhiteboxI18n.setLocale('ko'); WhiteboxTheme.setTheme('dark')");
 
-  // The button opens one sign-in terminal through the new-terminal path.
+  setUsage(answer([profile(''), unreadable('pb4', 'login-required')]));
+  await reload();
+  await openConnections();
+  await waitFor(`${group('claude')}.querySelectorAll('.wb-usage-row').length === 2`, 'no idle profile');
+  assert.equal(await evaluate(`${foot}.hidden`), true, 'the idle footer is not shown for a sign-in row');
+  await closeSettings();
+  console.log('PASS 연결 usage sign-in: marked in words with and without old values, apart from idle rows and their footer, ko/en/zh, light/dark, narrow');
+
+  // The chat gauge shows the profile its terminal runs on.
+  setUsage(answer([profile(''), profile('pb4', { shortWindow: value(64), weekly: value(21, 4 * 24 * HOUR) })]));
+  await reload();
+  await closeSettings();
+  const id = await evaluate('WhiteboxWorkspace.getState().activeId');
+  const pane = `document.querySelector('#wbCanvas .wb-pane[data-terminal-id="${id}"]')`;
+  const line = `${pane}?.querySelector('.wb-chat-usage')`;
+  const percents = () => evaluate(`[...${line}.querySelectorAll('.wb-gauge b')].map(node => node.textContent).join(' ')`);
+  fixture.claudeProfileId = 'id-pb4';
+  if (!fixture.processes.has(id)) await fixture.launch(id, waitFor, 'claude');
+  else fixture.setProvider(id, 'claude');
+  await waitFor('!document.querySelector("[data-workspace-mode=chat]").disabled', 'the Claude terminal can be read as a chat');
+  await evaluate('document.querySelector("[data-workspace-mode=chat]").click()');
+  // The terminal may still show what it last read as Codex until the next refresh.
+  await waitFor(`${line} && [...${line}.querySelectorAll('.wb-gauge b')].map(node => node.textContent).join(' ') === '20% 64% 21%'`, 'context, 5-hour and weekly of this profile');
+  assert.equal(await percents(), '20% 64% 21%', "the terminal's own profile, not the default one");
+  assert.match(await evaluate(`${line}.querySelectorAll('.wb-gauge')[1].title`), /pb4/u);
+  assert.match(await evaluate(`${line}.getAttribute('aria-label')`), /\(pb4\)/u);
+  for (const [unknown, label] of [['id-gateway', 'an id outside the list'], [null, 'no id'], [undefined, 'an absent field']]) {
+    fixture.claudeProfileId = 'id-pb4';
+    await waitFor(`${line}.querySelectorAll('.wb-gauge').length === 3`, 'the known profile again');
+    fixture.claudeProfileId = unknown;
+    await waitFor(`${line}.querySelectorAll('.wb-gauge').length === 1`, `${label}: only the context gauge`);
+    assert.equal(await percents(), '20%');
+    assert.doesNotMatch(await evaluate(`${line}.dataset.text`), /5시간|주간/u, `${label}: no other account's limits`);
+  }
+  fixture.claudeProfileId = 'id-default';
+  await waitFor(`${line}.querySelectorAll('.wb-gauge').length === 3`, 'the default profile when the terminal runs on it');
+  assert.equal(await percents(), '20% 12% 37%');
+  // Old values of a profile that must sign in again do not look current.
+  setUsage(reloginProfiles());
+  await reload();
+  fixture.claudeProfileId = 'id-pb1';
+  if (!await evaluate(`${pane}.classList.contains('is-chat')`)) {
+    await waitFor('!document.querySelector("[data-workspace-mode=chat]").disabled', 'the chat view again');
+    await evaluate('document.querySelector("[data-workspace-mode=chat]").click()');
+  }
+  await waitFor(`${line} && [...${line}.querySelectorAll('.wb-gauge b')].map(node => node.textContent).join(' ') === '20% 72% 48%'`, 'its old values');
+  assert.deepEqual(await evaluate(`[...${line}.querySelectorAll('.wb-gauge')].slice(1).map(gauge => [gauge.dataset.stale, /5시간 전 값/.test(gauge.title)])`), [['true', true], ['true', true]], 'marked old, with their age');
+  await capture('relogin-chat');
+  await evaluate('document.querySelector("[data-workspace-mode=terminal]").click()');
+  console.log("PASS chat gauge usage: a non-default profile, the default one, and no account limits for an unknown profile");
+  // The button opens one sign-in terminal through the new-terminal path. This runs
+  // last: it leaves that terminal open.
+  setUsage(reloginProfiles());
   await reload();
   await openConnections();
   await waitFor(`${group('claude')}.querySelectorAll('.wb-usage-row').length === 5`, 'the sign-in rows');
@@ -268,8 +320,20 @@ async function run({ evaluate, waitFor, win, manager, fixture, setUsage, usageCa
   assert.equal(await marked(), 'pb1:재로그인 필요');
   await closeSettings();
   setUsage(answer([profile(''), profile('pb4')]));
+  asked = usageCalls();
   await openConnections();
   await waitFor('!document.querySelector("#wbUsage .wb-usage-mark")', 'and on reopening the page');
+  await closeSettings();
+  // Closed and opened again at once: the dialog's late "close" event must not
+  // stop the reopened page.
+  setUsage(reloginProfiles()); await reload(); await openConnections();
+  await waitFor('document.querySelector("#wbUsage .wb-usage-mark")', 'a sign-in row again');
+  await pause(300);
+  await evaluate('document.querySelector("#wbSettings").close(); document.querySelector("[data-action=settings]").click(); document.querySelector("[data-settings-section=connections]").click()');
+  await pause(800);
+  setUsage(answer([profile(''), profile('pb4')]));
+  await evaluate("window.dispatchEvent(new Event('focus'))");
+  await waitFor('!document.querySelector("#wbUsage .wb-usage-mark")', 'reopened at once, the page still follows');
   asked = usageCalls();
   await closeSettings();
   await openConnections();
@@ -279,56 +343,6 @@ async function run({ evaluate, waitFor, win, manager, fixture, setUsage, usageCa
   await closeSettings();
   console.log('PASS 연결 sign-in button: only on login-required rows, one named terminal per press, disabled and focused while opening, failure stays with its reason, clears on focus and reopen');
 
-  setUsage(answer([profile(''), unreadable('pb4', 'login-required')]));
-  await reload();
-  await openConnections();
-  await waitFor(`${group('claude')}.querySelectorAll('.wb-usage-row').length === 2`, 'no idle profile');
-  assert.equal(await evaluate(`${foot}.hidden`), true, 'the idle footer is not shown for a sign-in row');
-  await closeSettings();
-  console.log('PASS 연결 usage sign-in: marked in words with and without old values, apart from idle rows and their footer, ko/en/zh, light/dark, narrow');
-
-  // The chat gauge shows the profile its terminal runs on.
-  setUsage(answer([profile(''), profile('pb4', { shortWindow: value(64), weekly: value(21, 4 * 24 * HOUR) })]));
-  await reload();
-  await closeSettings();
-  const id = await evaluate('WhiteboxWorkspace.getState().activeId');
-  const pane = `document.querySelector('#wbCanvas .wb-pane[data-terminal-id="${id}"]')`;
-  const line = `${pane}?.querySelector('.wb-chat-usage')`;
-  const percents = () => evaluate(`[...${line}.querySelectorAll('.wb-gauge b')].map(node => node.textContent).join(' ')`);
-  fixture.claudeProfileId = 'id-pb4';
-  if (!fixture.processes.has(id)) await fixture.launch(id, waitFor, 'claude');
-  else fixture.setProvider(id, 'claude');
-  await waitFor('!document.querySelector("[data-workspace-mode=chat]").disabled', 'the Claude terminal can be read as a chat');
-  await evaluate('document.querySelector("[data-workspace-mode=chat]").click()');
-  // The terminal may still show what it last read as Codex until the next refresh.
-  await waitFor(`${line} && [...${line}.querySelectorAll('.wb-gauge b')].map(node => node.textContent).join(' ') === '20% 64% 21%'`, 'context, 5-hour and weekly of this profile');
-  assert.equal(await percents(), '20% 64% 21%', "the terminal's own profile, not the default one");
-  assert.match(await evaluate(`${line}.querySelectorAll('.wb-gauge')[1].title`), /pb4/u);
-  assert.match(await evaluate(`${line}.getAttribute('aria-label')`), /\(pb4\)/u);
-  for (const [unknown, label] of [['id-gateway', 'an id outside the list'], [null, 'no id'], [undefined, 'an absent field']]) {
-    fixture.claudeProfileId = 'id-pb4';
-    await waitFor(`${line}.querySelectorAll('.wb-gauge').length === 3`, 'the known profile again');
-    fixture.claudeProfileId = unknown;
-    await waitFor(`${line}.querySelectorAll('.wb-gauge').length === 1`, `${label}: only the context gauge`);
-    assert.equal(await percents(), '20%');
-    assert.doesNotMatch(await evaluate(`${line}.dataset.text`), /5시간|주간/u, `${label}: no other account's limits`);
-  }
-  fixture.claudeProfileId = 'id-default';
-  await waitFor(`${line}.querySelectorAll('.wb-gauge').length === 3`, 'the default profile when the terminal runs on it');
-  assert.equal(await percents(), '20% 12% 37%');
-  // Old values of a profile that must sign in again do not look current.
-  setUsage(reloginProfiles());
-  await reload();
-  fixture.claudeProfileId = 'id-pb1';
-  if (!await evaluate(`${pane}.classList.contains('is-chat')`)) {
-    await waitFor('!document.querySelector("[data-workspace-mode=chat]").disabled', 'the chat view again');
-    await evaluate('document.querySelector("[data-workspace-mode=chat]").click()');
-  }
-  await waitFor(`${line} && [...${line}.querySelectorAll('.wb-gauge b')].map(node => node.textContent).join(' ') === '20% 72% 48%'`, 'its old values');
-  assert.deepEqual(await evaluate(`[...${line}.querySelectorAll('.wb-gauge')].slice(1).map(gauge => [gauge.dataset.stale, /5시간 전 값/.test(gauge.title)])`), [['true', true], ['true', true]], 'marked old, with their age');
-  await capture('relogin-chat');
-  await evaluate('document.querySelector("[data-workspace-mode=terminal]").click()');
-  console.log("PASS chat gauge usage: a non-default profile, the default one, and no account limits for an unknown profile");
   await new Promise(resolve => process.stdout.write('', resolve));
 }
 

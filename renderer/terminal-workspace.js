@@ -230,7 +230,8 @@
     if (section) settingsSection(section.dataset.settingsSection);
   });
   $('#wbSettings').addEventListener('change', () => { $('#wbSettingsSaved').textContent = t('설정이 적용되었습니다.'); });
-  $('#wbSettings').addEventListener('close', () => { window.WhiteboxRemoteSettings?.close(); window.WhiteboxUsageSettings?.close(); });
+  // "close" arrives a frame late: a dialog already opened again keeps its page running.
+  $('#wbSettings').addEventListener('close', () => { if ($('#wbSettings').open) return; window.WhiteboxRemoteSettings?.close(); window.WhiteboxUsageSettings?.close(); });
   window.addEventListener('whitebox:theme-changed', renderSettingsTheme);
 
   function renderUpdates() {
