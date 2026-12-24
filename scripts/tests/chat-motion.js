@@ -33,8 +33,15 @@ module.exports = async function chatMotionChecks({ evaluate, win }) {
     // What this change started: "<class>: <first words>", with ~ when it also travels.
     const plays = () => (host.querySelector('.wb-chat')?.getAnimations({ subtree: true }) || []).filter(item => !(item instanceof CSSTransition) && !(item instanceof CSSAnimation) && item.playState === 'running')
       .map(item => { const node = item.effect.target; return (item.effect.getKeyframes().some(frame => frame.translate) ? '~' : '') + (node.className.baseVal ?? node.className).split(' ').filter(name => !['wb-chat-msg', 'is-ai', 'motion-pop'].includes(name)).join('.').replace(/wb-chat-?/gu, '') + (node.matches('.wb-chat, .wb-chat-badge-chevron, .wb-chat-stop') ? '' : ': ' + node.textContent.trim().slice(0, 14)); }).sort();
+    // Until everything has ended by itself: a busy computer shows the first frame late, so the length says nothing about the end.
+    const rest = async () => {
+      const left = () => host.getAnimations({ subtree: true }).filter(item => item.playState === 'running' && item.effect.getTiming().iterations !== Infinity);
+      await frame();
+      for (const end = performance.now() + 10000; performance.now() < end; await wait(16)) if (!left().length) return;
+      throw new Error('Never came to rest: ' + JSON.stringify({ visible: document.visibilityState, clock: document.timeline.currentTime, now: performance.now(), left: left().map(item => ({ on: item.effect.target.className, pending: item.pending, start: item.startTime, at: item.currentTime })) }));
+    };
     const poll = async messages => { if (messages) Object.assign(state.result, { messages, liveFrom: messages[0]?.id || '', revision: 'r' + ++state.rev }); ticks[0](); await wait(0); await wait(0); return plays(); };
-    const press = () => $('[data-chat-terminal]').click(), settle = () => wait(300);
+    const press = () => $('[data-chat-terminal]').click(), settle = rest;
     const open = async messages => { Object.assign(state.result, { messages, liveFrom: messages[0]?.id || '', revision: 'r' + ++state.rev }); press(); await wait(0); const first = plays(); await frame(); await poll(); await settle(); return first; };
     const past = count => Array.from({ length: count }, (_, i) => say('p' + i, 'PAST ' + i + '\\n\\nline', i % 4 ? 'assistant' : 'user', { timestamp: old }));
     const bottom = () => Math.round(log().scrollHeight - log().clientHeight - log().scrollTop);
@@ -52,8 +59,8 @@ module.exports = async function chatMotionChecks({ evaluate, win }) {
     assert.deepEqual(opened, [[''], true, 0, [], [], true, [], true, false]);
     // One new message plays once; its text growing, a redraw, a refresh and the end of the turn do not start it again.
     const streamed = await run(`const rows = [...past(9), say('u', 'ASK', 'user')], seen = []; await open(rows); state.result.working = true;
-      seen.push(await poll([...rows, say('a', 'ANSW')])); await wait(70);
-      const first = $('.wb-chat-turn:last-of-type .wb-chat-ai'), mid = Number(getComputedStyle(first).opacity); await poll([...rows, say('a', 'ANSWER grows')]);
+      seen.push(await poll([...rows, say('a', 'ANSW')]));
+      const first = $('.wb-chat-turn:last-of-type .wb-chat-ai'); for (const item of first.getAnimations()) item.currentTime = 70; const mid = Number(getComputedStyle(first).opacity); await poll([...rows, say('a', 'ANSWER grows')]);
       const next = $('.wb-chat-turn:last-of-type .wb-chat-ai'); const on = Number(getComputedStyle(next).opacity); seen.push(first !== next, mid > .2 && on >= mid - .05 && on < 1); await settle();
       seen.push(await poll([...rows, say('a', 'ANSWER grows more')]), await poll([...rows, say('a', 'ANSWER grows more'), say('b', 'SECOND')])); await settle();
       state.result.working = false; seen.push(await poll([...rows, say('a', 'ANSWER grows more'), say('b', 'SECOND')]), bottom()); return seen;`);
@@ -97,7 +104,7 @@ module.exports = async function chatMotionChecks({ evaluate, win }) {
     const composer = await run(`await open(past(9)); const seen = [], input = $('textarea'), box = $('.wb-chat-slash'), slide = () => box.getAnimations().length;
       const write = async text => { input.focus(); input.value = text; input.setSelectionRange(text.length, text.length); input.dispatchEvent(new Event('input', { bubbles: true })); await wait(0); await wait(0); };
       await write('/c'); await frame(); seen.push(box.hidden, slide() > 0); await settle(); await write('/co'); await frame(); seen.push(slide(), box.querySelectorAll('button').length); const tall = box.offsetHeight;
-      await write('hi'); await frame(); seen.push(box.hidden, box.offsetHeight === tall, getComputedStyle(box).pointerEvents, input.value); await wait(200); seen.push(getComputedStyle(box).display);
+      await write('hi'); await frame(); seen.push(box.hidden, box.offsetHeight === tall, getComputedStyle(box).pointerEvents, input.value); await rest(); seen.push(getComputedStyle(box).display);
       const drop = (name, type = 'text/plain') => { const data = new DataTransfer(); data.items.add(new File(['x'], name, { type })); $('.wb-chat').dispatchEvent(new DragEvent('drop', { dataTransfer: data, bubbles: true, cancelable: true })); return plays(); };
       seen.push(drop('a.txt')); await settle(); seen.push(drop('b.txt')); await settle(); $('[data-chat-unattach]').click(); seen.push(host.querySelectorAll('.wb-chat-file').length, plays()); return seen;`);
     assert.deepEqual(composer, [false, true, 0, 2, true, true, 'none', 'hi', 'none', ['file: TXTa.txt1 KB×'], ['file: TXTb.txt1 KB×'], 1, ['~file: TXTb.txt1 KB×']]);
