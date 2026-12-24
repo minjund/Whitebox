@@ -57,6 +57,9 @@ module.exports = async function motionChecks({ evaluate, win }) {
       [[], [], ['c'], [], ['d', 'e'], [], ['f']]);
     // A spinner written again keeps its beat.
     assert.deepEqual(await run(`const spin = () => { box.innerHTML = '<i class="wb-meta-spin"></i>'; M.keepBeat(box); return box.firstChild.getAnimations()[0].startTime; }; const first = spin(); await wait(60); return [first, spin()];`), [0, 0]);
+    // Many spinners cost next to nothing (reading and setting them in turn once took 1.5 s for these).
+    const beat = await run(`box.innerHTML = '<p><i class="wb-meta-spin"></i></p>'.repeat(270); box.offsetHeight; const start = performance.now(); M.keepBeat(box); return performance.now() - start;`);
+    assert(beat < 60, `270 spinners took ${beat} ms`);
     // <details>: opened by the person, not by a rebuild.
     assert.deepEqual(await run(`M.details(box); box.innerHTML = '<details><summary>s</summary><p>text</p></details>'; const text = () => box.querySelector('p').getAnimations().length;
       box.querySelector('summary').click(); await frame(); const opened = text(); box.innerHTML = '<details open><summary>s</summary><p>text</p></details>'; await frame(); return [opened, text()];`), [1, 0]);
