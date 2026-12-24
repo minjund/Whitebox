@@ -274,7 +274,9 @@
 #terminalWorkspace .wb-chat-slash { position:absolute; left:0; right:0; bottom:calc(100% + 6px); z-index:5; max-height:260px; overflow:auto; padding:4px; border:1px solid var(--chat-line); border-radius:10px; background:var(--clean-surface, var(--wb-panel)); box-shadow:0 8px 24px #0003; }
 #terminalWorkspace .wb-chat-slash[hidden] { display:none; }
 #terminalWorkspace .wb-chat-slash button { display:flex; align-items:baseline; gap:10px; width:100%; min-height:30px; padding:5px 8px; border:0; border-radius:6px; background:none; color:var(--chat-text); font-size:13px; text-align:left; cursor:pointer; }
-#terminalWorkspace .wb-chat-slash button[aria-selected=true] { background:var(--chat-s2); }
+/* The mark is drawn under the rows, so it can go from one to the next (M.travel). */
+#terminalWorkspace .wb-chat-slash button { position:relative; }
+#terminalWorkspace .wb-chat-slash button[aria-selected=true]::before { content:""; position:absolute; inset:0; z-index:-1; border-radius:inherit; background:var(--chat-s2); }
 #terminalWorkspace .wb-chat-slash b { flex:none; font:600 12.5px/1.4 var(--font-mono, ui-monospace, monospace); }
 #terminalWorkspace .wb-chat-slash span { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--chat-muted); font-size:12px; }
 #terminalWorkspace .wb-chat-slash small { flex:none; color:var(--chat-muted); font-size:10.5px; }
@@ -284,10 +286,12 @@
 #terminalWorkspace .wb-chat-stop { width:auto; min-height:30px; padding:0 10px; border:1px solid var(--wb-usage-warn, #c98a2b); border-radius:7px; background:transparent; color:var(--chat-text); font-size:12px; white-space:nowrap; cursor:pointer; }
 #terminalWorkspace .wb-chat-stop[hidden] { display:none; }
 
-/* Hover, pressed and disabled colours of every chat button. Written here because
+/* Hover, pressed and disabled looks of every chat button. Written here because
    the phone page and a pulled-out window do not load styles-workspace-clean.css. */
-#terminalWorkspace :is(.wb-chat-copy, .wb-chat-badge, .wb-chat-older, .wb-chat-tool, .wb-chat-stop, .wb-chat-status button, .wb-chat-notice button, .wb-chat-file button) { transition:var(--motion-colors); }
-#terminalWorkspace :is(.wb-chat-send, .wb-chat-model, .wb-chat-q-submit) { transition:var(--motion-colors), opacity var(--motion-fast) var(--motion-ease-out); }
+#terminalWorkspace :is(.wb-chat-copy, .wb-chat-badge, .wb-chat-older, .wb-chat-tool, .wb-chat-stop, .wb-chat-slash button, .wb-chat-status button, .wb-chat-notice button, .wb-chat-file button) { transition:var(--motion-colors), scale var(--motion-fast) var(--motion-ease-out); }
+#terminalWorkspace :is(.wb-chat-send, .wb-chat-model, .wb-chat-q-submit) { transition:var(--motion-colors), opacity var(--motion-fast) var(--motion-ease-out), scale var(--motion-fast) var(--motion-ease-out); }
+#terminalWorkspace :is(.wb-chat-copy, .wb-chat-older, .wb-chat-tool, .wb-chat-stop, .wb-chat-send, .wb-chat-model, .wb-chat-status button, .wb-chat-notice button, .wb-chat-file button):active:not(:disabled) { scale:var(--motion-press); }
+#terminalWorkspace :is(.wb-chat-badge, .wb-chat-slash button, .wb-chat-notice .wb-chat-q-options button):active:not(:disabled) { scale:var(--motion-press-wide); }
 
 /* Desktop chat composer (affectUI free parts): a 14px card with a 1px ring, a Text Area at
    13.5px / 20px that grows with its text, files above it, and a bar of 32px icon buttons.

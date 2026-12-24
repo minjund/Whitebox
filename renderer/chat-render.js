@@ -306,9 +306,10 @@
   // The "/" list of a composer (the one DOM helper here): typing "/" (or "$"
   // for a Codex skill) at the start of the message lists the AI's commands and
   // skills; arrows move, Tab or Enter picks, Esc closes. `load()` resolves the
-  // catalog items { name, description, source, insert }.
+  // catalog items { name, description, source, insert }. `paint(write, rows)` runs each
+  // drawing, so a page can show the mark going from row to row; `rows` names the list.
   const SOURCE = { builtin: '기본 명령', skill: '스킬', plugin: '플러그인', user: '내 명령', project: '프로젝트 명령' };
-  function slashMenu({ input, box, load }) {
+  function slashMenu({ input, box, load, paint = write => write() }) {
     let items = [], index = 0, token = 0;
     const query = () => {
       const match = input.value.slice(0, input.selectionStart ?? input.value.length).match(/^\s*([/$])([\w.:-]*)$/u);
@@ -316,7 +317,9 @@
     };
     // The rows stay in the hidden box: emptied, it would shrink while it fades out.
     function close() { token += 1; items = []; box.hidden = true; }
-    function draw() {
+    const listed = () => items.map(item => item.insert).join('\n');
+    function draw() { paint(drawRows, listed()); }
+    function drawRows() {
       box.hidden = false;
       box.innerHTML = items.length ? items.map((item, n) => `<button type="button" role="option" aria-selected="${n === index}" data-slash="${n}"><b>${esc(item.insert)}</b><span>${esc(item.description)}</span><small>${esc(t(SOURCE[item.source] || ''))}</small></button>`).join('')
         : `<p>${esc(t('맞는 명령이나 스킬이 없어요'))}</p>`;
@@ -364,7 +367,7 @@
         if (!items.length) return false;
         if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
           event.preventDefault();
-          index = (index + (event.key === 'ArrowDown' ? 1 : items.length - 1)) % items.length; mark(); return true;
+          index = (index + (event.key === 'ArrowDown' ? 1 : items.length - 1)) % items.length; paint(mark, listed()); return true;
         }
         if ((event.key === 'Enter' && !event.shiftKey && !event.metaKey && !event.ctrlKey) || event.key === 'Tab') { event.preventDefault(); pick(index); return true; }
         return false;

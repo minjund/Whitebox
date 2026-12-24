@@ -237,7 +237,9 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
     pane.node.querySelector('.wb-terminal-mount').after(node);
     drawFileRows(node.querySelector('.wb-chat-files'), ''); // so that the first file is an arrival
     const input = node.querySelector('textarea');
-    const menu = slashMenu({ input, box: node.querySelector('.wb-chat-slash'), load: () => slashCommands(id) });
+    const slashBox = node.querySelector('.wb-chat-slash');
+    const menu = slashMenu({ input, box: slashBox, load: () => slashCommands(id),
+      paint: (write, rows) => { const M = window.WhiteboxMotion; if (M) M.travel(slashBox, { selected: '[aria-selected=true]', scope: rows }, write); else write(); } });
     menus.set(id, menu);
     input.addEventListener('keydown', event => {
       // A recalled "/command" would open the command list; ↑/↓ keep going through what was sent.
@@ -324,6 +326,7 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
       // Cancelling a waiting message puts it back in the composer to edit or send later.
       if (button.dataset.chatDiscard) {
         const item = (queues.get(id) || []).find(entry => entry.id === button.dataset.chatDiscard);
+        leaveBubble(id, item);
         queues.set(id, (queues.get(id) || []).filter(entry => entry.id !== button.dataset.chatDiscard));
         if (item?.text) restoreDraft(node.querySelector('.wb-chat-composer textarea'), item.text);
         renderPane(id);
@@ -531,7 +534,12 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
     const text = usageText(id), gauges = usageGauges(id);
     line.hidden = !gauges.length;
     const html = gauges.map(gauge => `<span class="wb-gauge" data-level="${gauge.percent === null ? 'none' : gauge.percent >= 90 ? 'high' : gauge.percent >= 70 ? 'warn' : 'ok'}"${gauge.stale ? ' data-stale="true"' : ''} title="${esc(gauge.title)}"><span class="wb-gauge-label">${esc(gauge.label)}</span><span class="wb-gauge-bar" aria-hidden="true"><i style="width:${gauge.percent || 0}%"></i></span><b>${gauge.percent === null ? '–' : `${gauge.percent}%`}</b>${gauge.reset ? `<span class="wb-gauge-reset" data-reset="${gauge.kind}">${esc(gauge.reset)}</span>` : ''}</span>`).join('');
-    if (line.dataset.html !== html) { writeBox(line, html); line.dataset.html = html; }
+    if (line.dataset.html !== html) {
+      const old = [...line.querySelectorAll('.wb-gauge')].map(gauge => gauge.querySelector('b').textContent);
+      writeBox(line, html);
+      const now = line.querySelectorAll('.wb-gauge b');
+      if (now.length === old.length) now.forEach((item, index) => { if (old[index] !== '–') window.WhiteboxMotion?.value(item, old[index]); });
+      line.dataset.html = html; }
     line.dataset.text = text;
     line.setAttribute('role', 'group');
     line.setAttribute('aria-label', `${t('이 대화가 쓰는 컨텍스트와 계정의 사용 한도')}: ${text}`);
@@ -562,16 +570,20 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
     if (!node || node.hidden) return;
     const log = node.querySelector('.wb-chat-log'), html = logHtml(id);
     const from = node.dataset.pinned !== 'false' && !anchors.has(node) && log.clientHeight ? log.scrollTop : null, heights = openHeights(node), gliding = stages.get(node)?.moving.get('glide')?.at('translate') || 0;
+    let pictured = true;
     if (node.dataset.html !== html) {
       if (!node.dataset.html) node.dataset.pinned = 'true';
       const watcher = watchers.get(id), old = log.firstElementChild;
+      const gone = partings(node, html);
       const column = patchLog(log, html); node.dataset.html = html;
+      if (gone.has('row')) pictured = gone.get('row');
       markCopied(id, node);
       // The content's own height (fonts, opened rows, re-wrap) keeps the place too.
       if (column !== old) { if (old) watcher?.unobserve(old); watcher?.observe(column); }
       keepPlace(node, true);
     }
     const stopButton = node.querySelector('.wb-chat-stop'), busy = working(id), stopShown = busy && stopButton.hidden;
+    if (!busy && !stopButton.hidden && stages.get(node)?.show === showOf(id, node)) window.WhiteboxMotion?.leave(stopButton);
     stopButton.hidden = !busy;
     renderModel(id, node);
     suggest(id);
@@ -579,7 +591,7 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
     refreshAccount(); renderUsage(id);
     if (card) keepPlace(node);
     // Everything above is the finished picture; this only shows what changed in it.
-    try { showChanges(id, node, { stopShown, card, heights, shift: from === null ? 0 : log.scrollTop - from, gliding }); } catch { /* the page is already right */ }
+    try { showChanges(id, node, { stopShown, card, heights, shift: from === null ? 0 : log.scrollTop - from, gliding, pictured }); } catch { /* the page is already right */ }
   }
   // A redraw in the moment after a copy keeps its mark.
   function markCopied(id, node) {
@@ -608,17 +620,42 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
   // conversation, never from its elements. The log gets its final layout and scroll
   // place first; a move plays on top of it. The column clips what travels past its
   // end (styles-terminal-chat.css), so no move makes the log longer.
+  const showOf = (id, node) => `${session(id)?.creationId || ''} ${node.dataset.show || ''}`;
+  // What the next drawing no longer has leaves a picture: taken before it is written.
+  // Says for the row being closed whether there is one.
+  function partings(node, html) {
+    const M = window.WhiteboxMotion, stage = stages.get(node), log = node.querySelector('.wb-chat-log'), key = pressed.get(node), gone = new Map();
+    if (!M || !stage) return gone;
+    const child = name => [...log.firstElementChild?.children || []].find(item => item.classList.contains(name));
+    for (const name of ['wb-chat-working', 'wb-chat-background']) if (stage.marks.has(name) && !html.includes(`class="${name}"`)) M.leave(child(name));
+    if (stage.notice && !stage.loading && !html.includes('class="wb-chat-empty"')) M.leave(child('wb-chat-empty'));
+    const head = key && [...log.querySelectorAll('[data-chat-toggle]')].find(item => item.dataset.chatToggle === key);
+    if (head?.getAttribute('aria-expanded') === 'true') gone.set('row', Boolean(M.leave(pieces([...head.parentElement.children].filter(item => item !== head), log.getBoundingClientRect()))));
+    return gone;
+  }
+  // The parts of something big that are on screen: one picture holds 200 elements at most.
+  function pieces(list, area) {
+    return list.flatMap(item => {
+      const rect = item.getBoundingClientRect();
+      if (rect.bottom <= area.top || rect.top >= area.bottom) return [];
+      return item.childElementCount && item.querySelectorAll('*').length > 150 ? pieces([...item.children], area) : [item];
+    });
+  }
+  function leaveBubble(id, item) {
+    const at = (queues.get(id) || []).indexOf(item), node = nodes.get(id), waiting = [...node?.querySelector('.wb-chat-log').firstElementChild?.children || []].filter(box => box.classList.contains('is-pending'));
+    if (at >= 0) window.WhiteboxMotion?.leave(waiting[waiting.length - queues.get(id).length + at]);
+  }
   const GLIDE = 160; // the longest way the conversation is seen moving up
-  function showChanges(id, node, { stopShown, card, heights, shift, gliding }) {
+  function showChanges(id, node, { stopShown, card, heights, shift, gliding, pictured }) {
     const M = window.WhiteboxMotion, log = node.querySelector('.wb-chat-log'), column = log.firstElementChild;
     if (!M || !column) return;
-    const view = views.get(id), show = `${session(id)?.creationId || ''} ${node.dataset.show || ''}`;
+    const view = views.get(id), show = showOf(id, node);
     let stage = stages.get(node);
     // Another showing of the log is another picture: nothing in it has just happened.
     const same = stage?.show === show;
     if (!same) {
       for (const entry of stage?.moving.values() || []) entry.stop();
-      stage = { show, arrivals: M.arrivals(), moving: new Map(), known: false, seenAt: 0, empty: false, notice: '', held: [], marks: new Set(), details: new Map(), ids: new Set(), feet: new Set(), jobs: new Set(), states: new Map() };
+      stage = { show, arrivals: M.arrivals(), moving: new Map(), known: false, seenAt: 0, empty: false, notice: '', held: [], words: new Map(), marks: new Set(), details: new Map(), ids: new Set(), feet: new Set(), jobs: new Set(), states: new Map() };
       stages.set(node, stage);
     }
     if (stopShown && same) M.enter(node.querySelector('.wb-chat-stop'), { from: 'none' });
@@ -634,7 +671,7 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
     const place = placeRows(column, turns, pending.map(item => item.key));
     // A row written again while it fades goes on from where it was.
     for (const [name, entry] of stage.moving) if (!entry.goOn(place)) stage.moving.delete(name);
-    const start = (name, find, play = item => M.enter(item, { from: 'none' })) => { stage.moving.get(name)?.stop(); const entry = motionOf(find, play); if (entry.start(place)) stage.moving.set(name, entry); };
+    const start = (name, find, play = item => M.enter(item, { from: 'none' }), together = false) => { stage.moving.get(name)?.stop(); const entry = motionOf(find, play, together); if (entry.start(place)) stage.moving.set(name, entry); };
     // Something new at the end: at the bottom of a full log the conversation glides up
     // to make room and the new row fades in with it; in a short one the row rises.
     let news = false;
@@ -709,6 +746,19 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
     if (same && !notice && stage.loading) start('log', () => [column]);
     Object.assign(stage, { notice, loading: !view });
 
+    // Counts and short status words that are other ones now. Never the seconds.
+    const words = new Map();
+    for (const row of column.querySelectorAll('[data-chat-toggle^="group:"]')) words.set(row.dataset.chatToggle, { text: row.querySelector('.wb-chat-badge-label').textContent, find: where => where.toggle(row.dataset.chatToggle)?.querySelector('.wb-chat-badge-label') });
+    for (const { key: item } of pending) { const status = place.pending(item)?.querySelector('.wb-chat-status'); if (status) words.set(item, { text: status.textContent, find: where => where.pending(item)?.querySelector('.wb-chat-status') }); }
+    const doing = place.child('wb-chat-working')?.querySelector('.wb-chat-working-doing');
+    if (doing) words.set('doing', { text: doing.textContent, find: where => where.child('wb-chat-working')?.querySelector('.wb-chat-working-doing') });
+    if (before) for (const [name, { text, find }] of words) {
+      const old = stage.words.get(name)?.text;
+      // Not in a bubble that is itself just arriving.
+      if (old && old !== text && !stage.moving.has(name)) start(`word:${typeof name === 'string' ? name : name.id}`, where => [find(where)], item => M.value(item, old));
+    }
+    stage.words = words;
+
     // A row the person opened or closed, and the result that came in while it was open.
     // The row itself is held in place (keepPlace), so only what is under it moves.
     const key = pressed.get(node);
@@ -716,8 +766,10 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
     if (key) {
       const open = place.toggle(key)?.getAttribute('aria-expanded') === 'true', was = heights.get(key) || 0;
       stage.moving.get(`grow:${key}`)?.stop(); stage.moving.delete(`grow:${key}`);
-      start(`size:${key}`, where => [where.toggle(key)?.parentElement], item => room(M, item, was));
-      if (open) start(`open:${key}`, where => where.body(key));
+      // Without a picture of what closes there is nothing to see in its room: it is given back at once.
+      if (!open && !pictured) { stage.moving.get(`size:${key}`)?.stop(); stage.moving.delete(`size:${key}`); }
+      if (open || pictured) start(`size:${key}`, where => [where.toggle(key)?.parentElement], item => room(M, item, was));
+      if (open) start(`open:${key}`, where => where.body(key).flatMap(item => (item.matches('.wb-chat-rail') ? [...item.children] : [item])), items => M.stagger(items, { from: 'none' }), true);
       else { stage.moving.get(`open:${key}`)?.stop(); stage.moving.delete(`open:${key}`); }
       start(`turn:${key}`, where => [where.toggle(key)?.querySelector('.wb-chat-badge-chevron')], item => M.play(item, [{ rotate: open ? '-90deg' : '90deg' }, { rotate: '0deg' }], { duration: 'fast' }));
     }
@@ -749,7 +801,9 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
     return rows;
   }
   // The room a row takes goes from `was` to what it has now. A margin does it, because
-  // together with the margins around it it ends exactly at the finished layout.
+  // together with the margins around it it ends exactly at the finished layout (M.height
+  // would jump at its end by the margin that a closed box keeps inside), and says midway
+  // how much is still to come.
   function room(M, item, was) {
     const by = item.offsetHeight - was, end = parseFloat(getComputedStyle(item).marginBottom) || 0;
     if (Math.abs(by) < 1) return null;
@@ -777,10 +831,11 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
     if (ended) keepPlace(node);
   }
   // Elements to move, found again after each redraw. `start` and `goOn` say whether anything moves.
-  function motionOf(find, play) {
+  function motionOf(find, play, together = false) {
     let running = [];
     const begin = (place, at = 0) => {
-      running = find(place).filter(Boolean).map(item => ({ item, animation: play(item) })).filter(entry => entry.animation);
+      const items = find(place).filter(item => item?.getClientRects().length), list = together ? play(items) : items.map(play);
+      running = items.map((item, index) => ({ item, animation: list[index] })).filter(entry => entry.animation);
       if (at) for (const { animation } of running) animation.currentTime = at;
       return running.length > 0;
     };
@@ -864,8 +919,9 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
     // What the terminal shows wins: a held question is answered there once its hook let go.
     const box = node.querySelector('.wb-chat-notice'), shown = terminalQuestion(id), held = shown ? null : heldQuestion(id);
     const unread = !held && !shown && member(id)?.activity?.state === 'waiting';
-    const wasHidden = box.hidden;
-    box.hidden = !held && !shown && !unread;
+    const wasHidden = box.hidden, hides = !held && !shown && !unread, before = asked.get(node), M = window.WhiteboxMotion;
+    if (hides && !wasHidden && before?.show === (node.dataset.show || '')) M?.leave(box);
+    box.hidden = hides;
     // Which question it is: a pick, a tick box or a moving screen does not make it another one.
     const show = node.dataset.show || '', last = asked.get(node), flatText = value => flat(value).slice(0, 2000);
     const name = held ? flatText(held.questions.map(question => question.question).join(' '))
@@ -891,9 +947,8 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
       const code = shown.kind === 'code' ? `<div class="wb-chat-q">${shown.url ? `<button type="button" class="wb-chat-q-submit" data-chat-signin="${esc(shown.url)}">${esc(t('로그인 페이지 열기'))}</button>` : ''}<p>${esc(t('로그인 페이지가 코드를 주면 여기에 붙여 넣어 주세요.'))}</p><div class="wb-chat-q-code"><input type="password" autocomplete="off" spellcheck="false" aria-label="${esc(t('로그인 코드'))}" data-chat-code-input><button type="button" data-chat-code-send>${esc(t('코드 보내기'))}</button></div></div>` : '';
       html = `<div class="wb-chat-q-head"><b>${esc(titleText ? t(titleText) : shown.kind === 'choice' ? t('AI가 묻고 있어요') : t(shown.title || 'AI가 묻고 있어요'))}</b>${view}</div><div class="wb-chat-q">${shown.title && shown.kind === 'choice' ? `<span class="wb-chat-q-chip">${esc(shown.title)}</span>` : ''}${shown.question ? `<p>${esc(shown.kind === 'codex-edit-approval' ? t(shown.question) : shown.question)}</p>` : ''}${shown.kind === 'choice' && shown.detail ? `<pre class="wb-chat-q-screen">${esc(shown.detail)}</pre>` : ''}${shown.kind === 'choice' ? '' : shown.detail ? `<small class="wb-chat-q-detail">${esc(shown.detail)}</small>` : ''}<div class="wb-chat-q-options">${choices.map(choice => `<button type="button" data-chat-choice="${esc(choice.id)}" data-chat-fingerprint="${esc(shown.fingerprint)}"${typeof choice.checked === 'boolean' ? ` aria-pressed="${choice.checked}"` : ''}${choice.next ? ' class="is-next"' : ''}><span>${esc(choice.next ? t('다음 질문으로') : shown.kind === 'codex-edit-approval' ? t(choice.label) : choice.label)}</span>${choice.description && choice.description !== choice.label ? `<small>${esc(choice.description)}</small>` : ''}</button>`).join('')}</div></div>${code}`;
     }
-    if (box.dataset.html !== html) { if (exact && last?.exact === exact) writeBox(box, html); else box.innerHTML = html; box.dataset.html = html; }
+    if (box.dataset.html !== html) { if (exact && last?.exact === exact) writeBox(box, html); else { if (!wasHidden && last?.show === show && last.name !== name) M?.leave(box.children); box.innerHTML = html; } box.dataset.html = html; }
     if (last?.show !== show || last.name === name) return false;
-    const M = window.WhiteboxMotion;
     if (!last.name) M?.enter(box, { from: 'below' });
     else for (const part of box.children) M?.enter(part, { from: 'none' });
     return true;
@@ -1006,6 +1061,7 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
       for (const other of mine.filter(entry => entry !== item)) { await pause(150); await write(`\x1b[200~${other.text}\x1b[201~\r`); }
       await api.terminalCollaboration({ operation: 'chat-cancel', groupId: context.groupId(id), targetId: id, jobId: item.id,
         targetCreationId: s.creationId, targetProviderPid: m.providerPid, targetProvider: m.provider }).catch(() => null);
+      leaveBubble(id, item);
       queues.set(id, (queues.get(id) || []).filter(entry => entry !== item));
       restoreDraft(node?.querySelector('.wb-chat-composer textarea'), item.text);
     } catch (error) {
@@ -1092,17 +1148,18 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
   function drawFileRows(box, html) {
     const write = () => { box.innerHTML = html; }, M = window.WhiteboxMotion;
     if (!M) { write(); return; }
-    M.update(box, { items: '.wb-chat-file', key: item => item.querySelector('[data-chat-unattach]').dataset.chatUnattach, from: 'none' }, write);
+    M.update(box, { items: '.wb-chat-file', key: item => item.querySelector('[data-chat-unattach]').dataset.chatUnattach, from: 'none', leave: true }, write);
   }
   function drawFiles(id) {
     const box = nodes.get(id)?.querySelector('.wb-chat-files');
     if (!box) return;
     const list = attachments.get(id) || [];
-    box.hidden = !list.length;
+    if (list.length) box.hidden = false;
     const pictures = list.filter(item => item.url && !item.seen);
     drawFileRows(box, list.map(item => item.image
       ? `<div class="wb-chat-file is-image" title="${esc(item.name)}">${item.url ? `<img src="${esc(item.url)}" alt="${esc(item.name)}">` : ''}<button type="button" data-chat-unattach="${esc(item.key)}" aria-label="${esc(item.name)} ${esc(t('첨부 빼기'))}">×</button></div>`
       : `<div class="wb-chat-file" title="${esc(item.name)}"><i>${esc((item.name.split('.').pop() || 'FILE').slice(0, 4).toUpperCase())}</i><span><b>${esc(item.name)}</b><small>${esc(fileSize(item.size))}</small></span><button type="button" data-chat-unattach="${esc(item.key)}" aria-label="${esc(item.name)} ${esc(t('첨부 빼기'))}">×</button></div>`).join(''));
+    box.hidden = !list.length;
     // A preview made a moment after its file takes the empty place.
     for (const item of pictures) { item.seen = true; window.WhiteboxMotion?.enter(box.querySelector(`[data-chat-unattach="${item.key}"]`)?.parentElement.querySelector('img'), { from: 'none' }); }
   }
@@ -1206,7 +1263,7 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
     const label = name || t('모델');
     const title = busy ? t('작업이 끝나면 모델을 바꿀 수 있어요') : name ? t('모델 바꾸기 · 지금 {model}').replace('{model}', name) : t('모델 바꾸기');
     const text = chip.querySelector('.wb-chat-model-name');
-    if (text.textContent !== label) text.textContent = label;
+    if (text.textContent !== label) { const old = text.textContent; text.textContent = label; if (old && old !== t('모델')) window.WhiteboxMotion?.value(text, old); }
     if (chip.title !== title) { chip.title = title; chip.setAttribute('aria-label', title); }
     chip.disabled = busy;
   }

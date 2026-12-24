@@ -43,6 +43,8 @@ module.exports = async function chatMotionChecks({ evaluate, win }) {
       for (const end = performance.now() + 10000; performance.now() < end; await wait(16)) if (!left().length) return;
       throw new Error('Never came to rest: ' + JSON.stringify({ visible: document.visibilityState, clock: document.timeline.currentTime, now: performance.now(), left: left().map(item => ({ on: item.effect.target.className, pending: item.pending, start: item.startTime, at: item.currentTime })) }));
     };
+    // Pictures of what has just gone (WhiteboxMotion.leave): over the page, never in it.
+    const pictures = () => document.querySelectorAll('body > [aria-hidden=true][popover]').length;
     const poll = async messages => { if (messages) Object.assign(state.result, { messages, liveFrom: messages[0]?.id || '', revision: 'r' + ++state.rev }); ticks[0](); await wait(0); await wait(0); return plays(); };
     const press = () => $('[data-chat-terminal]').click(), settle = rest;
     const open = async messages => { Object.assign(state.result, { messages, liveFrom: messages[0]?.id || '', revision: 'r' + ++state.rev }); press(); await wait(0); const first = plays(); await frame(); await poll(); await settle(); return first; };
@@ -119,8 +121,8 @@ module.exports = async function chatMotionChecks({ evaluate, win }) {
     const work = await run(`const rows = past(9), seen = []; await open(rows); state.activity = { state: 'working', turn: { since: Date.now() - 5000 }, progress: { kind: 'read' }, background: { items: [{ label: 'dev', state: 'running', kind: 'command' }] } };
       const beat = () => [...log().querySelectorAll('i')].flatMap(item => item.getAnimations()).filter(item => item instanceof CSSAnimation).map(item => item.startTime);
       chat.render(); seen.push(plays()); await settle(); seen.push(beat()); state.activity.progress = { kind: 'test' }; chat.render(); seen.push(plays(), beat());
-      rows.push(say('t', 'ls', 'tool')); await poll(rows); await settle(); state.activity = { state: 'idle' }; chat.render(); seen.push(plays(), Boolean($('.wb-chat-working')), $('.wb-chat-stop').hidden); return seen;`);
-    assert.deepEqual(work, [['background: 백그라운드에서 1개 돌고 ', 'glide', 'stop', 'working: 파일 읽는 중·5초'], [0, 0], [], [0, 0], [], false, true]);
+      rows.push(say('t', 'ls', 'tool')); await poll(rows); await settle(); state.activity = { state: 'idle', background: state.activity.background }; chat.render(); seen.push(plays(), pictures(), Boolean($('.wb-chat-working')), $('.wb-chat-stop').hidden); return seen;`);
+    assert.deepEqual(work, [['background: 백그라운드에서 1개 돌고 ', 'glide', 'stop', 'working: 파일 읽는 중·5초'], [0, 0], ['~working-doing: 테스트 실행 중'], [0, 0], [], 2, false, true]);
     // Tool rows: a merge is not an arrival; opening and closing plays for the person's press only; a result that comes later fades in.
     const tools = await run(`const rows = [...past(9), say('u', 'ASK', 'user'), say('n', 'NOTE'), say('t1', 'one', 'tool', { more: true })], seen = []; await open(rows);
       let answer; state.detail = () => new Promise(resolve => { answer = () => resolve({ available: true, kind: 'tool', input: 'one', output: 'RESULT' }); });
@@ -128,8 +130,10 @@ module.exports = async function chatMotionChecks({ evaluate, win }) {
       rows.push(say('t3', 'three', 'tool')); seen.push(await poll(rows)); await settle();
       const row = () => toggle('tool:t1'), top = row().getBoundingClientRect().top; row().click(); seen.push(plays(), Math.abs(row().getBoundingClientRect().top - top) < 1); await settle();
       answer(); await wait(0); await wait(0); seen.push(plays(), $('.is-output').textContent); await settle();
-      rows.push(say('z', 'LAST')); seen.push(await poll(rows)); await settle(); row().click(); seen.push(plays()); return seen;`);
-    assert.deepEqual(tools, [[], ['+', 'badge-chevron', 'rail: BashoneBashtwo'], ['~work: Bashthree'], ['+', 'badge-chevron', 'detail-status: 전체 내용을 불러오는 중…', 'tool-detail: one'], true, ['+', 'detail-label: 결과', 'tool-detail.is-output: RESULT'], 'RESULT', ['~is-answer: LAST'], ['-', 'badge-chevron']]);
+      rows.push(say('z', 'LAST')); seen.push(await poll(rows)); await settle(); row().click(); seen.push(plays(), pictures(), host.querySelectorAll('.is-output').length);
+      // Closed where there can be no picture (it is out of sight): its room is given back at once, no empty stretch.
+      await settle(); row().click(); await wait(0); await wait(0); await rest(); log().dispatchEvent(new WheelEvent('wheel')); log().style.maxHeight = '0px'; row().click(); seen.push(plays().filter(item => item === '-'), pictures()); return seen;`);
+    assert.deepEqual(tools, [[], ['+', 'badge-chevron', 'work: Bashone', 'work: Bashtwo'], ['~badge-label: 명령 3개 실행', '~work: Bashthree'], ['+', 'badge-chevron', 'detail-status: 전체 내용을 불러오는 중…', 'tool-detail: one'], true, ['+', 'detail-label: 결과', 'tool-detail.is-output: RESULT'], 'RESULT', ['~is-answer: LAST'], ['-', 'badge-chevron'], 1, 0, [], 0]);
     // A row that opens or closes stays where it was pressed, what is under it moves with the room it takes, and
     // the motion ends exactly at the finished layout; opened and closed in the middle it goes on from there.
     const rooms = await run(`state.detail = async () => ({ available: true, kind: 'tool', input: 'one', output: 'RESULT' });
@@ -167,17 +171,19 @@ module.exports = async function chatMotionChecks({ evaluate, win }) {
       const words = [q('k2', 'SECOND?')]; $('[data-chat-hook]').focus(); const first = $('[data-chat-hook]');
       seen.push(await ask(words)); await settle(); const mine = $('[data-chat-hook]'); mine.click(); $('[data-chat-hook]').focus(); await ask([q('k3', 'SECOND?')]);
       const next = $('[data-chat-hook]'); seen.push(first.isConnected, mine.isConnected, next.dataset.chatHook, next.getAttribute('aria-pressed'), document.activeElement === next, $('[data-chat-hook-send]').disabled);
-      mine.click(); seen.push($('[data-chat-hook]').getAttribute('aria-pressed')); await settle(); seen.push(await ask([]), $('.wb-chat-notice').hidden, getComputedStyle($('.wb-chat-notice')).display); return seen;`);
-    assert.deepEqual(asks, [['glide', '~notice: AI가 묻고 있어요터미널로'], [], 'true', true, false, ['q-foot: 답 보내기', 'q-head: AI가 묻고 있어요터미널로', 'q: SECOND?AB'], false, false, 'k3', 'false', false, true, 'false', ['glide'], true, 'none']);
+      mine.click(); seen.push($('[data-chat-hook]').getAttribute('aria-pressed')); await settle(); await rest(); seen.push(await ask([]), pictures() > 0, $('.wb-chat-notice').hidden, getComputedStyle($('.wb-chat-notice')).display); return seen;`);
+    assert.deepEqual(asks, [['glide', '~notice: AI가 묻고 있어요터미널로'], [], 'true', true, false, ['q-foot: 답 보내기', 'q-head: AI가 묻고 있어요터미널로', 'q: SECOND?AB'], false, false, 'k3', 'false', false, true, 'false', ['glide'], true, true, 'none']);
     // The "/" list, the files and the drop mark.
     const composer = await run(`await open(past(9)); const seen = [], input = $('textarea'), box = $('.wb-chat-slash'), slide = () => box.getAnimations().length;
       const write = async text => { input.focus(); input.value = text; input.setSelectionRange(text.length, text.length); input.dispatchEvent(new Event('input', { bubbles: true })); await wait(0); await wait(0); };
       await write('/c'); await frame(); seen.push(box.hidden, slide() > 0); await settle(); await write('/co'); await frame(); seen.push(slide(), box.querySelectorAll('button').length); const tall = box.offsetHeight;
       await write('hi'); await frame(); seen.push(box.hidden, box.offsetHeight === tall, getComputedStyle(box).pointerEvents, input.value); await rest(); seen.push(getComputedStyle(box).display);
-      await write('/c'); const second = box.querySelectorAll('button')[1]; input.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true })); seen.push(second === box.querySelectorAll('button')[1] && second.getAttribute('aria-selected')); await write('hi'); await rest();
+      await write('/c'); const second = box.querySelectorAll('button')[1]; input.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true })); seen.push(second === box.querySelectorAll('button')[1] && second.getAttribute('aria-selected'));
+      const mark = () => box.getAnimations({ subtree: true }).filter(item => item.id === 'travel').length, arrow = key => input.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+      seen.push(mark()); /* back where the eye still sees it: nothing to travel */ for (let i = 0; i < 9; i++) arrow('ArrowDown'); seen.push(mark(), box.querySelector('[aria-selected=true]').dataset.slash); await rest(); await write('/com'); seen.push(mark()); await write('hi'); await rest();
       const drop = (name, type = 'text/plain') => { const data = new DataTransfer(); data.items.add(new File(['x'], name, { type })); $('.wb-chat').dispatchEvent(new DragEvent('drop', { dataTransfer: data, bubbles: true, cancelable: true })); return plays(); };
-      seen.push(drop('a.txt')); await settle(); seen.push(drop('b.txt')); await settle(); $('[data-chat-unattach]').click(); seen.push(host.querySelectorAll('.wb-chat-file').length, plays()); return seen;`);
-    assert.deepEqual(composer, [false, true, 0, 2, true, true, 'none', 'hi', 'none', 'true', ['file: TXTa.txt1 KB×'], ['file: TXTb.txt1 KB×'], 1, ['glide']]);
+      seen.push(drop('a.txt')); await settle(); seen.push(drop('b.txt')); await settle(); await rest(); $('[data-chat-unattach]').click(); seen.push(host.querySelectorAll('.wb-chat-file').length, plays(), pictures()); return seen;`);
+    assert.deepEqual(composer, [false, true, 0, 2, true, true, 'none', 'hi', 'none', 'true', 1, 0, '0', 0, ['file: TXTa.txt1 KB×'], ['file: TXTb.txt1 KB×'], 1, ['glide'], 1]);
     // Shown again (terminal and back, or a pane laid out again): what came meanwhile is not news; the next message is.
     const again = await run(`const rows = past(9), seen = []; await open(rows); press(); seen.push($('.wb-chat').hidden, getComputedStyle($('.wb-chat')).pointerEvents); await rest(); seen.push(getComputedStyle($('.wb-chat')).display);
       rows.push(say('m1', 'MEANWHILE')); seen.push(await open(rows)); rows.push(say('m2', 'NOW')); seen.push(await poll(rows)); await settle();
@@ -188,11 +194,17 @@ module.exports = async function chatMotionChecks({ evaluate, win }) {
     const empty = await run(`const seen = []; await open([]); seen.push($('.wb-chat-empty').textContent.length > 0, await poll(past(12)));
       seen.push(await poll([])); await settle(); seen.push(await poll([]), (await poll([say('f', 'FIRST', 'user')])).map(item => item.slice(0, 14))); return seen;`);
     assert.deepEqual(empty, [true, [], ['empty: 아직 대화가 없어요. 아래'], [], ['~is-user: FIRS']]);
+    // Light and dark spread over a chat that goes on: a message arrives and is typed meanwhile, and the colours are right after it.
+    const theme = await run(`const rows = past(40), seen = [], root = document.documentElement, first = WhiteboxTheme.getTheme(), other = first === 'light' ? 'dark' : 'light'; await open(rows); const ink = () => getComputedStyle($('.wb-chat')).backgroundColor, was = ink();
+      WhiteboxTheme.setTheme(other); for (const end = performance.now() + 5000; root.dataset.theme !== other && performance.now() < end;) await wait(5); rows.push(say('th', 'DURING')); seen.push(await poll(rows), bottom()); type('WHILE'); seen.push($('.is-pending') !== null, $('textarea').value);
+      for (const end = performance.now() + 5000; root.dataset.motionSpread !== undefined && performance.now() < end;) await wait(10); await rest(); seen.push(root.dataset.theme === other, ink() !== was, bottom());
+      WhiteboxTheme.setTheme(first); for (const end = performance.now() + 5000; (root.dataset.theme !== first || root.dataset.motionSpread !== undefined) && performance.now() < end;) await wait(10); seen.push(ink() === was, bottom()); return seen;`);
+    assert.deepEqual(theme, [['glide', 'is-answer: DURING'], 0, true, '', true, true, 0, true, 0]);
     // Reduced motion: the same steps, nothing moves.
     await media('reduce');
     const reduced = await run(`const rows = [...past(9), say('u', 'ASK', 'user'), say('t', 'one', 'tool')], seen = []; seen.push(...await open(rows)); rows.push(say('a', 'NEW')); seen.push(...await poll(rows)); type('HI'); seen.push(...plays(), bottom());
-      toggle('tool:t').click(); seen.push(...plays()); state.activity = { state: 'working' }; chat.render(); seen.push(...plays(), getComputedStyle($('.wb-chat-working i')).animationName, getComputedStyle($('.wb-chat')).opacity); return seen;`);
-    assert.deepEqual(reduced, [0, 'none', '1']);
+      toggle('tool:t').click(); seen.push(...plays()); toggle('tool:t').click(); seen.push(...plays(), pictures()); state.activity = { state: 'working' }; chat.render(); seen.push(...plays(), getComputedStyle($('.wb-chat-working i')).animationName, getComputedStyle($('.wb-chat')).opacity); return seen;`);
+    assert.deepEqual(reduced, [0, 0, 'none', '1']);
   } finally {
     await cdp.sendCommand('Emulation.setEmulatedMedia', { features: [] }).catch(() => {});
     if (!attached) cdp.detach();
