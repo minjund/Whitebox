@@ -23,6 +23,10 @@ module.exports = async function helperChecks({ run, media, assert }) {
     const both = M.leave(box.querySelectorAll('i')); seen.push(layers()[0].shadowRoot.children.length); both.cancel(); await until(() => !layers().length, 'cancelled');
     dialog.style.cssText = 'inset:0;width:100vw;height:100vh;max-width:none;max-height:none;margin:0'; dialog.showModal(); seen.push(M.leave(box.querySelector('i')));
     const inside = M.leave(dialog.firstChild); at(inside, 10); seen.push(layers().length, layers()[0].matches(':popover-open')); inside.cancel(); await until(() => !layers().length, 'gone'); dialog.close(); return seen;`), [2, null, 1, true]);
+  // Leaving again from the same place shows the newest picture only; one from another place stays.
+  assert.deepEqual(await helpers(`const seen = []; box.innerHTML = '<p>1</p><p>2</p>'; const [one, two] = box.children;
+    M.leave(one); M.leave(two); seen.push(layers().length); box.firstChild.textContent = 'new'; M.leave(one); seen.push(layers().length, layers().map(item => item.shadowRoot.textContent));
+    await until(() => !layers().length, 'all gone'); M.leave(one); seen.push(layers().length); await until(() => !layers().length, 'gone again'); return seen;`), [2, 2, ['2', 'new'], 1]);
   // In a list that is written again: only what is gone, with the look it had in its place, and the list itself stays as written.
   const list = await helpers(`const html = keys => keys.map(key => '<section data-k="' + key + '" style="height:20px"><em class="deep">' + key + '</em></section>').join(''), sheet = document.createElement('style'); sheet.textContent = '.lot section em.deep{color:rgb(9, 8, 7)}'; box.className = 'lot'; box.append(sheet);
     const area = document.createElement('div'); box.append(area); const draw = (keys, scope = '') => M.update(area, { items: '[data-k]', key: item => item.dataset.k, leave: true, scope }, () => { area.innerHTML = html(keys); });

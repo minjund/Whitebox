@@ -144,17 +144,21 @@
     }
     return box;
   }
+  // Leaving twice from one place in a moment (a section pressed open and shut
+  // quickly) shows the newest picture only: two would lie on each other.
+  const shownPictures = new Map(); // layer -> places of its parts
   function fade(parts, place, { to = 'none', duration = 'fast', easing = 'out', frames = null }, over = null) {
-    const seen = view(place), copies = [];
+    const seen = view(place), copies = [], spots = new Set();
     for (const { node, rect } of parts) {
       const x = (Math.max(rect.left, seen.left) + Math.min(rect.right, seen.right)) / 2, y = (Math.max(rect.top, seen.top) + Math.min(rect.bottom, seen.bottom)) / 2;
       if (x <= seen.left || x >= seen.right || y <= seen.top || y >= seen.bottom || !rect.width || !rect.height) continue;
       const hit = document.elementFromPoint(x, y); // under a dialog or menu it was not to be seen
       if (hit && !hit.contains(over || node) && !(over || node).contains(hit)) continue;
       const copy = copyOf(node, rect);
-      if (copy) copies.push(copy);
+      if (copy) { copies.push(copy); spots.add(`${Math.round(rect.left)} ${Math.round(rect.top)}`); }
     }
     if (!copies.length) return null;
+    for (const [old, places] of shownPictures) if ([...places].every(spot => spots.has(spot))) { old.remove(); shownPictures.delete(old); }
     const layer = document.createElement('div'), [x, y] = FROM[to] || FROM.none;
     layer.setAttribute('aria-hidden', 'true'); layer.inert = true;
     layer.style.cssText = `position:fixed;inset:0;width:auto;height:auto;max-width:none;max-height:none;margin:0;border:0;padding:0;background:none;overflow:visible;pointer-events:none;z-index:2147483647;clip-path:inset(${seen.top}px ${innerWidth - seen.right}px ${innerHeight - seen.bottom}px ${seen.left}px)`;
@@ -163,7 +167,7 @@
     if (layer.showPopover) { layer.popover = 'manual'; layer.showPopover(); } // over an open dialog too
     const animation = frames ? copies.map(copy => play(copy, frames, { duration, easing }))[0]
       : play(layer, [{ opacity: 1, translate: '0px 0px' }, { opacity: 0, translate: `${x * distance()}px ${y * distance()}px` }], { duration, easing });
-    if (animation) { const gone = () => layer.remove(); animation.finished.then(gone, gone); } else layer.remove();
+    if (animation) { shownPictures.set(layer, spots); const gone = () => { layer.remove(); shownPictures.delete(layer); }; animation.finished.then(gone, gone); } else layer.remove();
     return animation;
   }
   // Call it just before the node (or several from one place) is hidden, removed or
