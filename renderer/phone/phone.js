@@ -457,7 +457,7 @@ function openChat(target) {
   clearInterval(listTimer); clearInterval(computersTimer);
   current = target; view = null; queue = []; lastHtml = ''; pinned = true; misses = 0;
   chatVisit += 1; asked = '';
-  drawn = { arrived: M?.arrivals(), ready: false, pending: new Map(), working: false, background: false, error: '' };
+  drawn = { arrived: M?.arrivals(), moving: new Map(), place: null, ready: false, pending: new Map(), working: false, background: false, error: '' };
   drawFiles();
   $('#list').hidden = true;
   if ($('#chat').hidden) { $('#chat').hidden = false; M?.enter($('#chat'), { from: 'right', duration: 'slow' }); }
@@ -588,51 +588,99 @@ function backgroundHtml(view) {
 // The log is written whole on every change, so what is new is told from what
 // the last draw held. Opacity only: the reader's place and the bottom stay.
 let chatVisit = 0, asked = '', drawn = null;
+// Fades in the log, by name. `drawn.place(name)` finds the elements that show
+// that thing now.
+function startFade(name, play = fadeIn, at = 0) {
+  const running = (drawn?.place?.(name) || []).filter(Boolean)
+    .map(node => ({ node, animation: play(node) })).filter(item => item.animation);
+  if (at) for (const { animation } of running) animation.currentTime = at;
+  if (running.length) drawn.moving.set(name, { running, play });
+  else drawn?.moving.delete(name);
+}
+// A redraw in the middle of a fade replaced the element: the new one goes on
+// from where the old one was, never from the start.
+function goOnFading() {
+  for (const [name, fade] of drawn.moving) {
+    const going = fade.running.filter(item => item.animation.playState === 'running');
+    if (!going.length) { drawn.moving.delete(name); continue; }
+    if (going.every(item => item.node.isConnected)) continue;
+    const at = going[0].animation.currentTime;
+    for (const { animation } of going) animation.cancel();
+    startFade(name, fade.play, at);
+  }
+}
+// Where each thing that can fade is, in the log as just written.
+function logPlaces(column) {
+  const rows = new Map();
+  const turns = !view || view.error || view.starting ? [] : render.turnsOf(view.messages);
+  column.querySelectorAll(':scope > .wb-chat-turn, :scope > .wb-chat-divider').forEach((node, index) => {
+    const turn = turns[index];
+    if (!turn) return;
+    if (turn.divider) { rows.set(turn.divider.id, { node }); return; }
+    const key = turn.user?.id || turn.rows[0]?.id;
+    const user = node.querySelector(':scope > .wb-chat-msg.is-user, :scope > .wb-chat-compaction');
+    if (user) rows.set(key, { node: user, text: turn.user.text });
+    // The first row of an answer brings the answer's bubble with it.
+    node.querySelectorAll(':scope > .wb-chat-ai > .wb-chat-ai-bubble > :not(.wb-chat-footer)')
+      .forEach((part, at) => rows.set(`${key}/${at}`, { node: at ? part : part.closest('.wb-chat-ai') }));
+  });
+  const bubbles = column.querySelectorAll(':scope > .wb-chat-msg.is-pending');
+  const pending = key => bubbles[pendingShown.findIndex(item => item.key === key)];
+  const place = name => {
+    const at = name.indexOf(':'), kind = name.slice(0, at), key = name.slice(at + 1);
+    if (kind === 'row') return [rows.get(key)?.node];
+    if (kind === 'pending') return [pending(key)];
+    if (kind === 'border') return [pending(key)?.querySelector('.wb-chat-bubble')];
+    if (kind === 'line') return [column.querySelector(`:scope > .${key}`)];
+    // What an opened row shows, under its button.
+    const head = [...column.querySelectorAll('[data-chat-toggle]')].find(node => node.dataset.chatToggle === key);
+    return head ? [...head.parentElement.children].filter(node => node !== head) : [];
+  };
+  return { rows, place };
+}
 function moveLog(log, older) {
   const was = drawn, column = log.firstElementChild;
   if (!M || !was || !column) return;
   M.keepBeat(log);
+  const { rows, place } = logPlaces(column);
+  was.place = place;
   const sent = [...was.pending.values()];
   // A message that was waiting and is now in the conversation has already arrived.
   const already = text => sent.some(item => same(item.text, text));
+  // One still fading as it gets a new place (held by the AI, or logged) goes on there.
+  for (const [name, fade] of was.moving) {
+    if (!name.startsWith('pending:') || pendingShown.some(item => `pending:${item.key}` === name)) continue;
+    const text = was.pending.get(name.slice(8))?.text;
+    const held = pendingShown.find(item => same(item.text, text));
+    const logged = [...rows].findLast(([, row]) => row.text && same(row.text, text));
+    const next = held ? `pending:${held.key}` : logged ? `row:${logged[0]}` : '';
+    was.moving.delete(name);
+    if (next) was.moving.set(next, fade);
+  }
+  goOnFading();
   // The conversation's own rows, once it has been read (a session made here starts with none).
   if (view && !view.starting && (view.history || current.startedAt)) {
-    const turns = view.error ? [] : render.turnsOf(view.messages);
-    const rows = new Map();
-    column.querySelectorAll(':scope > .wb-chat-turn, :scope > .wb-chat-divider').forEach((node, index) => {
-      const turn = turns[index];
-      if (!turn) return;
-      if (turn.divider) { rows.set(turn.divider.id, { node }); return; }
-      const key = turn.user?.id || turn.rows[0]?.id;
-      const user = node.querySelector(':scope > .wb-chat-msg.is-user, :scope > .wb-chat-compaction');
-      if (user) rows.set(key, { node: user, text: turn.user.text });
-      // The first row of an answer brings the answer's bubble with it.
-      node.querySelectorAll(':scope > .wb-chat-ai > .wb-chat-ai-bubble > :not(.wb-chat-footer)')
-        .forEach((part, at) => rows.set(`${key}/${at}`, { node: at ? part : part.closest('.wb-chat-ai') }));
-    });
     const fresh = was.arrived(current.id, [...rows.keys()]);
     // Many at once is a picture read late (the phone slept), not messages arriving.
     if (!older && fresh.length <= 6) for (const key of fresh) {
-      const row = rows.get(key);
-      if (!(row.text && already(row.text))) fadeIn(row.node);
+      const { text } = rows.get(key);
+      if (!(text && already(text))) startFade(`row:${key}`);
     }
   }
-  const bubbles = column.querySelectorAll(':scope > .wb-chat-msg.is-pending');
-  pendingShown.forEach((item, index) => {
+  pendingShown.forEach(item => {
     const before = was.pending.get(item.key);
-    if (was.ready && !before && !already(item.text)) fadeIn(bubbles[index]);
+    if (was.ready && !before && !already(item.text)) startFade(`pending:${item.key}`);
     else if (before && before.state !== 'failed' && item.state === 'failed') {
-      const bubble = bubbles[index]?.querySelector('.wb-chat-bubble');
-      if (bubble) M.play(bubble, [{ borderColor: 'transparent' }, { borderColor: getComputedStyle(bubble).borderColor }]);
+      startFade(`border:${item.key}`, bubble => M.play(bubble, [{ borderColor: 'transparent' }, { borderColor: getComputedStyle(bubble).borderColor }]));
     }
   });
   const working = column.querySelector(':scope > .wb-chat-working'), background = column.querySelector(':scope > .wb-chat-background');
   if (was.ready) {
-    if (!was.working) fadeIn(working);
-    if (!was.background) fadeIn(background);
+    if (working && !was.working) startFade('line:wb-chat-working');
+    if (background && !was.background) startFade('line:wb-chat-background');
   }
   const error = view?.error || '';
-  if (error && error !== was.error) fadeIn(column.querySelector(':scope > .wb-chat-empty'));
+  if (error && error !== was.error) startFade('line:wb-chat-empty');
   Object.assign(was, { ready: Boolean(view), pending: new Map(pendingShown.map(item => [item.key, item])), working: Boolean(working), background: Boolean(background), error });
 }
 function draw() {
@@ -948,10 +996,7 @@ $('#log').addEventListener('click', event => {
     const key = button.dataset.chatToggle;
     render.toggle(current.id, key); lastHtml = ''; draw();
     // What the person just opened fades in; a later redraw writes it open without motion.
-    if (render.isOpen(current.id, key)) {
-      const row = [...$('#log').querySelectorAll('[data-chat-toggle]')].find(node => node.dataset.chatToggle === key);
-      for (let part = row?.nextElementSibling; part; part = part.nextElementSibling) fadeIn(part);
-    }
+    if (render.isOpen(current.id, key)) startFade(`open:${key}`);
     return;
   }
   if (button.dataset.chatOlder !== undefined) { loadOlder(); return; }
