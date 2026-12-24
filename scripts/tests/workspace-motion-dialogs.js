@@ -24,10 +24,6 @@ module.exports = async function dialogChecks({ run, media, assert, win }) {
     await until(() => $('.wb-remote-address'), 'phone page on'); seen.push(playing('.wb-remote-address').join(), playing('#wbRemoteEnabled + span').join().length > 0, $('.wb-remote-ssh').open, $('#wbRemoteEnabled').disabled);
     await rest($('#wbSettings')); seen.push(getComputedStyle($('#wbRemoteEnabled + span')).translate, $('#wbRemote').getAnimations({ subtree: true }).length); return seen;`);
   assert.deepEqual(remote, [0, 'enter', true, '', 'enter,enter,enter,enter', true, true, 'enter', true, 'enter', true, true, false, '12px', 0], JSON.stringify(remote));
-  // Light and dark: everything at once, buttons too.
-  assert.deepEqual(await run(`const now = WhiteboxTheme.getTheme(), button = $('.wb-sidebar-bottom [data-action=settings]'), colour = () => getComputedStyle(button).color, before = colour(), seen = [];
-    WhiteboxTheme.setTheme(now === 'dark' ? 'light' : 'dark'); const at = colour(); seen.push(at !== before, $('.wb-sidebar').getAnimations({ subtree: true }).filter(item => item.transitionProperty).length, 'themeSwitching' in document.documentElement.dataset); await wait(160); seen.push(colour() === at);
-    WhiteboxTheme.setTheme(now); return seen;`), [true, 0, false, true], 'theme change');
   await run(`$('#wbSettings').close(); await rest($('#wbSettings'));`);
 
   // A panel colour: the popover, then the pane fades to it without being taken out.

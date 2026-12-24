@@ -235,7 +235,7 @@
   });
   $('#wbSettings').addEventListener('change', () => { $('#wbSettingsSaved').textContent = t('설정이 적용되었습니다.'); window.WhiteboxMotion.enter($('#wbSettingsSaved'), { from: 'none' }); });
   $('#wbSettings').addEventListener('close', () => window.WhiteboxRemoteSettings?.close());
-  window.addEventListener('whitebox:theme-changed', renderSettingsTheme);
+  window.addEventListener('whitebox:theme-chosen', renderSettingsTheme);
 
   function renderUpdates() {
     const update = updateState || {};

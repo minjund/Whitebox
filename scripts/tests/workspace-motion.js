@@ -72,6 +72,7 @@ module.exports = async function motionChecks({ evaluate, win }) {
       for (let index = 0; index < 9; index++) { menu.hidden = !menu.hidden; await wait(15); } await rest(box); seen.push(state(menu));
       under.focus(); dialog.showModal(); await rest(box); const at = dialog.getBoundingClientRect(), hit = () => document.elementFromPoint(at.x + 3, at.y + 3) === dialog; seen.push(hit()); dialog.close(); const focused = document.activeElement === under; seen.push(focused, hit()); seek(box, 60); seen.push(state(dialog)); await rest(box); seen.push(state(dialog)[0]); return seen;`),
     [80, ['shown', 'part'], ['shown', 'full'], true, ['shown', 'part'], 'gone', ['shown', 'full'], true, true, false, ['shown', 'part'], 'gone']);
+    await require('./motion-helpers')({ run, media, assert });
     // Reduced motion: the final picture at once, everywhere; only the hover wait stays.
     await media('reduce');
     assert.deepEqual(await run(`draw(['a', 'b']); draw(['n', 'b', 'a']); return [M.reduced(), moves(), M.enter(node('n')), getComputedStyle(document.documentElement).getPropertyValue('--motion-hover-wait').trim()];`), [true, {}, null, '350ms']);
