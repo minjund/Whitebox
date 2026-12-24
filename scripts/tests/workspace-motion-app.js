@@ -27,6 +27,7 @@ module.exports = async function workspaceMotionChecks({ evaluate, waitFor, win, 
     await require('./workspace-motion-sidebar')({ run, watch, media, assert, win, manager });
     await require('./workspace-motion-panes')({ run, watch, media, assert, win, manager, evaluate, waitFor });
     await require('./workspace-motion-dialogs')({ run, watch, media, assert, win });
+    await require('./workspace-motion-theme')({ run, media, assert, win, manager });
   } finally {
     await cdp.sendCommand('Emulation.setEmulatedMedia', { features: [] }).catch(() => {});
     if (!attached) cdp.detach();

@@ -1,8 +1,8 @@
 # Motion
 
 How Whitebox moves, and every place where it does or deliberately does not.
-Motion explains a change that already happened. It is calm, short (120-240 ms),
-never bounces, and never makes the program wait.
+Motion explains a change that already happened. It is calm, short (120-240 ms,
+only light ↔ dark takes 440), never bounces, and never makes the program wait.
 
 Shared files:
 
@@ -31,10 +31,13 @@ that use it. How each page gets them:
 | `--motion-fast` | 120 ms | 0 | Leaving, hover, pressed, small marks |
 | `--motion-base` | 180 ms | 0 | Arriving, expanding |
 | `--motion-slow` | 240 ms | 0 | Moving to another place, whole screens |
+| `--motion-spread` | 440 ms | 0 | Only light ↔ dark: the new look spreads over the window |
 | `--motion-ease-out` | `cubic-bezier(.25,.9,.3,1)` | same | Arriving, colours |
 | `--motion-ease-in` | `cubic-bezier(.4,0,1,1)` | same | Leaving |
 | `--motion-ease-move` | `cubic-bezier(.3,0,.2,1)` | same | From one place to another |
 | `--motion-shift` | 6 px | 0 | How far an arriving item travels |
+| `--motion-press` | .97 | 1 | `scale` of a pressed button |
+| `--motion-press-wide` | .985 | 1 | The same for something wide: a row, a tab |
 | `--motion-spin` | 900 ms | 0 | Spinner |
 | `--motion-pulse` | 1200 ms | 0 | Pulse: waiting for something about to finish |
 | `--motion-pulse-slow` | 2400 ms | 0 | Pulse: long-running, in the background |
@@ -57,17 +60,56 @@ M.update(container, {
   scope: conversationId,     // another scope is another picture: nothing plays
   from: 'above',             // above | below | left | right | none, or node => one of them
   move: true,                // false: items that changed place jump
+  leave: true,               // what is gone leaves a fading picture (rule 5)
+  values: '.wb-count',       // counts and status words in the items: a changed one rolls (rule 14)
   quiet: Boolean(query),     // true: do not show this change (typing in a search, a drag)
 }, () => { container.innerHTML = html; });
 
 M.enter(node, { from: 'above', duration: 'base' }); // one node just added by a real change
 M.play(node, keyframes, { duration: 'fast', easing: 'out' }); // anything else; null when nothing moves
+M.leave(node);                                      // BEFORE it is hidden or removed; also a list from one place
+M.stagger(nodes, { from: 'below', delay: 0 });      // a list or screen just opened: [Animation, …]
+M.value(node, before);                              // text already changed; `before` is the old text
+M.height(node, before);                             // section already opened or closed; `before` in px, 0 = was not there
+M.travel(container, { selected: '.is-on', scope: ids.join() }, () => { /* select or write again */ });
+M.spread(change, { from: { x, y } });               // the whole page between two looks (theme.js)
 const arrived = M.arrivals();                       // for logs: keys that just came in at the end
 arrived(conversationId, rowIds).forEach(id => M.enter(nodeOf(id), { from: 'none' }));
 M.details(root);   // <details> opened by the person fades its content in
 M.keepBeat(node);  // spinners in rebuilt markup go on instead of starting over (update does this)
 M.reduced();       // for `behavior: M.reduced() ? 'auto' : 'smooth'`
 ```
+
+Every one returns the `Animation` (`stagger` an array, `update` what `write`
+returned), or `null` / `[]` when nothing moves: reduced motion, a hidden page, no
+real change. The change itself has always happened by then. To go on after a
+rebuild, set `currentTime` of the new Animation.
+
+- **`leave`** draws a still copy in a layer of its own on top of the page, in a
+  shadow root, clipped to the scroll areas the node was in. No selector, id, text or
+  accessibility tree finds it, no list or `scrollHeight` counts it, clicks go
+  through. What lies under an open dialog, is out of view or has more than 200
+  elements leaves nothing. It costs about 0.1 ms for each element inside.
+  Not for something with `motion-pop` / `motion-fade`: those fade out by themselves.
+- **`travel`** moves the highlight, not the row. The selected row draws it itself,
+  under every text of the list:
+
+  ```css
+  .list { isolation: isolate; }
+  .row { position: relative; }
+  .row.is-on::before { content: ''; position: absolute; inset: 0; z-index: -1; background: …; border-radius: inherit; }
+  ```
+
+  It works for rows that stay and for rows written again, goes on from where it is
+  when the next arrow key comes, and does nothing when `scope` changed, so put into
+  `scope` what the list consists of. It never makes the scroll area longer. Rows
+  must not make their own stacking context (`opacity`, `z-index`, `isolation`), or
+  the highlight runs over the texts between.
+- **`value`** needs `display: inline-block` (or block) to roll; plain inline text only fades.
+- **`height`** makes the page lay out again in each frame. See rule 7.
+- **Pressed**: `scale: var(--motion-press)` on `:active:not(:disabled)`, and `scale`
+  in the button's `transition`. A button without a `transition` of its own can take
+  the class `motion-press` instead.
 
 Code that also runs in a test sandbox without the page (`chat-render.js`,
 `terminal-chat.js`) calls it as `window.WhiteboxMotion?.…` and never while the
@@ -81,7 +123,7 @@ file loads.
    |---|---|
    | Stays in the page; a class or attribute changes | CSS `transition` with tokens |
    | Stays in the page and lies over it; `hidden` or `<dialog>` shows it | class `motion-pop` or `motion-fade` |
-   | Stays in the page, takes space in the layout; `hidden` shows it | `M.enter(node)` when it goes from hidden to shown. It leaves at once: holding its space would move the page late |
+   | Stays in the page, takes space in the layout; `hidden` shows it | `M.enter(node)` when it goes from hidden to shown, `M.leave(node)` just before it is hidden. Its space is given back at once: holding it would move the page late |
    | Is written again with `innerHTML` / `replaceChildren` | `M.update` or `M.arrivals`, never CSS |
 
 2. **A rebuild is not a change.** A CSS `animation`, `@starting-style` and the
@@ -104,8 +146,10 @@ file loads.
 5. **Actions never wait.** State, `hidden`, `close()`, focus, removal from the DOM
    and messages to the main process happen first and at once. No `animationend`,
    `transitionend`, `animation.finished` or timer may decide what happens next.
-   An item removed from a list is gone at once and the rest closes up; do not keep
-   a copy of it to fade out. A closed `motion-pop` lets clicks through
+   An item removed from a list is gone from the page at once and the rest closes
+   up. It may leave visibly, as a picture and never as a node: `M.leave`, or
+   `leave: true` in `M.update`. No action, focus, count or test may see that
+   picture; do not keep the item itself, or a copy of it in the list. A closed `motion-pop` lets clicks through
    immediately and is no longer drawn after 120 ms. Move focus yourself when you
    close something; do not count on the browser doing it.
 6. **Repeats must end right.** CSS transitions turn around by themselves.
@@ -117,10 +161,20 @@ file loads.
    `grid-template-*` of anything that contains or sits beside a terminal, never
    `scale` a pane, and do not animate the terminal canvas or its text. A pane in
    which a Korean/Japanese/Chinese composition is open does not move.
-8. **Only `opacity` and `translate`, plus colours** (and `clip-path` where a sliding neighbour uncovers something, SIDE-01). Use the `translate` property,
+   Elsewhere a section that opens or closes may animate its height (`M.height`),
+   if no terminal is inside or beside it and nothing measures it: not in the
+   sidebar next to the canvas's own width, not in a window that takes its size from
+   its content, and in a chat log only together with the code that keeps the
+   reader's place.
+8. **Only `opacity` and `translate`, plus colours.** Four exceptions, each with one
+   job: `clip-path` where a sliding neighbour uncovers something (SIDE-01) and for
+   light ↔ dark (SET-15), the `inset` of a travelling highlight, the height of a
+   section (rule 7), and `scale` on what is pressed. Use the `translate` property,
    not `transform`: many components already use `transform` for their position.
-   One exception: a pressed button may sink with `scale: .97` (BTN-02, TRAY-08).
-   Nothing else that is measured with `getBoundingClientRect` may be scaled. An
+   Pressed icon buttons, buttons and rows sink with `scale: var(--motion-press)`,
+   wide ones with `--motion-press-wide`; a disabled one does not. `M.update` knows
+   that this is not another place. Nothing else that is measured with
+   `getBoundingClientRect` may be scaled. An
    element travelling *down* past the end of a scroll area makes that area longer
    for a moment, so inside a list held at its bottom use `from: 'none'`. Smooth
    scrolling is not used in the chat log; it fights the code that keeps the
@@ -144,10 +198,29 @@ file loads.
     its selector. A plain `.wb-x { transition: … }` loses to it, and one that wins
     *replaces* it, so the colour fade is gone. Write
     `#terminalWorkspace .wb-x { transition: var(--motion-colors), opacity var(--motion-fast) var(--motion-ease-out); }`.
-13. **View Transitions are not used.** While one runs, clicks land on its picture
-    of the page, and it copies every terminal canvas.
-14. **No stagger, no motion on typing, text changes, counts, selection or
-    keyboard focus.** The answer to a click on a row is the row being selected.
+13. **One View Transition: light ↔ dark** (`M.spread`, called by `theme.js` only).
+    Normally clicks land on its picture of the page while one runs, the focus is
+    lost and typing goes nowhere. `M.spread` turns it round: only the *old* look is a
+    picture, a circle opens in it, and the page below is the real one. It copies the
+    whole window once, terminals included (one frame of about 60-90 ms with six full
+    terminals on a large Retina window), so it is not for anything that happens often.
+    What the change means (choice, storage, controls, native window) is set before;
+    only the look waits for the next frame. Anything that draws with theme colours of
+    its own changes in `whitebox:theme-changed`, in the same step as the page;
+    controls that show the choice follow `whitebox:theme-chosen`, which comes at once.
+14. **What may move although nothing arrives or leaves:**
+    - *Selection* counts at once: class, `aria-*`, focus and content are changed in
+      the step of the click or key. Only the highlight may travel to the new row, tab
+      or section (`M.travel`, 180 ms), and an arrow key held down never waits for it.
+    - *Counts and short status words* may fade or roll when the value really changed
+      (`M.value`). Never a text that ticks every second (elapsed time, percent while it
+      runs) or that streams, and never a sentence.
+    - *A list or screen the person has just opened* may arrive one part after the other
+      (`M.stagger`: 30 ms apart, 120 ms in all). Not on refresh, startup, a filter, or
+      for one more item in a list that is already open.
+
+    Still without any motion: typing and composition, longer texts, terminal output,
+    and the keyboard focus ring.
 
 ### Who moves the phone chat
 
@@ -276,6 +349,7 @@ CHAT = chat-motion, COMP = companion-motion. "Rebuilt" = written again with
 | SET-12 | "복사" → "복사됨" / "복사 못 함"; "알림 끄기" disabled | Text 1.5 s | Colour only; text just changes | WS | done |
 | SET-13 | "SSH로 연결하기", "이번 버전의 변경 사항" opened | Native `<details>` | Content fades in (`M.details`) | WS | done |
 | SET-14 | Notification status and hook problems | Text | Still: text | WS | still |
+| SET-15 | Light ↔ dark: pressed here, or changed by the system or another window | Every colour at once | The new look spreads as a circle from the press (keyboard: from the control; otherwise from the middle of the window), over open dialogs and terminals. The choice counts at once and the page goes on working; pressed again midway the circle turns round (`M.spread`, rule 13) | WS | done |
 | TRASH-01 | Trash opens / closes | Stays, `showModal` | `motion-pop`, backdrop fades | WS | done |
 | TRASH-02 | One removed or restored, all removed | Rebuilt, no comparison | Gone at once, the rest closes up | WS | done |
 | TRASH-03 | "복원 중…", not restorable, buttons disabled | Rebuilt | Still: text and disabled look, at once | WS | still |
