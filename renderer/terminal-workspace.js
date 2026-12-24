@@ -198,7 +198,7 @@
     }
     if (name === 'remote') window.WhiteboxRemoteSettings?.open($('#wbRemote'));
     else window.WhiteboxRemoteSettings?.close();
-    if (name === 'connections') window.WhiteboxUsageSettings?.open($('#wbUsage'));
+    if (name === 'connections') window.WhiteboxUsageSettings?.open($('#wbUsage'), { signIn: openSignInTerminal });
     else window.WhiteboxUsageSettings?.close();
     $('#wbSettingsContent').scrollTop = 0;
   }
@@ -491,7 +491,7 @@
     const session = sessions.get(id);
     const review = reviews.get(id);
     const tasks = review?.result?.tasks || savedReview(session)?.result?.tasks || [];
-    return window.WhiteboxTerminalReviewTurns.terminalName(tasks, review?.preview) || review?.provider || session?.title || t('터미널');
+    return window.WhiteboxTerminalReviewTurns.terminalName(tasks, review?.preview) || signInNames.get(id) || review?.provider || session?.title || t('터미널');
   }
   function terminalState(id) {
     const session = sessions.get(id), pane = panes.get(id);
@@ -1552,7 +1552,9 @@
     // Publish moves immediately, even while review analysis is in flight.
     syncCollaboration().catch(error => report(error, 'collaboration'));
   }
-  async function createTerminal(axis = 'row', destination = space(), panelId = destination?.activeTab) {
+  // `from` opens the session another way (a profile's sign-in terminal) through
+  // the same panel rules: open(options), then created() or failed(error).
+  async function createTerminal(axis = 'row', destination = space(), panelId = destination?.activeTab, from = null) {
     if (busy) return;
     if (!destination) destination = standalone;
     if (panelId && !destination.tabs.some(item => item.id === panelId)) return;
@@ -1584,9 +1586,11 @@
     }
     let created = false;
     try {
-      const session = await api.terminalCreate({ type: bootstrap.platform.localShell, cwd: owner.cwd, cols: 100, rows: 30, creationId: `workspace:${uuid()}` });
+      const options = { cwd: owner.cwd, cols: 100, rows: 30, creationId: from?.creationId || `workspace:${uuid()}` };
+      const session = await (from ? from.open(options) : api.terminalCreate({ type: bootstrap.platform.localShell, ...options }));
       rememberSession(session);
       created = true;
+      from?.created(session);
       next.layout = splitting ? layout.split(next.layout, selected, session.id, axis) : { id: session.id };
       next.activePane = session.id; delete next.pending;
       // Mount in the visible layout so engine/replay initialization does not
@@ -1618,9 +1622,29 @@
         }
         renderLayout(false);
       }
-      report(error);
+      if (from && !created) from.failed(error); else report(error);
     }
     finally { pendingCreation = null; busy = false; renderNav(); }
+  }
+  // Settings › 연결 'login-required': a terminal that signs that profile in
+  // again. Only the profile id leaves the renderer. A press after a failure
+  // reuses its creation id, so it cannot open a second terminal or sign-in.
+  const signInCreations = new Map(); // profile id -> creationId not yet answered
+  const signInNames = new Map();     // terminal id -> the profile it signs in
+  async function openSignInTerminal(profileId, name) {
+    let failure = busy ? new Error(t('다른 터미널을 만드는 중이에요. 잠시 뒤 다시 눌러 주세요.')) : null;
+    if (!failure && !signInCreations.has(profileId)) signInCreations.set(profileId, `workspace:${uuid()}`);
+    if (!failure) await createTerminal(undefined, undefined, undefined, {
+      creationId: signInCreations.get(profileId),
+      open: options => api.claudeLoginTerminal({ profileId, ...options }),
+      created: session => {
+        signInCreations.delete(profileId);
+        signInNames.set(session.id, t('{name} 프로필 로그인').replace('{name}', () => name));
+        $('#wbSettings').close();
+      },
+      failed: error => { failure = error; },
+    });
+    if (failure) throw new Error(String(failure?.message || failure).replace(/^Error invoking remote method '[^']+':\s*(?:Error:\s*)?/u, ''));
   }
   function detachFromLayout(id, preserveDisplay = false) {
     for (const owner of owners()) {

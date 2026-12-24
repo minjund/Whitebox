@@ -118,9 +118,17 @@
 #terminalWorkspace #wbSettings .wb-usage-row p{margin:0;font-size:11px;line-height:1.6}
 #terminalWorkspace #wbSettings .wb-usage-status{grid-column:2 / -1}
 #terminalWorkspace #wbSettings .wb-usage-note{grid-column:2 / -1}
+#terminalWorkspace #wbSettings .wb-usage-body{display:contents}
+#terminalWorkspace #wbSettings .wb-usage-action,#terminalWorkspace #wbSettings .wb-usage-failure{grid-column:2 / -1}
+#terminalWorkspace #wbSettings .wb-usage-action button{font:inherit;font-size:11.5px;padding:3px 14px;min-height:28px;border:1px solid var(--settings-line);border-radius:6px;background:var(--settings-raised);color:var(--settings-ink);cursor:pointer}
+#terminalWorkspace #wbSettings .wb-usage-action button:hover{background:var(--settings-active)}
+#terminalWorkspace #wbSettings .wb-usage-action button[aria-disabled=true]{opacity:.45;cursor:default}
+#terminalWorkspace #wbSettings .wb-usage-failure p{color:var(--wb-summary-risk,#c2483b)}
+/* The name column is taller than one line: it spans the button's rows, so the button stays under its sentence. */
+@container wb-usage (min-width:431px){#terminalWorkspace #wbSettings .wb-usage-row:has([data-sign-in]){grid-template-rows:repeat(3,auto) 1fr}#terminalWorkspace #wbSettings .wb-usage-row:has([data-sign-in]) .wb-usage-name{grid-row:1 / -1}}
 #terminalWorkspace #wbSettings .wb-usage-empty{margin:0;padding:12px 0;border-bottom:1px solid var(--settings-line)}
 #terminalWorkspace #wbSettings .wb-usage-foot{margin:8px 0 0}
-@container wb-usage (max-width:430px){#terminalWorkspace #wbSettings .wb-usage-head{display:none}#terminalWorkspace #wbSettings .wb-usage-row{grid-template-columns:repeat(2,minmax(0,1fr));column-gap:14px;align-content:start}#terminalWorkspace #wbSettings .wb-usage-name,#terminalWorkspace #wbSettings .wb-usage-status,#terminalWorkspace #wbSettings .wb-usage-note{grid-column:1 / -1}#terminalWorkspace #wbSettings .wb-usage-cell .wb-gauge{grid-template-columns:max-content minmax(0,1fr) 34px}#terminalWorkspace #wbSettings .wb-usage-cell .wb-gauge-label{position:static;width:auto;height:auto;clip-path:none;color:var(--settings-muted)}}
+@container wb-usage (max-width:430px){#terminalWorkspace #wbSettings .wb-usage-head{display:none}#terminalWorkspace #wbSettings .wb-usage-row{grid-template-columns:repeat(2,minmax(0,1fr));column-gap:14px;align-content:start}#terminalWorkspace #wbSettings .wb-usage-name,#terminalWorkspace #wbSettings .wb-usage-status,#terminalWorkspace #wbSettings .wb-usage-note,#terminalWorkspace #wbSettings .wb-usage-action,#terminalWorkspace #wbSettings .wb-usage-failure{grid-column:1 / -1}#terminalWorkspace #wbSettings .wb-usage-cell .wb-gauge{grid-template-columns:max-content minmax(0,1fr) 34px}#terminalWorkspace #wbSettings .wb-usage-cell .wb-gauge-label{position:static;width:auto;height:auto;clip-path:none;color:var(--settings-muted)}}
 @container wb-usage (max-width:270px){#terminalWorkspace #wbSettings .wb-usage-row{grid-template-columns:minmax(0,1fr)}}
 /* Keep the Jev heading below the provider separator; a normal heading avoids
    native fieldset/legend placement cancelling the intended top spacing. */

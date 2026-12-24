@@ -9,9 +9,10 @@
   const listeners = new Set();
   let data = null, readAt = 0, pending = false, failed = false;
 
-  function refresh(api = window.whitebox) {
+  // `now` asks without waiting out the minute (a page opened after a sign-in).
+  function refresh(api = window.whitebox, { now = false } = {}) {
     if (pending || document.hidden || typeof api?.providerUsage !== 'function') return;
-    if (Date.now() - readAt < (data?.providers?.claude?.profilesLoading ? LOADING_MS : REFRESH_MS)) return;
+    if (!now && Date.now() - readAt < (data?.providers?.claude?.profilesLoading ? LOADING_MS : REFRESH_MS)) return;
     pending = true;
     Promise.resolve(api.providerUsage()).then(result => { failed = !result; if (result) data = result; }, () => { failed = true; })
       .finally(() => { pending = false; readAt = Date.now(); for (const listener of listeners) listener(); });
