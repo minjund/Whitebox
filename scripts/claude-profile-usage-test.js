@@ -117,6 +117,35 @@ module.exports = async function claudeProfileUsageTest() {
       assert.deepEqual([result.available, result.reason, result.profiles[0].shortWindow], [false, 'http-500', null]);
     }
 
+    { // A login that does not name its account: new expiry times mean it may be another one.
+      const world = await fixture(), unnamed = { account: '' };
+      await world.signIn('', unnamed);
+      const usage = world.open(); await usage.collect();
+      world.clock += MINUTE;
+      assert.equal((await usage.collect()).shortWindow.usedPercent, 10, 'the same login keeps its values');
+      world.replies['fake-login-next'] = errorReply(500);
+      await world.signIn('', { ...unnamed, token: 'fake-login-next' });
+      world.clock += MINUTE;
+      const result = await usage.collect();
+      assert.deepEqual([result.available, result.reason], [false, 'http-500']);
+    }
+
+    { // The account key is slow on purpose: derived once per account, never on each check.
+      const world = await fixture(), crypto = require('node:crypto'), { scrypt, scryptSync } = crypto;
+      let derived = 0;
+      crypto.scrypt = (...args) => { derived += 1; return scrypt(...args); };
+      crypto.scryptSync = () => assert.fail('never on the main thread');
+      try {
+        await world.signIn('a', { account: 'person-kdf' }); await world.signIn('b', { account: 'person-kdf' });
+        const usage = world.open();
+        for (let round = 0; round < 4; round += 1) { await usage.collect(); world.clock += MINUTE; }
+        assert.equal(derived, 1);
+        await usage.saving;
+        const kept = JSON.parse(await fs.readFile(world.cacheFile, 'utf8')).profiles[claudeProfileId(world.dir('a'))];
+        assert.equal(kept.account, scryptSync('person-kdf:org', 'whitebox-claude-account', 16).toString('hex'));
+      } finally { Object.assign(crypto, { scrypt, scryptSync }); }
+    }
+
     { // An expired login: no request, own reason, picked up soon once Claude renews it.
       const world = await fixture();
       await world.signIn('idle', { expiresAt: world.clock + 5 * MINUTE });

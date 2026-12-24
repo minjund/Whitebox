@@ -23,8 +23,6 @@ const MAX_LOGIN_READS = 4;
 const USAGE_URL = 'https://api.anthropic.com/api/oauth/usage';
 const KEYCHAIN_ITEM_NOT_FOUND = 44;
 
-const sha256 = value => crypto.createHash('sha256').update(value).digest('hex');
-
 function limiter(max) {
   let active = 0;
   const waiting = [];
@@ -65,18 +63,32 @@ async function readFileOrEmpty(file) {
 // The folder as Claude Code is given it, and as its keychain item is named after.
 const claudeConfigDir = (dir, platform = process.platform) => platform === 'darwin' ? dir.normalize('NFC') : dir;
 
+// Claude Code's own suffix for a folder's keychain item: made from the path only.
+const folderSuffix = dir => crypto.createHash('sha256').update(claudeConfigDir(dir, 'darwin')).digest('hex').slice(0, 8);
+
 // Claude Code names a folder's keychain item after the folder it was given in
 // CLAUDE_CONFIG_DIR, and uses the plain name when that is not set. A plain
 // `claude` is what the default profile means, so the plain item wins there.
 function keychainServices(dir, isDefault) {
   const base = 'Claude Code-credentials';
-  const suffixed = `${base}-${sha256(claudeConfigDir(dir, 'darwin')).slice(0, 8)}`;
+  const suffixed = `${base}-${folderSuffix(dir)}`;
   return isDefault ? [base, suffixed] : [suffixed];
 }
 
-// The limits belong to an account in an organization. Only this hash is kept.
-function accountHash(value) {
-  return value?.accountUuid ? sha256(`whitebox-claude-account:${value.accountUuid}:${value.organizationUuid || ''}`).slice(0, 24) : '';
+// The limits belong to an account in an organization. The saved values name it
+// by this key only. It is slow to derive on purpose, so each account's key is
+// made once, off the main thread, and remembered while the app runs.
+const accountKeys = new Map();
+async function accountKey(value) {
+  if (!value?.accountUuid) return '';
+  const account = `${value.accountUuid}:${value.organizationUuid || ''}`;
+  if (!accountKeys.has(account)) {
+    accountKeys.set(account, new Promise((resolve, reject) => {
+      crypto.scrypt(account, 'whitebox-claude-account', 16, (error, key) => error ? reject(error) : resolve(key.toString('hex')));
+    }));
+    accountKeys.get(account).catch(() => accountKeys.delete(account));
+  }
+  return accountKeys.get(account);
 }
 
 // The account a folder was last signed in to. `/logout` removes it, so an
@@ -85,7 +97,7 @@ function accountHash(value) {
 async function folderAccount(dir, isDefault, home) {
   for (const file of [...(isDefault ? [path.join(home, '.claude.json')] : []), path.join(dir, '.claude.json')]) {
     try {
-      const config = JSON.parse(await fsp.readFile(file, 'utf8')), account = accountHash(config?.oauthAccount);
+      const config = JSON.parse(await fsp.readFile(file, 'utf8')), account = await accountKey(config?.oauthAccount);
       if (account) return { account, plan: /^claude_/u.test(config.oauthAccount.organizationType || '') && !config.primaryApiKey };
     } catch { /* No readable account in this file. */ }
   }
@@ -119,7 +131,7 @@ async function readClaudeLogin({ dir, isDefault, home, platform = process.platfo
     return { status: 'ok', token: login.accessToken, expiresAt: Number(login.expiresAt) || 0,
       // Only whether there is a refresh token, never the token.
       renewable: Boolean(login.refreshToken), renewableUntil: Number(login.refreshTokenExpiresAt) || 0,
-      account: accountHash(login) || (await folderAccount(dir, isDefault, home)).account };
+      account: await accountKey(login) || (await folderAccount(dir, isDefault, home)).account };
   }
   const { account, plan } = await folderAccount(dir, isDefault, home);
   if (unreadable) return { status: 'unreadable', account };
@@ -172,7 +184,7 @@ class ClaudeProfileUsage {
     const standard = path.join(this.home, '.claude');
     return claudeHomes({ home: this.home, env: this.env }).map(dir => {
       const isDefault = dir === standard, id = claudeProfileId(dir);
-      if (!this.states.has(id)) this.states.set(id, { login: '', account: '', token: '', good: null, last: null, needsLogin: false, loginUntil: 0, checkAt: 0, requestAt: 0, running: null });
+      if (!this.states.has(id)) this.states.set(id, { login: '', account: '', dates: '', good: null, last: null, needsLogin: false, loginUntil: 0, checkAt: 0, requestAt: 0, running: null });
       return { id, dir, isDefault, name: profileName(dir, isDefault), state: this.states.get(id),
         folder: dir.startsWith(this.home + path.sep) ? `~${dir.slice(this.home.length)}` : dir };
     }).sort((a, b) => Number(b.isDefault) - Number(a.isDefault) || byName.compare(a.name, b.name));
@@ -205,9 +217,9 @@ class ClaudeProfileUsage {
   }
 
   // Another account's values must not stay under this folder. When neither
-  // login names its account, a changed token is treated as another account.
-  async useAccount(id, state, account, token) {
-    const changed = state.account && account ? state.account !== account : Boolean(state.token && token && state.token !== token);
+  // login names its account, a changed login is treated as another account.
+  async useAccount(id, state, account, dates) {
+    const changed = state.account && account ? state.account !== account : Boolean(state.dates && dates && state.dates !== dates);
     if (changed) Object.assign(state, { good: null, last: null, requestAt: 0, account: '' });
     if (account) state.account = account;
     if (state.good || !state.account) return;
@@ -218,10 +230,11 @@ class ClaudeProfileUsage {
   async check({ id, dir, isDefault, state }) {
     const login = await this.loginRead(() => this.readLogin({ dir, isDefault, home: this.home }));
     if (login.status === 'missing') { state.login = 'missing'; return; }
-    const token = login.token ? sha256(login.token) : '';
-    await this.useAccount(id, state, login.account, token);
-    const renewed = Boolean(token && state.token && token !== state.token);
-    if (token) state.token = token;
+    // A renewed or new login has new expiry times; nothing of the token is kept.
+    const dates = login.status === 'ok' ? `${login.expiresAt}:${login.renewableUntil}` : '';
+    await this.useAccount(id, state, login.account, dates);
+    const renewed = Boolean(dates && state.dates && dates !== state.dates);
+    if (dates) state.dates = dates;
     state.login = 'present';
     // Known without asking, so it does not wait for the next request. What the
     // last request said is kept: its wait still holds after signing in again.
