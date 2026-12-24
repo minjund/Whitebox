@@ -3,6 +3,10 @@
 Notable user-facing changes are documented here. Release tags and generated
 GitHub release notes remain the authoritative version history.
 
+## Unreleased
+
+- In the light theme terminals are light too, in the main window and in their own windows. They used to stay black. Switching the theme recolors running terminals at once, text already printed included. Codex asks for the colors only when it starts, so Whitebox repaints the dark boxes of a running Codex itself.
+
 ## 2.23.2 - 2026-12-24
 
 - In Settings → Remote, the opened "SSH로 연결하기 (고급)" section no longer folds by itself within about 5 seconds. The 5-second refresh now redraws only when something changed, and keeps the section open when it does (#243, by Mr-DooSun).

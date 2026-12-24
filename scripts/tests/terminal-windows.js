@@ -42,6 +42,8 @@ class FakeWindow extends EventEmitter {
   getContentBounds() { return { ...this.bounds, y: this.bounds.y + 28, height: this.bounds.height - 28 }; }
   setBounds(bounds) { this.bounds = { ...this.bounds, ...bounds }; this.emit('move'); }
   setTitle(title) { this.title = title; }
+  setBackgroundColor(color) { this.backgroundColor = color; }
+  setTitleBarOverlay(overlay) { this.overlay = overlay; }
   setMenuBarVisibility() {}
   show() { this.visible = true; this.shownInactive = false; } focus() { this.focused = true; } restore() {}
   showInactive() { this.visible = true; this.shownInactive = true; }
@@ -137,6 +139,16 @@ const make = () => new DetachedTerminals({
   quitter.windowFor('terminal:q').close();
   assert.equal(changes.length, beforeQuit, 'a window closed by quitting does not put its terminal back');
   assert.ok(new DetachedTerminals({ BrowserWindow: FakeWindow, screen: { getAllDisplays: () => [primary], getPrimaryDisplay: () => primary }, storeFile }).list().includes('terminal:q'));
+
+  // A theme change recolors the windows that are already open.
+  let shade = '#171717';
+  const themed = new DetachedTerminals({ BrowserWindow: FakeWindow, screen: { getAllDisplays: () => [primary], getPrimaryDisplay: () => primary }, storeFile, preload: 'p', page: '/app/renderer/detached.html', background: () => shade });
+  themed.open('terminal:theme', { title: 'theme' });
+  assert.equal(themed.windowFor('terminal:theme').options.backgroundColor, '#171717');
+  shade = '#f2f4f0';
+  themed.syncAppearance();
+  assert.equal(themed.windowFor('terminal:theme').backgroundColor, '#f2f4f0');
+  themed.windowFor('terminal:theme').close();
 
   // Tearing a pane off: a hidden window with the pane's picture follows the
   // pointer outside the main window and takes no clicks; thrown away, the

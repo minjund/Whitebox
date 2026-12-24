@@ -1037,7 +1037,7 @@ app.whenReady().then(async () => {
       const identities = manager.list().map(({ id, pid, creationId }) => ({ id, pid, creationId }));
       for (const theme of ['dark', 'light']) {
         await evaluate(`WhiteboxTheme.setTheme(${JSON.stringify(theme)})`);
-        assert.equal(await evaluate('WhiteboxTerminalEngine.workspaceTheme().background'), '#0c0c0c', 'terminal remains neutral black in both shell themes');
+        assert.equal(await evaluate('WhiteboxTerminalEngine.workspaceTheme().background'), theme === 'dark' ? '#0c0c0c' : '#ffffff', 'terminals follow the theme');
         const tabBackground = theme === 'dark' ? 'rgb(8, 8, 8)' : 'rgb(250, 251, 249)';
         await waitFor(`getComputedStyle(document.querySelector('.wb-main')).backgroundColor === ${JSON.stringify(tabBackground)}`, 'theme transitions settle before screenshot');
         fs.writeFileSync(path.join(screenshots, `desktop-${theme}.png`), (await win.webContents.capturePage()).toPNG());
@@ -1539,7 +1539,16 @@ app.whenReady().then(async () => {
     assert.deepEqual(await evaluate('Array.from(document.querySelectorAll("#wbCanvas .wb-pane"),node=>({id:node.dataset.terminalId,color:node.style.getPropertyValue("--wb-panel-color")}))'),visibleBeforePanelReload,'intentional shared view and assigned colors survive reload');
     assert.equal(await evaluate('document.querySelector("#wbCanvas .wb-divider").getAttribute("aria-valuenow")'),ratioBeforePanelReload,'explicit split ratio survives polling and reload');
     assert.deepEqual(manager.list().map(({id,pid,creationId})=>({id,pid,creationId})),beforePanelReload,'navigation and reload retain all PTYs');
-    await evaluate('WhiteboxTheme.setTheme("dark")');
+    // The light theme reaches live terminals: the drawn canvas, not only the frame around it.
+    const paneColors = `JSON.stringify(Array.from(document.querySelectorAll('#wbCanvas .wb-pane'), pane => {
+      const canvas = pane.querySelector('.ghostty-terminal canvas');
+      return { mount: getComputedStyle(pane.querySelector('.wb-terminal-mount')).backgroundColor, canvas: canvas && [...canvas.getContext('2d').getImageData(canvas.width - 3, canvas.height - 3, 1, 1).data.slice(0, 3)].join() };
+    }))`;
+    for (const [theme, mount, canvas] of [['light', 'rgb(255, 255, 255)', '255,255,255'], ['dark', 'rgb(12, 12, 12)', '12,12,12']]) {
+      await evaluate(`WhiteboxTheme.setTheme('${theme}')`);
+      await waitFor(`(() => { const panes = JSON.parse(${paneColors}); return panes.length > 0 && panes.every(pane => pane.mount === '${mount}' && pane.canvas === '${canvas}'); })()`, `live terminals are painted in the ${theme} theme`);
+    }
+    assert.deepEqual(manager.list().map(({id,pid,creationId})=>({id,pid,creationId})),beforePanelReload,'a theme change keeps the PTYs');
     const neutralSurfaces = await evaluate('Array.from(document.querySelectorAll(".wb-main,.wb-sidebar,.wb-review,#wbCanvas .wb-pane,.wb-terminal-mount"),node=>getComputedStyle(node).backgroundColor)');
     for(const color of neutralSurfaces){const components=color.match(/[\d.]+/g).map(Number);assert.ok(components[0]===components[1]&&components[1]===components[2],color)}
     // Terminal headers are the one tinted surface: each carries its panel colour so panels stay apart on a mixed screen.
