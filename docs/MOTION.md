@@ -205,11 +205,11 @@ CHAT = chat-motion, COMP = companion-motion. "Rebuilt" = written again with
 
 | ID | Surface and change | Today | Motion, or why not | Owner | Status |
 |---|---|---|---|---|---|
-| DRAG-01 | Project being dragged dims; insertion line | Class / attribute, none | Source dims, fast. The line jumps: it must be where the drop will land | WS | todo |
-| DRAG-02 | Small copy of the pane follows the pointer; goes at the window edge; comes back | `transform` per pointer move | Fades in once; follows without easing; gone at once on drop | WS | todo |
-| DRAG-03 | Half of a pane marked as the drop place; whole screen "원래 자리로" | Attribute removed and set again on **every** pointer move | Fades in, fast. Needs the attribute to be written only when the target changes, or it would start over per move | WS | todo |
-| DRAG-04 | Sidebar drop places: panel (join), group, new group, new panel | Same | Colour, fast, with the same condition | WS | todo |
-| DRAG-05 | Dropped: the terminal is in its new place | Rebuilt | Covered by SIDE-04, SIDE-14, WS-05 | WS | todo |
+| DRAG-01 | Project being dragged dims; insertion line | Class / attribute, none | Source dims, fast. The line jumps: it must be where the drop will land | WS | done |
+| DRAG-02 | Small copy of the pane follows the pointer; goes at the window edge; comes back | `transform` per pointer move | Fades in when it appears; follows without easing; gone at once on drop | WS | done |
+| DRAG-03 | Half of a pane marked as the drop place; whole screen "원래 자리로" | Attribute removed and set again on **every** pointer move | Fades in, fast. Needs the attribute to be written only when the target changes, or it would start over per move | WS | done |
+| DRAG-04 | Sidebar drop places: panel (join), group, new group, new panel | Same | Colour, fast, with the same condition | WS | done |
+| DRAG-05 | Dropped: the terminal is in its new place | Rebuilt | Covered by SIDE-04, SIDE-14, WS-05 | WS | done |
 | DRAG-06 | Cancelled: Escape, window loses focus | At once | Still: cancelling is immediate | WS | still |
 | DRAG-07 | Divider dragged, moved by keyboard, grid turned | Follows the pointer; the terminal is fitted 80 ms after the last change | Still: direct manipulation, and rule 7 | WS | still |
 

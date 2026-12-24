@@ -1163,14 +1163,21 @@
     $('#wbMoveTarget').innerHTML = owners().map(owner => `<optgroup label="${esc(owner.name)}">${owner.tabs.filter(item => layout.ids(item.layout).some(member => member !== id)).map(item => `<option value="${esc(item.id)}">${esc(layout.ids(item.layout).map(title).join(" · "))}</option>`).join('')}<option value="owner:${esc(owner.id)}">${t('새 패널')}</option></optgroup>`).join('');
     $('#wbArrange').showModal();
   }
-  function clearDrop() {
-    root.querySelectorAll('[data-drop-direction]').forEach(node => { delete node.dataset.dropDirection; delete node.dataset.dropLabel; });
+  const DROP_LABELS = { new: '새 패널로 분리', left: '왼쪽에 배치', right: '오른쪽에 배치', up: '위에 배치', down: '아래에 배치', group: '그룹에 추가', make: '새 그룹 만들기', join: '이 패널로 옮기기', back: '원래 자리로 돌려놓기' };
+  // Called for every pointer move: writes only what differs, or the mark would fade in again each time.
+  function markDrop(target) {
+    root.querySelectorAll('[data-drop-direction]').forEach(node => { if (node !== target?.node) { delete node.dataset.dropDirection; delete node.dataset.dropLabel; } });
+    if (!target) return;
+    const { dataset } = target.node, label = t(DROP_LABELS[target.direction]);
+    if (dataset.dropDirection !== target.direction) dataset.dropDirection = target.direction;
+    if (dataset.dropLabel !== label) dataset.dropLabel = label;
   }
   function finishDrag() {
     draggingId = ''; draggingPanelId = ''; clearDrop(); root.classList.remove('is-dragging-terminal'); renderInstances();
   }
   function dropTarget(event) {
     // A group in the sidebar takes the dragged terminal or the whole dragged panel.
+  const clearDrop = () => markDrop(null);
     const groupRow = event.target.closest('#wbGroups [data-group-row]');
     if (groupRow) return { node: groupRow, groupId: groupRow.dataset.groupRow, direction: 'group' };
     // Anywhere else in the group section makes a new group, with one terminal too.
@@ -1241,13 +1248,9 @@
       if (!pointerDrag.panelId) tearStart(pointerDrag.id);
     }
     pointerDrag.started = true; draggingId = pointerDrag.id; draggingPanelId = pointerDrag.panelId;
-    root.classList.add('is-dragging-terminal'); clearDrop();
+    root.classList.add('is-dragging-terminal');
     tearMove(event);
-    const target = tear.out ? null : pointerDropTarget(event);
-    if (target) {
-      target.node.dataset.dropDirection = target.direction;
-      target.node.dataset.dropLabel = t({ new: '새 패널로 분리', left: '왼쪽에 배치', right: '오른쪽에 배치', up: '위에 배치', down: '아래에 배치', group: '그룹에 추가', make: '새 그룹 만들기', join: '이 패널로 옮기기' }[target.direction]);
-    }
+    markDrop(tear.out ? null : pointerDropTarget(event));
     event.preventDefault();
   });
   // While a terminal is dragged a small copy of its pane follows the pointer.
@@ -1379,12 +1382,10 @@
   });
   root.addEventListener('dragover', event => {
     if (!draggingId || busy || !event.dataTransfer.types.includes(DRAG_TYPE)) return;
-    const target = dropTarget(event); clearDrop();
+    const target = dropTarget(event); markDrop(target);
     if (!target) return;
     event.preventDefault(); event.dataTransfer.dropEffect = 'move';
     event.stopPropagation();
-    target.node.dataset.dropDirection = target.direction;
-    target.node.dataset.dropLabel = t({ new: '새 패널로 분리', left: '왼쪽에 배치', right: '오른쪽에 배치', up: '위에 배치', down: '아래에 배치', group: '그룹에 추가', make: '새 그룹 만들기', join: '이 패널로 옮기기' }[target.direction]);
   }, true);
   root.addEventListener('dragleave', event => { if (!event.target.contains(event.relatedTarget)) clearDrop(); });
   root.addEventListener('drop', event => {
@@ -1761,23 +1762,15 @@
     return bringBack(id, record);
   }
   function hoverFromWindow({ id, over, clientX, clientY }) {
-    clearDrop();
-    if (!over || !outside.has(id)) { root.classList.remove('is-dragging-terminal'); return; }
+    if (!over || !outside.has(id)) { clearDrop(); root.classList.remove('is-dragging-terminal'); return; }
     root.classList.add('is-dragging-terminal');
     const node = document.elementFromPoint(clientX, clientY);
-    if (!node) return;
+    if (!node) { clearDrop(); return; }
     draggingId = id;
     let target = null;
     try { target = dropTarget({ target: node, clientX, clientY }); } finally { draggingId = ''; }
     if (target?.groupId || target?.newGroup) target = null;
-    const label = { new: '새 패널로 분리', left: '왼쪽에 배치', right: '오른쪽에 배치', up: '위에 배치', down: '아래에 배치', join: '이 패널로 옮기기' };
-    if (target) {
-      target.node.dataset.dropDirection = target.direction;
-      target.node.dataset.dropLabel = t(label[target.direction]);
-    } else if (node.closest('#wbCanvas')) {
-      $('#wbCanvas').dataset.dropDirection = 'back';
-      $('#wbCanvas').dataset.dropLabel = t('원래 자리로 돌려놓기');
-    }
+    markDrop(target || (node.closest('#wbCanvas') ? { node: $('#wbCanvas'), direction: 'back' } : null));
   }
   // The window's header follows the terminal's name and its panel's colour.
   const outsideTitles = new Map();
