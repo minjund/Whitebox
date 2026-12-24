@@ -3,6 +3,10 @@
 Notable user-facing changes are documented here. Release tags and generated
 GitHub release notes remain the authoritative version history.
 
+## Unreleased
+
+- In the light theme terminals are light too, in the main window and in their own windows. They used to stay black. Switching the theme recolors running terminals at once, text already printed included. Codex asks for the colors only when it starts, so Whitebox repaints the dark boxes of a running Codex itself.
+
 ## 2.23.1 - 2026-12-23
 
 - A terminal pulled out of a group into its own window goes back into that group when its window is closed or it is dropped back on the screen, also when another screen was shown meanwhile. Before, the group lost it (a group of two went away) and putting it back made a new group.

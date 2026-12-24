@@ -53,8 +53,8 @@ function boundsAtPoint(point, size, displays, primary) {
 }
 
 class DetachedTerminals {
-  constructor({ BrowserWindow, screen, storeFile, preload, page, icon, background = () => '#111111', mainWindow = () => null, onChange = () => {}, onHover = () => {}, onDrop = async () => false, quitting = () => false, log = () => {}, openLink = () => ({ action: 'deny' }) }) {
-    Object.assign(this, { BrowserWindow, screen, storeFile, preload, page, icon, background, mainWindow, onChange, onHover, onDrop, quitting, log, openLink });
+  constructor({ BrowserWindow, screen, storeFile, preload, page, icon, background = () => '#111111', symbolColor = () => '#a1a1aa', mainWindow = () => null, onChange = () => {}, onHover = () => {}, onDrop = async () => false, quitting = () => false, log = () => {}, openLink = () => ({ action: 'deny' }) }) {
+    Object.assign(this, { BrowserWindow, screen, storeFile, preload, page, icon, background, symbolColor, mainWindow, onChange, onHover, onDrop, quitting, log, openLink });
     this.windows = new Map(); // terminal id -> { window, title, drag }
     this.saved = this.read();
     this.keepOnClose = false;
@@ -112,6 +112,18 @@ class DetachedTerminals {
     return { ok: true, id: key };
   }
 
+  // Windows draws its caption buttons itself, over the page's header.
+  captionColors() { return { color: this.background(), symbolColor: this.symbolColor(), height: HEADER_HEIGHT }; }
+
+  // The theme changed: the page recolors itself, these two are the window's.
+  syncAppearance() {
+    for (const { window } of this.windows.values()) {
+      if (window.isDestroyed()) continue;
+      window.setBackgroundColor(this.background());
+      if (process.platform === 'win32') window.setTitleBarOverlay(this.captionColors());
+    }
+  }
+
   // The window itself. A preview is made while a pane is still being dragged
   // out of the main window: it shows a picture of the pane, follows the
   // pointer and takes no clicks; letting go keeps it (adopt), coming back in
@@ -130,7 +142,7 @@ class DetachedTerminals {
       // Windows draws its caption buttons over its right end.
       titleBarStyle: 'hidden',
       ...(process.platform === 'darwin' ? { trafficLightPosition: { x: 10, y: 9 } } : {}),
-      ...(process.platform === 'win32' ? { titleBarOverlay: { color: this.background(), symbolColor: '#a1a1aa', height: HEADER_HEIGHT } } : {}),
+      ...(process.platform === 'win32' ? { titleBarOverlay: this.captionColors() } : {}),
       webPreferences: {
         preload: this.preload,
         contextIsolation: true,

@@ -93,6 +93,40 @@
     const gray = 8 + (index - 232) * 10;
     return `rgb(${gray}, ${gray}, ${gray})`;
   }
+  // Some TUIs (Codex) ask for the background once, at startup, and keep painting
+  // surfaces for that theme after Whitebox switched. These helpers move such a
+  // surface to the current theme and keep the text on it readable.
+  const BLOCK_ELEMENT = code => (code >= 0x2580 && code <= 0x259f) || (code >= 0x1fb00 && code <= 0x1fbff);
+  function luminance(rgb) {
+    const [r, g, b] = rgb.map(value => (value / 255 <= 0.04045 ? value / 255 / 12.92 : ((value / 255 + 0.055) / 1.055) ** 2.4));
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  }
+  function contrast(a, b) {
+    const x = luminance(a), y = luminance(b);
+    return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05);
+  }
+  const lightness = rgb => (Math.max(...rgb) + Math.min(...rgb)) / 510;
+  // Same hue and HSL saturation at another lightness.
+  function withLightness(rgb, target) {
+    const from = lightness(rgb), room = value => 1 - Math.abs(2 * value - 1);
+    const scale = room(from) ? room(target) / room(from) : 0;
+    return rgb.map(value => Math.round(Math.max(0, Math.min(255, (target + (value / 255 - from) * scale) * 255))));
+  }
+  function adaptColors(fg, bg, bgIsDefault, scheme) {
+    let surface = bg;
+    if (!bgIsDefault) {
+      const level = lightness(bg);
+      if (scheme === 'light' && level < 0.3) surface = withLightness(bg, 1 - level * 0.4);
+      if (scheme === 'dark' && level > 0.8) surface = withLightness(bg, Math.min(0.3, (1 - level) / 0.4 + 0.04));
+    }
+    let text = fg;
+    if (contrast(text, surface) < 4.5) {
+      const end = luminance(surface) > 0.18 ? 0 : 1;
+      const start = lightness(fg);
+      for (let step = 1; step <= 10 && contrast(text, surface) < 4.5; step += 1) text = withLightness(fg, start + (end - start) * step / 10);
+    }
+    return { fg: text, bg: surface };
+  }
   // Returns { end, reply } per answerable query, where end is the offset in
   // this chunk just after the query. A query split across PTY chunks is
   // completed from a short carried tail of the previous chunk.
@@ -178,12 +212,18 @@
       this.options = new Proxy(this.backend.options, {
         set: (target, key, value) => {
           target[key] = value;
+          // Pinned setColors() keeps the cells it already read, so printed ANSI
+          // colors would stay in the old palette until the next output.
+          if (key === 'theme' && this.wasmTerm) this.wasmTerm.viewportValid = false;
+          if (key === 'theme') { this.adaptedColors.clear(); this.reportColorSchemeChange(); }
           if (['fontSize', 'fontFamily', 'theme'].includes(key)) this.refresh();
-          if (key === 'theme') this.reportColorSchemeChange();
           return true;
         },
       });
       this.reportedColorScheme = this.colorScheme();
+      // The theme the running app was last told about; unknown after a replay.
+      this.answeredColorScheme = '';
+      this.adaptedColors = new Map();
       this.colorQueryCarry = '';
       this.backend.onScroll(() => {
         if (!this.writing) this.emitScroll();
@@ -267,6 +307,7 @@
       this.backend.focus = () => this.focus();
       this.opening = true;
       try { this.backend.open(element); } finally { this.opening = false; }
+      this.adaptStaleSurfaces();
       this.watchPixelRatio();
       // Ghostty's mouse protocol sends one step per wheel event. Trackpads emit
       // many subpixel events, so normalize distance once for every buffer mode.
@@ -488,6 +529,7 @@
         if (end > start) this.backend.write(data.slice(start, end));
         start = Math.max(start, end);
         this.backend.dataEmitter.fire(reply);
+        if (reply.includes('\x1b]11;') || reply.startsWith('\x1b[?997;')) this.appKnowsColorScheme();
       }
       if (start < data.length) this.backend.write(start ? data.slice(start) : data);
     }
@@ -508,6 +550,42 @@
       this.reportedColorScheme = scheme;
       if (this.options.disableStdin || this.suppressResponses || !this.wasmTerm?.getMode(2031, false)) return;
       this.backend.dataEmitter.fire(`\x1b[?997;${scheme === 'dark' ? 1 : 2}n`);
+      this.answeredColorScheme = scheme;
+    }
+    appKnowsColorScheme() {
+      const scheme = this.colorScheme();
+      if (this.answeredColorScheme === scheme) return;
+      this.answeredColorScheme = scheme;
+      this.refresh();
+    }
+    // An app that knows the current theme is painted exactly as it asked. For
+    // one that was told the other theme (or, after a replay, may have been),
+    // cells are repainted for the current one. Only the drawing changes.
+    adaptStaleSurfaces() {
+      const renderer = this.renderer;
+      if (typeof renderer?.renderCellBackground !== 'function' || typeof renderer.renderCellText !== 'function') {
+        throw new Error('Ghostty renderer cell API changed');
+      }
+      const drawBackground = renderer.renderCellBackground, drawText = renderer.renderCellText;
+      renderer.renderCellBackground = (cell, ...rest) => drawBackground.call(renderer, this.adaptCell(cell), ...rest);
+      renderer.renderCellText = (cell, ...rest) => drawText.call(renderer, this.adaptCell(cell), ...rest);
+    }
+    adaptCell(cell) {
+      const scheme = this.reportedColorScheme;
+      if (this.answeredColorScheme === scheme || (cell.fgIsDefault && cell.bgIsDefault)) return cell;
+      // Inverse cells already use theme colors; block elements are pictures.
+      if ((cell.flags & ghosttyWeb.CellFlags.INVERSE) || BLOCK_ELEMENT(cell.codepoint)) return cell;
+      const key = `${cell.fgIsDefault ? '' : `${cell.fg_r},${cell.fg_g},${cell.fg_b}`}/${cell.bgIsDefault ? '' : `${cell.bg_r},${cell.bg_g},${cell.bg_b}`}`;
+      let colors = this.adaptedColors.get(key);
+      if (!colors) {
+        const theme = this.renderer.theme;
+        const { fg, bg } = adaptColors(cell.fgIsDefault ? parseColor(theme.foreground) : [cell.fg_r, cell.fg_g, cell.fg_b],
+          cell.bgIsDefault ? parseColor(theme.background) : [cell.bg_r, cell.bg_g, cell.bg_b], cell.bgIsDefault, scheme);
+        colors = { fg_r: fg[0], fg_g: fg[1], fg_b: fg[2], fgIsDefault: false, bg_r: bg[0], bg_g: bg[1], bg_b: bg[2] };
+        if (this.adaptedColors.size > 4096) this.adaptedColors.clear();
+        this.adaptedColors.set(key, colors);
+      }
+      return { ...cell, ...colors };
     }
     writeln(data, callback) { this.write(`${data}\r\n`, callback); }
     resize(cols, rows) {
@@ -783,10 +861,17 @@
     }),
   });
 
+  const WORKSPACE_SURFACES = Object.freeze({
+    dark: Object.freeze({ background: '#0c0c0c', foreground: '#d0d0d0', cursor: '#ddd', cursorAccent: '#0c0c0c', selectionBackground: '#383838' }),
+    light: Object.freeze({ background: '#ffffff', foreground: '#242923', cursor: '#242923', cursorAccent: '#ffffff', selectionBackground: '#cfe0d3' }),
+  });
+
   function workspaceTheme() {
-    if (document.documentElement.dataset.workspace === 'terminal') return { ...TERMINAL_THEMES.dark, background: '#0c0c0c', foreground: '#d0d0d0', cursor: '#ddd', cursorAccent: '#0c0c0c', selectionBackground: '#383838' };
     const name = document.documentElement.dataset.theme === 'light' ? 'light' : 'dark';
-    return { ...TERMINAL_THEMES[name] };
+    // The workspace paints its panes in its own neutral surface (the pane
+    // backgrounds in styles-workspace-clean.css and styles-detached.css).
+    const surface = document.documentElement.dataset.workspace === 'terminal' ? WORKSPACE_SURFACES[name] : null;
+    return { ...TERMINAL_THEMES[name], ...surface };
   }
 
   function workspaceOptions(fontSize = 15) {

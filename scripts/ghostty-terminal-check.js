@@ -166,6 +166,53 @@ app.whenReady().then(async () => {
     assert.match(vt.responses, /\x1b\[\d+;\d+R/);
     console.log('PASS: Unicode, ANSI, theme changes, alternate screen and terminal replies');
 
+    const recolored = await evaluate(async () => {
+      const cell = () => { const { fg_r, fg_g, fg_b } = term.wasmTerm.getLine(0)[0]; return [fg_r, fg_g, fg_b]; };
+      term.reset();
+      term.options.theme = { ...term.options.theme, red: '#ff7b91' };
+      await write('\x1b[31mR\x1b[0m'); await delay();
+      const before = cell();
+      term.options.theme = { ...term.options.theme, red: '#bc2f4a' };
+      return { before, after: cell() };
+    });
+    assert.deepEqual(recolored, { before: [255, 123, 145], after: [188, 47, 74] }, 'text already on screen takes the new palette without new output');
+    console.log('PASS: a theme change recolors ANSI text that is already printed');
+
+    // Codex asks OSC 11 once at startup and never again: its dark surfaces must
+    // not stay dark (with unreadable text) after a switch to the light theme.
+    const stale = await evaluate(async () => {
+      const canvas = term.renderer.getCanvas(), ratio = term.renderer.devicePixelRatio;
+      const { width, height } = term.renderer.getMetrics();
+      const cellPixels = column => [...canvas.getContext('2d').getImageData(Math.round(column * width * ratio), 0, Math.floor(width * ratio), Math.floor(height * ratio)).data];
+      const look = () => {
+        const surface = cellPixels(1).slice(0, 3), text = cellPixels(0);
+        let darkest = 255, lightest = 0;
+        for (let i = 0; i < text.length; i += 4) { darkest = Math.min(darkest, text[i]); lightest = Math.max(lightest, text[i]); }
+        return { surface, darkest, lightest };
+      };
+      const dark = { ...term.options.theme, background: '#0c0c0c', foreground: '#d0d0d0' };
+      const light = { ...dark, background: '#ffffff', foreground: '#242923' };
+      const paint = () => write('\x1b[H\x1b[38;2;208;208;208;48;2;41;41;41mM  \x1b[0m');
+      term.reset(); term.options.theme = dark;
+      await write('\x1b[?25l\x1b]11;?\x07'); await paint(); await delay();
+      const started = look();
+      term.options.theme = light; await delay();
+      const switched = look();
+      term.options.theme = dark; await delay();
+      const back = look();
+      term.options.theme = light;
+      await write('\x1b]11;?\x07'); await paint(); await delay();
+      const chosen = look();
+      await write('\x1b[?25h');
+      return { started, switched, back, chosen };
+    });
+    assert.deepEqual(stale.started.surface, [41, 41, 41]);
+    assert.ok(stale.switched.surface.every(value => value > 225), `a stale dark surface turns light: ${stale.switched.surface}`);
+    assert.ok(stale.switched.darkest < 130, `text on it turns dark: ${stale.switched.darkest}`);
+    assert.deepEqual(stale.back, stale.started, 'back in its own theme the app is painted as it asked');
+    assert.deepEqual(stale.chosen.surface, [41, 41, 41], 'an app that knows the theme is light may still paint a dark surface');
+    console.log('PASS: surfaces painted for the other theme follow a theme change when the app does not');
+
     // Claude Code's "auto" theme writes OSC 11 ? then DA1 in one chunk and
     // treats the DA1 reply as "no color answer". Without an answer it falls
     // back to an inherited COLORFGBG and can pick its light theme.
