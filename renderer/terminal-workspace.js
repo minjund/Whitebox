@@ -147,8 +147,8 @@
         <div class="wb-setting-row"><label for="wbFont"><strong>글자 크기</strong><span>모든 터미널에 적용</span></label><div class="wb-font-stepper"><span id="wbFontDecrease"></span><input id="wbFont" type="number" min="11" max="24" step="1" value="14" aria-label="터미널 글자 크기"/><span>px</span><span id="wbFontIncrease"></span></div></div>
         <p class="wb-font-preview-label">미리보기</p><div id="wbFontPreview" class="wb-font-preview"><small>~/projects/whitebox</small><p>$ 안녕하세요. Hello, Whitebox.</p><p>$ <span aria-hidden="true">▏</span></p></div>
       </section>
-      <section data-settings-page="connections" aria-labelledby="wbSettingsConnectionsTitle" hidden><div class="wb-settings-section-title"><h3 id="wbSettingsConnectionsTitle">연결</h3><p>AI 연결과 API 키를 관리합니다.</p></div>
-        <div class="wb-settings-provider"><span>C</span><div><strong>Codex · Claude</strong><p>이 컴퓨터에 설치된 CLI 사용</p></div></div>
+      <section data-settings-page="connections" aria-labelledby="wbSettingsConnectionsTitle" hidden><div class="wb-settings-section-title"><h3 id="wbSettingsConnectionsTitle">연결</h3><p>AI 계정의 5시간 · 주간 사용 한도를 확인합니다.</p></div>
+        <div id="wbUsage" class="wb-usage"></div>
       </section>
       <section data-settings-page="remote" aria-labelledby="wbSettingsRemoteTitle" hidden><div class="wb-settings-section-title"><h3 id="wbSettingsRemoteTitle">원격</h3><p>휴대폰에서 이 컴퓨터의 Claude·Codex 대화를 봅니다.</p></div><div id="wbRemote"></div></section>
       <section data-settings-page="shortcuts" aria-labelledby="wbSettingsShortcutsTitle" hidden><div class="wb-settings-section-title"><h3 id="wbSettingsShortcutsTitle">단축키</h3><p>자주 사용하는 동작을 빠르게 실행합니다.</p></div><dl class="wb-settings-shortcuts"><dt>⌘/Ctrl T</dt><dd>새 터미널</dd><dt>⌘/Ctrl D</dt><dd>오른쪽 분할</dd><dt>⌘/Ctrl Shift D</dt><dd>아래 분할</dd><dt>⌘/Ctrl 1–9</dt><dd>터미널 탭 이동</dd><dt>⌘/Ctrl Shift [ / ]</dt><dd>분할 터미널 이동</dd></dl></section>
@@ -198,6 +198,8 @@
     }
     if (name === 'remote') window.WhiteboxRemoteSettings?.open($('#wbRemote'));
     else window.WhiteboxRemoteSettings?.close();
+    if (name === 'connections') window.WhiteboxUsageSettings?.open($('#wbUsage'));
+    else window.WhiteboxUsageSettings?.close();
     $('#wbSettingsContent').scrollTop = 0;
   }
   function renderSettingsTheme() {
@@ -228,7 +230,7 @@
     if (section) settingsSection(section.dataset.settingsSection);
   });
   $('#wbSettings').addEventListener('change', () => { $('#wbSettingsSaved').textContent = t('설정이 적용되었습니다.'); });
-  $('#wbSettings').addEventListener('close', () => window.WhiteboxRemoteSettings?.close());
+  $('#wbSettings').addEventListener('close', () => { window.WhiteboxRemoteSettings?.close(); window.WhiteboxUsageSettings?.close(); });
   window.addEventListener('whitebox:theme-changed', renderSettingsTheme);
 
   function renderUpdates() {

@@ -1,0 +1,192 @@
+'use strict';
+// Account usage limits in the real renderer: Settings › 연결 in every state, and
+// the chat gauge of a Claude terminal on another profile or an unknown one.
+// The answers are fixtures in the shape of api.providerUsage().
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+
+const HOUR = 3600000, MINUTE = 60000;
+const later = ms => new Date(Date.now() + ms).toISOString();
+const value = (usedPercent, ms = 3 * HOUR + 20 * MINUTE) => ({ usedPercent, resetsAt: later(ms) });
+const profile = (name, extra = {}) => ({ id: `id-${name || 'default'}`, name, folder: name ? `~/.claude-${name}` : '~/.claude', isDefault: !name,
+  available: true, loading: false, stale: false, reason: '', updatedAt: later(0), shortWindow: value(12), weekly: value(37, 3 * 24 * HOUR), ...extra });
+const unreadable = (name, reason) => profile(name, { available: false, reason, updatedAt: '', shortWindow: null, weekly: null });
+const answer = (profiles, { loading = false, codex } = {}) => ({ providers: {
+  claude: { available: true, shortWindow: value(99), weekly: value(99), profiles, profilesLoading: loading },
+  codex: codex || { available: true, updatedAt: later(0), shortWindow: value(5), weekly: value(61, 2 * 24 * HOUR) } } });
+const manyProfiles = () => answer([
+  profile(''),
+  profile('pb1', { stale: true, reason: 'token-expired', updatedAt: later(-3 * HOUR), shortWindow: value(72), weekly: value(93, 24 * HOUR) }),
+  profile('pb2', { stale: true, reason: 'token-expired', updatedAt: later(-50 * HOUR), shortWindow: value(88, -HOUR) }),
+  unreadable('pb3', 'token-expired'),
+  unreadable('pb4', 'credential-unreadable'),
+  unreadable('pb5', 'http-429'),
+  unreadable('pb6', 'request-failed'),
+  profile('pb7', { loading: true, available: false, updatedAt: '', shortWindow: null, weekly: null }),
+  profile('pb8', { loading: true, stale: true, updatedAt: later(-12 * MINUTE) }),
+  profile('pb9', { shortWindow: value(40, -MINUTE), weekly: null }),
+  profile('pb10'),
+  profile('ubion', { shortWindow: value(0), weekly: value(100, 5 * 24 * HOUR) }),
+], { codex: { available: false, reason: 'usage-not-observed' } });
+
+async function run({ evaluate, waitFor, win, manager, fixture, setUsage, usageCalls }) {
+  const reload = async () => { await win.reload(); await waitFor('Boolean(window.WhiteboxWorkspace)', 'workspace after reload'); };
+  const openConnections = () => evaluate('document.querySelector("[data-action=settings]").click(); document.querySelector("[data-settings-section=connections]").click()');
+  const closeSettings = () => evaluate('document.querySelector("#wbSettings").close()');
+  const group = name => `document.querySelector('#wbUsage [data-usage=${name}]')`;
+  const rows = () => evaluate(`JSON.stringify([...${group('claude')}.querySelectorAll('.wb-usage-row')].map(row => ({
+    name: row.querySelector('strong').textContent, text: row.textContent.replace(/\\s+/g, ' '),
+    values: [...row.querySelectorAll('.wb-gauge')].map(gauge => gauge.querySelector('b [aria-hidden]')?.textContent || gauge.querySelector('b').textContent),
+    levels: [...row.querySelectorAll('.wb-gauge')].map(gauge => gauge.dataset.level) })))`).then(JSON.parse);
+  const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
+  const shots = process.env.WHITEBOX_USAGE_SCREENSHOT_DIR;
+  const capture = async name => { if (!shots) return; await pause(400); fs.writeFileSync(path.join(shots, `${name}.png`), (await win.webContents.capturePage()).toPNG()); };
+  await evaluate("WhiteboxI18n.setLocale('ko'); WhiteboxTheme.setTheme('dark')");
+
+  // One profile.
+  setUsage(answer([profile('')]));
+  await reload();
+  const before = usageCalls();
+  await openConnections();
+  await waitFor(`${group('claude')}.querySelectorAll('.wb-usage-row').length === 1`, 'one profile is listed');
+  let [only] = await rows();
+  assert.equal(only.name, '기본 프로필');
+  assert.deepEqual(only.values, ['12%', '37%']);
+  assert.match(only.text, /3시간 (19|20)분 뒤 초기화/u);
+  assert.match(only.text, /[23]일 뒤 초기화/u);
+  assert.match(await evaluate(`${group('codex')}.textContent`), /5%.*61%/su, 'Codex has its own group');
+  assert.equal(usageCalls() - before, 1, 'the page reads the usage once when it opens');
+  await pause(2500);
+  assert.equal(usageCalls() - before, 1, 'a finished answer is not asked for again within a minute');
+
+  // No answer yet, folders still being checked, then none found. The second
+  // state is reached by the quick retry, with no reload.
+  await closeSettings();
+  setUsage(answer([], { loading: true }));
+  await reload();
+  await openConnections();
+  await waitFor(`${group('claude')}.querySelector('.wb-usage-empty').textContent === '사용량을 불러오는 중…'`, 'still checking is loading, not "none"');
+  setUsage(answer([]));
+  await waitFor(`${group('claude')}.querySelector('.wb-usage-empty').textContent === 'Claude 프로필을 찾지 못했어요'`, 'no profile found once the check is done');
+  assert.equal(await evaluate(`${group('claude')}.querySelectorAll('.wb-gauge').length`), 0, 'nothing is shown as 0%');
+
+  // The read itself fails.
+  await closeSettings();
+  setUsage(new Error('fixture: usage failed'));
+  await reload();
+  await openConnections();
+  await waitFor(`${group('claude')}.querySelector('.wb-usage-empty').textContent === '사용량을 읽지 못했어요. 잠시 뒤 다시 읽어요'`, 'a failed read says so');
+  assert.equal(await evaluate('document.querySelectorAll("#wbUsage .wb-gauge").length'), 0);
+
+  // Twelve profiles, every state.
+  await closeSettings();
+  setUsage({ ...manyProfiles(), providers: { ...manyProfiles().providers, claude: { ...manyProfiles().providers.claude, profilesLoading: true } } });
+  await reload();
+  await openConnections();
+  await waitFor(`${group('claude')}.querySelectorAll('.wb-usage-row').length === 12`, 'every profile is listed');
+  const by = Object.fromEntries((await rows()).map(row => [row.name, row]));
+  assert.deepEqual(by.pb1.values, ['72%', '93%']);
+  assert.deepEqual(by.pb1.levels, ['warn', 'high'], 'the chat gauge thresholds');
+  assert.match(by.pb1.text, /3시간 전 값 · 한동안 안 써서/u);
+  assert.equal(by.pb2.values[0], '–', 'an old value whose window has passed is unknown, not 0%');
+  assert.match(by.pb2.text, /2일 전 값/u);
+  assert.match(by.pb3.text, /한동안 안 써서 최신 값을 못 읽었어요/u);
+  assert.match(by.pb4.text, /로그인은 돼 있는데 로그인 정보를 못 읽었어요/u);
+  assert.match(by.pb5.text, /사용량 서버에서 못 읽었어요/u);
+  assert.match(by.pb6.text, /사용량 서버에서 못 읽었어요/u);
+  assert.match(by.pb7.text, /읽는 중…/u);
+  for (const name of ['pb3', 'pb4', 'pb5', 'pb6', 'pb7']) assert.deepEqual(by[name].values, [], `${name} has no numbers`);
+  assert.match(by.pb8.text, /12분 전 값 · 읽는 중…/u, 'saved values during the first read are not a failure');
+  assert.deepEqual(by.pb9.values, ['0%', '–'], 'a fresh passed window starts over; a missing window has no number');
+  assert.match(by.pb9.text, /값 없음/u, 'the missing value is read out');
+  assert.deepEqual(by.ubion.values, ['0%', '100%']);
+  const page = await evaluate('document.querySelector("#wbUsage").textContent');
+  assert.doesNotMatch(page, /http-|429|token-expired|credential-unreadable|usage-not-observed|로그아웃|다시 로그인/u, 'no reason codes and no sign-in demand');
+  assert.match(page, /Claude를 그 프로필로 한 번 쓰면 다시 보여요/u);
+  assert.match(page, /아직 기록된 사용량이 없어요/u);
+  assert.equal(await evaluate(`[...document.querySelectorAll('#wbUsage .wb-gauge-label')].every(label => label.textContent === '5시간' || label.textContent === '주간')`), true, 'each number is labelled for a screen reader');
+  await capture('fixture-ko-dark');
+
+  // A refresh keeps the rows, the scroll and the selection, and adds new profiles.
+  await evaluate(`window.__usageRow = ${group('claude')}.querySelector('.wb-usage-row'); document.querySelector('#wbSettingsContent').scrollTop = 120`);
+  const next = manyProfiles();
+  next.providers.claude.profiles.push(profile('zz-new'));
+  setUsage(next);
+  await waitFor(`${group('claude')}.querySelectorAll('.wb-usage-row').length === 13`, 'a profile that appears later is added');
+  assert.equal(await evaluate(`window.__usageRow === ${group('claude')}.querySelector('.wb-usage-row')`), true, 'rows are not rebuilt');
+  assert.equal(await evaluate('document.querySelector("#wbSettingsContent").scrollTop'), 120, 'the scroll stays');
+
+  // Another page or a closed dialog stops the reads.
+  await closeSettings();
+  setUsage(answer([], { loading: true }));
+  await reload();
+  await openConnections();
+  await waitFor('document.querySelector("#wbUsage .wb-usage-empty")?.textContent', 'loading again');
+  await evaluate('document.querySelector("[data-settings-section=general]").click()');
+  await pause(300);
+  let calls = usageCalls();
+  await pause(3500);
+  assert.equal(usageCalls(), calls, 'no reads while another settings page is shown');
+  await openConnections();
+  await pause(300);
+  await closeSettings();
+  await pause(300);
+  calls = usageCalls();
+  await pause(3500);
+  assert.equal(usageCalls(), calls, 'no reads after Settings is closed');
+
+  // Narrow window, light theme and the other languages.
+  setUsage(manyProfiles());
+  for (const [locale, theme, width, name] of [['ko', 'light', 1200, 'fixture-ko-light'], ['en', 'dark', 1200, 'fixture-en-dark'], ['zh-CN', 'light', 1200, 'fixture-zh-light'], ['ko', 'dark', 640, 'fixture-ko-640'], ['en', 'light', 360, 'fixture-en-360']]) {
+    win.setContentSize(width, 800);
+    await evaluate(`WhiteboxI18n.setLocale('${locale}'); WhiteboxTheme.setTheme('${theme}')`);
+    await reload();
+    await openConnections();
+    await waitFor(`${group('claude')}.querySelectorAll('.wb-usage-row').length === 12`, `${name} lists the profiles`);
+    const geometry = await evaluate(`(() => { const content = document.querySelector('#wbSettingsContent'); return { scroll: content.scrollWidth, client: content.clientWidth,
+      clipped: [...content.querySelectorAll('#wbUsage .wb-gauge-reset, #wbUsage .wb-gauge b, #wbUsage .wb-usage-row p')].filter(node => node.scrollWidth > node.clientWidth + 1 && node.clientWidth).map(node => node.textContent) }; })()`);
+    assert(geometry.scroll <= geometry.client + 1 && !geometry.clipped.length, JSON.stringify({ name, geometry }));
+    if (locale !== 'ko') assert.doesNotMatch(await evaluate('document.querySelector("#wbUsage").textContent + document.querySelector("#wbSettingsConnectionsTitle").parentElement.textContent'), /\p{Script=Hangul}/u, `${locale} is fully translated`);
+    await capture(name);
+    await closeSettings();
+  }
+  win.setContentSize(1450, 900);
+  await evaluate("WhiteboxI18n.setLocale('ko'); WhiteboxTheme.setTheme('dark')");
+  console.log('PASS 연결 usage: one and twelve profiles, loading/none/failed/unreadable/expired/old/Codex-unrecorded states, no missing value as 0%, stable rows, late profiles, reads stop when closed, ko/en/zh, light/dark, narrow');
+
+  // The chat gauge shows the profile its terminal runs on.
+  setUsage(answer([profile(''), profile('pb4', { shortWindow: value(64), weekly: value(21, 4 * 24 * HOUR) })]));
+  await reload();
+  await closeSettings();
+  const id = await evaluate('WhiteboxWorkspace.getState().activeId');
+  const pane = `document.querySelector('#wbCanvas .wb-pane[data-terminal-id="${id}"]')`;
+  const line = `${pane}?.querySelector('.wb-chat-usage')`;
+  const percents = () => evaluate(`[...${line}.querySelectorAll('.wb-gauge b')].map(node => node.textContent).join(' ')`);
+  fixture.claudeProfileId = 'id-pb4';
+  if (!fixture.processes.has(id)) await fixture.launch(id, waitFor, 'claude');
+  else fixture.setProvider(id, 'claude');
+  await waitFor('!document.querySelector("[data-workspace-mode=chat]").disabled', 'the Claude terminal can be read as a chat');
+  await evaluate('document.querySelector("[data-workspace-mode=chat]").click()');
+  // The terminal may still show what it last read as Codex until the next refresh.
+  await waitFor(`${line} && [...${line}.querySelectorAll('.wb-gauge b')].map(node => node.textContent).join(' ') === '20% 64% 21%'`, 'context, 5-hour and weekly of this profile');
+  assert.equal(await percents(), '20% 64% 21%', "the terminal's own profile, not the default one");
+  assert.match(await evaluate(`${line}.querySelectorAll('.wb-gauge')[1].title`), /pb4/u);
+  assert.match(await evaluate(`${line}.getAttribute('aria-label')`), /\(pb4\)/u);
+  for (const [unknown, label] of [['id-gateway', 'an id outside the list'], [null, 'no id'], [undefined, 'an absent field']]) {
+    fixture.claudeProfileId = 'id-pb4';
+    await waitFor(`${line}.querySelectorAll('.wb-gauge').length === 3`, 'the known profile again');
+    fixture.claudeProfileId = unknown;
+    await waitFor(`${line}.querySelectorAll('.wb-gauge').length === 1`, `${label}: only the context gauge`);
+    assert.equal(await percents(), '20%');
+    assert.doesNotMatch(await evaluate(`${line}.dataset.text`), /5시간|주간/u, `${label}: no other account's limits`);
+  }
+  fixture.claudeProfileId = 'id-default';
+  await waitFor(`${line}.querySelectorAll('.wb-gauge').length === 3`, 'the default profile when the terminal runs on it');
+  assert.equal(await percents(), '20% 12% 37%');
+  await evaluate('document.querySelector("[data-workspace-mode=terminal]").click()');
+  console.log("PASS chat gauge usage: a non-default profile, the default one, and no account limits for an unknown profile");
+  await new Promise(resolve => process.stdout.write('', resolve));
+}
+
+module.exports = run;
