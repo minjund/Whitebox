@@ -340,7 +340,7 @@ CHAT = chat-motion, COMP = companion-motion. "Rebuilt" = written again with
 | SET-01 | Settings open / close | Stays, `showModal` | `motion-pop`, backdrop fades | WS | done |
 | SET-02 | Another section | `hidden`, in the layout | The parts of the new section come one after the other. The old one is gone at once: two texts in one place could not be read | WS | done |
 | SET-03 | Current section, hovered section | Stays | The light travels to the pressed section (180 ms); hover is colour | WS | done |
-| SET-04 | Theme choice | affectUI sliding pill, 160-220 ms | Keep the component's own motion | CHAT | done |
+| SET-04 | Theme choice | affectUI sliding pill, 160-220 ms | Keep the component's own motion: the pill slides, also while the new look spreads (SET-15) | CHAT | done |
 | SET-05 | Switches: request notifications, open on the phone | Knob jumps | Knob slides, fast. The phone switch is rebuilt, so it plays from the change | WS | done |
 | SET-06 | Font size and font preview; step buttons disabled | At once | Still: the size is what is being judged, and sizes in between cannot be chosen. The step buttons sink and fade when disabled | WS | still |
 | SET-07 | "설정이 적용되었습니다." | Text | Fades in per change | WS | done |
@@ -369,35 +369,37 @@ CHAT = chat-motion, COMP = companion-motion. "Rebuilt" = written again with
 
 | ID | Surface and change | Today | Motion, or why not | Owner | Status |
 |---|---|---|---|---|---|
-| CHAT-01 | Terminal ↔ chat in a pane | Stays, `hidden` | Chat fades in over the terminal when the person switches; back: at once. A chat shown for another reason (a start, a panel switch) is just there. The terminal is not resized | CHAT | done |
+| CHAT-01 | Terminal ↔ chat in a pane | Stays, `hidden` | Chat fades in over the terminal when the person switches; back, its picture fades over the terminal, which takes keys and clicks at once. A chat shown for another reason (a start, a panel switch) is just there. The terminal is not resized | CHAT | done |
 | CHAT-02 | Top "터미널 / 채팅" switch: chosen, mixed, disabled | affectUI sliding pill, 160-220 ms | Keep the component's own motion | CHAT | done |
 | CHAT-03 | Pane's chat button appears, pressed | `hidden`, colour | Colour; appears at once (WS-09) | CHAT | done |
 | CHAT-04 | Conversation opened: loading, then the log | First paint | Still: rule 4 | CHAT | still |
-| CHAT-05 | Empty, no log found, read failed | Row replaces the log | Text fades in once when it replaces another picture | CHAT | done |
-| CHAT-06 | New message, note, answer, event line, divider | The whole live turn is replaced on each change | `showChanges` in `terminal-chat.js`: `M.arrivals` with row ids, fade only. The first row of an answer brings the whole AI bubble. Nothing counts as new before the first read after the log is shown (again), nor a row dated more than a minute before the last picture (a resumed conversation). A row replaced while it fades goes on from there | CHAT | done |
+| CHAT-05 | Empty, no log found, read failed | Row replaces the log | Text fades in once when it replaces another picture, and leaves as a picture. The log in place of "loading" fades in as one, not row by row | CHAT | done |
+| CHAT-06 | New message, note, answer, event line, divider | The whole live turn is replaced on each change | `showChanges` in `terminal-chat.js`: `M.arrivals` with row ids. At the bottom of a full log the conversation glides up and the new row fades in with it; in a short log the row rises a little. No glide while the reader is higher up, holds, scrolls or selects in the log. The first row of an answer brings the whole AI bubble. Nothing counts as new before the first read after the log is shown (again), nor a row dated more than a minute before the last picture (a resumed conversation). A row replaced while it moves goes on from there | CHAT | done |
 | CHAT-07 | Streamed text grows; note becomes answer | Replaced | Still: text | CHAT | still |
-| CHAT-08 | Tool row appears, joins a group, count grows | Replaced | New row fades in, also inside an opened group; a merge is not an arrival | CHAT | done |
-| CHAT-09 | Tool / thinking / summary row opened, closed | Replaced; the chevron's `transition` never plays | Content fades in and the chevron turns (helper, not CSS: the row is a new element), on the person's press only. No height or `translate` on the row: it is being held in place | CHAT | done |
-| CHAT-10 | Tool detail loading, loaded, failed | Replaced | The result under the input fades in; the input is the same text made whole, so it is still. When it comes while the row is opening, it is part of that fade. The failed text is not seen today: a failed read starts again at once | CHAT | done |
-| CHAT-11 | Older rows: button, loading, failed, start of conversation | All rows replaced | Still: the reader's place must not move | CHAT | still |
-| CHAT-12 | Working line: appears, seconds, goes | Spinner; starts over each second | Fades in once; `M.keepBeat`; the words and seconds just change; gone at once | CHAT | done |
-| CHAT-13 | Background-work card | Slow pulse; starts over | Fades in once; `M.keepBeat` | CHAT | done |
-| CHAT-14 | Sent message: queued, sending, sent, cancelling, failed, held elsewhere | Bubble replaced | Bubble fades in once on send, also one typed elsewhere that the AI holds; later states and a retry just change. The failed bubble has no visible border (its width is 0), so there is no colour to fade | CHAT | done |
-| CHAT-15 | Sent bubble becomes the logged message | Replaced, no shared id | Still: it is the same message, so it must not arrive twice | CHAT | still |
-| CHAT-16 | Question / approval card: appears, another question, answered | Stays, `hidden`; content rebuilt | Card arrives when it opens, its content fades when the question changes; a pick, a tick or a moving screen is the same question; leaves at once | CHAT | done |
-| CHAT-17 | Choice picked, multi-select, buttons disabled | Rebuilt | Still: the choice is immediate | CHAT | still |
-| CHAT-18 | Slash menu opens, closes | Stays, `hidden`; rebuilt per key | `motion-pop` on the box; the rows and the highlighted row are still. The rows stay in the closed box, so it does not shrink while it fades | CHAT | done |
-| CHAT-19 | Model chip: name, hidden, disabled | Stays, colour | Keep colour. The model menu itself is a question card (CHAT-16) | CHAT | done |
-| CHAT-20 | Attachment added, thumbnail ready, removed | Rebuilt each time | Added fades in, the rest closes up (`M.update`, `data-chat-unattach`). Removed: gone at once (a test counts them) | CHAT | done |
+| CHAT-08 | Tool row appears, joins a group, count grows | Replaced | New row as CHAT-06, also inside an opened group; a merge is not an arrival. The group's count changes with a small fade (`M.value`) | CHAT | done |
+| CHAT-09 | Tool / thinking / summary row opened, closed | Replaced; the chevron's `transition` never plays | On the person's press only: the row's height opens and closes (`room`, not `M.height`: the row is held in place while the log is redrawn), the content fades in, a group's rows 30 ms apart, the closed content leaves as a picture, the chevron turns (helper, not CSS: the row is a new element). Something closed out of sight or too big for a picture gives its space back at once | CHAT | done |
+| CHAT-10 | Tool detail loading, loaded, failed | Replaced | The row grows to the result and the result fades in; the input is the same text made whole, so it is still. When it comes while the row is opening, it is part of that. The failed text is not seen today: a failed read starts again at once | CHAT | done |
+| CHAT-11 | Older rows: button, loading, failed, start of conversation | All rows replaced | The older rows fade in above; the reader's place does not move, so no glide and no height. The button's words just change | CHAT | done |
+| CHAT-12 | Working line: appears, seconds, goes | Spinner; starts over each second | Arrives once as CHAT-06; `M.keepBeat`; another kind of work changes with a small fade, the seconds just change; leaves as a picture | CHAT | done |
+| CHAT-13 | Background-work card | Slow pulse; starts over | Arrives once as CHAT-06, a further job's line fades in; `M.keepBeat`; leaves as a picture | CHAT | done |
+| CHAT-14 | Sent message: queued, sending, sent, cancelling, failed, held elsewhere | Bubble replaced | Bubble arrives once on send, also one typed elsewhere that the AI holds. The status word changes with a small fade; a failed bubble becomes solid; a cancelled one leaves as a picture. The failed bubble has no visible border (its width is 0), so there is no colour to fade | CHAT | done |
+| CHAT-15 | Sent bubble becomes the logged message | Replaced, no shared id | Stays where it is and becomes solid (opacity only): it is the same message, so it must not arrive twice | CHAT | done |
+| CHAT-16 | Question / approval card: appears, another question, answered | Stays, `hidden`; content rebuilt | Card arrives when it opens and the log glides to make room; another question: the old contents leave as a picture, the new ones fade in; a pick, a tick or a moving screen is the same question; answered, it leaves as a picture. The buttons are never those of an earlier question | CHAT | done |
+| CHAT-17 | Choice picked, multi-select, buttons disabled | Rebuilt | Buttons sink when pressed. The choice itself is still: it counts at once, and the card is rebuilt with it | CHAT | done |
+| CHAT-18 | Slash menu opens, closes | Stays, `hidden`; rebuilt per key | `motion-pop` on the box; the arrow keys move the choice at once and the highlight travels to it (`M.travel`); a list changed by typing is still. The rows stay in the closed box, so it does not shrink while it fades | CHAT | done |
+| CHAT-19 | Model chip: name, hidden, disabled | Stays, colour | Colour, pressed; another model name changes with a small fade. The model menu itself is a question card (CHAT-16) | CHAT | done |
+| CHAT-20 | Attachment added, thumbnail ready, removed | Rebuilt each time | Added fades in, removed leaves as a picture, the rest closes up (`M.update`, `data-chat-unattach`) | CHAT | done |
 | CHAT-21 | File dragged over the chat | Stays, `hidden` | `motion-fade` | CHAT | done |
 | CHAT-22 | Composer: focus ring | Shadow, fast | Keep | CHAT | done |
 | CHAT-23 | Composer grows, suggestion, draft moves between views | At once | Still: it follows typing | CHAT | still |
-| CHAT-24 | Send, stop, "멈추고 보내기" buttons: shown, saving, disabled | Colour | Colour; saving and disabled dim, fast; the stop button fades in when work starts and is gone at once | CHAT | done |
-| CHAT-25 | Copied | Colour | Keep; the mark fades with the button's colours, on the phone and in a pulled-out window too | CHAT | done |
+| CHAT-24 | Send, stop, "멈추고 보내기" buttons: shown, saving, disabled | Colour | Colour, pressed; saving and disabled dim, fast; the stop button fades in when work starts and leaves as a picture | CHAT | done |
+| CHAT-25 | Copied | Colour | Keep; the mark fades with the button's colours, pressed sinks, on the phone and in a pulled-out window too | CHAT | done |
 | CHAT-26 | Time and copy row on hover | Opacity, fast | Keep | CHAT | done |
-| CHAT-27 | Usage gauges | Bars rebuilt | Still: a poll, and the bars are new elements | CHAT | still |
+| CHAT-27 | Usage gauges | Bars rebuilt | The bars stay in the page and go to the new width and colour, slow; the percent changes with a small fade. Only when the value is another one | CHAT | done |
 | CHAT-28 | Errors: too long, attachment limit, queue full | Shown in the banner | WS-15 in the main window. In a pulled-out window they reach only the console today | CHAT | done |
 | CHAT-29 | Jump to the latest message | There is no such button | Still: adding one would be a new feature | CHAT | still |
+| CHAT-30 | Copy button and time come under a finished answer | Replaced | Fade in once, only under an answer that was already there | CHAT | done |
+| CHAT-31 | Messages arrive below a reader who is higher up | The log jumped by their height | Still: the first row in sight stays where it is. A fix of the scroll place, not a motion | CHAT | still |
 | RES-01 | Archived answers and analysis (inside the trash) | Drawn once | Still: static. Its `<details>`: TRASH-06 | CHAT | still |
 
 ### Notification popup
@@ -447,7 +449,7 @@ One window is reused. The main process hides it first and tells the page after.
 | DET-04 | Title and panel colour | Text, colour | Panel colour: colour, fast. The title is text and just changes | COMP | done |
 | DET-05 | Pin on / off, chat button, hover | None | Colour, fast. This page lacks the workspace's button rule | COMP | done |
 | DET-06 | Header being dragged | Class | Still: direct manipulation | COMP | still |
-| DET-07 | Terminal ↔ chat, and the chat itself | Desktop chat code | As CHAT-01 to CHAT-27: the same `terminal-chat.js` | CHAT | done |
+| DET-07 | Terminal ↔ chat, and the chat itself | Desktop chat code | As CHAT-01 to CHAT-31: the same `terminal-chat.js` | CHAT | done |
 | DET-08 | Reconnecting, chat errors | Screen reader / console only | Still: nothing is drawn | COMP | still |
 
 ### Phone
