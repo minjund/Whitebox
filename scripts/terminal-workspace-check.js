@@ -293,6 +293,10 @@ app.whenReady().then(async () => {
       await require('./tests/terminal-hide-view')({ evaluate, waitFor, win, manager, profile });
       clearTimeout(deadline); await manager.dispose(); win.destroy(); app.exit(0); return;
     }
+    if (process.argv.includes('--locale-only')) {
+      await require('./tests/workspace-locale-switch')({ evaluate, waitFor, manager, win });
+      clearTimeout(deadline); await manager.dispose(); win.destroy(); app.exit(0); return;
+    }
     if (process.argv.includes('--responsive-only')) {
       await checkResponsiveReview();
       clearTimeout(deadline); await manager.dispose(); win.destroy(); app.exit(0); return;

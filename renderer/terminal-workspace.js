@@ -7,6 +7,8 @@
   const layout = window.WhiteboxWorkspaceLayout;
   const esc = window.WhiteboxRendererUtils.esc;
   const { t, msg } = window.WhiteboxWorkspaceI18n;
+  // Markup drawn once is remembered so a language change can translate it in place.
+  const { mount } = window.WhiteboxWorkspaceI18n;
   const ui = window.WhiteboxWorkspaceUI;
   const KEY = 'whitebox:workspace:v2';
   const icons = {
@@ -89,7 +91,7 @@
   const acknowledgedCompletions = new Map();
   const root = document.createElement('div');
   root.id = 'terminalWorkspace';
-  root.innerHTML = msg`
+  mount(root)`
     <aside class="wb-sidebar">
       <div class="wb-brand"><img src="../build/icon.png" alt=""/><strong>whitebox</strong><span>2.0</span></div>
       <label class="wb-project-search">${icon('search')}<input id="wbProjectSearch" type="search" placeholder="프로젝트·터미널 찾기" aria-label="프로젝트·터미널 찾기" autocomplete="off"/><kbd>⌘ K</kbd></label>
@@ -187,7 +189,7 @@
   const backgroundPopup = document.createElement('section');
   backgroundPopup.id = 'wbBackgroundPopover'; backgroundPopup.className = 'wb-background-popover'; backgroundPopup.hidden = true;
   backgroundPopup.setAttribute('role', 'region'); backgroundPopup.setAttribute('aria-labelledby', 'wbBackgroundHeading');
-  backgroundPopup.innerHTML = msg`<header><strong id="wbBackgroundHeading">백그라운드 작업 <span id="wbBackgroundCount"></span></strong><button type="button" data-close-background aria-label="작업 내역 닫기">${icon('close')}</button></header><p id="wbBackgroundOwner"></p><ul id="wbBackgroundJobs"></ul><p id="wbBackgroundMore" hidden></p>`;
+  mount(backgroundPopup)`<header><strong id="wbBackgroundHeading">백그라운드 작업 <span id="wbBackgroundCount"></span></strong><button type="button" data-close-background aria-label="작업 내역 닫기">${icon('close')}</button></header><p id="wbBackgroundOwner"></p><ul id="wbBackgroundJobs"></ul><p id="wbBackgroundMore" hidden></p>`;
   root.append(backgroundPopup);
   function settingsSection(name = 'general') {
     if (!$(`[data-settings-page="${name}"]`)) return;
@@ -1405,7 +1407,7 @@
     node.id = `wbPane-${session.id}`;
     node.dataset.terminalId = session.id;
     node.setAttribute('aria-label', msg`${session.title} 터미널`);
-    node.innerHTML = msg`<header data-drag-terminal="${esc(session.id)}" draggable="false"><div class="wb-pane-heading"><span class="wb-pane-project" hidden></span><span class="wb-pane-title"></span><span class="wb-pane-tokens" tabindex="0"></span></div><span class="wb-pane-panel" hidden></span><span class="wb-pane-state"></span><button data-chat-terminal="${esc(session.id)}" title="채팅으로 보기" aria-label="채팅으로 보기" aria-pressed="false" hidden>${icon('chat')}</button><button data-solo-terminal="${esc(session.id)}" title="이 터미널만 보기" aria-label="이 터미널만 보기">${icon('solo')}</button><button data-expand-terminal="${esc(session.id)}" title="선택한 터미널 넓게 보기" aria-label="선택한 터미널 넓게 보기">${icon('expand')}</button><button data-arrange-instance="${esc(session.id)}" title="패널 분리 · 화면 배치" aria-label="패널 분리 · 화면 배치">${icon('panel')}</button><button data-hide-terminal="${esc(session.id)}" title="화면에서 숨기기" aria-label="화면에서 숨기기">${icon('close')}</button></header><div class="wb-terminal-mount"></div>`;
+    mount(node)`<header data-drag-terminal="${esc(session.id)}" draggable="false"><div class="wb-pane-heading"><span class="wb-pane-project" hidden></span><span class="wb-pane-title"></span><span class="wb-pane-tokens" tabindex="0"></span></div><span class="wb-pane-panel" hidden></span><span class="wb-pane-state"></span><button data-chat-terminal="${esc(session.id)}" title="채팅으로 보기" aria-label="채팅으로 보기" aria-pressed="false" hidden>${icon('chat')}</button><button data-solo-terminal="${esc(session.id)}" title="이 터미널만 보기" aria-label="이 터미널만 보기">${icon('solo')}</button><button data-expand-terminal="${esc(session.id)}" title="선택한 터미널 넓게 보기" aria-label="선택한 터미널 넓게 보기">${icon('expand')}</button><button data-arrange-instance="${esc(session.id)}" title="패널 분리 · 화면 배치" aria-label="패널 분리 · 화면 배치">${icon('panel')}</button><button data-hide-terminal="${esc(session.id)}" title="화면에서 숨기기" aria-label="화면에서 숨기기">${icon('close')}</button></header><div class="wb-terminal-mount"></div>`;
     node.querySelector('.wb-pane-title').textContent = title(session.id);
     $('#wbParking').append(node);
     pane = { node, dispose: null, promise: null, loading: true, error: false };
@@ -2407,10 +2409,30 @@
   $('#wbLanguage').value = window.WhiteboxI18n?.getLocale() || 'ko';
   $('#wbLanguage').addEventListener('change', async event => {
     const locale = event.target.value;
+    // Translate in place: the window, its open settings and every terminal stay as they are.
     window.WhiteboxI18n.setLocale(locale);
-    await api.setLocale?.(locale);
-    save(); flushSave(); window.location.reload();
+    applyLocale();
+    try { await api.setLocale?.(locale); } catch (error) { report(error, 'locale'); }
+    save(); flushSave();
   });
+  function applyLocale() {
+    window.WhiteboxWorkspaceI18n.retranslate();
+    standalone.name = t('독립 패널');
+    $('#wbConnection').innerHTML = shellConnected ? t('<i></i>셸 연결됨') : `<i></i>${esc(t('셸 다시 연결 중…'))}`;
+    ui?.actionButton?.($('#wbSettingsClose'), { type: 'submit', variant: 'ghost', ariaLabel: t('설정 닫기'), icon: icon('close'), value: 'close' });
+    ui?.actionButton?.($('#wbSettingsDone'), { type: 'submit', variant: 'primary', label: t('완료'), value: 'close' });
+    ui?.actionButton?.($('#wbFontDecrease'), { action: 'settings-font-smaller', ariaLabel: t('글자 작게'), label: '−' });
+    ui?.actionButton?.($('#wbFontIncrease'), { action: 'settings-font-larger', ariaLabel: t('글자 크게'), label: '+' });
+    renderSettingsTheme(); renderFontPreview(); attentionSettings.renderAttentionPopupSettings();
+    $('#wbSettingsSaved').textContent = $('#wbSettingsSaved').textContent ? t('설정이 적용되었습니다.') : '';
+    if (!initialized) return;
+    // The shared translator resets <title> to its default; keep the version title set at startup.
+    document.title = `Whitebox ${bootstrap.versions.app}`;
+    // Lists remember their last markup and skip identical redraws; forget it so they redraw.
+    lastProjectsMarkup = lastInstancesMarkup = '';
+    renderUpdates(); renderNav(); renderInbox(); renderTrash(); renderBackgroundPopover();
+    renderLayout(false); refreshPaneChrome(); renderPaneTabs(); renderChatState();
+  }
   $('#wbFont').addEventListener('change', event => {
     fontSize = Math.max(11, Math.min(24, Number(event.target.value) || 14)); event.target.value = fontSize;
     panes.forEach(pane => pane.dispose?.setFontSize?.(fontSize)); renderFontPreview(); save();
@@ -2424,6 +2446,7 @@
     applyUiFont(); save();
   });
 
+  let shellConnected = true;
   let initialization = null, initialized = false, waitingForStartupHost = false, connectionRevision = 0;
   function handleTerminalState(payload) {
     let usageChanged = false;
@@ -2452,7 +2475,8 @@
   // Register before the first inventory request. A late real connection must
   // resume a cold renderer that already exhausted its bounded initial reads.
   api?.onTerminalConnection?.(value => {
-    $('#wbConnection').textContent = value.state === 'connected' ? t('셸 연결됨') : t('셸 다시 연결 중…');
+    shellConnected = value.state === 'connected';
+    $('#wbConnection').textContent = shellConnected ? t('셸 연결됨') : t('셸 다시 연결 중…');
     if (value.state !== 'connected') return;
     connectionRevision++;
     if (!initialized) {
