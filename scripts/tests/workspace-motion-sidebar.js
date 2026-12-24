@@ -18,6 +18,11 @@ module.exports = async function sidebarChecks({ run, media, assert, win }) {
     toggle().click(); await wait(60); const before = total(); toggle().click(); const after = total(); await settled(); return { before, after, end: total(), left: $('#wbSpaces').getAnimations({ subtree: true }).length };`);
   assert(turned.before > 0 && turned.before < 90 && Math.abs(turned.after - turned.before) < 25, `the chevron turns back from where it was: ${JSON.stringify(turned)}`);
   assert.deepEqual([turned.end, turned.left], [90, 0]);
+  // The rows of an opened project are uncovered exactly as far as the next project has slid down, also after a redraw halfway.
+  const uncovered = await run(`const toggle = () => all('[data-toggle-project]')[0]; toggle().click(); await settled(); toggle().click();
+    const edge = () => { const rows = $('.wb-project-terminals'), box = rows.getBoundingClientRect(), hidden = parseFloat(getComputedStyle(rows).clipPath.split(' ')[2]) / 100; return Math.round(box.bottom - box.height * hidden - (all('.wb-project')[1].getBoundingClientRect().top)); };
+    const seen = []; await wait(70); seen.push(edge()); await wait(50); seen.push(edge()); await settled(); seen.push(getComputedStyle($('.wb-project-terminals')).clipPath, $('.wb-project-terminals').getBoundingClientRect().bottom - all('.wb-project')[1].getBoundingClientRect().top); return seen;`);
+  assert(uncovered[2] === 'none' && Math.abs(uncovered[0] - uncovered[3]) <= 2 && Math.abs(uncovered[1] - uncovered[3]) <= 2, JSON.stringify(uncovered));
   assert.deepEqual(await run(`const seen = [], move = async (id, key) => { const at = $('.wb-space[data-space="' + id + '"]'); at.focus(); at.dispatchEvent(new KeyboardEvent('keydown', { key, altKey: true, bubbles: true, cancelable: true })); await frame(); };
     const id = state().spaces[0].id; await move(id, 'ArrowDown'); seen.push(state().spaces[1].id === id, playing('.wb-project').join(), document.activeElement.dataset.space === id);
     await settled(); await move(id, 'ArrowUp'); seen.push(state().spaces[0].id === id, playing('.wb-project').join()); await settled(); return seen;`), [true, 'move,move', true, true, 'move,move'], 'reordering by keyboard');

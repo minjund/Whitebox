@@ -23,20 +23,28 @@ window.WhiteboxWorkspaceMotion = function createWorkspaceMotion({ root, ready })
   const ITEMS = '[data-project-id], .wb-panel-group, .wb-instance-row, .wb-terminal-state, .wb-background-badge, .wb-space-meta';
   const small = node => node.matches('span, button') ? 'none' : 'above';
   const chevrons = new Map(); // project id -> its turning chevron
+  // project id -> its rows being uncovered: in step with the projects below, which slide down over them.
+  const opening = new Map();
+  const UNCOVER = [{ clipPath: 'inset(-10px -20px 100% -20px)' }, { clipPath: 'inset(-10px -20px 0% -20px)' }];
   function sidebar(container, { quiet = false } = {}, write) {
     const toggles = () => container.querySelectorAll('[data-toggle-project]');
     const before = new Map();
     for (const button of toggles()) {
       const id = button.dataset.toggleProject, turning = chevrons.get(id)?.playState === 'running';
       before.set(id, { open: button.getAttribute('aria-expanded') === 'true',
+        uncovered: opening.get(id)?.playState === 'running' ? opening.get(id).currentTime : null,
         turned: turning ? parseFloat(getComputedStyle(button.querySelector('.wb-icon')).rotate) || 0 : 0 });
     }
-    chevrons.clear();
+    chevrons.clear(); opening.clear();
     redraw(container, 'sidebar', { items: ITEMS, key: sidebarKey, from: small, quiet }, write);
     if (quiet || !ready()) return;
     for (const button of toggles()) {
       const id = button.dataset.toggleProject, was = before.get(id), open = button.getAttribute('aria-expanded') === 'true';
       if (!was) continue;
+      if (open && (!was.open || was.uncovered !== null)) {
+        const uncover = M.play(button.closest('.wb-project').querySelector('.wb-project-terminals'), UNCOVER, { duration: 'slow', easing: 'move' });
+        if (uncover) { opening.set(id, uncover); if (was.open) uncover.currentTime = was.uncovered; }
+      }
       // The angle the eye saw last, measured from where the chevron now rests.
       const from = (was.open ? 90 : 0) + was.turned - (open ? 90 : 0);
       const animation = from && M.play(button.querySelector('.wb-icon'), [{ rotate: `${from}deg` }, { rotate: '0deg' }]);

@@ -117,7 +117,7 @@ file loads.
    `grid-template-*` of anything that contains or sits beside a terminal, never
    `scale` a pane, and do not animate the terminal canvas or its text. A pane in
    which a Korean/Japanese/Chinese composition is open does not move.
-8. **Only `opacity` and `translate`, plus colours.** Use the `translate` property,
+8. **Only `opacity` and `translate`, plus colours** (and `clip-path` where a sliding neighbour uncovers something, SIDE-01). Use the `translate` property,
    not `transform`: many components already use `transform` for their position.
    One exception: a pressed button may sink with `scale: .97` (BTN-02, TRAY-08).
    Nothing else that is measured with `getBoundingClientRect` may be scaled. An
@@ -177,7 +177,7 @@ CHAT = chat-motion, COMP = companion-motion. "Rebuilt" = written again with
 
 | ID | Surface and change | Today | Motion, or why not | Owner | Status |
 |---|---|---|---|---|---|
-| SIDE-01 | Project opened / closed | Rebuilt; the chevron's `transition` never plays | Panels arrive, projects below slide, chevron turns. Closing: gone at once, the rest closes up | WS | done |
+| SIDE-01 | Project opened / closed | Rebuilt; the chevron's `transition` never plays | Panels arrive, uncovered as the projects below slide down; chevron turns. Closing: gone at once, the rest closes up | WS | done |
 | SIDE-02 | Project added | Rebuilt, none | Arrives, later ones slide | WS | done |
 | SIDE-03 | Project removed | Rebuilt, none | Gone at once, the rest closes up | WS | done |
 | SIDE-04 | Projects reordered (drag, Alt+↑/↓) | Rebuilt, none | Slide to the new place; focus stays on the moved one | WS | done |
