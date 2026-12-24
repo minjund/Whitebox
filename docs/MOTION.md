@@ -262,28 +262,28 @@ CHAT = chat-motion, COMP = companion-motion. "Rebuilt" = written again with
 
 | ID | Surface and change | Today | Motion, or why not | Owner | Status |
 |---|---|---|---|---|---|
-| SET-01 | Settings open / close | Stays, `showModal` | `motion-pop`, backdrop fades | WS | todo |
-| SET-02 | Another section | `hidden`, in the layout | New section fades in; old one goes at once | WS | todo |
+| SET-01 | Settings open / close | Stays, `showModal` | `motion-pop`, backdrop fades | WS | done |
+| SET-02 | Another section | `hidden`, in the layout | New section fades in; old one goes at once | WS | done |
 | SET-03 | Current section, hovered section | Stays | Colour (from the shared button rule) | WS | done |
 | SET-04 | Theme choice | affectUI sliding pill, 160-220 ms | Keep the component's own motion | CHAT | done |
-| SET-05 | Switches: request notifications, open on the phone | Knob jumps | Knob slides, fast. The phone switch is rebuilt, so it plays from the change | WS | todo |
+| SET-05 | Switches: request notifications, open on the phone | Knob jumps | Knob slides, fast. The phone switch is rebuilt, so it plays from the change | WS | done |
 | SET-06 | Font size and font preview; step buttons disabled | At once | Still: the size is what is being judged | WS | still |
-| SET-07 | "설정이 적용되었습니다." | Text | Fades in per change | WS | todo |
+| SET-07 | "설정이 적용되었습니다." | Text | Fades in per change | WS | done |
 | SET-08 | Update: status text, last check | Text | Still: text | WS | still |
-| SET-09 | Update: buttons, error, notes appear | `hidden` | Fade in once when they appear | WS | todo |
+| SET-09 | Update: buttons, error, notes appear | `hidden` | Fade in once when they appear | WS | done |
 | SET-10 | Update download progress | Native bar | Still: shows the real value | WS | still |
-| SET-11 | Phone page: state, address and QR, connected phones, notices | Rebuilt every 5 s, no comparison; an opened "SSH" part closes by itself | Write only when it differs (this also keeps "SSH" open); address part fades in when switched on | WS | todo |
-| SET-12 | "복사" → "복사됨" / "복사 못 함"; "알림 끄기" disabled | Text 1.5 s | Colour only; text just changes | WS | todo |
-| SET-13 | "SSH로 연결하기", "이번 버전의 변경 사항" opened | Native `<details>` | Content fades in (`M.details`) | WS | todo |
+| SET-11 | Phone page: state, address and QR, connected phones, notices | Rebuilt every 5 s, no comparison; an opened "SSH" part closes by itself | Write only when it differs (this also keeps "SSH" open); address part fades in when switched on | WS | done |
+| SET-12 | "복사" → "복사됨" / "복사 못 함"; "알림 끄기" disabled | Text 1.5 s | Colour only; text just changes | WS | done |
+| SET-13 | "SSH로 연결하기", "이번 버전의 변경 사항" opened | Native `<details>` | Content fades in (`M.details`) | WS | done |
 | SET-14 | Notification status and hook problems | Text | Still: text | WS | still |
-| TRASH-01 | Trash opens / closes | Stays, `showModal` | `motion-pop`, backdrop fades | WS | todo |
-| TRASH-02 | One removed or restored, all removed | Rebuilt, no comparison | Gone at once, the rest closes up | WS | todo |
+| TRASH-01 | Trash opens / closes | Stays, `showModal` | `motion-pop`, backdrop fades | WS | done |
+| TRASH-02 | One removed or restored, all removed | Rebuilt, no comparison | Gone at once, the rest closes up | WS | done |
 | TRASH-03 | "복원 중…", not restorable, buttons disabled | Rebuilt | Still: text and disabled look, at once | WS | still |
-| TRASH-04 | Notice: progress, result, failure | Text | Fades in when it appears; "삭제 중 3/9" just changes | WS | todo |
-| TRASH-05 | "휴지통이 비어 있습니다." | Rebuilt | Fades in when the last one goes | WS | todo |
-| TRASH-06 | "보관된 글과 분석 보기" and the parts inside opened | Native `<details>` | Content fades in (`M.details`) | WS | todo |
+| TRASH-04 | Notice: progress, result, failure | Text | Fades in when it appears; "삭제 중 3/9" just changes | WS | done |
+| TRASH-05 | "휴지통이 비어 있습니다." | Rebuilt | Fades in when the last one goes | WS | done |
+| TRASH-06 | "보관된 글과 분석 보기" and the parts inside opened | Native `<details>` | Content fades in (`M.details`) | WS | done |
 | BTN-01 | Every workspace button: hover | Colour, fast | Keep | WS | done |
-| BTN-02 | Pressed | None | Dialog, empty-screen and settings buttons sink slightly (`scale`, fast). Icon and row buttons: none | WS | todo |
+| BTN-02 | Pressed | None | Dialog, empty-screen and settings buttons sink slightly (`scale`, fast). Icon and row buttons: none | WS | done |
 | BTN-03 | Disabled ↔ enabled | At once | Fade, fast, on buttons that stay in the page | WS | done |
 | BTN-04 | Keyboard focus ring | At once | Still: rule 14 | WS | still |
 

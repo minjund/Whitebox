@@ -163,6 +163,7 @@
   document.body.append(root);
   const $ = selector => root.querySelector(selector);
   const motion = window.WhiteboxWorkspaceMotion({ root, ready: () => initialized });
+  window.WhiteboxMotion.details(root);
   // A Claude/Codex terminal can be read as a chat inside its own pane.
   const chat = window.WhiteboxTerminalChat({
     root, api, t, esc, activeId: () => activeId(), session: id => sessions.get(id),
@@ -192,7 +193,9 @@
   root.append(backgroundPopup);
   function settingsSection(name = 'general') {
     if (!$(`[data-settings-page="${name}"]`)) return;
-    for (const page of root.querySelectorAll('[data-settings-page]')) page.hidden = page.dataset.settingsPage !== name;
+    for (const page of root.querySelectorAll('[data-settings-page]')) {
+      if ($('#wbSettings').open) motion.appear(page, page.dataset.settingsPage === name); else page.hidden = page.dataset.settingsPage !== name;
+    }
     for (const button of root.querySelectorAll('[data-settings-section]')) {
       if (button.dataset.settingsSection === name) button.setAttribute('aria-current', 'page');
       else button.removeAttribute('aria-current');
@@ -228,7 +231,7 @@
     const section = event.target.closest('[data-settings-section]');
     if (section) settingsSection(section.dataset.settingsSection);
   });
-  $('#wbSettings').addEventListener('change', () => { $('#wbSettingsSaved').textContent = t('설정이 적용되었습니다.'); });
+  $('#wbSettings').addEventListener('change', () => { $('#wbSettingsSaved').textContent = t('설정이 적용되었습니다.'); window.WhiteboxMotion.enter($('#wbSettingsSaved'), { from: 'none' }); });
   $('#wbSettings').addEventListener('close', () => window.WhiteboxRemoteSettings?.close());
   window.addEventListener('whitebox:theme-changed', renderSettingsTheme);
 
@@ -255,20 +258,20 @@
     const error = updateActionError || update.error || update.checkError || '';
     $('#wbUpdateStatus').textContent = status === 'current' && error ? labels.error : labels[status] || labels.idle;
     $('#wbUpdateCheckedAt').textContent = update.checkedAt ? msg`마지막 확인: ${new Date(update.checkedAt).toLocaleString(window.WhiteboxI18n.getLocaleTag())}` : '';
-    $('#wbUpdateError').hidden = !error;
+    motion.appear($('#wbUpdateError'), Boolean(error));
     $('#wbUpdateError').textContent = error;
     const working = Boolean(updateOperation) || ['checking', 'downloading', 'installing'].includes(update.status);
     $('[data-action="update-check"]').disabled = working || update.blocked === true;
     const install = $('[data-action="update-install"]');
-    install.hidden = !available || !(update.asset || update.status === 'downloaded') || update.blocked === true;
+    motion.appear(install, available && Boolean(update.asset || update.status === 'downloaded') && update.blocked !== true);
     install.disabled = working;
     install.textContent = update.installMode === 'automatic' ? t('업데이트 설치') : t(update.status === 'downloaded' ? '설치 파일 열기' : '설치 파일 받기');
-    $('[data-action="update-release"]').hidden = !update.latestVersion;
+    motion.appear($('[data-action="update-release"]'), Boolean(update.latestVersion));
     const progress = $('#wbUpdateProgress');
     progress.hidden = update.status !== 'downloading';
     progress.value = Math.max(0, Math.min(100, Number(update.progress) || 0));
     const notes = $('#wbUpdateNotes');
-    notes.hidden = !update.notes;
+    motion.appear(notes, Boolean(update.notes));
     notes.querySelector('pre').textContent = update.notes || '';
   }
   function receiveUpdate(update) {
@@ -565,10 +568,10 @@
     backgroundPopup.style.left = `${Math.max(12, Math.min(left, innerWidth - rect.width - 12))}px`;
     backgroundPopup.style.top = `${Math.max(12, Math.min(anchor.top - 8, innerHeight - rect.height - 12))}px`;
   }
+  let lastJobsMarkup = '';
   function renderBackgroundPopover() {
     if (!backgroundPopover) return;
     const value = terminalBackground(backgroundPopover.id), activity = value?.activity;
-  let lastJobsMarkup = '';
     if (!value || activity.creationId !== backgroundPopover.creationId || activity.pid !== backgroundPopover.pid
       || activity.providerPid !== backgroundPopover.providerPid || activity.conversationId !== backgroundPopover.conversationId) {
       closeBackgroundPopover(backgroundPopup.contains(document.activeElement)); return;
@@ -896,10 +899,10 @@
     reviewPreviews.set(id, preview);
     if ($('#wbReviewList')?.open) drawReviewList();
   }
+  let lastReviewMarkup = '';
   function drawReviewList() {
     const list = $('#wbReviewItems'), queue = reviewQueue();
     if (!list) return;
-  let lastReviewMarkup = '';
     const markup = queue.length ? queue.map(id => {
       const preview = reviewPreviews.get(id) || {}, panel = panelFor(id), owner = panelOwner(panel?.id);
       const index = owner?.tabs.indexOf(panel) ?? -1;
@@ -907,11 +910,11 @@
       const answer = preview.loading ? t('불러오는 중…') : oneLine(preview.answer, 160) || t('답 내용을 찾지 못했어요');
       return `<li><button type="button" data-review-open="${esc(id)}"><span class="wb-review-head"><i aria-hidden="true"></i><strong>${esc(title(id))}</strong>${place ? `<small>${esc(place)}</small>` : ''}${preview.at ? `<time>${esc(agoText(preview.at))}</time>` : ''}</span>${preview.request ? `<span class="wb-review-request">${esc(t('요청'))}: ${esc(oneLine(preview.request, 90))}</span>` : ''}<span class="wb-review-answer">${esc(answer)}</span></button></li>`;
     }).join('') : `<li class="wb-review-empty">${esc(t('확인할 답이 없어요'))}</li>`;
+    if (markup === lastReviewMarkup) return;
+    motion.list(list, { items: 'li', key: node => node.querySelector('[data-review-open]')?.dataset.reviewOpen || 'empty', opened: $('#wbReviewList').open }, () => { list.innerHTML = markup; lastReviewMarkup = markup; });
   }
   function openReviewList() {
     const dialog = $('#wbReviewList'), button = $('#wbReviewInbox');
-    if (markup === lastReviewMarkup) return;
-    motion.list(list, { items: 'li', key: node => node.querySelector('[data-review-open]')?.dataset.reviewOpen || 'empty', opened: $('#wbReviewList').open }, () => { list.innerHTML = markup; lastReviewMarkup = markup; });
     if (!dialog || !button) return;
     if (dialog.open) { dialog.close(); return; }
     const box = button.getBoundingClientRect();
@@ -1878,6 +1881,7 @@
     const session = sessions.get(item.id);
     return archiveIdentityMatches(session, item) ? session : null;
   }
+  let lastTrashMarkup = '';
   function renderTrash(force = false) {
     $('#wbTrashCount').textContent = String(trash.length);
     $('[data-action="trash-empty"]').disabled = busy || trash.length === 0;
@@ -1885,15 +1889,23 @@
     // while the trash is open; opening it builds it (force).
     if (!force && !$('#wbTrash').open) return;
     const opened = new Set([...$('#wbTrashList').querySelectorAll('details[data-trash-content][open]')].map(node => node.dataset.trashContent));
-    $('#wbTrashList').innerHTML = [...trash].sort((a, b) => Date.parse(b.deletedAt) - Date.parse(a.deletedAt)).map(item => {
+    const markup = [...trash].sort((a, b) => Date.parse(b.deletedAt) - Date.parse(a.deletedAt)).map(item => {
       const session = trashSession(item);
       const provider = item.provider === 'claude' ? 'Claude' : item.provider === 'codex' ? 'Codex' : t('일반 셸');
       const restorable = Boolean(session && (session.status === 'running' || stoppedArchiveSession(session)));
       const restoring = restoringId === item.id;
       const history = explainedTasks(item.id, item.creationId, item.review?.result?.tasks).filter(task => !window.WhiteboxTerminalReviewTurns.isNonTaskRequest(task.request));
       const contents = history.length ? `<details class="wb-trash-content" data-trash-content="${esc(item.id)}" ${opened.has(item.id) ? 'open' : ''}><summary>${esc(t('보관된 글과 분석 보기'))} (${history.length})</summary>${history.map(task => `<article class="wb-task"><h2>${esc(window.WhiteboxReviewDecision.displayTitle(task))}</h2>${window.WhiteboxReviewDecision.render(task, { t, esc, taskKey: task.taskId || task.analysisId }) || `<p>${esc(t('AI 분석 없이 기록'))}</p><p>${esc(task.actual)}</p>`}</article>`).join('')}</details>` : '';
-      return msg`<article class="wb-trash-row"><div><strong>${esc(provider)} · ${esc(item.name)} · ${esc(item.id.slice(-5))}</strong><small>${esc(item.projectName)} · ${esc(new Date(item.deletedAt).toLocaleString(window.WhiteboxI18n.getLocaleTag()))}</small><small>${session ? stoppedArchiveSession(session) ? t('세션 종료됨 · 출력과 검토 기록 보관') : session.status === 'running' ? t('실행 중 · 자동 검토 중지') : t('원래 실행 세션에 연결할 수 없습니다. 새 셸로 대체하지 않습니다.') : t('원래 실행 세션에 연결할 수 없습니다. 새 셸로 대체하지 않습니다.')}</small></div><div class="wb-trash-actions"><button data-restore-instance="${esc(item.id)}" ${!busy && restorable ? '' : 'disabled'} aria-busy="${restoring}" aria-label="${esc(provider)} ${esc(item.name)} ${esc(item.id.slice(-5))} 복구">${restoring ? t('복원 중…') : restorable ? stoppedArchiveSession(session) ? t('종료된 기록 복원') : msg`${esc(provider)} 세션 복구` : t('세션 연결 불가')}</button><button data-purge-instance="${esc(item.id)}" class="wb-danger" ${busy ? 'disabled' : ''} aria-label="${esc(item.name)} 영구 삭제">영구 삭제</button></div>${contents}</article>`;
+      return msg`<article class="wb-trash-row" data-trash-item="${esc(item.id)}"><div><strong>${esc(provider)} · ${esc(item.name)} · ${esc(item.id.slice(-5))}</strong><small>${esc(item.projectName)} · ${esc(new Date(item.deletedAt).toLocaleString(window.WhiteboxI18n.getLocaleTag()))}</small><small>${session ? stoppedArchiveSession(session) ? t('세션 종료됨 · 출력과 검토 기록 보관') : session.status === 'running' ? t('실행 중 · 자동 검토 중지') : t('원래 실행 세션에 연결할 수 없습니다. 새 셸로 대체하지 않습니다.') : t('원래 실행 세션에 연결할 수 없습니다. 새 셸로 대체하지 않습니다.')}</small></div><div class="wb-trash-actions"><button data-restore-instance="${esc(item.id)}" ${!busy && restorable ? '' : 'disabled'} aria-busy="${restoring}" aria-label="${esc(provider)} ${esc(item.name)} ${esc(item.id.slice(-5))} 복구">${restoring ? t('복원 중…') : restorable ? stoppedArchiveSession(session) ? t('종료된 기록 복원') : msg`${esc(provider)} 세션 복구` : t('세션 연결 불가')}</button><button data-purge-instance="${esc(item.id)}" class="wb-danger" ${busy ? 'disabled' : ''} aria-label="${esc(item.name)} 영구 삭제">영구 삭제</button></div>${contents}</article>`;
     }).join('') || t('<div class="wb-trash-empty">휴지통이 비어 있습니다.</div>');
+    if (markup !== lastTrashMarkup || force) motion.list($('#wbTrashList'), { items: '.wb-trash-row, .wb-trash-empty', key: node => node.dataset.trashItem || 'empty', opened: $('#wbTrash').open },
+      () => { $('#wbTrashList').innerHTML = markup; lastTrashMarkup = markup; });
+  }
+  // Progress and results replace each other in place; only the first line is news.
+  function trashNotice(text) {
+    const node = $('#wbTrashNotice'), empty = !node.textContent;
+    node.textContent = text;
+    if (empty && text) window.WhiteboxMotion.enter(node, { from: 'none' });
   }
 
   async function trashInstance(id) {
@@ -1947,7 +1959,7 @@
     const item = trash.find(item => item.id === id);
     if (!item) return;
     busy = true; restoringId = id;
-    $('#wbTrashNotice').textContent = ''; renderTrash();
+    trashNotice(''); renderTrash();
     try {
       // Verify the host's current identity, not a possibly stale renderer list.
       // Restoring stopped records is read-only; never spawn a shell or reconnect a dead PTY.
@@ -1980,7 +1992,7 @@
       renderLayout();
       // Layout publishes membership asynchronously. Read-only restoration does
       // not wait for unrelated collaboration/review work or request a model call.
-    } catch (error) { $('#wbTrashNotice').textContent = msg`복구하지 못했습니다: ${error.message}`; }
+    } catch (error) { trashNotice(msg`복구하지 못했습니다: ${error.message}`); }
     finally { busy = false; restoringId = ''; renderNav(); }
   }
 
@@ -2015,13 +2027,13 @@
       for (const item of targets) {
         try { await deleteTrashItem(item); deleted++; }
         catch (error) { failures.push(`${item.id.slice(-5)}: ${error.message}`); }
-        $('#wbTrashNotice').textContent = msg`삭제 중 ${deleted + failures.length}/${targets.length}`;
+        trashNotice(msg`삭제 중 ${deleted + failures.length}/${targets.length}`);
       }
       renderLayout(false);
-      $('#wbTrashNotice').textContent = failures.length
+      trashNotice(failures.length
         ? msg`${deleted}개 삭제했습니다. ${failures.length}개는 삭제하지 못해 휴지통에 남겨두었습니다.` + '\n' + failures.join('\n')
-        : msg`${deleted}개를 영구 삭제했습니다.`;
-    } catch (error) { $('#wbTrashNotice').textContent = msg`삭제하지 못했습니다: ${error.message}`; }
+        : msg`${deleted}개를 영구 삭제했습니다.`);
+    } catch (error) { trashNotice(msg`삭제하지 못했습니다: ${error.message}`); }
     finally { busy = false; renderTrash(); }
   }
 
@@ -2036,7 +2048,7 @@
       if (answer !== 'close') return;
       await deleteTrashItem(item);
       renderLayout(false);
-    } catch (error) { $('#wbTrashNotice').textContent = msg`삭제하지 못했습니다: ${error.message}`; }
+    } catch (error) { trashNotice(msg`삭제하지 못했습니다: ${error.message}`); }
     finally { busy = false; renderTrash(); }
   }
 
@@ -2317,7 +2329,7 @@
       renderLayout();
     }
     if (action === 'trash') {
-      renderTrash(true); $('#wbTrashNotice').textContent = ''; $('#wbTrash').showModal();
+      renderTrash(true); trashNotice(''); $('#wbTrash').showModal();
       for (const item of trash) {
         if (!trashSession(item)) continue;
         const review = await api.terminalReview?.({ id: item.id, creationId: item.creationId, enabled: false });

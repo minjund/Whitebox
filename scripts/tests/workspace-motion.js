@@ -60,8 +60,8 @@ module.exports = async function motionChecks({ evaluate, win }) {
     // Many spinners cost next to nothing (reading and setting them in turn once took 1.5 s for these).
     const beat = await run(`box.innerHTML = '<p><i class="wb-meta-spin"></i></p>'.repeat(270); box.offsetHeight; const start = performance.now(); M.keepBeat(box); return performance.now() - start;`);
     assert(beat < 60, `270 spinners took ${beat} ms`);
-    // <details>: opened by the person, not by a rebuild.
-    assert.deepEqual(await run(`M.details(box); box.innerHTML = '<details><summary>s</summary><p>text</p></details>'; const text = () => box.querySelector('p').getAnimations().length;
+    // <details>: opened by the person, not by a rebuild (the workspace watches its whole page).
+    assert.deepEqual(await run(`box.innerHTML = '<details><summary>s</summary><p>text</p></details>'; const text = () => box.querySelector('p').getAnimations().length;
       box.querySelector('summary').click(); await frame(); const opened = text(); box.innerHTML = '<details open><summary>s</summary><p>text</p></details>'; await frame(); return [opened, text()];`), [1, 0]);
     // A popover and a dialog that stay in the page: closing lets go of clicks and focus at once.
     const pop = body => run(`box.innerHTML = '<button data-under style="position:absolute;inset:0;height:80px"></button><div class="motion-pop" hidden style="position:absolute;inset:0;height:80px"></div><dialog class="motion-pop">d</dialog>';

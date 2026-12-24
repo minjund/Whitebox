@@ -25,6 +25,7 @@ module.exports = async function workspaceMotionChecks({ evaluate, waitFor, win, 
     await waitFor('!WhiteboxWorkspace.getState().busy && WhiteboxWorkspace.getState().sessions.some(item => item.pid > 0)', 'terminal ready');
     await require('./workspace-motion-sidebar')({ run, media, assert, win, manager });
     await require('./workspace-motion-panes')({ run, media, assert, win, manager, evaluate, waitFor });
+    await require('./workspace-motion-dialogs')({ run, media, assert, win });
   } finally {
     await cdp.sendCommand('Emulation.setEmulatedMedia', { features: [] }).catch(() => {});
     if (!attached) cdp.detach();

@@ -29,10 +29,10 @@
 #terminalWorkspace #wbSettings select,#terminalWorkspace #wbSettings input{background:var(--settings-raised);color:var(--settings-ink);border:1px solid var(--settings-line);border-radius:6px;font:12px/1.6 inherit;min-height:34px;padding:7px 10px;max-width:100%;box-sizing:border-box}
 #terminalWorkspace #wbSettings select{width:190px}
 #terminalWorkspace #wbSettings .wb-setting-switch{display:flex;position:relative;align-items:center;flex:none;margin:0;padding:6px 0}
-#terminalWorkspace #wbSettings .wb-setting-switch input{appearance:none;-webkit-appearance:none;width:32px;height:20px;min-height:20px;border-radius:12px;border:0;padding:0;margin:0;background:var(--settings-line);cursor:pointer}
+#terminalWorkspace #wbSettings .wb-setting-switch input{transition:background-color var(--motion-fast) var(--motion-ease-out);appearance:none;-webkit-appearance:none;width:32px;height:20px;min-height:20px;border-radius:12px;border:0;padding:0;margin:0;background:var(--settings-line);cursor:pointer}
 #terminalWorkspace #wbSettings .wb-setting-switch input:checked{background:var(--settings-button)}
-#terminalWorkspace #wbSettings .wb-setting-switch>span{position:absolute;left:3px;width:14px;height:14px;border-radius:50%;background:var(--settings-muted);margin:0;pointer-events:none}
-#terminalWorkspace #wbSettings .wb-setting-switch input:checked+span{left:15px;background:var(--settings-invert)}
+#terminalWorkspace #wbSettings .wb-setting-switch>span{position:absolute;left:3px;width:14px;height:14px;border-radius:50%;background:var(--settings-muted);margin:0;pointer-events:none;translate:0;transition:translate var(--motion-fast) var(--motion-ease-move),background-color var(--motion-fast) var(--motion-ease-out)}
+#terminalWorkspace #wbSettings .wb-setting-switch input:checked+span{translate:12px;background:var(--settings-invert)}
 #terminalWorkspace #wbSettings .wb-attention-setting>div{flex:1;min-width:0}
 #terminalWorkspace #wbSettings #wbAttentionStatus{flex-basis:100%;margin:0}
 #terminalWorkspace #wbSettings fieldset{margin:0;padding:0;border:0;min-width:0}
