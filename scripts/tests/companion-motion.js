@@ -42,7 +42,7 @@ const WATCH = `(() => {
   const animate = Element.prototype.animate, latest = new Map();
   Element.prototype.animate = function (...args) {
     // A request's words name its row (and an answer's bubble has none).
-    const user = !this.id && this.querySelector?.('.wb-chat-user-text')?.textContent;
+    const user = this.matches('.wb-chat-msg') && this.querySelector('.wb-chat-user-text')?.textContent;
     const name = args[0]?.[0]?.borderColor ? 'border'
       : this.dataset.surface || this.dataset.id || this.dataset.panel && 'panel:' + this.dataset.panel || this.id || (user && 'message:' + user) || String(this.className).split(' ')[0];
     const before = latest.get(name), goesOn = before && !before.node.isConnected && before.animation.cutShort;
@@ -65,18 +65,20 @@ async function open(BrowserWindow, { url, width, height, preload }) {
   await run(WATCH);
   // What has played since the last look.
   const played = () => run('window.__played.splice(0)');
+  // Until what moves has really ended: no check guesses how long a motion takes.
+  const rest = () => until("document.getAnimations().every(item => item.playState !== 'running' || item.effect.getTiming().iterations === Infinity)", 'motions at rest');
   const until = async (code, label) => {
     for (let i = 0; i < 300; i++) { if (await run(code)) return; await sleep(30); }
     assert.fail(`timed out: ${label}`);
   };
   const shot = async name => {
     if (!shots) return;
-    await sleep(400);
+    await rest();
     fs.mkdirSync(shots, { recursive: true });
     fs.writeFileSync(path.join(shots, `${name}.png`), (await win.webContents.capturePage()).toPNG());
   };
   assert.equal(await run('document.visibilityState'), 'visible', 'motion is only checked on a page that counts as visible');
-  return { win, run, media, played, until, shot };
+  return { win, run, media, played, until, shot, rest };
 }
 
 async function popup(BrowserWindow, preload) {
@@ -90,16 +92,18 @@ async function popup(BrowserWindow, preload) {
   await run(`window.__ready({ ok: true, request: ${JSON.stringify(request())} })`);
   await page.until('window.__calls.heights.length > 0', 'popup height');
   assert.deepEqual(await played(), ['popup-header', 'popup-content'], 'the request fades in over the loading text');
-  await sleep(300);
+  await page.rest();
   assert.equal(await run('window.__calls.heights[0]'), await run("Math.ceil(document.querySelector('#popupCard').getBoundingClientRect().height)"), 'the card is not scaled while it is measured');
   await page.shot('popup-dark');
+  await send(request({ title: '확인 요청', revision: 2 }));
+  assert.deepEqual(await played(), [], 'a new revision that reads the same does not fade');
   await send(request({ title: '확인 요청 2' }));
-  assert.deepEqual(await played(), [], 'new content of the same request does not fade');
+  assert.deepEqual(await played(), ['popup-header', 'popup-content'], 'new words for the request do');
   await run("document.querySelector('input[data-other=true]').click()");
   await run("document.querySelector('input[data-other=true]').dispatchEvent(new Event('change'))");
   assert.deepEqual(await played(), ['popup-other-wrap'], 'the other field fades in once');
   await run("document.querySelector('.question-next').click()");
-  assert.deepEqual(await played(), ['popup-question'], 'the next question fades in');
+  assert.deepEqual(await played(), ['popup-question', 'question-progress', 'popup-button'], 'the next question, its number and the send button that appears');
   await run("document.querySelector('textarea').value = 'x'; window.__decide = { ok: false, error: { message: '이미 답한 요청입니다.' } }; document.querySelector('input[value=w]').click(); document.querySelector('.popup-form').requestSubmit()");
   await page.until("document.querySelector('.popup-error').textContent !== ''", 'popup error');
   await run("window.__error({ message: '이미 답한 요청입니다.' })");
@@ -162,6 +166,9 @@ async function detached(BrowserWindow, preload) {
   const { run } = page;
   await page.until("!document.querySelector('#detachedNote').hidden", 'detached note');
   await run("document.querySelector('#detachedTitle').textContent = 'Claude · Whitebox'; document.documentElement.style.setProperty('--wb-panel-color', '#7d9fc8')");
+  await run('window.__played.splice(0)');
+  await run("document.querySelector('#detachedPin').click()");
+  assert.equal((await page.played()).length, 1, 'the pin turns at the press');
   const transition = selector => run(`getComputedStyle(document.querySelector('${selector}')).transitionDuration`);
   assert.match(await transition('#detachedPin'), /^0\.12s/u, 'header buttons change colour softly');
   await page.shot('detached-dark');
@@ -334,7 +341,7 @@ async function phoneChatExtras(page, state) {
   // Upload progress and a short error use the same line: it fades in when it appears.
   const attach = names => run(`(() => { const data = new DataTransfer(); for (const name of ${JSON.stringify(names)}) data.items.add(new File(['x'], name)); const pick = document.querySelector('#filePick'); pick.files = data.files; pick.dispatchEvent(new Event('change')); })()`);
   await attach(['three.txt', 'four.txt']);
-  await sleep(300);
+  await page.rest();
   await played();
   await run("document.querySelector('#compose').requestSubmit()");
   await page.until("document.querySelector('#off').textContent.includes('2/2')", 'second upload');
@@ -342,7 +349,7 @@ async function phoneChatExtras(page, state) {
   await page.until("document.querySelector('#off').hidden", 'uploaded');
   state.upload = false;
   await attach(['five.txt']);
-  await sleep(300);
+  await page.rest();
   await played();
   await run("document.querySelector('#compose').requestSubmit()");
   await page.until("document.querySelector('#off').textContent.includes('500')", 'upload failed');
@@ -353,7 +360,7 @@ async function phoneChatExtras(page, state) {
   await page.until("document.querySelector('#off').hidden", 'line gone');
   await attach(Array.from({ length: 11 }, (_, index) => 'many' + index));
   assert.equal((await played()).filter(name => name === 'off').length, 1, 'a short notice fades in');
-  await sleep(300);
+  await page.rest();
   await run("for (let button; (button = document.querySelector('[data-unattach]'));) button.click()");
 
   // Pressed shows at once on every button of the chat, /chat.css's own included.
@@ -411,7 +418,7 @@ async function phone(BrowserWindow, preload) {
     state.chat.messages = [message('u1', 'user', '첫 요청'), message('a1', 'assistant', '첫 답')];
     await run("document.querySelector('[data-surface=b]').click()");
     await page.until("document.querySelector('#log').textContent.includes('첫 답')", 'conversation');
-    assert.deepEqual(await played(), ['chat'], 'the chat comes in; its past does not');
+    assert.deepEqual(await played(), ['chat', 'wb-chat-column', 'model'], 'the chat comes in, then what was read and the model chip; no row of its past');
     await sleep(1700);
     assert.deepEqual(await played(), [], 'a poll plays nothing');
     const say = async (messages, extra = {}) => {
@@ -424,7 +431,7 @@ async function phone(BrowserWindow, preload) {
     // A message sent from here arrives once, not again when the conversation logs it.
     state.chat.state = 'working'; state.chat.working = true; state.chat.revision = '10';
     await page.until("document.querySelector('.wb-chat-working') !== null", 'working line');
-    assert.deepEqual(await played(), ['wb-chat-working']);
+    assert.deepEqual(await played(), ['wb-chat-working', 'stop', 'force'], 'the working line, and the two buttons that come with work');
     await run("document.querySelector('#text').value = '셋째 요청'; document.querySelector('#compose').requestSubmit()");
     await page.until("document.querySelector('.is-pending') !== null", 'sent message');
     await sleep(1700);
@@ -439,7 +446,7 @@ async function phone(BrowserWindow, preload) {
     await say(work);
     await played();
     await run("document.querySelector('[data-chat-toggle=\"tool:t1\"]').click()");
-    assert.deepEqual(await played(), ['wb-chat-tool-detail']);
+    assert.deepEqual(await played(), ['wb-chat-tool-detail', 'wb-chat-badge-chevron'], 'what opened fades and its chevron turns');
     await say([...work, message('a4', 'assistant', '덧붙임')]);
     assert.deepEqual(await played(), ['wb-chat-msg'], 'the open row is not played again');
     state.chat.older = 'cursor'; state.chat.revision = '30';
@@ -462,12 +469,12 @@ async function phone(BrowserWindow, preload) {
     assert.deepEqual(await played(), ['list'], 'back: the list comes in, finished');
     await run("document.querySelector('[data-surface=b]').click()");
     await page.until("document.querySelector('#log').textContent.includes('덧붙임')", 'again');
-    assert.deepEqual(await played(), ['chat'], 'opened again: the conversation is not replayed');
+    assert.deepEqual(await played(), ['chat', 'wb-chat-column'], 'opened again: no row is replayed');
     // Attachments: only the added one arrives.
     const attach = name => run(`(() => { const data = new DataTransfer(); data.items.add(new File(['x'], '${name}')); const pick = document.querySelector('#filePick'); pick.files = data.files; pick.dispatchEvent(new Event('change')); })()`);
-    await attach('one.txt'); await sleep(300); await attach('two.txt');
+    await attach('one.txt'); await page.rest(); await attach('two.txt');
     assert.deepEqual(await played(), ['wb-chat-file', 'wb-chat-file'], 'each added file arrives once');
-    await sleep(300);
+    await page.rest();
     await run("document.querySelector('[data-unattach]').click()");
     assert.deepEqual(await played(), ['wb-chat-file'], 'the removed file is gone at once and the other closes up');
     assert.equal(await run("document.querySelectorAll('.wb-chat-file').length"), 1);

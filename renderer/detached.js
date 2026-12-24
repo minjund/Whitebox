@@ -40,7 +40,13 @@
   function setTitle(value) {
     const detail = value && typeof value === 'object' ? value : { title: value };
     const text = String(detail.title || '').trim();
-    if (text) { titleNode.textContent = text; document.title = text; }
+    if (text && titleNode.textContent !== text) {
+      const renamed = Boolean(titleNode.textContent);
+      titleNode.textContent = text;
+      // The first name is the window as it opens, not a change.
+      if (renamed) window.WhiteboxMotion?.enter(titleNode, { from: 'none' });
+    }
+    if (text) document.title = text;
     if (detail.color) document.documentElement.style.setProperty('--wb-panel-color', String(detail.color));
   }
   api?.onTitle?.(setTitle);
@@ -55,6 +61,8 @@
   }
   api?.onPinned?.(showPinned);
   pinButton.addEventListener('click', async () => {
+    // The pin turns into place at the press.
+    window.WhiteboxMotion?.play(pinButton.querySelector('svg'), [{ rotate: '-35deg' }, { rotate: '0deg' }]);
     try { showPinned(await api?.setPinned?.(pinButton.getAttribute('aria-pressed') !== 'true')); } catch {}
   });
 

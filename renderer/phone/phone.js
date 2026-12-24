@@ -226,12 +226,20 @@ async function loadComputers() {
     try { localStorage.setItem(COMPUTERS_KEY, JSON.stringify({ self, computers: computers.map(({ name, url, seen }) => ({ name, url, seen })) })); } catch {}
   }
   const nav = $('#computers');
+  const seen = new Map([...nav.querySelectorAll('.computer')].map(node => [node.dataset.name, node.className]));
+  const write = () => writeComputers(nav, computers, result, self);
+  if (M) M.update(nav, { items: '.computer', key: node => node.dataset.name, scope: 'computers', from: 'none' }, write);
+  else write();
+  for (const node of nav.querySelectorAll('.computer')) if (seen.has(node.dataset.name) && seen.get(node.dataset.name) !== node.className) fadeIn(node);
+}
+function writeComputers(nav, computers, result, self) {
   nav.replaceChildren();
   nav.hidden = !computers.length;
   if (!computers.length) return;
   // on: answering, off: not answering, null: unknown (this computer could not ask).
   const chip = (element, name, on) => {
     element.className = on === null ? 'computer is-unknown' : on ? 'computer' : 'computer is-off';
+    element.dataset.name = name;
     element.textContent = on === false ? `${name} · ${t('연결 안 됨')}` : name;
     return element;
   };
@@ -295,14 +303,14 @@ function renderSummary(panels) {
 }
 // Each visit to the list is another picture: what changed while away is not played.
 let listVisit = 0, rowKinds = { visit: -1, kinds: new Map() };
-const listKey = node => node.dataset.surface ? `surface:${node.dataset.surface}` : node.dataset.pick ? `pick:${node.dataset.pick}`
+const listKey = node => node.dataset.empty ? `empty:${node.dataset.empty}` : node.dataset.surface ? `surface:${node.dataset.surface}` : node.dataset.pick ? `pick:${node.dataset.pick}`
   : node.dataset.panel ? `panel:${node.dataset.panel}` : `project:${node.dataset.project}`;
 function renderList(panels) {
   lastPanels = panels;
   renderSummary(panels);
   const root = $('#panels');
   const write = () => writeList(root, panels);
-  if (M) M.update(root, { items: '[data-project], [data-panel], [data-pick], [data-surface]', key: listKey, scope: listVisit }, write);
+  if (M) M.update(root, { items: '[data-project], [data-panel], [data-pick], [data-surface], [data-empty]', key: listKey, scope: listVisit }, write);
   else write();
   // A terminal whose state changed shows the new mark softly.
   const seen = rowKinds.visit === listVisit ? rowKinds.kinds : new Map();
@@ -315,7 +323,7 @@ function renderList(panels) {
 }
 function writeList(root, panels) {
   root.replaceChildren();
-  if (!panels.length) { const empty = document.createElement('p'); empty.className = 'empty'; empty.textContent = t('컴퓨터에 열린 패널이 없어요. 컴퓨터에서 패널을 먼저 만드세요.'); root.append(empty); return; }
+  if (!panels.length) { const empty = document.createElement('p'); empty.className = 'empty'; empty.textContent = t('컴퓨터에 열린 패널이 없어요. 컴퓨터에서 패널을 먼저 만드세요.'); empty.dataset.empty = 'list'; root.append(empty); return; }
   for (const project of projectsOf(panels)) {
     const group = document.createElement('section');
     group.className = 'project';
@@ -368,7 +376,7 @@ function panelSection(panel, project) {
     }
     section.append(pick);
   }
-  if (!panel.terminals.length) { const none = document.createElement('p'); none.className = 'panel-empty'; none.textContent = t('아직 Claude·Codex가 없어요.'); section.append(none); }
+  if (!panel.terminals.length) { const none = document.createElement('p'); none.className = 'panel-empty'; none.textContent = t('아직 Claude·Codex가 없어요.'); none.dataset.empty = panel.id; section.append(none); }
   const label = [project.key.startsWith('panel:') ? '' : project.name, panel.panel || panel.name].filter(Boolean).join(' · ');
   for (const terminal of panel.terminals) {
     const state = stateOf(terminal);
@@ -619,10 +627,10 @@ function logPlaces(column) {
     if (turn.divider) { rows.set(turn.divider.id, { node }); return; }
     const key = turn.user?.id || turn.rows[0]?.id;
     const user = node.querySelector(':scope > .wb-chat-msg.is-user, :scope > .wb-chat-compaction');
-    if (user) rows.set(key, { node: user, text: turn.user.text });
+    if (user) rows.set(key, { node: user, text: turn.user.text, from: 'right' });
     // The first row of an answer brings the answer's bubble with it.
     node.querySelectorAll(':scope > .wb-chat-ai > .wb-chat-ai-bubble > :not(.wb-chat-footer)')
-      .forEach((part, at) => rows.set(`${key}/${at}`, { node: at ? part : part.closest('.wb-chat-ai') }));
+      .forEach((part, at) => rows.set(`${key}/${at}`, { node: at ? part : part.closest('.wb-chat-ai'), from: 'left' }));
   });
   const bubbles = column.querySelectorAll(':scope > .wb-chat-msg.is-pending');
   const pending = key => bubbles[pendingShown.findIndex(item => item.key === key)];
@@ -632,8 +640,10 @@ function logPlaces(column) {
     if (kind === 'pending') return [pending(key)];
     if (kind === 'border') return [pending(key)?.querySelector('.wb-chat-bubble')];
     if (kind === 'line') return [column.querySelector(`:scope > .${key}`)];
-    // What an opened row shows, under its button.
+    if (kind === 'column') return [column];
+    // What an opened row shows, under its button, and the mark that turns on it.
     const head = [...column.querySelectorAll('[data-chat-toggle]')].find(node => node.dataset.chatToggle === key);
+    if (kind === 'turn') return [head?.querySelector('.wb-chat-badge-chevron')];
     return head ? [...head.parentElement.children].filter(node => node !== head) : [];
   };
   return { rows, place };
@@ -663,13 +673,13 @@ function moveLog(log, older) {
     const fresh = was.arrived(current.id, [...rows.keys()]);
     // Many at once is a picture read late (the phone slept), not messages arriving.
     if (!older && fresh.length <= 6) for (const key of fresh) {
-      const { text } = rows.get(key);
-      if (!(text && already(text))) startFade(`row:${key}`);
+      const { text, from = 'none' } = rows.get(key);
+      if (!(text && already(text))) startFade(`row:${key}`, node => M.enter(node, { from }));
     }
   }
   pendingShown.forEach(item => {
     const before = was.pending.get(item.key);
-    if (was.ready && !before && !already(item.text)) startFade(`pending:${item.key}`);
+    if (was.ready && !before && !already(item.text)) startFade(`pending:${item.key}`, node => M.enter(node, { from: 'right' }));
     else if (before && before.state !== 'failed' && item.state === 'failed') {
       startFade(`border:${item.key}`, bubble => M.play(bubble, [{ borderColor: 'transparent' }, { borderColor: getComputedStyle(bubble).borderColor }]));
     }
@@ -679,6 +689,8 @@ function moveLog(log, older) {
     if (working && !was.working) startFade('line:wb-chat-working');
     if (background && !was.background) startFade('line:wb-chat-background');
   }
+  // What was read takes the place of "loading".
+  if (view && !was.ready) startFade('column:');
   const error = view?.error || '';
   if (error && error !== was.error) startFade('line:wb-chat-empty');
   Object.assign(was, { ready: Boolean(view), pending: new Map(pendingShown.map(item => [item.key, item])), working: Boolean(working), background: Boolean(background), error });
@@ -736,8 +748,9 @@ function draw() {
       }));
     }
   }
-  $('#stop').hidden = !(view?.working && !view.off);
-  $('#force').hidden = $('#stop').hidden;
+  const working = Boolean(view?.working && !view.off);
+  reveal($('#stop'), working);
+  reveal($('#force'), working);
   drawModel();
   if ($('#stop').hidden) $('#stopConfirm').hidden = true;
   setOff(Boolean(view?.off));
@@ -808,12 +821,12 @@ function modelBusy() {
 }
 function drawModel() {
   const chip = $('#model');
-  chip.hidden = !(view && !view.off && view.providerPid > 0);
+  reveal(chip, Boolean(view && !view.off && view.providerPid > 0));
   if (chip.hidden) return;
   const name = view.model || '', busy = modelBusy();
   const label = name || t('모델'), title = busy ? t('작업이 끝나면 모델을 바꿀 수 있어요') : name ? t('모델 바꾸기 · 지금 {model}').replace('{model}', name) : t('모델 바꾸기');
   const text = chip.querySelector('span');
-  if (text.textContent !== label) text.textContent = label;
+  if (text.textContent !== label) { const renamed = Boolean(text.textContent); text.textContent = label; if (renamed) fadeIn(text); }
   chip.title = title; chip.setAttribute('aria-label', title);
   chip.disabled = busy;
 }
@@ -996,13 +1009,15 @@ $('#log').addEventListener('click', event => {
     const key = button.dataset.chatToggle;
     render.toggle(current.id, key); lastHtml = ''; draw();
     // What the person just opened fades in; a later redraw writes it open without motion.
-    if (render.isOpen(current.id, key)) startFade(`open:${key}`);
+    const open = render.isOpen(current.id, key);
+    if (open) startFade(`open:${key}`);
+    startFade(`turn:${key}`, mark => M.play(mark, [{ rotate: open ? '-90deg' : '90deg' }, { rotate: '0deg' }], { duration: 'fast' }));
     return;
   }
   if (button.dataset.chatOlder !== undefined) { loadOlder(); return; }
   if (button.dataset.chatCopy !== undefined) {
     const text = render.copies.get(current.id)?.[Number(button.dataset.chatCopy)];
-    if (typeof text === 'string') { copy(text); button.dataset.copied = 'true'; setTimeout(() => delete button.dataset.copied, 1200); }
+    if (typeof text === 'string') { copy(text); button.dataset.copied = 'true'; M?.enter(button.firstElementChild, { from: 'none' }); setTimeout(() => delete button.dataset.copied, 1200); }
     return;
   }
   if (button.dataset.retry) {
@@ -1135,8 +1150,10 @@ const pushSupported = isSecureContext && 'serviceWorker' in navigator && 'PushMa
 let pushOn = false, pushBusy = false;
 function drawPush() {
   const button = $('#notify');
+  const label = t(pushOn ? '알림 켜짐' : '알림 받기'), renamed = !button.hidden && button.textContent !== label;
   reveal(button, pushSupported);
-  button.textContent = t(pushOn ? '알림 켜짐' : '알림 받기');
+  button.textContent = label;
+  if (renamed) fadeIn(button);
   button.classList.toggle('on', pushOn);
   button.setAttribute('aria-pressed', String(pushOn));
   button.disabled = pushBusy;

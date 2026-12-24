@@ -133,8 +133,8 @@
     quitButton.classList.toggle('active', open);
     quitButton.setAttribute('aria-expanded', String(open));
     reportHeight();
-    // It fades in at its final height; it closes at once.
-    if (appeared) motion?.enter(confirmCard, { from: 'none' });
+    // It rises into its final height; it closes at once, as the window does.
+    if (appeared) motion?.enter(confirmCard, { from: 'below' });
   }
 
   byId('openMain').addEventListener('click', () => { void api.openMain(); });

@@ -205,8 +205,12 @@ body {
   font: inherit;
   text-align: left;
   cursor: pointer;
-  transition: background-color var(--motion-fast) var(--motion-ease-out);
+  transition: background-color var(--motion-fast) var(--motion-ease-out), scale var(--motion-fast) var(--motion-ease-out);
 }
+
+.row:active,
+.more:active { scale: .98; }
+.more { transition: color var(--motion-fast) var(--motion-ease-out), scale var(--motion-fast) var(--motion-ease-out); }
 
 .row:hover,
 .row:focus-visible { background: var(--hover-bg); outline: none; }
@@ -353,6 +357,7 @@ body {
 @media (prefers-reduced-motion: reduce) {
   .card.shown,
   .row,
+  .more,
   .btn { transition: none; }
   .dot.is-running::after { animation: none; }
 }

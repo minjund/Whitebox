@@ -372,10 +372,15 @@
     }
     function showPage(index) {
       if (busy) return;
-      const before = page;
+      const before = page, sendable = !submit.hidden;
       page = Math.max(0, Math.min(fields.length - 1, index));
       refreshPager();
-      if (page !== before) fadeIn(fields[page]);
+      if (page !== before) {
+        // The next question comes from the right, an earlier one from the left.
+        motion?.enter(fields[page], { from: page > before ? 'right' : 'left' });
+        fadeIn(progress);
+        if (!sendable && !submit.hidden) fadeIn(submit);
+      }
       const error = card.querySelector('.popup-error');
       if (error) error.textContent = '';
       card.scrollTop = 0;
@@ -412,8 +417,9 @@
     if (!request || !request.id) return;
     const revision = JSON.stringify(request);
     if (current && revision === currentRevision) return;
-    // The request taking the loading text's place fades in; new content for it does not.
-    const first = !current;
+    // The request taking the loading text's place fades in, and so do new words
+    // for it; a new revision that reads the same does not.
+    const before = current ? card.textContent : null;
     currentRevision = revision;
     lifecycle += 1;
     current = request;
@@ -442,7 +448,7 @@
     error.setAttribute('aria-atomic', 'true');
     content.append(error);
     card.append(content);
-    if (first) for (const part of card.children) fadeIn(part);
+    if (card.textContent !== before) for (const part of card.children) fadeIn(part);
     scheduleMeasure(lifecycle);
   }
 
