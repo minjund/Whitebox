@@ -235,6 +235,8 @@
 #terminalWorkspace .wb-sidebar-scroll, #terminalWorkspace .wb-groups { isolation:isolate; }
 #terminalWorkspace .wb-sidebar .wb-panel-members .wb-instance { position:relative; }
 #terminalWorkspace .wb-sidebar .wb-panel-members .wb-instance.active, [data-theme=dark] #terminalWorkspace .wb-sidebar .wb-panel-members .wb-instance.active, #terminalWorkspace .wb-groups .wb-group-row.active { background:none; }
+/* A new group (SIDE-07) shows its own colour instead, also as the still one of reduced motion. */
+@media (prefers-reduced-motion: reduce) { #terminalWorkspace .wb-groups .wb-group-row.active.is-born { background:color-mix(in srgb, var(--tv-blue) 14%, transparent); } #terminalWorkspace .wb-groups .wb-group-row.active.is-born::before { content:none; } }
 #terminalWorkspace .wb-sidebar .wb-panel-members .wb-instance.active::before, #terminalWorkspace .wb-groups .wb-group-row.active::before { content:''; position:absolute; inset:0; z-index:-1; border-radius:var(--tv-r); background:var(--tv-fill); pointer-events:none; }
 /* Counts roll when they change. */
-#terminalWorkspace :is(.wb-meta-count, .wb-background-badge span, #wbProjectCount, #wbTrashCount, .wb-group-copy small) { display:inline-block; }
+#terminalWorkspace :is(.wb-meta-count, .wb-background-badge span, .wb-group-row:not(.is-born) .wb-group-copy small), #wbProjectCount, #wbTrashCount { display:inline-block; }

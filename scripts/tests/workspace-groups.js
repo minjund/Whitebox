@@ -104,8 +104,9 @@ module.exports = async function groupChecks({ evaluate, waitFor, win, manager })
   await waitFor(`!document.querySelector('#wbGroups').hidden && document.activeElement === document.querySelector('#wbGroups input[data-group-name]')`, 'a group appears with its name open for editing');
   // The born effect animates, or with reduced motion (CI runners) stays a still highlight.
   const born = await evaluate(`(() => { const row = document.querySelector('#wbGroups .wb-group-row'), style = getComputedStyle(row);
-    return { born: row.classList.contains('is-born'), reduced: matchMedia('(prefers-reduced-motion: reduce)').matches, animation: style.animationName, background: style.backgroundColor }; })()`);
+    return { born: row.classList.contains('is-born'), reduced: matchMedia('(prefers-reduced-motion: reduce)').matches, animation: style.animationName, background: style.backgroundColor, count: getComputedStyle(row.querySelector('.wb-group-copy small')).display }; })()`);
   assert(born.born && (born.reduced ? born.animation === 'none' && born.background !== 'rgba(0, 0, 0, 0)' : born.animation === 'wb-group-born'), `a group made by a split arrives with the born effect: ${JSON.stringify(born)}`);
+  assert.equal(born.count, 'none', 'its label takes the place of the count');
   assert.deepEqual(await rows(), [{ name: numbered(1), active: true, editing: true }]);
   await typeName('결제 작업', 'Enter');
   await waitFor(`document.querySelector('#wbGroups strong')?.textContent === '결제 작업'`, 'the typed name is kept');
