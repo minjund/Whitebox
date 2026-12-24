@@ -201,3 +201,17 @@
 #terminalWorkspace .wb-group-row[data-drop-direction=group]{border-color:var(--clean-accent);background:color-mix(in srgb,var(--clean-accent) 12%,var(--clean-surface))}
 #terminalWorkspace .wb-group-row[data-drop-direction=group]:after{content:attr(data-drop-label);position:absolute;right:30px;top:50%;transform:translateY(-50%);padding:1px 7px;border-radius:5px;background:var(--clean-accent);color:var(--clean-surface);font-size:10px;pointer-events:none}
 #terminalWorkspace .wb-sidebar .wb-panel-group[data-drop-direction=join]:after{content:attr(data-drop-label);position:absolute;right:6px;top:4px;padding:1px 7px;border-radius:5px;background:var(--clean-accent);color:var(--clean-surface);font-size:10px;pointer-events:none;z-index:2}
+
+/* Light theme: terminals are light too. The surface matches the light
+   WORKSPACE_SURFACES in terminal-engine.js. */
+[data-theme=light] #terminalWorkspace .wb-pane{--wb-bg:#fff;--wb-panel:#f2f4f0;--wb-side:#f2f4f0;--wb-line:#e3e8df;--wb-text:#242923;--wb-muted:#5d6858;--wb-accent:#537b60;--terminal-bg:#fff;--terminal-fg:#242923;background:#fff;color:#242923;color-scheme:light}
+[data-theme=light] #terminalWorkspace :is(.wb-terminal-mount,.wb-terminal-mount>.terminal-screen,.wb-pane-loading){background:#fff;color:#5d6858}
+[data-theme=light] #terminalWorkspace .wb-pane>header{background:color-mix(in srgb,var(--wb-panel-color) 22%,#fff);border-color:color-mix(in srgb,var(--wb-panel-color) 45%,#e3e8df);color:#2f362d}
+[data-theme=light] #terminalWorkspace .wb-pane.is-selected>header{background:color-mix(in srgb,var(--wb-panel-color) 38%,#fff);color:#1d221c}
+[data-theme=light] #terminalWorkspace .wb-pane>header button{color:#4d574a}
+[data-theme=light] #terminalWorkspace .wb-pane>header button:hover{background:#0000001a;color:#1d221c}
+[data-theme=light] #terminalWorkspace .wb-pane>header [data-chat-terminal][aria-pressed=true]{color:color-mix(in srgb,var(--wb-panel-color) 50%,#000)}
+[data-theme=light] #terminalWorkspace .wb-pane-project{color:#1d221c}
+[data-theme=light] #terminalWorkspace :is(.wb-pane-project:not([hidden])+.wb-pane-title,.wb-pane-project.is-none){color:#3d463a}
+[data-theme=light] #terminalWorkspace :is(.wb-drag-ghost,.wb-drag-ghost-screen){background-color:#fff}
+[data-theme=light] #terminalWorkspace .wb-drag-ghost>header{background:#f2f4f0;color:#3d463a}

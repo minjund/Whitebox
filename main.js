@@ -209,7 +209,9 @@ function terminalWindows() {
     preload: path.join(__dirname, 'preload-detached.js'),
     page: path.join(__dirname, 'renderer', 'detached.html'),
     icon: brandWindowIcon.isEmpty() ? BRAND_ICON_PATH : brandWindowIcon,
-    background: () => '#171717',
+    // The header colors of renderer/styles-detached.css.
+    background: () => (readAppearanceTheme() === 'light' ? '#f2f4f0' : '#171717'),
+    symbolColor: () => (readAppearanceTheme() === 'light' ? '#5d6858' : '#a1a1aa'),
     mainWindow: () => mainWindow,
     onChange: payload => sendMainWindow('terminal-window:changed', payload),
     onHover: payload => sendMainWindow('terminal-window:hover', payload),
@@ -457,6 +459,7 @@ function setAppearanceTheme(value) {
     reportRecoverableError('appearance-save', error);
   }
   if (mainWindow && !mainWindow.isDestroyed()) mainWindow.setBackgroundColor(appearanceBackground(theme));
+  terminalWindowsInstance?.syncAppearance();
   return { theme };
 }
 

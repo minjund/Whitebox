@@ -193,7 +193,7 @@
   ['AI가 스킬 실행 허락을 기다려요', 'The AI is waiting for approval to run a skill', 'AI 正在等待运行技能的批准'],
   ['AI가 명령 실행 허락을 기다려요', 'The AI is waiting for approval to run a command', 'AI 正在等待运行命令的批准'],
   ["메뉴 등 화면 글자 · 터미널 글꼴은 따로 설정", "Menus and other screen text · the terminal font is set separately", "菜单等界面文字 · 终端字体单独设置"],
-  ['Pretendard (한글·영문 가독성)', 'Pretendard (readable Korean and Latin)', 'Pretendard（韩文与英文易读）'],
+  ['Pretendard (한글·영문 가독성)', 'Pretendard (Korean & Latin)', 'Pretendard（韩文与英文易读）'],
   ['시스템 기본', 'System default', '系统默认'],
   ['Geist (이전 글꼴)', 'Geist (previous font)', 'Geist（以前的字体）'],
   ['낮을수록 요약이 빨리 나옵니다 · Claude 분석에 적용', 'Lower returns summaries sooner · applies to Claude analysis', '越低摘要越快 · 适用于 Claude 分析'],
@@ -1598,5 +1598,59 @@
     return column ? source.replace(pattern, key => bySource.get(key)[column]) : source;
   }
   const msg = (parts, ...values) => parts.map((part, index) => t(part) + (index < values.length ? values[index] : '')).join('');
-  window.WhiteboxWorkspaceI18n = Object.freeze({ t, msg });
+
+  // Markup drawn once (the window frame, dialogs, a terminal's header) keeps
+  // its Korean source here, so a language change translates it again in place
+  // instead of reloading the window. Lists that are redrawn are not recorded:
+  // their render functions translate them again.
+  const ATTRIBUTES = ['aria-label', 'title', 'placeholder', 'alt'];
+  const translatable = new RegExp(pattern.source, 'u');
+  const sources = new WeakMap();
+  const tracked = new Set();
+  function remember(node, key, source, shown) {
+    if (!translatable.test(source)) return;
+    const entry = sources.get(node) || {};
+    entry[key] = { source, shown };
+    sources.set(node, entry);
+  }
+  /** Tag for markup drawn once: mount(element)`...` draws it (as msg would) and remembers its source text. */
+  const mount = element => (parts, ...values) => draw(element, parts, values);
+  function draw(element, parts, values) {
+    const source = parts.map((part, index) => part + (index < values.length ? values[index] : '')).join('');
+    element.innerHTML = msg(parts, ...values);
+    const twin = document.createElement('template');
+    twin.innerHTML = source;
+    const walk = root => document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT);
+    const shownWalker = walk(element), sourceWalker = walk(twin.content);
+    for (;;) {
+      const shown = shownWalker.nextNode(), original = sourceWalker.nextNode();
+      if (!shown || !original) break;
+      // The two trees differ only in text; anything else means stop recording.
+      if (shown.nodeType !== original.nodeType || shown.nodeName !== original.nodeName) break;
+      if (shown.nodeType === Node.TEXT_NODE) remember(shown, 'text', original.data, shown.data);
+      else for (const name of ATTRIBUTES) {
+        if (original.hasAttribute(name)) remember(shown, name, original.getAttribute(name), shown.getAttribute(name));
+      }
+    }
+    tracked.add(element);
+    return element;
+  }
+  /** Translate remembered markup into the current language. Text the app has since changed is left alone. */
+  function retranslate() {
+    for (const element of [...tracked]) {
+      if (!element.isConnected) { tracked.delete(element); continue; }
+      const walker = document.createTreeWalker(element, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT);
+      for (let node = walker.currentNode; node; node = walker.nextNode()) {
+        const entry = sources.get(node);
+        if (!entry) continue;
+        for (const [key, value] of Object.entries(entry)) {
+          const current = key === 'text' ? node.data : node.getAttribute(key);
+          if (current !== value.shown) continue;
+          value.shown = t(value.source);
+          if (key === 'text') node.data = value.shown; else node.setAttribute(key, value.shown);
+        }
+      }
+    }
+  }
+  window.WhiteboxWorkspaceI18n = Object.freeze({ t, msg, mount, retranslate });
 })();
