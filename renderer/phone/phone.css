@@ -153,9 +153,8 @@ button { font: inherit; color: inherit; }
    in the page has a transition here. */
 /* A screen coming in from the side must not make the page scroll sideways. */
 html { overflow-x: hidden; }
-/* Pressed shows at once and fades back. */
+/* Pressed shows at once and fades back. The id also outranks the colour
+   transitions /chat.css gives the chat's buttons. */
 :where(button, .computer) { transition: var(--motion-colors), opacity var(--motion-fast) var(--motion-ease-out); }
-:where(button, .computer):active { transition: none; }
+#terminalWorkspace button:active, .computer:active { transition: none; }
 .summary, .dot { transition: var(--motion-colors), box-shadow var(--motion-fast) var(--motion-ease-out); }
-/* The "/" list empties as it closes, so it does not linger. */
-#terminalWorkspace .wb-chat-slash[hidden] { transition: none; }

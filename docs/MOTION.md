@@ -394,8 +394,8 @@ Every change replaces whole lists, every 1.5 s (chat) or 3 s (list).
 | PHONE-16 | Answer picked, keys disabled | Rebuilt | Still: immediate | COMP | still |
 | PHONE-17 | AI off, upload progress, short messages (`#off`) | Text, `hidden` | Fades in when it appears | COMP | done |
 | PHONE-18 | Attachments | Rebuilt per file and per thumbnail | Added arrives, the rest closes up (`M.update`, `data-unattach`) | COMP | done |
-| PHONE-19 | Slash menu | Stays, `hidden` | `motion-pop` on the box; it closes at once, because it is emptied as it closes | COMP | done |
-| PHONE-20 | Buttons, rows: pressed | Colour swap | Pressed shows at once and fades back, fast; no hover-only motion | COMP | done |
+| PHONE-19 | Slash menu | Stays, `hidden` | `motion-pop` on the box; it fades out with its rows still in it, as on the desktop. A closing box lets taps through and takes no keys | COMP | done |
+| PHONE-20 | Buttons, rows: pressed | Colour swap | Pressed shows at once and fades back, fast, also on the buttons `/chat.css` styles; no hover-only motion | COMP | done |
 | PHONE-21 | Text box grows, on-screen keyboard, scrolling | At once | Still: follows the finger and the keyboard | COMP | still |
 | PHONE-22 | Model chip, header dot, stop button | Class, `hidden` | Colour, fast | COMP | done |
 

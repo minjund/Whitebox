@@ -17,6 +17,11 @@ const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 const PRELOAD = `
   window.__calls = { heights: [], decisions: 0 };
+  if (location.protocol === 'http:') {
+    const ready = new Promise(resolve => { window.__worker = () => resolve({ pushManager: { getSubscription: async () => null } }); });
+    Object.defineProperty(navigator.serviceWorker, 'ready', { get: () => ready });
+    Notification.requestPermission = async () => 'denied';
+  }
   window.__decide = { ok: true };
   if (location.pathname.endsWith('attention-popup.html')) window.attentionPopup = {
     ready: () => new Promise(resolve => { window.__ready = resolve; }),
@@ -34,6 +39,7 @@ const WATCH = `(() => {
   window.__played = [];
   const animate = Element.prototype.animate;
   Element.prototype.animate = function (...args) {
+    if (args[0]?.[0]?.borderColor) { window.__played.push('border'); return animate.apply(this, args); }
     // A request's words name its row (and an answer's bubble has none).
     const user = !this.id && this.querySelector?.('.wb-chat-user-text')?.textContent;
     window.__played.push(this.dataset.surface || this.dataset.id || this.dataset.panel && 'panel:' + this.dataset.panel || this.id || (user && 'message:' + user) || String(this.className).split(' ')[0]);
@@ -165,14 +171,17 @@ function computer() {
   const types = { html: 'text/html; charset=utf-8', js: 'text/javascript; charset=utf-8', css: 'text/css; charset=utf-8' };
   const at = new Date(Date.now() - 600000).toISOString();
   const message = (id, role, text) => ({ id, role, text, timestamp: at });
-  const state = { panels: [], chat: { available: true, messages: [], revision: '1', state: 'idle', providerPid: 7, creationId: 'c', provider: 'claude' } };
+  const state = { panels: [], down: false, send: { ok: true, job: { midTurn: true } }, upload: true, chat: { available: true, messages: [], revision: '1', state: 'idle', providerPid: 7, creationId: 'c', provider: 'claude' } };
   const server = http.createServer((request, response) => {
     const url = new URL(request.url, 'http://x');
     const json = value => { response.writeHead(200, { 'content-type': 'application/json' }); response.end(JSON.stringify(value)); };
-    if (url.pathname === '/api/list') return json({ panels: state.panels });
+    if (url.pathname === '/api/list') { if (!state.down) return json({ panels: state.panels }); response.writeHead(500); return response.end(); }
     if (url.pathname === '/api/chat') return json(state.chat);
     if (url.pathname === '/api/chat/older') return json({ messages: [message('old-u', 'user', '더 예전 요청'), message('old-a', 'assistant', '더 예전 답')], older: null });
-    if (url.pathname === '/api/chat/send') return json({ ok: true, job: { midTurn: true } });
+    if (url.pathname === '/api/chat/send') return json(state.send);
+    if (url.pathname === '/api/chat/file') { request.resume(); return void setTimeout(() => { if (state.upload) return json({ path: '/tmp/file' }); response.writeHead(500); response.end(); }, 300); }
+    if (url.pathname === '/api/commands') return json({ commands: [{ name: 'compact', insert: '/compact', description: 'compact', source: 'builtin' }, { name: 'clear', insert: '/clear', description: 'clear', source: 'builtin' }] });
+    if (url.pathname === '/api/push') return json({ public_key: 'key', on: false });
     if (url.pathname.startsWith('/api/')) return json({ computers: [] });
     if (url.pathname === '/icon.png') { response.writeHead(200, { 'content-type': 'image/png' }); return response.end(fs.readFileSync(path.join(renderer, 'phone', 'icon-192.png'))); }
     const file = files[url.pathname];
@@ -181,6 +190,113 @@ function computer() {
     response.end(fs.readFileSync(path.join(renderer, file), 'utf8').replace('__WHITEBOX_HOST__', 'mac'));
   });
   return { state, server, message };
+}
+
+// The stop question, the "/" list, upload and error lines, a failed send and
+// pressed buttons, in an open chat.
+async function phoneChatExtras(page, state) {
+  const { run, played, win } = page;
+  const cdp = (method, params) => win.webContents.debugger.sendCommand(method, params);
+  const hidden = selector => run(`document.querySelector('${selector}').hidden`);
+
+  Object.assign(state.chat, { state: 'working', working: true, revision: '40' });
+  await page.until("!document.querySelector('#stop').hidden", 'stop button');
+  await played();
+  await run("document.querySelector('#stop').click()");
+  assert.deepEqual(await played(), ['stopConfirm'], 'the stop question fades in');
+  await run("document.querySelector('[data-stop=no]').click()");
+  assert.deepEqual([await hidden('#stopConfirm'), await played()], [true, []], 'and closes at once');
+  Object.assign(state.chat, { state: 'idle', working: false, revision: '41' });
+  await page.until("document.querySelector('#stop').hidden", 'idle');
+
+  // No file left over: a send with one uploads it before the message goes.
+  await run("document.querySelectorAll('[data-unattach]').forEach(button => button.click())");
+
+  // The "/" list. A hidden window gets focus and blur events only when told it has focus.
+  await cdp('Emulation.setFocusEmulationEnabled', { enabled: true });
+  const type = text => run(`(() => { const box = document.querySelector('#text'); box.focus(); box.value = '${text}'; box.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+  const enter = () => run("(() => { const key = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }); document.querySelector('#text').dispatchEvent(key); return [key.defaultPrevented, document.querySelector('#text').value]; })()");
+  const opened = () => page.until("!document.querySelector('#slash').hidden && document.querySelector('#slash button') !== null && getComputedStyle(document.querySelector('#slash')).opacity === '1'", 'slash list');
+  await type('/');
+  await opened();
+  // Closing: still drawn and fading, with its rows, but a tap goes to what is under it.
+  const closing = await run(`(async () => {
+    const box = document.querySelector('#slash'), at = box.querySelector('button').getBoundingClientRect(), x = at.x + 20, y = at.y + at.height / 2;
+    document.querySelector('#text').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    return { drawn: box.getClientRects().length, rows: box.querySelectorAll('button').length, through: !box.contains(document.elementFromPoint(x, y)), x, y };
+  })()`);
+  assert.deepEqual([closing.drawn, closing.rows, closing.through], [1, 2, true], 'a closing list fades at full size and lets taps through');
+  assert.deepEqual(await enter(), [false, '/'], 'a closed list does not take Enter');
+  await type('/');
+  await opened();
+  await run("document.querySelector('#slash button').click()");
+  assert.deepEqual([await run("document.querySelector('#text').value"), await hidden('#slash')], ['/compact ', true], 'picking a command writes it and closes the list');
+  assert.deepEqual(await enter(), [false, '/compact ']);
+  await type('/');
+  await opened();
+  await run("document.querySelector('#text').blur()"); // the keyboard is put away
+  await page.until("document.querySelector('#slash').hidden", 'closed with the keyboard');
+  await type('/');
+  await opened();
+  await run("document.querySelector('#compose').requestSubmit()");
+  assert.equal(await hidden('#slash'), true, 'sending closes the list');
+  await page.until("document.querySelector('#text').value === '' && document.querySelector('.is-pending') !== null", 'sent with the list open');
+
+  // A send the computer refuses: the bubble arrives, its border turns softly.
+  await sleep(1700);
+  await played();
+  state.send = { ok: false, job: { error: 'no' } };
+  await type('안 되는 요청');
+  await run("document.querySelector('#compose').requestSubmit()");
+  await page.until("document.querySelector('.is-pending[data-state=failed]') !== null", 'failed send');
+  assert.deepEqual(await played(), ['message:안 되는 요청', 'border']);
+  await sleep(1700);
+  assert.deepEqual(await played(), [], 'a failed message stays quiet');
+  await run("document.querySelector('.is-pending[data-state=failed] [data-discard]').click()");
+  state.send = { ok: true, job: { midTurn: true } };
+  await played();
+
+  // Upload progress and a short error use the same line: it fades in when it appears.
+  const attach = names => run(`(() => { const data = new DataTransfer(); for (const name of ${JSON.stringify(names)}) data.items.add(new File(['x'], name)); const pick = document.querySelector('#filePick'); pick.files = data.files; pick.dispatchEvent(new Event('change')); })()`);
+  await attach(['three.txt', 'four.txt']);
+  await sleep(300);
+  await played();
+  await run("document.querySelector('#compose').requestSubmit()");
+  await page.until("document.querySelector('#off').textContent.includes('2/2')", 'second upload');
+  assert.deepEqual((await played()).filter(name => name === 'off'), ['off'], 'progress fades in once, then only its number changes');
+  await page.until("document.querySelector('#off').hidden", 'uploaded');
+  state.upload = false;
+  await attach(['five.txt']);
+  await sleep(300);
+  await played();
+  await run("document.querySelector('#compose').requestSubmit()");
+  await page.until("document.querySelector('#off').textContent.includes('500')", 'upload failed');
+  await sleep(100);
+  assert.deepEqual((await played()).filter(name => name === 'off'), ['off', 'off'], 'the progress fades in, and then the error that takes its place');
+  state.upload = true;
+  await run("document.querySelectorAll('[data-unattach]').forEach(button => button.click())");
+  await page.until("document.querySelector('#off').hidden", 'line gone');
+  await attach(Array.from({ length: 11 }, (_, index) => 'many' + index));
+  assert.equal((await played()).filter(name => name === 'off').length, 1, 'a short notice fades in');
+  await sleep(300);
+  await run("document.querySelectorAll('[data-unattach]').forEach(button => button.click())");
+
+  // Pressed shows at once on every button of the chat, /chat.css's own included.
+  await cdp('DOM.enable');
+  await cdp('CSS.enable');
+  const { root } = await cdp('DOM.getDocument', { depth: -1 });
+  for (const selector of ['.wb-chat-copy', '.wb-chat-badge', '#send', '#attach', '#back', '#model']) {
+    const { nodeId } = await cdp('DOM.querySelector', { nodeId: root.nodeId, selector });
+    assert(nodeId, selector);
+    const duration = () => run(`getComputedStyle(document.querySelector('${selector}')).transitionDuration`);
+    assert.match(await duration(), /^0\.12s/u, `${selector} fades its colour`);
+    await cdp('CSS.forcePseudoState', { nodeId, forcedPseudoClasses: ['active'] });
+    assert.match(await duration(), /^0s/u, `${selector} shows pressed at once`);
+    await cdp('CSS.forcePseudoState', { nodeId, forcedPseudoClasses: [] });
+  }
+  await run("document.querySelector('#text').value = ''");
+  await played();
 }
 
 async function phone(BrowserWindow, preload) {
@@ -202,6 +318,21 @@ async function phone(BrowserWindow, preload) {
     await listed('a,b,n');
     assert.deepEqual(await played(), ['n', 'chip'], 'a new row arrives and a new state fades in');
     await page.shot('phone-list-dark');
+    state.down = true;
+    await page.until("!document.querySelector('#notice').hidden", 'offline');
+    await sleep(3300);
+    assert.deepEqual(await played(), ['notice'], 'the offline notice fades in once, not at every retry');
+    state.down = false;
+    await page.until("document.querySelector('#notice').hidden", 'back online');
+    assert.deepEqual(await played(), [], 'and is gone at once');
+    await run("window.dispatchEvent(new Event('beforeinstallprompt', { cancelable: true })); window.__worker()");
+    await page.until("!document.querySelector('#notify').hidden", 'notify button');
+    assert.deepEqual(await played(), ['install', 'notify'], 'the two buttons fade in when they appear');
+    await run("document.querySelector('#notify').click()");
+    await page.until("!document.querySelector('#installHint').hidden", 'refusal');
+    await run("document.querySelector('#notify').click()");
+    await sleep(200);
+    assert.deepEqual(await played(), ['installHint'], 'the same refusal again does not replay');
 
     state.chat.messages = [message('u1', 'user', '첫 요청'), message('a1', 'assistant', '첫 답')];
     await run("document.querySelector('[data-surface=b]').click()");
@@ -266,6 +397,7 @@ async function phone(BrowserWindow, preload) {
     await run("document.querySelector('[data-unattach]').click()");
     assert.deepEqual(await played(), ['wb-chat-file'], 'the removed file is gone at once and the other closes up');
     assert.equal(await run("document.querySelectorAll('.wb-chat-file').length"), 1);
+    await phoneChatExtras(page, state);
     await page.media(true);
     await say([...work, message('a5', 'assistant', '조용한 답')]);
     await run("document.querySelector('#back').click()");
