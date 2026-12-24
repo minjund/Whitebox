@@ -25,6 +25,7 @@
 #terminalWorkspace .wb-inbox-row b { min-width:18px; height:18px; padding:0 6px; border-radius:999px; display:inline-grid; place-items:center; background:color-mix(in srgb, var(--tv-amber) 16%, transparent); color:color-mix(in srgb, var(--tv-amber) 85%, var(--clean-text)); font-size:11px; font-weight:600; font-variant-numeric:tabular-nums; }
 #terminalWorkspace .wb-inbox-row.is-empty { color:var(--tv-muted); cursor:default; }
 #terminalWorkspace .wb-inbox-row.is-empty b { background:var(--tv-wash); color:var(--tv-faint); }
+#terminalWorkspace :is(.wb-inbox-row, .wb-stale-row) b { transition:background-color var(--motion-fast) var(--motion-ease-out), color var(--motion-fast) var(--motion-ease-out); }
 /* Section headings: label, quiet count, add button */
 #terminalWorkspace .wb-sidebar .wb-side-heading { display:flex; align-items:center; gap:6px; height:var(--tv-h); margin-top:8px; padding:0 14px; font-size:12px; font-weight:500; letter-spacing:0; text-transform:none; color:var(--tv-muted); }
 #terminalWorkspace .wb-sidebar .wb-side-heading small { color:var(--tv-faint); font-size:12px; font-variant-numeric:tabular-nums; }

@@ -10,6 +10,7 @@ Shared files:
 |---|---|
 | `renderer/motion.css` | Tokens (`--motion-*`), the `motion-pop` / `motion-fade` classes, reduced motion |
 | `renderer/motion.js` | `window.WhiteboxMotion`, for markup that is rebuilt with `innerHTML` |
+| `renderer/workspace-motion.js` | `window.WhiteboxWorkspaceMotion`: what counts as the same thing in the main workspace (rows SIDE, WS, DLG, SET, TRASH) |
 
 The tokens are linked before a page's other styles, the helper before the scripts
 that use it. How each page gets them:
@@ -175,28 +176,28 @@ CHAT = chat-motion, COMP = companion-motion. "Rebuilt" = written again with
 
 | ID | Surface and change | Today | Motion, or why not | Owner | Status |
 |---|---|---|---|---|---|
-| SIDE-01 | Project opened / closed | Rebuilt; the chevron's `transition` never plays | Panels arrive, projects below slide, chevron turns. Closing: gone at once, the rest closes up | WS | todo |
-| SIDE-02 | Project added | Rebuilt, none | Arrives, later ones slide | WS | todo |
-| SIDE-03 | Project removed | Rebuilt, none | Gone at once, the rest closes up | WS | todo |
-| SIDE-04 | Projects reordered (drag, Alt+↑/↓) | Rebuilt, none | Slide to the new place; focus stays on the moved one | WS | todo |
+| SIDE-01 | Project opened / closed | Rebuilt; the chevron's `transition` never plays | Panels arrive, projects below slide, chevron turns. Closing: gone at once, the rest closes up | WS | done |
+| SIDE-02 | Project added | Rebuilt, none | Arrives, later ones slide | WS | done |
+| SIDE-03 | Project removed | Rebuilt, none | Gone at once, the rest closes up | WS | done |
+| SIDE-04 | Projects reordered (drag, Alt+↑/↓) | Rebuilt, none | Slide to the new place; focus stays on the moved one | WS | done |
 | SIDE-05 | Search filter, no match | Rebuilt per key | Still: results must follow typing (`quiet`) | WS | still |
 | SIDE-06 | Selected project, panel, terminal | Rebuilt, none | Still: the answer to a click is immediate (rule 14) | WS | still |
-| SIDE-07 | Group made by a split ("그룹이 생겼어요") | `is-born` 1.1 s, label 2.4 s; starts over when the row changes meanwhile | Keep the longer highlight, it announces something the app did. Go on after a rebuild instead of starting over. Reduced: still highlight | WS | todo |
-| SIDE-08 | Group removed, dissolved, member colours change | Rebuilt, none | Gone at once, the rest closes up | WS | todo |
-| SIDE-09 | Group section appears / goes (first / last group) | `hidden`, in the layout | Arrives with its first group; leaves at once | WS | todo |
+| SIDE-07 | Group made by a split ("그룹이 생겼어요") | `is-born` 1.1 s, label 2.4 s; starts over when the row changes meanwhile | Keep the longer highlight, it announces something the app did. Go on after a rebuild instead of starting over. Reduced: still highlight | WS | done |
+| SIDE-08 | Group removed, dissolved, member colours change | Rebuilt, none | Gone at once, the rest closes up | WS | done |
+| SIDE-09 | Group section appears / goes (first / last group) | `hidden`, in the layout | Arrives with its first group; leaves at once | WS | done |
 | SIDE-10 | Group name field opens / closes | Rebuilt, focus moves in | Still: typing starts at once | WS | still |
-| SIDE-11 | Group "⋯" menu | Rebuilt, none | Arrives; closes at once | WS | todo |
-| SIDE-12 | "⋯" and trash buttons appear on hover / focus | `opacity`, no transition | Fade, fast | WS | todo |
-| SIDE-13 | Panel added: "터미널 연결 중…", then its rows; creation failed | Rebuilt, none | Placeholder arrives; its rows replace it in the same place; failure: gone at once | WS | todo |
-| SIDE-14 | Terminal row added, removed, moved to another panel, back from its own window | Rebuilt, none | Added arrives, moved slides, removed is gone at once | WS | todo |
-| SIDE-15 | Terminal state mark: working, waiting, to check, failed, none | Rebuilt; spinner starts over each time | Spinner keeps its beat; a new mark fades in | WS | todo |
-| SIDE-16 | Project's end mark: spinner, dot, count | Rebuilt | Same as SIDE-15; the number itself just changes | WS | todo |
-| SIDE-17 | Background-work and monitor badges appear / go / count | Rebuilt, none | Badge fades in; leaves at once; numbers just change | WS | todo |
-| SIDE-18 | "확인할 답" row: empty ↔ some | Stays, class; none | Colour, fast; the number just changes | WS | todo |
-| SIDE-19 | "3일간 안 쓴 세션 정리" row: empty, some, disabled | Stays, class; none | Colour, fast; the number just changes | WS | todo |
+| SIDE-11 | Group "⋯" menu | Rebuilt, none | Arrives; closes at once | WS | done |
+| SIDE-12 | "⋯" and trash buttons appear on hover / focus | `opacity`, no transition | Fade, fast | WS | done |
+| SIDE-13 | Panel added: "터미널 연결 중…", then its rows; creation failed | Rebuilt, none | Placeholder arrives; its rows replace it in the same place; failure: gone at once | WS | done |
+| SIDE-14 | Terminal row added, removed, moved to another panel, back from its own window | Rebuilt, none | Added arrives, moved slides, removed is gone at once | WS | done |
+| SIDE-15 | Terminal state mark: working, waiting, to check, failed, none | Rebuilt; spinner starts over each time | Spinner keeps its beat; a new mark fades in | WS | done |
+| SIDE-16 | Project's end mark: spinner, dot, count | Rebuilt | Same as SIDE-15; the number itself just changes | WS | done |
+| SIDE-17 | Background-work and monitor badges appear / go / count | Rebuilt, none | Badge fades in; leaves at once; numbers just change | WS | done |
+| SIDE-18 | "확인할 답" row: empty ↔ some | Stays, class; none | Colour, fast; the number just changes | WS | done |
+| SIDE-19 | "3일간 안 쓴 세션 정리" row: empty, some, disabled | Stays, class; none | Colour, fast; the number just changes | WS | done |
 | SIDE-20 | Project's "새 패널" / trash on hover | `visibility` after 350 ms | Keep the wait, also with reduced motion. No fade: a half-visible button is still a target | WS | done |
-| SIDE-21 | Sidebar hidden / shown (button, ⌘K) | Class, grid changes at once | The grid settles once (terminals resize once). Shown: sidebar fades in from the left. Hidden: at once | WS | todo |
-| SIDE-22 | "업데이트 있음" badge | `hidden` | Fades in once when it appears | WS | todo |
+| SIDE-21 | Sidebar hidden / shown (button, ⌘K) | Class, grid changes at once | The grid settles once (terminals resize once). Shown: sidebar fades in from the left. Hidden: at once | WS | done |
+| SIDE-22 | "업데이트 있음" badge | `hidden` | Fades in once when it appears | WS | done |
 | SIDE-23 | "새 그룹" and "새 패널" rows while dragging | Class on the root | Still: they are drop targets and must not move under the pointer | WS | still |
 | SIDE-24 | Counts, names, "↗" own-window mark, tooltips | Text | Still: text | WS | still |
 
@@ -282,7 +283,7 @@ CHAT = chat-motion, COMP = companion-motion. "Rebuilt" = written again with
 | TRASH-06 | "보관된 글과 분석 보기" and the parts inside opened | Native `<details>` | Content fades in (`M.details`) | WS | todo |
 | BTN-01 | Every workspace button: hover | Colour, fast | Keep | WS | done |
 | BTN-02 | Pressed | None | Dialog, empty-screen and settings buttons sink slightly (`scale`, fast). Icon and row buttons: none | WS | todo |
-| BTN-03 | Disabled ↔ enabled | At once | Fade, fast, on buttons that stay in the page | WS | todo |
+| BTN-03 | Disabled ↔ enabled | At once | Fade, fast, on buttons that stay in the page | WS | done |
 | BTN-04 | Keyboard focus ring | At once | Still: rule 14 | WS | still |
 
 ### Chat and results

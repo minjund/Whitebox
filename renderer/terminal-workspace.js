@@ -162,6 +162,7 @@
     <dialog id="wbClose"><form method="dialog"><h2>인스턴스를 영구 삭제할까요?</h2><p>실행 중인 프로그램도 종료됩니다. 삭제 후에는 이 인스턴스를 복구할 수 없습니다.</p><div><button value="cancel">취소</button><button value="close" class="wb-danger">영구 삭제</button></div></form></dialog>`;
   document.body.append(root);
   const $ = selector => root.querySelector(selector);
+  const motion = window.WhiteboxWorkspaceMotion({ root, ready: () => initialized });
   // A Claude/Codex terminal can be read as a chat inside its own pane.
   const chat = window.WhiteboxTerminalChat({
     root, api, t, esc, activeId: () => activeId(), session: id => sessions.get(id),
@@ -182,7 +183,7 @@
   const groups = window.WhiteboxTerminalGroups({
     root, t, esc, layout, owners: () => owners(), panelFor: id => panelFor(id), space: () => space(), tab: () => tab(),
     canvasLayout: () => canvasLayout(), activate: (owner, panel, id) => activatePanel(owner, panel, id), isOutside: id => outside.has(id),
-    renderLayout: () => renderLayout(), save: () => save(), panelColor: panel => panelColor(panel), refreshNav: () => renderNav(),
+    renderLayout: () => renderLayout(), save: () => save(), panelColor: panel => panelColor(panel), refreshNav: () => renderNav(), motion,
   });
   const backgroundPopup = document.createElement('section');
   backgroundPopup.id = 'wbBackgroundPopover'; backgroundPopup.className = 'wb-background-popover'; backgroundPopup.hidden = true;
@@ -237,7 +238,7 @@
     if (available && update.latestVersion) announcedUpdateVersion = update.latestVersion;
     else if (update.status === 'current') announcedUpdateVersion = '';
     const badge = $('#wbUpdateBadge');
-    badge.hidden = !announcedUpdateVersion;
+    motion.appear(badge, Boolean(announcedUpdateVersion));
     badge.textContent = t('업데이트 있음');
     badge.title = msg`새 버전 ${announcedUpdateVersion}`;
     badge.setAttribute('aria-label', msg`새 버전 ${announcedUpdateVersion}`);
@@ -933,14 +934,17 @@
       }).join('')}</div></section>`;
     }).join('') + msg`<button class="wb-new-panel-drop" data-drop-owner="${esc(owner.id)}" data-new-panel="${esc(owner.id)}" ${busy ? 'disabled' : ''}>${icon('plus')}<span>새 패널</span><small>여기로 끌어 분리</small></button>`;
   }
-  let lastProjectsMarkup = '', lastInstancesMarkup = '';
+  let lastProjectsMarkup = '', lastInstancesMarkup = '', drawnQuery = '';
   function renderInstances() {
     if (draggingId || pointerDrag || projectDrag) return; // Keep pressed sources attached before the drag threshold too.
     const matchingProjects = spaces.filter(item => !projectQuery || [item.name, item.cwd, ...item.tabs.flatMap(panel => layout.ids(panel.layout).map(title))].some(value => String(value).toLocaleLowerCase().includes(projectQuery)));
     const projectsMarkup = matchingProjects.map(item => msg`<section class="wb-project" data-project-id="${esc(item.id)}"><div class="wb-space-row"><button class="wb-project-toggle" data-toggle-project="${esc(item.id)}" aria-expanded="${!item.collapsed}" aria-label="${esc(item.name)} ${t('프로젝트 펼치기·접기')}">${icon('chevron')}</button><button class="wb-space ${item.id === selectedSpace ? 'active' : ''}" data-space="${esc(item.id)}" draggable="false" title="${esc(item.cwd)} · ${t('길게 눌러 끌어서 순서 변경 · Alt+↑/↓')}">${projectAvatar(item)}<span><strong>${esc(item.name)}</strong></span>${projectMeta(item)}</button><button type="button" class="wb-project-add" data-new-panel="${esc(item.id)}" title="${t('새 패널')}" aria-label="${esc(item.name)} ${t('새 패널')}" ${busy ? 'disabled' : ''}>${icon('plus')}<span>${t('새 패널')}</span></button><button class="wb-remove-project" data-remove-project="${esc(item.id)}" title="프로젝트 목록에서 삭제" aria-label="${esc(item.name)} 프로젝트 삭제">${icon('trash')}</button></div><div class="wb-project-terminals" data-project-terminals="${esc(item.id)}" ${item.collapsed ? 'hidden' : ''}>${instanceRows(item)}</div></section>`).join('');
     const independentMarkup = instanceRows(standalone) || t('<p class="wb-no-instances">프로젝트 없는 세션이 여기에 표시됩니다.</p>');
-    if (projectsMarkup !== lastProjectsMarkup) { $('#wbSpaces').innerHTML = projectsMarkup; lastProjectsMarkup = projectsMarkup; }
-    if (independentMarkup !== lastInstancesMarkup) { $('#wbInstances').innerHTML = independentMarkup; lastInstancesMarkup = independentMarkup; }
+    // Results follow typing in the search at once; only changes to the work itself are shown moving.
+    const quiet = Boolean(projectQuery) || projectQuery !== drawnQuery;
+    drawnQuery = projectQuery;
+    if (projectsMarkup !== lastProjectsMarkup) motion.sidebar($('#wbSpaces'), { quiet }, () => { $('#wbSpaces').innerHTML = projectsMarkup; lastProjectsMarkup = projectsMarkup; });
+    if (independentMarkup !== lastInstancesMarkup) motion.sidebar($('#wbInstances'), {}, () => { $('#wbInstances').innerHTML = independentMarkup; lastInstancesMarkup = independentMarkup; });
     $('#wbProjectCount').textContent = spaces.length ? String(spaces.length) : '';
     renderInbox();
     renderBackgroundPopover();
@@ -2264,7 +2268,7 @@
       return;
     }
     if (action === 'dismiss-error') $('#wbError').hidden = true;
-    if (action === 'toggle-sidebar') root.classList.toggle('sidebar-hidden');
+    if (action === 'toggle-sidebar') { root.classList.toggle('sidebar-hidden'); motion.sidebarShown(); }
 
     if (action === 'new') return createTerminal();
     if (action === 'new-independent') return createTerminal('', standalone);
@@ -2390,7 +2394,7 @@
   document.addEventListener('keydown', event => {
     if (event.isComposing || !(event.metaKey || event.ctrlKey) || event.altKey || root.querySelector('dialog[open]')) return;
     const key = event.key.toLowerCase();
-    if (key === 'k') { event.preventDefault(); event.stopImmediatePropagation(); root.classList.remove('sidebar-hidden'); $('#wbProjectSearch').focus(); return; }
+    if (key === 'k') { event.preventDefault(); event.stopImmediatePropagation(); root.classList.remove('sidebar-hidden'); motion.sidebarShown(); $('#wbProjectSearch').focus(); return; }
     let action = '';
     if (key === 't') action = 'new';
     if (key === 'd') action = event.shiftKey ? 'split-down' : 'split';
