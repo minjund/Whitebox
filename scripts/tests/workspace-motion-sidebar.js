@@ -1,11 +1,11 @@
 'use strict';
 // Sidebar rows of docs/MOTION.md (SIDE). See workspace-motion-app.js for the page helpers.
-module.exports = async function sidebarChecks({ run, media, assert, win }) {
+module.exports = async function sidebarChecks({ run, watch, media, assert, win }) {
   // Projects open, close, move by keyboard; the chevron turns; the search and a refresh stay still.
   assert.deepEqual(await run(`await settled(); const seen = [];
     const toggle = () => all('[data-toggle-project]')[0], look = () => ({ projects: playing('.wb-project').join(), panels: playing('.wb-panel-group').join(), rows: playing('.wb-instance-row').join(), chevron: playing('[data-toggle-project] .wb-icon')[0] });
-    toggle().click(); await frame(); seen.push(look()); await settled();
-    toggle().click(); await frame(); seen.push(look()); await settled(); seen.push(look());
+    toggle().click(); seen.push(look()); await settled();
+    toggle().click(); seen.push(look()); await settled(); seen.push(look());
     const search = $('#wbProjectSearch'); search.value = 'other'; search.dispatchEvent(new Event('input', { bubbles: true })); await frame(); seen.push([all('.wb-project').length, look().projects]);
     search.value = ''; search.dispatchEvent(new Event('input', { bubbles: true })); await frame(); seen.push([all('.wb-project').length, look().projects]);
     return seen;`), [
@@ -15,15 +15,15 @@ module.exports = async function sidebarChecks({ run, media, assert, win }) {
   // Closed again halfway: the chevron goes on from the angle it had, and nothing is left behind.
   const turned = await run(`const toggle = () => all('[data-toggle-project]')[0], angle = () => parseFloat(getComputedStyle(toggle().querySelector('.wb-icon')).rotate) || 0;
     const total = () => (toggle().getAttribute('aria-expanded') === 'true' ? 90 : 0) + angle();
-    toggle().click(); await wait(60); const before = total(); toggle().click(); const after = total(); await settled(); return { before, after, end: total(), left: $('#wbSpaces').getAnimations({ subtree: true }).length };`);
-  assert(turned.before > 0 && turned.before < 90 && Math.abs(turned.after - turned.before) < 25, `the chevron turns back from where it was: ${JSON.stringify(turned)}`);
+    toggle().click(); seek($('#wbSpaces'), 60); const before = total(); toggle().click(); const after = total(); await settled(); return { before, after, end: total(), left: $('#wbSpaces').getAnimations({ subtree: true }).length };`);
+  assert(turned.before > 0 && turned.before < 90 && Math.abs(turned.after - turned.before) < 1, `the chevron turns back from where it was: ${JSON.stringify(turned)}`);
   assert.deepEqual([turned.end, turned.left], [90, 0]);
   // The rows of an opened project are uncovered exactly as far as the next project has slid down, also after a redraw halfway.
   const uncovered = await run(`const toggle = () => all('[data-toggle-project]')[0]; toggle().click(); await settled(); toggle().click();
     const edge = () => { const rows = $('.wb-project-terminals'), box = rows.getBoundingClientRect(), hidden = parseFloat(getComputedStyle(rows).clipPath.split(' ')[2]) / 100; return Math.round(box.bottom - box.height * hidden - (all('.wb-project')[1].getBoundingClientRect().top)); };
-    const seen = []; await wait(70); seen.push(edge()); await wait(50); seen.push(edge()); await settled(); seen.push(getComputedStyle($('.wb-project-terminals')).clipPath, $('.wb-project-terminals').getBoundingClientRect().bottom - all('.wb-project')[1].getBoundingClientRect().top); return seen;`);
+    const seen = []; seek($('#wbSpaces'), 70); seen.push(edge()); seek($('#wbSpaces'), 130); seen.push(edge()); await settled(); seen.push(getComputedStyle($('.wb-project-terminals')).clipPath, $('.wb-project-terminals').getBoundingClientRect().bottom - all('.wb-project')[1].getBoundingClientRect().top); return seen;`);
   assert(uncovered[2] === 'none' && Math.abs(uncovered[0] - uncovered[3]) <= 2 && Math.abs(uncovered[1] - uncovered[3]) <= 2, JSON.stringify(uncovered));
-  assert.deepEqual(await run(`const seen = [], move = async (id, key) => { const at = $('.wb-space[data-space="' + id + '"]'); at.focus(); at.dispatchEvent(new KeyboardEvent('keydown', { key, altKey: true, bubbles: true, cancelable: true })); await frame(); };
+  assert.deepEqual(await run(`const seen = [], move = async (id, key) => { const at = $('.wb-space[data-space="' + id + '"]'); at.focus(); at.dispatchEvent(new KeyboardEvent('keydown', { key, altKey: true, bubbles: true, cancelable: true })); };
     const id = state().spaces[0].id; await move(id, 'ArrowDown'); seen.push(state().spaces[1].id === id, playing('.wb-project').join(), document.activeElement.dataset.space === id);
     await settled(); await move(id, 'ArrowUp'); seen.push(state().spaces[0].id === id, playing('.wb-project').join()); await settled(); return seen;`), [true, 'move,move', true, true, 'move,move'], 'reordering by keyboard');
   // The sidebar: hidden at once, shown from its side; the columns settle once.
@@ -33,8 +33,9 @@ module.exports = async function sidebarChecks({ run, media, assert, win }) {
   // The update badge arrives once, not with every message.
   const update = value => win.webContents.send('app:update-state', value);
   await run(`$('#wbUpdateBadge').hidden = true;`);
+  const badge = await watch(`await until(() => !$('#wbUpdateBadge').hidden, 'update badge'); return playing('#wbUpdateBadge').join();`);
   update({ status: 'available', currentVersion: '2.0.0', latestVersion: '2.0.1' });
-  assert.equal(await run(`return until(() => !$('#wbUpdateBadge').hidden && playing('#wbUpdateBadge').join(), 'update badge');`), 'enter');
+  assert.equal(await badge(), 'enter');
   await run('await settled();');
   update({ status: 'available', currentVersion: '2.0.0', latestVersion: '2.0.1' });
   assert.equal(await run(`await wait(60); return playing('#wbUpdateBadge').join();`), '');
