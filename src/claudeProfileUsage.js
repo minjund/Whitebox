@@ -74,14 +74,25 @@ function accountHash(value) {
   return value?.accountUuid ? sha256(`whitebox-claude-account:${value.accountUuid}:${value.organizationUuid || ''}`).slice(0, 24) : '';
 }
 
+// The account a folder was last signed in to. `/logout` removes it, so an
+// account left without a login means the login was lost. That is only said of
+// a Claude plan: an API key account has no such login to begin with.
 async function folderAccount(dir, isDefault, home) {
   for (const file of [...(isDefault ? [path.join(home, '.claude.json')] : []), path.join(dir, '.claude.json')]) {
     try {
-      const account = accountHash(JSON.parse(await fsp.readFile(file, 'utf8'))?.oauthAccount);
-      if (account) return account;
+      const config = JSON.parse(await fsp.readFile(file, 'utf8')), account = accountHash(config?.oauthAccount);
+      if (account) return { account, plan: /^claude_/u.test(config.oauthAccount.organizationType || '') && !config.primaryApiKey };
     } catch { /* No readable account in this file. */ }
   }
-  return '';
+  return { account: '', plan: false };
+}
+
+// Claude renews an expired access token with its refresh token. Without one,
+// or once that has expired too, only signing in again helps. An older Claude
+// does not store the second time: then it is not known, and not claimed.
+function needsLogin(login, now) {
+  if (!login.expiresAt || login.expiresAt > now) return false;
+  return !login.renewable || Boolean(login.renewableUntil && login.renewableUntil <= now);
 }
 
 // Reads a profile's own login and never changes it. An item can exist with no
@@ -101,9 +112,13 @@ async function readClaudeLogin({ dir, isDefault, home, platform = process.platfo
     } catch { unreadable = true; break; }
     if (typeof login?.accessToken !== 'string' || !login.accessToken) continue;
     return { status: 'ok', token: login.accessToken, expiresAt: Number(login.expiresAt) || 0,
-      account: accountHash(login) || await folderAccount(dir, isDefault, home) };
+      // Only whether there is a refresh token, never the token.
+      renewable: Boolean(login.refreshToken), renewableUntil: Number(login.refreshTokenExpiresAt) || 0,
+      account: accountHash(login) || (await folderAccount(dir, isDefault, home)).account };
   }
-  return unreadable ? { status: 'unreadable', account: await folderAccount(dir, isDefault, home) } : { status: 'missing' };
+  const { account, plan } = await folderAccount(dir, isDefault, home);
+  if (unreadable) return { status: 'unreadable', account };
+  return plan ? { status: 'lost', account } : { status: 'missing' };
 }
 
 async function requestUsage(token, fetchImpl, now) {
@@ -152,7 +167,7 @@ class ClaudeProfileUsage {
     const standard = path.join(this.home, '.claude');
     return claudeHomes({ home: this.home, env: this.env }).map(dir => {
       const isDefault = dir === standard, id = claudeProfileId(dir);
-      if (!this.states.has(id)) this.states.set(id, { login: '', account: '', token: '', good: null, last: null, checkAt: 0, requestAt: 0, running: null });
+      if (!this.states.has(id)) this.states.set(id, { login: '', account: '', token: '', good: null, last: null, needsLogin: false, checkAt: 0, requestAt: 0, running: null });
       return { id, dir, isDefault, name: profileName(dir, isDefault), state: this.states.get(id),
         folder: dir.startsWith(this.home + path.sep) ? `~${dir.slice(this.home.length)}` : dir };
     }).sort((a, b) => Number(b.isDefault) - Number(a.isDefault) || byName.compare(a.name, b.name));
@@ -203,6 +218,10 @@ class ClaudeProfileUsage {
     const renewed = Boolean(token && state.token && token !== state.token);
     if (token) state.token = token;
     state.login = 'present';
+    // Known without asking, so it does not wait for the next request. What the
+    // last request said is kept: its wait still holds after signing in again.
+    state.needsLogin = login.status === 'lost' || (login.status === 'ok' && needsLogin(login, this.now()));
+    if (state.needsLogin) return;
     // A login renewed after it was refused is worth asking with at once.
     if (renewed && state.last?.rejected) state.requestAt = 0;
     if (state.last && this.now() < state.requestAt) return;
@@ -239,7 +258,7 @@ class ClaudeProfileUsage {
 
   snapshot(profiles) {
     const listed = profiles.filter(({ state }) => state.login === 'present').map(({ id, name, folder, isDefault, state }) => {
-      const { good, last } = state;
+      const { good } = state, last = state.needsLogin ? { reason: 'login-required' } : state.last;
       return { id, name, folder, isDefault, available: Boolean(good), loading: !last, stale: Boolean(good) && (!last || Boolean(last.reason)),
         reason: last?.reason || '', updatedAt: good?.updatedAt || '', shortWindow: good?.shortWindow || null, weekly: good?.weekly || null };
     });

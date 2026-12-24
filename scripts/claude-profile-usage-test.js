@@ -22,9 +22,9 @@ module.exports = async function claudeProfileUsageTest() {
     const home = path.join(root, `home-${++count}`), cacheFile = path.join(root, `cache-${count}.json`);
     const world = { home, cacheFile, clock: Date.parse('2029-12-31T20:00:00Z'), calls: [], replies: {} };
     world.dir = name => path.join(home, name ? `.claude-${name}` : '.claude');
-    world.signIn = async (name, { token = `fake-login-${name || 'default'}`, account = `person-${name || 'default'}`, expiresAt = world.clock + 600 * MINUTE } = {}) => {
+    world.signIn = async (name, { token = `fake-login-${name || 'default'}`, account = `person-${name || 'default'}`, expiresAt = world.clock + 600 * MINUTE, ...login } = {}) => {
       await fs.mkdir(path.join(world.dir(name), 'projects'), { recursive: true });
-      await fs.writeFile(path.join(world.dir(name), '.credentials.json'), JSON.stringify({ claudeAiOauth: { accessToken: token, expiresAt, accountUuid: account, organizationUuid: 'org' } }));
+      await fs.writeFile(path.join(world.dir(name), '.credentials.json'), JSON.stringify({ claudeAiOauth: { accessToken: token, expiresAt, refreshToken: 'fake-login-refresh', accountUuid: account, organizationUuid: 'org', ...login } }));
     };
     world.open = (options = {}) => new ClaudeProfileUsage({ home, env: {}, cacheFile, now: () => world.clock, answerMs: 2000,
       readLogin: args => readClaudeLogin({ ...args, platform: 'linux' }),
@@ -134,6 +134,78 @@ module.exports = async function claudeProfileUsageTest() {
       await world.signIn('idle', { token: 'fake-login-again' });
       world.clock += MINUTE; idle = pick(await usage.collect(), 'idle');
       assert.deepEqual([idle.reason, idle.shortWindow.usedPercent], ['', 10], 'a renewed login does not wait five minutes');
+    }
+
+    { // The login can no longer renew itself: signing in again is needed.
+      const world = await fixture(), at = world.clock, MS = 1;
+      const cases = {
+        both: [{ expiresAt: at, refreshTokenExpiresAt: at }, 'login-required'],
+        renewable: [{ expiresAt: at, refreshTokenExpiresAt: at + MS }, 'token-expired'],
+        valid: [{ expiresAt: at + MS, refreshTokenExpiresAt: at }, ''],
+        norefresh: [{ expiresAt: at, refreshToken: '' }, 'login-required'],
+        gone: [{ expiresAt: at, refreshToken: undefined }, 'login-required'],
+        validnorefresh: [{ expiresAt: at + MS, refreshToken: '' }, ''],
+        older: [{ expiresAt: at }, 'token-expired'],
+        refused: [{ refreshTokenExpiresAt: at + MINUTE }, 'token-expired'],
+      };
+      for (const [name, [login]] of Object.entries(cases)) await world.signIn(name, login);
+      world.replies['fake-login-refused'] = errorReply(401);
+      const result = await world.open().collect();
+      for (const [name, [, reason]] of Object.entries(cases)) {
+        assert.deepEqual([name, pick(result, name).reason, pick(result, name).loading], [name, reason, false]);
+      }
+      assert.deepEqual(world.calls.sort(), ['fake-login-refused', 'fake-login-valid', 'fake-login-validnorefresh'], 'an expired login is never sent');
+      assert.equal(result.profilesLoading, false);
+      assert(!JSON.stringify(result).includes('fake-login'));
+    }
+
+    { // Old values stay with it, even during a 429 wait, and signing in again clears it.
+      const world = await fixture();
+      await world.signIn('', { expiresAt: world.clock + 5 * MINUTE, refreshTokenExpiresAt: world.clock + 6 * MINUTE });
+      const usage = world.open(); await usage.collect();
+      world.clock += 4 * MINUTE; world.replies['fake-login-default'] = errorReply(429, '1200');
+      assert.equal((await usage.collect()).reason, 'http-429');
+      world.clock += 3 * MINUTE;
+      const result = await usage.collect(), [profile] = result.profiles;
+      assert.deepEqual([profile.available, profile.stale, profile.loading, profile.reason, profile.shortWindow.usedPercent], [true, true, false, 'login-required', 10]);
+      assert.deepEqual([result.available, result.stale, result.reason], [true, true, 'login-required'], 'the old top-level fields say the same');
+      await world.signIn('', { token: 'fake-login-again' });
+      world.clock += MINUTE;
+      assert.equal((await usage.collect()).reason, 'http-429', 'signing in clears the state; the same account still waits its turn');
+      assert.equal(world.calls.length, 2);
+      world.clock += 20 * MINUTE;
+      const fresh = await usage.collect();
+      assert.deepEqual([fresh.profiles[0].reason, fresh.stale, fresh.shortWindow.usedPercent], ['', undefined, 10]);
+    }
+
+    { // The login is gone but the folder still names its Claude account.
+      const world = await fixture();
+      const config = (name, value) => fs.writeFile(path.join(name ? world.dir(name) : world.home, '.claude.json'), JSON.stringify(value));
+      const oauthAccount = name => ({ accountUuid: `person-${name}`, organizationUuid: 'org', organizationType: 'claude_max' });
+      for (const name of ['', 'lost', 'emptied', 'out', 'key', 'console']) await world.signIn(name);
+      await config('', { oauthAccount: oauthAccount('default') });
+      for (const name of ['lost', 'emptied']) await config(name, { oauthAccount: oauthAccount(name) });
+      await config('out', {});
+      await config('key', { oauthAccount: oauthAccount('key'), primaryApiKey: 'fake-login-key' });
+      await config('console', { oauthAccount: { ...oauthAccount('console'), organizationType: 'api' } });
+      const usage = world.open(); await usage.collect();
+      const file = name => path.join(world.dir(name), '.credentials.json');
+      for (const name of ['', 'lost', 'out', 'key', 'console']) await fs.rm(file(name));
+      await fs.writeFile(file('emptied'), JSON.stringify({ claudeAiOauth: { accessToken: '' }, mcpOAuth: {} }));
+      world.clock += MINUTE;
+      let result = await usage.collect();
+      assert.deepEqual(names(result), ['', 'emptied', 'lost'], 'a logout and an API key account are not listed');
+      for (const item of result.profiles) assert.deepEqual([item.reason, item.available, item.stale, item.loading, item.shortWindow.usedPercent], ['login-required', true, true, false, 10]);
+      assert.equal(result.reason, 'login-required');
+      await usage.saving;
+      const restarted = pick(await world.open().collect(), 'lost');
+      assert.deepEqual([restarted.reason, restarted.available, restarted.loading], ['login-required', true, false], 'also after a restart');
+      await config('lost', { oauthAccount: oauthAccount('someone-else') });
+      assert.equal(pick(await world.open().collect(), 'lost').available, false, 'not with the values of another account');
+      await config('lost', { oauthAccount: oauthAccount('lost') });
+      await world.signIn('lost'); await world.signIn('');
+      world.clock += MINUTE; result = await usage.collect();
+      assert.deepEqual([pick(result, 'lost').reason, result.stale], ['', undefined], 'signing in again clears it within a minute');
     }
 
     { // Unreadable login, failed request, and the file of an older version.
