@@ -296,6 +296,7 @@ app.whenReady().then(async () => {
     if (process.argv.includes('--responsive-only')) {
       await checkResponsiveReview();
       await require('./tests/workspace-motion')({ evaluate, win });
+      await require('./tests/workspace-motion-app')({ evaluate, waitFor, win, manager });
       clearTimeout(deadline); await manager.dispose(); win.destroy(); app.exit(0); return;
     }
     await evaluate("WhiteboxI18n.setLocale('ko')");
@@ -1285,7 +1286,8 @@ app.whenReady().then(async () => {
     await evaluate(`document.querySelector('[data-purge-instance="${last}"]').click()`);
     await waitFor('document.querySelector("#wbClose").open', 'permanent delete confirmation');
     await evaluate('window.purgeBeforeCancel = document.querySelector("[data-purge-instance]"); document.querySelector("#wbClose button[value=cancel]").click()');
-    await waitFor('!window.purgeBeforeCancel.isConnected', 'cancel purge settled');
+    await waitFor('!WhiteboxWorkspace.getState().busy', 'cancel purge settled');
+    assert.equal(await evaluate('window.purgeBeforeCancel.isConnected && !window.purgeBeforeCancel.disabled'), true, 'a cancelled deletion leaves the trash row as it was');
     assert.equal(manager.get(last).pid, null);
     assert.equal(manager.get(last).status, 'stopped');
     await evaluate(`document.querySelector('[data-purge-instance="${last}"]').click()`);

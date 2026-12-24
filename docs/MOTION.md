@@ -10,6 +10,7 @@ Shared files:
 |---|---|
 | `renderer/motion.css` | Tokens (`--motion-*`), the `motion-pop` / `motion-fade` classes, reduced motion |
 | `renderer/motion.js` | `window.WhiteboxMotion`, for markup that is rebuilt with `innerHTML` |
+| `renderer/workspace-motion.js` | `window.WhiteboxWorkspaceMotion`: what counts as the same thing in the main workspace (rows SIDE, WS, DLG, SET, TRASH) |
 
 The tokens are linked before a page's other styles, the helper before the scripts
 that use it. How each page gets them:
@@ -116,9 +117,10 @@ file loads.
    `grid-template-*` of anything that contains or sits beside a terminal, never
    `scale` a pane, and do not animate the terminal canvas or its text. A pane in
    which a Korean/Japanese/Chinese composition is open does not move.
-8. **Only `opacity` and `translate`, plus colours.** Use the `translate` property,
+8. **Only `opacity` and `translate`, plus colours** (and `clip-path` where a sliding neighbour uncovers something, SIDE-01). Use the `translate` property,
    not `transform`: many components already use `transform` for their position.
-   Nothing that is measured with `getBoundingClientRect` may be scaled. An
+   One exception: a pressed button may sink with `scale: .97` (BTN-02, TRAY-08).
+   Nothing else that is measured with `getBoundingClientRect` may be scaled. An
    element travelling *down* past the end of a scroll area makes that area longer
    for a moment, so inside a list held at its bottom use `from: 'none'`. Smooth
    scrolling is not used in the chat log; it fights the code that keeps the
@@ -175,28 +177,28 @@ CHAT = chat-motion, COMP = companion-motion. "Rebuilt" = written again with
 
 | ID | Surface and change | Today | Motion, or why not | Owner | Status |
 |---|---|---|---|---|---|
-| SIDE-01 | Project opened / closed | Rebuilt; the chevron's `transition` never plays | Panels arrive, projects below slide, chevron turns. Closing: gone at once, the rest closes up | WS | todo |
-| SIDE-02 | Project added | Rebuilt, none | Arrives, later ones slide | WS | todo |
-| SIDE-03 | Project removed | Rebuilt, none | Gone at once, the rest closes up | WS | todo |
-| SIDE-04 | Projects reordered (drag, Alt+↑/↓) | Rebuilt, none | Slide to the new place; focus stays on the moved one | WS | todo |
+| SIDE-01 | Project opened / closed | Rebuilt; the chevron's `transition` never plays | Panels arrive, uncovered as the projects below slide down; chevron turns. Closing: gone at once, the rest closes up | WS | done |
+| SIDE-02 | Project added | Rebuilt, none | Arrives, later ones slide | WS | done |
+| SIDE-03 | Project removed | Rebuilt, none | Gone at once, the rest closes up | WS | done |
+| SIDE-04 | Projects reordered (drag, Alt+↑/↓) | Rebuilt, none | Slide to the new place; focus stays on the moved one | WS | done |
 | SIDE-05 | Search filter, no match | Rebuilt per key | Still: results must follow typing (`quiet`) | WS | still |
 | SIDE-06 | Selected project, panel, terminal | Rebuilt, none | Still: the answer to a click is immediate (rule 14) | WS | still |
-| SIDE-07 | Group made by a split ("그룹이 생겼어요") | `is-born` 1.1 s, label 2.4 s; starts over when the row changes meanwhile | Keep the longer highlight, it announces something the app did. Go on after a rebuild instead of starting over. Reduced: still highlight | WS | todo |
-| SIDE-08 | Group removed, dissolved, member colours change | Rebuilt, none | Gone at once, the rest closes up | WS | todo |
-| SIDE-09 | Group section appears / goes (first / last group) | `hidden`, in the layout | Arrives with its first group; leaves at once | WS | todo |
+| SIDE-07 | Group made by a split ("그룹이 생겼어요") | `is-born` 1.1 s, label 2.4 s; starts over when the row changes meanwhile | Keep the longer highlight, it announces something the app did. Go on after a rebuild instead of starting over. Reduced: still highlight | WS | done |
+| SIDE-08 | Group removed, dissolved, member colours change | Rebuilt, none | Gone at once, the rest closes up | WS | done |
+| SIDE-09 | Group section appears / goes (first / last group) | `hidden`, in the layout | Arrives with its first group; leaves at once | WS | done |
 | SIDE-10 | Group name field opens / closes | Rebuilt, focus moves in | Still: typing starts at once | WS | still |
-| SIDE-11 | Group "⋯" menu | Rebuilt, none | Arrives; closes at once | WS | todo |
-| SIDE-12 | "⋯" and trash buttons appear on hover / focus | `opacity`, no transition | Fade, fast | WS | todo |
-| SIDE-13 | Panel added: "터미널 연결 중…", then its rows; creation failed | Rebuilt, none | Placeholder arrives; its rows replace it in the same place; failure: gone at once | WS | todo |
-| SIDE-14 | Terminal row added, removed, moved to another panel, back from its own window | Rebuilt, none | Added arrives, moved slides, removed is gone at once | WS | todo |
-| SIDE-15 | Terminal state mark: working, waiting, to check, failed, none | Rebuilt; spinner starts over each time | Spinner keeps its beat; a new mark fades in | WS | todo |
-| SIDE-16 | Project's end mark: spinner, dot, count | Rebuilt | Same as SIDE-15; the number itself just changes | WS | todo |
-| SIDE-17 | Background-work and monitor badges appear / go / count | Rebuilt, none | Badge fades in; leaves at once; numbers just change | WS | todo |
-| SIDE-18 | "확인할 답" row: empty ↔ some | Stays, class; none | Colour, fast; the number just changes | WS | todo |
-| SIDE-19 | "3일간 안 쓴 세션 정리" row: empty, some, disabled | Stays, class; none | Colour, fast; the number just changes | WS | todo |
+| SIDE-11 | Group "⋯" menu | Rebuilt, none | Arrives; closes at once | WS | done |
+| SIDE-12 | "⋯" and trash buttons appear on hover / focus | `opacity`, no transition | Fade, fast | WS | done |
+| SIDE-13 | Panel added: "터미널 연결 중…", then its rows; creation failed | Rebuilt, none | Placeholder arrives; its rows replace it in the same place; failure: gone at once | WS | done |
+| SIDE-14 | Terminal row added, removed, moved to another panel, back from its own window | Rebuilt, none | Added arrives, moved slides, removed is gone at once | WS | done |
+| SIDE-15 | Terminal state mark: working, waiting, to check, failed, none | Rebuilt; spinner starts over each time | Spinner keeps its beat; a new mark fades in | WS | done |
+| SIDE-16 | Project's end mark: spinner, dot, count | Rebuilt | Same as SIDE-15; the number itself just changes | WS | done |
+| SIDE-17 | Background-work and monitor badges appear / go / count | Rebuilt, none | Badge fades in; leaves at once; numbers just change | WS | done |
+| SIDE-18 | "확인할 답" row: empty ↔ some | Stays, class; none | Colour, fast; the number just changes | WS | done |
+| SIDE-19 | "3일간 안 쓴 세션 정리" row: empty, some, disabled | Stays, class; none | Colour, fast; the number just changes | WS | done |
 | SIDE-20 | Project's "새 패널" / trash on hover | `visibility` after 350 ms | Keep the wait, also with reduced motion. No fade: a half-visible button is still a target | WS | done |
-| SIDE-21 | Sidebar hidden / shown (button, ⌘K) | Class, grid changes at once | The grid settles once (terminals resize once). Shown: sidebar fades in from the left. Hidden: at once | WS | todo |
-| SIDE-22 | "업데이트 있음" badge | `hidden` | Fades in once when it appears | WS | todo |
+| SIDE-21 | Sidebar hidden / shown (button, ⌘K) | Class, grid changes at once | The grid settles once (terminals resize once). Shown: sidebar fades in from the left. Hidden: at once | WS | done |
+| SIDE-22 | "업데이트 있음" badge | `hidden` | Fades in once when it appears | WS | done |
 | SIDE-23 | "새 그룹" and "새 패널" rows while dragging | Class on the root | Still: they are drop targets and must not move under the pointer | WS | still |
 | SIDE-24 | Counts, names, "↗" own-window mark, tooltips | Text | Still: text | WS | still |
 
@@ -204,11 +206,11 @@ CHAT = chat-motion, COMP = companion-motion. "Rebuilt" = written again with
 
 | ID | Surface and change | Today | Motion, or why not | Owner | Status |
 |---|---|---|---|---|---|
-| DRAG-01 | Project being dragged dims; insertion line | Class / attribute, none | Source dims, fast. The line jumps: it must be where the drop will land | WS | todo |
-| DRAG-02 | Small copy of the pane follows the pointer; goes at the window edge; comes back | `transform` per pointer move | Fades in once; follows without easing; gone at once on drop | WS | todo |
-| DRAG-03 | Half of a pane marked as the drop place; whole screen "원래 자리로" | Attribute removed and set again on **every** pointer move | Fades in, fast. Needs the attribute to be written only when the target changes, or it would start over per move | WS | todo |
-| DRAG-04 | Sidebar drop places: panel (join), group, new group, new panel | Same | Colour, fast, with the same condition | WS | todo |
-| DRAG-05 | Dropped: the terminal is in its new place | Rebuilt | Covered by SIDE-04, SIDE-14, WS-05 | WS | todo |
+| DRAG-01 | Project being dragged dims; insertion line | Class / attribute, none | Source dims, fast. The line jumps: it must be where the drop will land | WS | done |
+| DRAG-02 | Small copy of the pane follows the pointer; goes at the window edge; comes back | `transform` per pointer move | Fades in when it appears; follows without easing; gone at once on drop | WS | done |
+| DRAG-03 | Half of a pane marked as the drop place; whole screen "원래 자리로" | Attribute removed and set again on **every** pointer move | Fades in, fast. Needs the attribute to be written only when the target changes, or it would start over per move | WS | done |
+| DRAG-04 | Sidebar drop places: panel (join), group, new group, new panel | Same | Colour, fast, with the same condition | WS | done |
+| DRAG-05 | Dropped: the terminal is in its new place | Rebuilt | Covered by SIDE-04, SIDE-14, WS-05 | WS | done |
 | DRAG-06 | Cancelled: Escape, window loses focus | At once | Still: cancelling is immediate | WS | still |
 | DRAG-07 | Divider dragged, moved by keyboard, grid turned | Follows the pointer; the terminal is fitted 80 ms after the last change | Still: direct manipulation, and rule 7 | WS | still |
 
@@ -216,26 +218,26 @@ CHAT = chat-motion, COMP = companion-motion. "Rebuilt" = written again with
 
 | ID | Surface and change | Today | Motion, or why not | Owner | Status |
 |---|---|---|---|---|---|
-| WS-01 | Empty screens: no terminal, none shown | Rebuilt by `renderLayout` | Fades in when the screen becomes empty, not on later renders | WS | todo |
-| WS-02 | "패널 생성 중…" | Pulse | Fades in once; pulse stays (status) | WS | todo |
-| WS-03 | Terminal added beside another (split) | None | New pane fades in from the side it was added; the others take their final size once | WS | todo |
-| WS-04 | Pane hidden, trashed, pulled out | None | Gone at once; the rest takes its final size once, then WS-05 | WS | todo |
-| WS-05 | Panes change place (drag, arrange, back from a window) | None | Slide to the new place at the final size. Not while composing text or holding a divider | WS | todo |
-| WS-06 | Another terminal, group or project shown | None | Panes that were not on screen fade in, fast; ready for typing at once | WS | todo |
-| WS-07 | "넓게 보기" and back | None | The wide pane: at once (rule 7). Back: the others fade in | WS | todo |
-| WS-08 | Selected pane: ring and header colour | Stays, class; none | Colour, fast | WS | todo |
+| WS-01 | Empty screens: no terminal, none shown | Rebuilt by `renderLayout` | Fades in when the screen becomes empty, not on later renders | WS | done |
+| WS-02 | "패널 생성 중…" | Pulse | Fades in once; pulse stays (status) | WS | done |
+| WS-03 | Terminal added beside another (split) | None | New pane fades in from the side it was added; the others take their final size once | WS | done |
+| WS-04 | Pane hidden, trashed, pulled out | None | Gone at once. The rest takes its final size once and is simply there; a pane that keeps its size slides (WS-05) | WS | done |
+| WS-05 | Panes change place (drag, arrange, back from a window) | None | Slide to the new place at the final size; a pane whose size changes is simply there. Not while composing text or holding a divider | WS | done |
+| WS-06 | Another terminal, group or project shown | None | Panes that were not on screen fade in, fast; ready for typing at once | WS | done |
+| WS-07 | "넓게 보기" and back | None | The wide pane: at once (rule 7). Back: the others and the sidebar fade in | WS | done |
+| WS-08 | Selected pane: ring and header colour | Stays, class; none | Colour, fast | WS | done |
 | WS-09 | Pane title, tokens, project name, header buttons shown / hidden | Text, `hidden` | Still: text, and buttons must not move under the pointer | WS | still |
-| WS-10 | Pane state mark | Written again when any header value changes, so the spinner starts over | Spinner keeps its beat; a new mark fades in | WS | todo |
+| WS-10 | Pane state mark | Written again when any header value changes, so the spinner starts over | Spinner keeps its beat; a new mark fades in | WS | done |
 | WS-11 | "시작 중…" over a pane | Removed when connected | Still: it must uncover the terminal at once | WS | still |
-| WS-12 | Connection failed + "다시 연결" | Rebuilt, none | Fades in | WS | todo |
+| WS-12 | Connection failed + "다시 연결" | Rebuilt, none | Fades in | WS | done |
 | WS-13 | Shell connection lost / back | Footer text; panes are mounted again | Still: text; the panes keep their place | WS | still |
-| WS-14 | Footer: selected terminal and state | Rebuilt when changed | Spinner keeps its beat; text just changes | WS | todo |
-| WS-15 | Error banner: appears, other message, dismissed, resolved | `hidden`, in the layout above the terminals; the same failure is reported again every second | Fades in for a new message only. Leaves at once, so the terminals resize once | WS | todo |
+| WS-14 | Footer: selected terminal and state | Rebuilt when changed | Spinner keeps its beat; text just changes | WS | done |
+| WS-15 | Error banner: appears, other message, dismissed, resolved | `hidden`, in the layout above the terminals; the same failure is reported again every second | Fades in for a new message only. Leaves at once, so the terminals resize once | WS | done |
 | WS-16 | "협업 연결 확인 필요" line | `hidden`, mostly gone again in the same refresh | Still: it is on screen too briefly | WS | still |
 | WS-17 | Terminal tab strip (`#wbTabs`) | Always `hidden` | Still: never shown | WS | still |
-| WS-18 | Path at the top: panel colour, names | Stays | Colour, fast; text just changes | WS | todo |
-| WS-19 | Light ↔ dark | The page and the terminals change at once, but every button fades its colours: for a moment button text is unreadable on the new background | No motion at all: buttons must change together with the page, so the colour fade is held off for that one change | WS | todo |
-| WS-20 | Divider hover / focus | None | Colour, fast | WS | todo |
+| WS-18 | Path at the top: panel colour, names | Stays | Colour, fast; text just changes | WS | done |
+| WS-19 | Light ↔ dark | The page and the terminals change at once, but every button fades its colours: for a moment button text is unreadable on the new background | No motion at all: buttons must change together with the page, so the colour fade is held off for that one change | WS | done |
+| WS-20 | Divider hover / focus | None | Colour, fast | WS | done |
 | WS-21 | "휴대폰에서 보는 중" label on a terminal | Attribute | Still: it lies on the terminal | WS | still |
 | WS-22 | Terminal text, cursor, IME text, scrollbar | Engine; the cursor blinks | Still: rule 7. Scrollbar colour is the engine's own | WS | still |
 | WS-23 | Startup, reload, window resize, narrow layouts | At once | Still: rule 4 | WS | still |
@@ -244,45 +246,45 @@ CHAT = chat-motion, COMP = companion-motion. "Rebuilt" = written again with
 
 | ID | Surface and change | Today | Motion, or why not | Owner | Status |
 |---|---|---|---|---|---|
-| DLG-01 | "패널 분리 · 화면 배치" | Stays, `showModal` | `motion-pop`, backdrop fades | WS | todo |
-| DLG-02 | "프로젝트를 목록에서 삭제할까요?" | Same | Same | WS | todo |
-| DLG-03 | "3일 넘게 안 쓴 터미널…" | Same | Same | WS | todo |
-| DLG-04 | "휴지통을 비울까요?" and "인스턴스를 영구 삭제할까요?" (over the trash) | Same | Same | WS | todo |
-| DLG-05 | "확인할 답" list opens / closes | Stays, `dialog.show()` | `motion-pop`, no backdrop | WS | todo |
-| DLG-06 | Its items: loading → text, one answered, empty | Rebuilt about every second, no comparison | Write only when it differs; removed is gone at once and the rest closes up | WS | todo |
-| DLG-07 | Background-work popover opens / closes | Stays, `hidden` | `motion-pop` | WS | todo |
-| DLG-08 | Its rows: work added, ended, elapsed time | Rebuilt every second | Added arrives; time just changes | WS | todo |
-| DLG-09 | Panel colour picker | Stays, `hidden`; measured before it is placed | `motion-pop` | WS | todo |
-| DLG-10 | Panel colour changed | Pane stays, sidebar rebuilt | Pane border and header: colour, fast. Sidebar: at once | WS | todo |
+| DLG-01 | "패널 분리 · 화면 배치" | Stays, `showModal` | `motion-pop`, backdrop fades | WS | done |
+| DLG-02 | "프로젝트를 목록에서 삭제할까요?" | Same | Same | WS | done |
+| DLG-03 | "3일 넘게 안 쓴 터미널…" | Same | Same | WS | done |
+| DLG-04 | "휴지통을 비울까요?" and "인스턴스를 영구 삭제할까요?" (over the trash) | Same | Same | WS | done |
+| DLG-05 | "확인할 답" list opens / closes | Stays, `dialog.show()` | `motion-pop`, no backdrop | WS | done |
+| DLG-06 | Its items: loading → text, one answered, empty | Rebuilt about every second, no comparison | Write only when it differs; removed is gone at once and the rest closes up | WS | done |
+| DLG-07 | Background-work popover opens / closes | Stays, `hidden` | `motion-pop` | WS | done |
+| DLG-08 | Its rows: work added, ended, elapsed time | Rebuilt every second | Added arrives; time just changes | WS | done |
+| DLG-09 | Panel colour picker | Stays, `hidden`; measured before it is placed | `motion-pop` | WS | done |
+| DLG-10 | Panel colour changed | Pane stays, sidebar rebuilt | Pane border and header: colour, fast. Sidebar: at once | WS | done |
 | DLG-11 | Native menus, select lists, colour well, folder dialog, tooltips | System | Still: drawn by the system | WS | still |
 
 ### Settings and trash
 
 | ID | Surface and change | Today | Motion, or why not | Owner | Status |
 |---|---|---|---|---|---|
-| SET-01 | Settings open / close | Stays, `showModal` | `motion-pop`, backdrop fades | WS | todo |
-| SET-02 | Another section | `hidden`, in the layout | New section fades in; old one goes at once | WS | todo |
+| SET-01 | Settings open / close | Stays, `showModal` | `motion-pop`, backdrop fades | WS | done |
+| SET-02 | Another section | `hidden`, in the layout | New section fades in; old one goes at once | WS | done |
 | SET-03 | Current section, hovered section | Stays | Colour (from the shared button rule) | WS | done |
 | SET-04 | Theme choice | affectUI sliding pill, 160-220 ms | Keep the component's own motion | CHAT | done |
-| SET-05 | Switches: request notifications, open on the phone | Knob jumps | Knob slides, fast. The phone switch is rebuilt, so it plays from the change | WS | todo |
+| SET-05 | Switches: request notifications, open on the phone | Knob jumps | Knob slides, fast. The phone switch is rebuilt, so it plays from the change | WS | done |
 | SET-06 | Font size and font preview; step buttons disabled | At once | Still: the size is what is being judged | WS | still |
-| SET-07 | "설정이 적용되었습니다." | Text | Fades in per change | WS | todo |
+| SET-07 | "설정이 적용되었습니다." | Text | Fades in per change | WS | done |
 | SET-08 | Update: status text, last check | Text | Still: text | WS | still |
-| SET-09 | Update: buttons, error, notes appear | `hidden` | Fade in once when they appear | WS | todo |
+| SET-09 | Update: buttons, error, notes appear | `hidden` | Fade in once when they appear | WS | done |
 | SET-10 | Update download progress | Native bar | Still: shows the real value | WS | still |
-| SET-11 | Phone page: state, address and QR, connected phones, notices | Rebuilt every 5 s, no comparison; an opened "SSH" part closes by itself | Write only when it differs (this also keeps "SSH" open); address part fades in when switched on | WS | todo |
-| SET-12 | "복사" → "복사됨" / "복사 못 함"; "알림 끄기" disabled | Text 1.5 s | Colour only; text just changes | WS | todo |
-| SET-13 | "SSH로 연결하기", "이번 버전의 변경 사항" opened | Native `<details>` | Content fades in (`M.details`) | WS | todo |
+| SET-11 | Phone page: state, address and QR, connected phones, notices | Rebuilt every 5 s, no comparison; an opened "SSH" part closes by itself | Write only when it differs (this also keeps "SSH" open); address part fades in when switched on | WS | done |
+| SET-12 | "복사" → "복사됨" / "복사 못 함"; "알림 끄기" disabled | Text 1.5 s | Colour only; text just changes | WS | done |
+| SET-13 | "SSH로 연결하기", "이번 버전의 변경 사항" opened | Native `<details>` | Content fades in (`M.details`) | WS | done |
 | SET-14 | Notification status and hook problems | Text | Still: text | WS | still |
-| TRASH-01 | Trash opens / closes | Stays, `showModal` | `motion-pop`, backdrop fades | WS | todo |
-| TRASH-02 | One removed or restored, all removed | Rebuilt, no comparison | Gone at once, the rest closes up | WS | todo |
+| TRASH-01 | Trash opens / closes | Stays, `showModal` | `motion-pop`, backdrop fades | WS | done |
+| TRASH-02 | One removed or restored, all removed | Rebuilt, no comparison | Gone at once, the rest closes up | WS | done |
 | TRASH-03 | "복원 중…", not restorable, buttons disabled | Rebuilt | Still: text and disabled look, at once | WS | still |
-| TRASH-04 | Notice: progress, result, failure | Text | Fades in when it appears; "삭제 중 3/9" just changes | WS | todo |
-| TRASH-05 | "휴지통이 비어 있습니다." | Rebuilt | Fades in when the last one goes | WS | todo |
-| TRASH-06 | "보관된 글과 분석 보기" and the parts inside opened | Native `<details>` | Content fades in (`M.details`) | WS | todo |
+| TRASH-04 | Notice: progress, result, failure | Text | Fades in when it appears; "삭제 중 3/9" just changes | WS | done |
+| TRASH-05 | "휴지통이 비어 있습니다." | Rebuilt | Fades in when the last one goes | WS | done |
+| TRASH-06 | "보관된 글과 분석 보기" and the parts inside opened | Native `<details>` | Content fades in (`M.details`) | WS | done |
 | BTN-01 | Every workspace button: hover | Colour, fast | Keep | WS | done |
-| BTN-02 | Pressed | None | Dialog, empty-screen and settings buttons sink slightly (`scale`, fast). Icon and row buttons: none | WS | todo |
-| BTN-03 | Disabled ↔ enabled | At once | Fade, fast, on buttons that stay in the page | WS | todo |
+| BTN-02 | Pressed | None | Dialog, empty-screen and settings buttons sink slightly (`scale`, fast). Icon and row buttons: none | WS | done |
+| BTN-03 | Disabled ↔ enabled | At once | Fade, fast, on buttons that stay in the page | WS | done |
 | BTN-04 | Keyboard focus ring | At once | Still: rule 14 | WS | still |
 
 ### Chat and results

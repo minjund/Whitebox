@@ -72,7 +72,12 @@
     const changed = theme !== resolved || preference !== nextTheme;
     preference = nextTheme;
     theme = resolved;
-    document.documentElement.dataset.theme = theme;
+    // Every colour changes together: buttons that fade theirs would be unreadable
+    // on the new background for a moment (motion.css, data-theme-switching).
+    const page = document.documentElement, switching = page.dataset.theme !== theme;
+    if (switching) page.dataset.themeSwitching = '';
+    page.dataset.theme = theme;
+    if (switching) { void page.offsetHeight; delete page.dataset.themeSwitching; }
     syncNativeThemeAppearance();
     if (options.persist !== false) {
       try {

@@ -27,12 +27,27 @@
   function copyButton(value) {
     return `<button type="button" class="wb-remote-copy" data-copy="${escape(value)}">${escape(t('복사'))}</button>`;
   }
-  function render() {
+  let lastMarkup = '';
+  // Written only when it differs: the status is read every 5 seconds, and a
+  // rewrite takes the focus and closes what was opened. `force`: the person has
+  // changed the page itself (a switch, a disabled button), so put it right.
+  function write(markup, force) {
+    if (markup === lastMarkup && !force) return;
+    const M = window.WhiteboxMotion, knob = () => root.querySelector('#wbRemoteEnabled + span'), place = () => knob() && getComputedStyle(knob()).translate;
+    const first = !lastMarkup, was = place(), address = Boolean(root.querySelector('.wb-remote-address')), ssh = root.querySelector('.wb-remote-ssh')?.open;
+    root.innerHTML = markup; lastMarkup = markup;
+    if (ssh && root.querySelector('.wb-remote-ssh')) root.querySelector('.wb-remote-ssh').open = true;
+    if (first || !M) return;
+    const now = place();
+    if (was && now && was !== now) M.play(knob(), [{ translate: was }, { translate: now }], { duration: 'fast' });
+    if (!address) M.enter(root.querySelector('.wb-remote-address'));
+  }
+  function render(force = false) {
     if (!root) return;
-    if (!status?.available) { root.innerHTML = `<p class="wb-remote-note">${escape(t('이 Whitebox에서는 휴대폰 페이지를 쓸 수 없어요.'))}</p>`; return; }
+    if (!status?.available) { write(`<p class="wb-remote-note">${escape(t('이 Whitebox에서는 휴대폰 페이지를 쓸 수 없어요.'))}</p>`, force); return; }
     const on = status.state === 'on';
     const devices = status.devices || [], pushDevices = status.pushDevices || [];
-    root.innerHTML = `
+    write(`
       <div class="wb-setting-row"><div><label for="wbRemoteEnabled"><strong>${escape(t('휴대폰에서 열기'))}</strong></label><p id="wbRemoteDescription">${escape(t(STATE_TEXT[status.state] || STATE_TEXT.error))}</p></div>
         <label class="wb-setting-switch"><input id="wbRemoteEnabled" type="checkbox" role="switch" aria-describedby="wbRemoteDescription" ${status.enabled ? 'checked' : ''}/><span></span></label></div>
       ${on ? `<div class="wb-remote-address">
@@ -51,19 +66,19 @@
         <p class="wb-remote-url">${escape(t('주소'))} <code>${escape(status.ip || '-')}</code>${status.ip ? copyButton(status.ip) : ''}</p>
         <p class="wb-remote-url">${escape(t('사용자 이름'))} <code>${escape(status.user || '-')}</code>${status.user ? copyButton(status.user) : ''}</p>
         <p class="wb-remote-url">${escape(t('명령'))} <code>whitebox phone</code>${copyButton('whitebox phone')}</p>
-      </details>`;
+      </details>`, force);
   }
-  async function refresh() {
+  async function refresh(force = false) {
     try { status = await window.whitebox.phoneStatus(); } catch { status = { available: false }; }
-    render();
+    render(force === true);
   }
   function bind(element) {
     element.addEventListener('change', async event => {
       if (event.target.id !== 'wbRemoteEnabled') return;
       event.target.disabled = true;
       try { status = await window.whitebox.setPhoneEnabled(event.target.checked); }
-      catch { await refresh(); return; }
-      render();
+      catch { await refresh(true); return; }
+      render(true);
     });
     element.addEventListener('click', async event => {
       const link = event.target.closest('[data-open]');
@@ -71,7 +86,7 @@
       const remove = event.target.closest('[data-push-remove]');
       if (remove) {
         remove.disabled = true;
-        try { status = await window.whitebox.removePhonePush(remove.dataset.pushRemove); render(); } catch { await refresh(); }
+        try { status = await window.whitebox.removePhonePush(remove.dataset.pushRemove); render(true); } catch { await refresh(true); }
         return;
       }
       const button = event.target.closest('[data-copy]');
@@ -84,11 +99,11 @@
   window.WhiteboxRemoteSettings = Object.freeze({
     open(element) {
       if (!element || !window.whitebox?.phoneStatus) return;
-      if (root !== element) { root = element; bind(element); }
+      if (root !== element) { root = element; lastMarkup = ''; bind(element); }
       if (!unsubscribe && window.whitebox.onPhoneStatus) unsubscribe = window.whitebox.onPhoneStatus(next => { status = next; render(); });
       clearInterval(timer);
       // The connected-phone list changes without a state change.
-      timer = setInterval(refresh, 5000);
+      timer = setInterval(() => refresh(), 5000);
       return refresh();
     },
     close() { clearInterval(timer); timer = 0; }

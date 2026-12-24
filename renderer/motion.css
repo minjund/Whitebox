@@ -60,3 +60,6 @@
 dialog.motion-pop::backdrop { transition: opacity var(--motion-base) var(--motion-ease-out), display var(--motion-base) allow-discrete, overlay var(--motion-base) allow-discrete; }
 dialog.motion-pop:not([open])::backdrop { opacity: 0; transition-duration: var(--motion-fast); }
 @starting-style { dialog.motion-pop::backdrop { opacity: 0; } }
+
+/* Light and dark change at once, everywhere together (theme.js sets this only for that moment). */
+:root[data-theme-switching] *, :root[data-theme-switching] *::before, :root[data-theme-switching] *::after, :root[data-theme-switching] *::backdrop { transition: none !important; }
