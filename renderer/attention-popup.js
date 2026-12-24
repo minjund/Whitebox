@@ -251,9 +251,17 @@
     if (option.description) optionCopy.append(element('span', 'option-description', option.description));
     wrapper.append(input, optionCopy);
     input.addEventListener('change', () => {
+      // One choice only: its highlight travels there from the one before (MOTION.md POP-05).
+      if (!question.multiple) {
+        const list = wrapper.parentElement;
+        const mark = () => { for (const item of list.children) item.classList.toggle('is-picked', item.querySelector('input').checked); };
+        if (motion?.travel) motion.travel(list, { selected: '.popup-option.is-picked' }, mark);
+        else mark();
+      }
       if (otherWrap) {
         const selectedOther = [...wrapper.parentElement.querySelectorAll('input[data-other="true"]')].some(item => item.checked);
         const appeared = selectedOther && otherWrap.hidden;
+        if (!selectedOther && !otherWrap.hidden) motion?.leave?.(otherWrap);
         otherWrap.hidden = !selectedOther;
         if (appeared) fadeIn(otherWrap);
         if (selectedOther) {

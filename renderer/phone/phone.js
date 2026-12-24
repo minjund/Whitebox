@@ -14,6 +14,9 @@ const POLL_MS = 1500;
 // (an old stored frame, an old browser) the page is simply drawn finished.
 const M = window.WhiteboxMotion;
 const fadeIn = node => M?.enter(node, { from: 'none' });
+// Just before something is hidden or written over: a picture of it fades out
+// while the node itself goes at once. Without that, it is simply gone.
+const leave = node => M?.leave?.(node);
 // For what keeps its place in the page: it fades in when it appears and leaves at once.
 function reveal(element, on) {
   const appeared = on && element.hidden;
@@ -23,6 +26,7 @@ function reveal(element, on) {
 }
 // A short line: new words fade in, the same words again do not.
 function say(element, text) {
+  if (!text && !element.hidden) leave(element);
   const news = Boolean(text) && (element.hidden || element.textContent !== text);
   element.textContent = text || ''; element.hidden = !text;
   if (news) fadeIn(element);
@@ -228,7 +232,8 @@ async function loadComputers() {
   const nav = $('#computers');
   const seen = new Map([...nav.querySelectorAll('.computer')].map(node => [node.dataset.name, node.className]));
   const write = () => writeComputers(nav, computers, result, self);
-  if (M) M.update(nav, { items: '.computer', key: node => node.dataset.name, scope: 'computers', from: 'none' }, write);
+  if (!computers.length && !nav.hidden) leave(nav);
+  if (M) M.update(nav, { items: '.computer', key: node => node.dataset.name, scope: 'computers', from: 'none', leave: computers.length > 0 }, write);
   else write();
   for (const node of nav.querySelectorAll('.computer')) if (seen.has(node.dataset.name) && seen.get(node.dataset.name) !== node.className) fadeIn(node);
 }
@@ -298,9 +303,14 @@ function renderSummary(panels) {
   summary.hidden = !terminals.length;
   summary.classList.toggle('has-waiting', waiting > 0);
   summary.classList.toggle('is-quiet', !working && !waiting);
+  const before = summary.textContent;
   summary.textContent = !working && !waiting && !background ? t('일하는 AI가 없어요')
     : [working && `${t('작업 중')} ${working}`, waiting && `${t('답을 기다림')} ${waiting}`, background && `${t('백그라운드')} ${background}`].filter(Boolean).join(' · ');
+  // Counts that really changed while the list was being looked at.
+  if (summaryVisit === listVisit) M?.value?.(summary, before);
+  summaryVisit = listVisit;
 }
+let summaryVisit = -1, introduced = false;
 // Each visit to the list is another picture: what changed while away is not played.
 let listVisit = 0, rowKinds = { visit: -1, kinds: new Map() };
 const listKey = node => node.dataset.empty ? `empty:${node.dataset.empty}` : node.dataset.surface ? `surface:${node.dataset.surface}` : node.dataset.pick ? `pick:${node.dataset.pick}`
@@ -310,8 +320,12 @@ function renderList(panels) {
   renderSummary(panels);
   const root = $('#panels');
   const write = () => writeList(root, panels);
-  if (M) M.update(root, { items: '[data-project], [data-panel], [data-pick], [data-surface], [data-empty]', key: listKey, scope: listVisit }, write);
+  if (M) M.update(root, { items: '[data-project], [data-panel], [data-pick], [data-surface], [data-empty]', key: listKey, scope: listVisit,
+    // The choice of a new session arrives button by button (below), so its row only fades.
+    from: node => node.dataset.pick ? 'none' : 'above', leave: true, values: '.project-count' }, write);
   else write();
+  // Once, when the page is opened.
+  if (!introduced) { introduced = true; M?.stagger?.(root.querySelectorAll('.project-head, .panel-head, .row, .panel-empty, .empty'), { from: 'below' }); }
   // A terminal whose state changed shows the new mark softly.
   const seen = rowKinds.visit === listVisit ? rowKinds.kinds : new Map();
   const kinds = new Map(panels.flatMap(panel => panel.terminals).map(item => [item.id, stateOf(item).kind]));
@@ -359,7 +373,11 @@ function panelSection(panel, project) {
   add.type = 'button'; add.className = 'add'; add.textContent = `+ ${t('새 세션')}`;
   add.setAttribute('aria-label', t('이 패널에 새 세션 열기'));
   add.setAttribute('aria-expanded', String(choosing === panel.id));
-  add.addEventListener('click', () => { choosing = choosing === panel.id ? '' : panel.id; renderList(lastPanels); });
+  add.addEventListener('click', () => {
+    choosing = choosing === panel.id ? '' : panel.id;
+    renderList(lastPanels);
+    if (choosing) M?.stagger?.(document.querySelectorAll('#panels .new-pick button'), { from: 'left' });
+  });
   head.append(heading, add);
   section.append(head);
   if (choosing === panel.id) {
@@ -644,6 +662,11 @@ function logPlaces(column) {
     if (kind === 'border') return [pending(key)?.querySelector('.wb-chat-bubble')];
     if (kind === 'line') return [column.querySelector(`:scope > .${key}`)];
     if (kind === 'column') return [column];
+    if (kind === 'step') {
+      const cut = key.lastIndexOf('#');
+      const head = [...column.querySelectorAll('[data-chat-toggle]')].find(node => node.dataset.chatToggle === key.slice(0, cut));
+      return [head?.parentElement.querySelector(':scope > .wb-chat-rail')?.children[Number(key.slice(cut + 1))]];
+    }
     // What an opened row shows, under its button, and the mark that turns on it.
     const head = [...column.querySelectorAll('[data-chat-toggle]')].find(node => node.dataset.chatToggle === key);
     if (kind === 'turn') return [head?.querySelector('.wb-chat-badge-chevron')];
@@ -720,6 +743,7 @@ function draw() {
   const asks = Boolean(view && !view.off && (held || view.state === 'waiting' && view.question));
   // It arrives when it opens, and again for another question; the screen's own words changing is not one.
   const which = !asks ? '' : held ? held.key : (view.prompt?.choices || []).map(choice => choice.label).join('|');
+  if (!asks && !question.hidden) leave(question);
   if (!reveal(question, asks) && asked && which && asked !== which) fadeIn(question);
   asked = which;
   for (const part of ['pre', '.keys']) question.querySelector(part).hidden = Boolean(held);
@@ -757,7 +781,7 @@ function draw() {
   reveal($('#stop'), working);
   reveal($('#force'), working);
   drawModel();
-  if ($('#stop').hidden) $('#stopConfirm').hidden = true;
+  if ($('#stop').hidden) closeStopConfirm();
   setOff(Boolean(view?.off));
 }
 // A question Whitebox's question hook holds (not on the screen yet): its
@@ -813,6 +837,7 @@ let flash = { text: '', until: 0 };
 function setOff(off) {
   const line = $('#off'), text = off ? t('AI가 꺼져 있어요. 지난 대화만 볼 수 있어요.') : progress || (Date.now() < flash.until ? flash.text : '');
   const appeared = Boolean(text) && line.hidden;
+  if (!text && !line.hidden) leave(line);
   line.hidden = !text; line.textContent = text;
   if (appeared) fadeIn(line);
   $('#text').disabled = off; $('#send').disabled = off || !(view?.providerPid || view?.starting); $('#force').disabled = off || !view?.providerPid; $('#attach').disabled = off;
@@ -909,7 +934,9 @@ const fileSize = bytes => bytes >= 1024 * 1024 ? `${(bytes / 1024 / 1024).toFixe
 function drawFiles() {
   const box = $('#files'), list = (current && attachments.get(current.id)) || [];
   const write = () => writeFiles(box, list);
-  if (M) M.update(box, { items: '.wb-chat-file', key: node => node.querySelector('[data-unattach]')?.dataset.unattach, scope: chatVisit, from: 'none' }, write);
+  // The last file takes the row with it.
+  if (!list.length && !box.hidden) leave(box);
+  if (M) M.update(box, { items: '.wb-chat-file', key: node => node.querySelector('[data-unattach]')?.dataset.unattach, scope: chatVisit, from: 'none', leave: list.length > 0 }, write);
   else write();
 }
 function writeFiles(box, list) {
@@ -1005,6 +1032,14 @@ async function loadOlder() {
   prepend = !failed;
   draw();
 }
+// The rows of an opened group come one after the other (30 ms apart, 120 ms in
+// all); anything else that opens fades in as one.
+function openRows(key) {
+  const rail = [...$('#log').querySelectorAll('[data-chat-toggle]')].find(node => node.dataset.chatToggle === key)?.parentElement.querySelector(':scope > .wb-chat-rail');
+  if (!rail) { startFade(`open:${key}`); return; }
+  const step = Math.min(30, 120 / Math.max(1, rail.children.length - 1));
+  [...rail.children].forEach((_, index) => startFade(`step:${key}#${index}`, node => M.enter(node, { from: 'none', delay: index * step })));
+}
 $('#log').addEventListener('click', event => {
   const link = event.target.closest('a[data-chat-link]');
   if (link) { event.preventDefault(); if (/^https:\/\//u.test(link.href)) window.open(link.href, '_blank', 'noopener'); return; }
@@ -1015,7 +1050,7 @@ $('#log').addEventListener('click', event => {
     render.toggle(current.id, key); lastHtml = ''; draw();
     // What the person just opened fades in; a later redraw writes it open without motion.
     const open = render.isOpen(current.id, key);
-    if (open) startFade(`open:${key}`);
+    if (open) openRows(key);
     startFade(`turn:${key}`, mark => M.play(mark, [{ rotate: open ? '-90deg' : '90deg' }, { rotate: '0deg' }], { duration: 'fast' }));
     return;
   }
@@ -1042,6 +1077,7 @@ $('#log').addEventListener('click', event => {
   if (button.dataset.discard) {
     const item = queue.find(entry => entry.id === button.dataset.discard);
     queue = queue.filter(entry => entry.id !== button.dataset.discard);
+    leave(button.closest('.wb-chat-msg'));
     if (item?.state === 'queued' && item.text) {
       const input = $('#text');
       input.value = input.value.trim() ? `${item.text}\n\n${input.value}` : item.text;
@@ -1062,7 +1098,9 @@ $('#question').addEventListener('click', async event => {
     else { chosen.clear(); chosen.add(label); }
     picks[question.question] = chosen; heldPicks.set(held.key, picks);
     if (held.questions.length === 1 && !question.multiSelect) { option.disabled = true; await answerHeld(held); return; }
-    drawHeld($('#question .held'), held);
+    const box = $('#question .held'), redraw = () => drawHeld(box, held);
+    if (M?.travel && !question.multiSelect) M.travel(box, { selected: `[data-held-q="${option.dataset.heldQ}"][aria-pressed="true"]`, scope: `${held.key}:${option.dataset.heldQ}` }, redraw);
+    else redraw();
     return;
   }
   if (event.target.closest('button[data-held-send]') && held && current) { event.target.closest('button').disabled = true; await answerHeld(held); return; }
@@ -1087,6 +1125,12 @@ $('#question').addEventListener('click', async event => {
   catch (error) { alertLine(`${t('키를 보내지 못했어요')}: ${error.message}`); }
   finally { button.disabled = false; }
 });
+function closeStopConfirm() {
+  const box = $('#stopConfirm');
+  if (box.hidden) return;
+  leave(box);
+  box.hidden = true;
+}
 $('#stop').textContent = t('멈추기');
 $('#model').addEventListener('click', pickModel);
 $('#stop').addEventListener('click', () => { reveal($('#stopConfirm'), true); });
@@ -1096,7 +1140,7 @@ $('#stopConfirm [data-stop=no]').textContent = t('취소');
 $('#stopConfirm').addEventListener('click', async event => {
   const button = event.target.closest('button[data-stop]');
   if (!button) return;
-  $('#stopConfirm').hidden = true;
+  closeStopConfirm();
   if (button.dataset.stop !== 'yes' || !current || !view) return;
   try { await api('/api/chat/stop', { panel_id: current.panelId, surface_id: current.id, creation_id: view.creationId, provider_pid: view.providerPid, provider: view.provider }); setTimeout(poll, 300); }
   catch (error) { alertLine(`${t('멈추지 못했어요')}: ${error.message}`); }

@@ -209,7 +209,9 @@ body {
 }
 
 .row:active,
-.more:active { scale: .98; }
+.more:active { scale: var(--motion-press-wide); }
+/* A count that changes rolls, which plain inline text cannot. */
+.value > span, #recentCount { display: inline-block; }
 .more { transition: color var(--motion-fast) var(--motion-ease-out), scale var(--motion-fast) var(--motion-ease-out); }
 
 .row:hover,

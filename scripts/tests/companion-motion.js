@@ -40,7 +40,17 @@ const PRELOAD = `
 const WATCH = `(() => {
   window.__played = [];
   const animate = Element.prototype.animate, latest = new Map();
+  window.__left = [];
+  window.__blocked = [];
+  document.addEventListener('securitypolicyviolation', event => window.__blocked.push(event.violatedDirective));
   Element.prototype.animate = function (...args) {
+    // A picture of what left: a layer of its own over the page.
+    if (this.shadowRoot && this.inert) {
+      window.__left.push([...this.shadowRoot.children].map(node => ({ text: node.textContent, width: node.getBoundingClientRect().width, height: node.getBoundingClientRect().height })));
+      return animate.apply(this, args);
+    }
+    // A travelling highlight is checked by itself.
+    if (args[1]?.pseudoElement) return animate.apply(this, args);
     // A request's words name its row (and an answer's bubble has none).
     const user = this.matches('.wb-chat-msg') && this.querySelector('.wb-chat-user-text')?.textContent;
     const name = args[0]?.[0]?.borderColor ? 'border'
@@ -65,8 +75,16 @@ async function open(BrowserWindow, { url, width, height, preload }) {
   await run(WATCH);
   // What has played since the last look.
   const played = () => run('window.__played.splice(0)');
+  // The pictures of what has left since the last look, each as the words in it.
+  const left = async () => (await run('window.__left.splice(0)')).map(parts => {
+    for (const part of parts) assert(part.width > 0 && part.height > 0, 'a picture has a size');
+    return parts.map(part => part.text).join(' ');
+  });
+  const clean = async () => assert.deepEqual(await run('window.__blocked'), [], 'the page rules allow the motion');
   // Until what moves has really ended: no check guesses how long a motion takes.
-  const rest = () => until("document.getAnimations().every(item => item.playState !== 'running' || item.effect.getTiming().iterations === Infinity)", 'motions at rest');
+  const rest = () => until("document.getAnimations().every(item => item.playState !== 'running' || item.effect.getTiming().iterations === Infinity)", 'motions at rest').catch(async error => {
+    throw new Error(`${error.message}: ${JSON.stringify(await run("document.getAnimations().filter(item => item.playState === 'running').map(item => ({ at: item.currentTime, rate: item.playbackRate, on: String(item.effect.target?.id || item.effect.target?.className), words: item.effect.target?.shadowRoot?.textContent.slice(0, 40), start: item.startTime, now: document.timeline.currentTime }))"))}`);
+  });
   const until = async (code, label) => {
     for (let i = 0; i < 300; i++) { if (await run(code)) return; await sleep(30); }
     assert.fail(`timed out: ${label}`);
@@ -78,7 +96,7 @@ async function open(BrowserWindow, { url, width, height, preload }) {
     fs.writeFileSync(path.join(shots, `${name}.png`), (await win.webContents.capturePage()).toPNG());
   };
   assert.equal(await run('document.visibilityState'), 'visible', 'motion is only checked on a page that counts as visible');
-  return { win, run, media, played, until, shot, rest };
+  return { win, run, media, played, left, clean, until, shot, rest };
 }
 
 async function popup(BrowserWindow, preload) {
@@ -108,6 +126,23 @@ async function popup(BrowserWindow, preload) {
   await run("document.querySelector('input[data-other=true]').click()");
   await run("document.querySelector('input[data-other=true]').dispatchEvent(new Event('change'))");
   assert.deepEqual(await played(), ['popup-other-wrap'], 'the other field fades in once');
+  // One choice: the picked highlight comes from the one before; the list and card keep their size.
+  const travelled = () => run("document.querySelector('.option-list').getAnimations({ subtree: true }).filter(item => item.id === 'travel').map(item => item.effect.pseudoElement)");
+  const size = () => run("[document.querySelector('#popupCard').scrollHeight, document.querySelector('.option-list').offsetHeight]");
+  await run("document.querySelector('input[value=w]').click()");
+  assert.deepEqual([await travelled(), await run("document.querySelector('.popup-option.is-picked input').value")], [['::before'], 'w'], 'the highlight comes from the choice before');
+  assert.deepEqual(await played(), [], 'the other field is gone');
+  const height = await size();
+  assert.equal((await page.left()).length, 1, 'and leaves a picture');
+  await page.rest();
+  assert.deepEqual(await size(), height, 'which was not counted in the measured height');
+  await page.shot('popup-picked-dark');
+  nativeTheme.themeSource = 'light';
+  await page.shot('popup-picked-light');
+  nativeTheme.themeSource = 'dark';
+  await run("document.querySelector('input[value=l]').click()");
+  assert.deepEqual(await travelled(), ['::before'], 'and on to the next one');
+  assert.deepEqual(await size(), height, 'travelling does not change the measured height');
   await run("document.querySelector('.question-next').click()");
   assert.deepEqual(await played(), ['popup-question', 'question-progress', 'popup-button'], 'the next question, its number and the send button that appears');
   await run("document.querySelector('textarea').value = 'x'; window.__decide = { ok: false, error: { message: '이미 답한 요청입니다.' } }; document.querySelector('input[value=w]').click(); document.querySelector('.popup-form').requestSubmit()");
@@ -121,6 +156,9 @@ async function popup(BrowserWindow, preload) {
   await page.media(true);
   await run("document.querySelector('.question-previous').click()");
   assert.deepEqual(await played(), [], 'reduced motion: nothing moves');
+  await run("document.querySelector('input[value=w]').click(); document.querySelector('input[data-other=true]').click(); document.querySelector('input[value=l]').click()");
+  assert.deepEqual([await played(), await page.left(), await travelled()], [[], [], []], 'reduced motion: picks change at once');
+  await page.clean();
   assert.equal(await run("getComputedStyle(document.querySelector('.popup-card')).animationDuration"), '0s');
   await page.shot('popup-reduced');
   page.win.destroy();
@@ -135,17 +173,27 @@ async function tray(BrowserWindow, preload) {
   const beat = () => run("getComputedStyle(document.querySelector('.dot'), '::after').animationName");
   await state([]);
   assert.equal(await beat(), 'none', 'nothing running: the dot is still');
+  assert.deepEqual(await played(), ['head', 'stat', 'stat', 'actions'], 'empty: what there is arrives');
   await run('window.__hidden()');
   await state(['a', 'b']);
   await page.until("document.querySelector('.card').classList.contains('shown')", 'tray shown');
   assert.equal(await beat(), 'ping');
-  assert.deepEqual(await played(), [], 'what changed while it was closed is not played');
+  const parts = ['head', 'stat', 'stat', 'section-label', 'a', 'b', 'actions'];
+  assert.deepEqual(await played(), parts, 'opened: its parts arrive one after the other; no row is new');
   // The height reported while the card is still moving in is the finished one.
   assert.equal(await run('window.__calls.heights.at(-1)'), await run("document.querySelector('.card').offsetHeight"));
   await state(['a', 'b']);
   assert.deepEqual(await played(), [], 'a refresh plays nothing');
   await state(['c', 'a', 'b']);
-  assert.deepEqual(await played(), ['c', 'a', 'b'], 'the new row arrives and the others make room');
+  assert.deepEqual(await played(), ['summary', 'terminalsCount', 'recentCount', 'c', 'a', 'b'].filter(name => name !== 'recentCount'), 'the counts that changed, the new row, and the others make room');
+  await page.rest();
+  await state(['c', 'b']);
+  assert.deepEqual(await page.left(), ['>_터미널 aWhitebox터미널'.replace('>_', 'C')], 'the removed row leaves a picture');
+  assert.equal(await run("document.querySelectorAll('.row').length"), 2, 'and is gone from the list at once');
+  await page.rest();
+  await state(['c', 'a', 'b']);
+  await page.rest();
+  await played();
   await page.shot('tray-dark');
   await run("document.querySelector('#quit').click()");
   assert.deepEqual(await played(), ['confirm'], 'the question fades in');
@@ -157,11 +205,16 @@ async function tray(BrowserWindow, preload) {
   await played();
   await run('window.__hidden()');
   await state(['d', 'e']);
-  assert.deepEqual(await played(), [], 'opened again: drawn finished');
+  assert.deepEqual(await played(), ['head', 'stat', 'stat', 'section-label', 'd', 'e', 'actions'], 'opened again: the parts arrive, no count rolls');
+  await page.clean();
+  await page.left();
   await page.media(true);
   await state(['f', 'd', 'e']);
   await run("document.querySelector('#quit').click()");
-  assert.deepEqual(await played(), [], 'reduced motion: nothing moves');
+  assert.deepEqual([await played(), await page.left()], [[], []], 'reduced motion: nothing moves');
+  await run('window.__hidden()');
+  await state([]);
+  assert.deepEqual([await played(), await page.left()], [[], []], 'reduced motion: opening and emptying at once');
   assert.equal(await beat(), 'none');
   await page.shot('tray-reduced');
   page.win.destroy();
@@ -192,11 +245,11 @@ function computer() {
   const types = { html: 'text/html; charset=utf-8', js: 'text/javascript; charset=utf-8', css: 'text/css; charset=utf-8' };
   const at = new Date(Date.now() - 600000).toISOString();
   const message = (id, role, text) => ({ id, role, text, timestamp: at });
-  const state = { panels: [], down: false, chatDown: false, sendWait: 0, detailWait: 0, send: { ok: true, job: { midTurn: true } }, upload: true, chat: { available: true, messages: [], revision: '1', state: 'idle', providerPid: 7, creationId: 'c', provider: 'claude' } };
+  const state = { panels: [], listWait: 0, down: false, chatDown: false, sendWait: 0, detailWait: 0, send: { ok: true, job: { midTurn: true } }, upload: true, chat: { available: true, messages: [], revision: '1', state: 'idle', providerPid: 7, creationId: 'c', provider: 'claude' } };
   const server = http.createServer((request, response) => {
     const url = new URL(request.url, 'http://x');
     const json = value => { response.writeHead(200, { 'content-type': 'application/json' }); response.end(JSON.stringify(value)); };
-    if (url.pathname === '/api/list') { if (!state.down) return json({ panels: state.panels }); response.writeHead(500); return response.end(); }
+    if (url.pathname === '/api/list') { if (!state.down) return void setTimeout(() => json({ panels: state.panels }), state.listWait); response.writeHead(500); return response.end(); }
     if (url.pathname === '/api/chat') { if (!state.chatDown) return json(state.chat); response.writeHead(500); return response.end(); }
     if (url.pathname === '/api/chat/older') return json({ messages: [message('old-u', 'user', '더 예전 요청'), message('old-a', 'assistant', '더 예전 답')], older: null });
     if (url.pathname === '/api/chat/send') return void setTimeout(() => json(state.send), state.sendWait);
@@ -293,6 +346,7 @@ async function phoneChatExtras(page, state) {
   assert.deepEqual(await played(), ['stopConfirm'], 'the stop question fades in');
   await run("document.querySelector('[data-stop=no]').click()");
   assert.deepEqual([await hidden('#stopConfirm'), await played()], [true, []], 'and closes at once');
+  assert.equal((await page.left()).filter(text => text.includes('멈출까요')).length, 1, 'leaving a picture');
   // The header dot beats on through redraws, and stops without the computer or the work.
   const beat = () => run("(() => { const item = document.querySelector('#chatState').getAnimations().find(animation => animation.animationName === 'phone-pulse'); return item ? { startTime: item.startTime } : null; })()");
   await page.until("document.querySelector('#chatState').getAnimations()[0]?.startTime > 0", 'beating');
@@ -397,6 +451,9 @@ async function phoneChatExtras(page, state) {
     await cdp('CSS.forcePseudoState', { nodeId, forcedPseudoClasses: [] });
   }
   await run("document.querySelector('#text').value = ''");
+  // Nothing is left moving when the next check slows the page's clock (CDP
+  // moves the start of what runs then far into the future).
+  await page.rest();
   await played();
 }
 
@@ -406,18 +463,47 @@ async function phone(BrowserWindow, preload) {
   const terminal = (id, extra = {}) => ({ id, title: `작업 ${id}`, provider: 'claude', state: 'idle', ...extra });
   const panel = terminals => [{ id: 'p', projectId: 's', project: 'Whitebox', panel: '백엔드', terminals }];
   state.panels = panel([terminal('a'), terminal('b')]);
+  state.listWait = 1000; // the first list comes after the page is being watched
   let page;
   try {
     page = await open(BrowserWindow, { url: `http://127.0.0.1:${server.address().port}/`, width: 390, height: 760, preload });
     const { run, played } = page;
     const listed = ids => page.until(`[...document.querySelectorAll('#panels [data-surface]')].map(row => row.dataset.surface).join() === '${ids}'`, `list ${ids}`);
     await listed('a,b');
-    await played();
+    state.listWait = 0;
+    assert.deepEqual(await played(), ['project-head', 'panel-head', 'a', 'b'], 'the list arrives once, part after part, when the page is opened');
     await sleep(3300);
     assert.deepEqual(await played(), [], 'a list refresh plays nothing');
     state.panels = panel([terminal('a', { state: 'working' }), terminal('b'), terminal('n')]);
     await listed('a,b,n');
-    assert.deepEqual(await played(), ['n', 'chip'], 'a new row arrives and a new state fades in');
+    assert.deepEqual(await played(), ['summary', 'n', 'chip'], 'the changed count, a new row and a new state');
+    // More at work: the counts roll. A row that goes leaves a picture.
+    await page.rest();
+    state.panels = panel([terminal('a', { state: 'working' }), terminal('b', { state: 'working' }), terminal('n')]);
+    await page.until("document.querySelector('#summary').textContent.endsWith('2')", 'two working');
+    assert.deepEqual(await played(), ['summary', 'project-count', 'chip']);
+    state.panels = panel([terminal('a', { state: 'working' }), terminal('n')]);
+    await listed('a,n');
+    assert.equal((await page.left()).filter(text => text.includes('작업 b')).length, 1, 'the removed row leaves a picture');
+    // A browser that cannot make the picture (an older Safari): the row is just gone.
+    await run("window.__shadow = Element.prototype.attachShadow; Element.prototype.attachShadow = () => { throw new Error('unsupported'); }; true");
+    state.panels = panel([terminal('a', { state: 'working' })]);
+    await listed('a');
+    assert.deepEqual([await page.left(), await run("[...document.body.children].filter(node => node.inert || node.querySelector('[data-surface]') && node.id !== 'list').length")], [[], 0], 'no picture and nothing left behind');
+    await run('Element.prototype.attachShadow = window.__shadow; true');
+    state.panels = panel([terminal('a', { state: 'working' }), terminal('b'), terminal('n')]);
+    await listed('a,b,n');
+    await page.rest();
+    // "+ 새 세션": the choices arrive one after the other, and leave when closed.
+    await played();
+    await run("document.querySelector('.add').click()");
+    assert.deepEqual((await played()).filter(name => name === 'button'), [], 'choices are named by their words');
+    assert.equal(await run("[...document.querySelectorAll('.new-pick button')].filter(node => node.getAnimations().length).length"), 2, 'each choice arrives');
+    await page.rest();
+    await run("document.querySelector('.add').click()");
+    assert.equal((await page.left()).filter(text => text.includes('Claude')).length, 1, 'closed: a picture of the choices');
+    await page.rest();
+    await played();
     await page.shot('phone-list-dark');
     state.down = true;
     await page.until("!document.querySelector('#notice').hidden", 'offline');
@@ -426,6 +512,7 @@ async function phone(BrowserWindow, preload) {
     state.down = false;
     await page.until("document.querySelector('#notice').hidden", 'back online');
     assert.deepEqual(await played(), [], 'and is gone at once');
+    assert.equal((await page.left()).filter(text => text.includes('연결할 수 없어요')).length, 1, 'leaving a picture');
     await run("window.dispatchEvent(new Event('beforeinstallprompt', { cancelable: true })); window.__worker()");
     await page.until("!document.querySelector('#notify').hidden", 'notify button');
     assert.deepEqual(await played(), ['install', 'notify'], 'the two buttons fade in when they appear');
@@ -469,6 +556,15 @@ async function phone(BrowserWindow, preload) {
     assert.deepEqual(await played(), ['wb-chat-tool-detail', 'wb-chat-badge-chevron'], 'what opened fades and its chevron turns');
     await say([...work, message('a4', 'assistant', '덧붙임')]);
     assert.deepEqual(await played(), ['wb-chat-msg'], 'the open row is not played again');
+    // An opened group: its rows one after the other.
+    const call = id => ({ id, role: 'tool', title: 'Bash', text: '{"command":"ls"}', timestamp: state.chat.messages[0].timestamp });
+    await say([...work, message('a4', 'assistant', '덧붙임'), message('u9', 'user', '여럿'), call('g1'), call('g2'), call('g3'), message('a9', 'assistant', '묶음 끝')]);
+    await page.rest(); await played();
+    await run("document.querySelector('[data-chat-toggle=\"group:g1\"]').click()");
+    assert.deepEqual(await run("[...document.querySelectorAll('.wb-chat-rail > *')].map(node => node.getAnimations()[0]?.effect.getTiming().delay)"), [0, 30, 60], 'each row of the group a little later');
+    await page.rest();
+    await run("document.querySelector('[data-chat-toggle=\"group:g1\"]').click()");
+    await played();
     state.chat.older = 'cursor'; state.chat.revision = '30';
     // Loaded by the button, or already by the reader's place being near the top.
     await page.until("document.querySelector('[data-chat-older]') !== null || document.querySelector('#log').textContent.includes('더 예전 요청')", 'older');
@@ -483,6 +579,22 @@ async function phone(BrowserWindow, preload) {
     await page.shot('phone-question-dark');
     Object.assign(state.chat, { state: 'idle', question: '', revision: '32' });
     await page.until("document.querySelector('#question').hidden", 'question gone');
+    assert.equal((await page.left()).filter(text => text.includes('Enter')).length, 1, 'the question box leaves a picture');
+    // Two questions held by the AI: the picked answer's highlight travels.
+    const held = { key: 'k', questions: ['먼저?', '다음?'].map(question => ({ question, header: '', multiSelect: false, options: [{ label: '예' }, { label: '아니요' }, { label: '나중에' }] })) };
+    Object.assign(state.chat, { state: 'waiting', held, revision: '33' });
+    await page.until("document.querySelectorAll('.held [data-held-q]').length === 6", 'held questions');
+    const travelled = () => run("document.querySelector('.held').getAnimations({ subtree: true }).filter(item => item.id === 'travel').length");
+    const pick = label => run(`document.querySelector('.held [data-held-q="0"][data-held-label="${label}"]').click()`);
+    await pick('예');
+    assert.equal(await travelled(), 0, 'the first pick is simply there');
+    await pick('나중에');
+    assert.equal(await travelled(), 1);
+    assert.equal(await run("document.querySelector('.held [aria-pressed=true]').dataset.heldLabel"), '나중에', 'picked at once');
+    await page.shot('phone-held-dark');
+    Object.assign(state.chat, { state: 'idle', held: null, revision: '34' });
+    await page.until("document.querySelector('#question').hidden", 'held gone');
+    await page.left();
     await played();
     await run("document.querySelector('#back').click()");
     await listed('a,b,n');
@@ -497,10 +609,12 @@ async function phone(BrowserWindow, preload) {
     await page.rest();
     await run("document.querySelector('[data-unattach]').click()");
     assert.deepEqual(await played(), ['wb-chat-file'], 'the removed file is gone at once and the other closes up');
+    assert.equal((await page.left()).filter(text => text.includes('one.txt')).length, 1, 'leaving a picture');
     assert.equal(await run("document.querySelectorAll('.wb-chat-file').length"), 1);
     await phoneChatExtras(page, state);
     await phoneRedraws(page, state, message);
     await page.media(true);
+    await page.left();
     await say([...work, message('a5', 'assistant', '조용한 답')]);
     await run("document.querySelector('#back').click()");
     await listed('a,b,n');
@@ -512,6 +626,8 @@ async function phone(BrowserWindow, preload) {
     await page.until("document.querySelector('#log').textContent.includes('조용한 답')", 'reduced chat');
     assert.deepEqual(await played(), []);
     await page.shot('phone-chat-reduced');
+    assert.deepEqual(await page.left(), [], 'reduced motion: nothing leaves a picture');
+    await page.clean();
   } finally {
     if (page) page.win.destroy();
     server.closeAllConnections();

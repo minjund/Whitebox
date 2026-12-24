@@ -12,6 +12,7 @@
   // played. Within one opening, rows that arrive or change place are.
   let opening = 0;
   let painted = false;
+  let introduced = -1;
 
   const PROVIDER_BADGE = { claude: 'C', codex: 'X' };
 
@@ -34,6 +35,22 @@
     } catch {
       return '';
     }
+  }
+
+  // A count or summary that really changed while the popover is being looked at.
+  function setLive(id, value) {
+    const node = byId(id), before = node?.textContent;
+    setText(id, value);
+    if (painted) motion?.value?.(node, before);
+  }
+
+  // The person opened it: its parts arrive one after the other, once for each
+  // opening. A new window may not count as shown yet when it is first drawn.
+  function introduce() {
+    if (introduced === opening) return;
+    if (document.hidden) { document.addEventListener('visibilitychange', introduce, { once: true }); return; }
+    introduced = opening;
+    motion?.stagger?.(card.querySelectorAll('.head, .stat, .section-label, #list > *, .actions'), { from: 'below' });
   }
 
   function rowFor(item, copy, locale) {
@@ -72,13 +89,13 @@
     root.lang = next.locale || 'ko';
     root.dataset.theme = next.theme === 'light' ? 'light' : 'dark';
 
-    setText('summary', copy.summary);
+    setLive('summary', copy.summary);
     setText('terminalsLabel', copy.terminalsLabel);
-    setText('terminalsCount', next.terminals || 0);
+    setLive('terminalsCount', next.terminals || 0);
     setText('terminalsUnit', copy.unit);
     setText('terminalsNote', copy.terminalsNote);
     setText('runsLabel', copy.runsLabel);
-    setText('runsCount', next.runs || 0);
+    setLive('runsCount', next.runs || 0);
     setText('runsUnit', copy.unit);
     setText('runsNote', copy.runsNote);
     setText('openMain', copy.open);
@@ -105,16 +122,19 @@
       nodes.push(more);
     }
     setText('recentLabel', copy.recent);
-    setText('recentCount', copy.recentCount);
+    setLive('recentCount', copy.recentCount);
     const recent = byId('recent');
     const filled = recent.hidden && items.length > 0;
+    // The last row takes its section with it.
+    if (!items.length && !recent.hidden && painted) motion?.leave?.(recent);
     // Before the rows: they must be on the page to be compared and moved.
     recent.hidden = items.length === 0;
     const write = () => list.replaceChildren(...nodes);
     if (!motion) write();
-    else motion.update(list, { items: '.row, .more', key: node => node.dataset.id || 'more', scope: opening, from: 'none' }, write);
+    else motion.update(list, { items: '.row, .more', key: node => node.dataset.id || 'more', scope: opening, from: 'none', leave: items.length > 0 }, write);
     if (filled && painted) motion?.enter(recent, { from: 'none' });
 
+    if (!painted) introduce();
     reportHeight();
     requestAnimationFrame(() => { painted = true; card.classList.add('shown'); });
   }

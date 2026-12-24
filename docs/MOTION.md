@@ -409,12 +409,12 @@ So: no `scale` above 1, nothing travelling down, no animated height.
 | POP-02 | Loading → request | Rebuilt | Content fades in, fast | COMP | done |
 | POP-03 | Same request, new content | Rebuilt | New words fade in; a new revision that reads the same does not | COMP | done |
 | POP-04 | Next / previous question | `hidden`, in the layout | New page comes from its side (next from the right, previous from the left), its number and a newly shown send button fade; old one goes at once | COMP | done |
-| POP-05 | Option picked, "기타" field | Native, `hidden` | Colour, fast; field fades in. The picked highlight travels between the choices of a single-choice question (waits for the shared helper) | COMP | todo |
+| POP-05 | Option picked, "기타" field | Native, `hidden` | Colour, fast; field fades in and leaves a fading picture. In a single-choice question the picked highlight travels from the choice before (`M.travel`); picking several just colours | COMP | done |
 | POP-06 | Sending | Disabled, dimmed | Buttons dim and come back, fast (native inputs dim at once) | COMP | done |
 | POP-07 | Failed, already answered, required answer missing | Text, written twice per failure | Fades in when the text is new | COMP | done |
 | POP-08 | Answered, dismissed, expired, answered elsewhere: the card goes | Window closed at once | Still: the main process closes the window before the page is told, so there is no page left to draw on | COMP | still |
 | POP-09 | Other popups move up or down | Native windows jump | Still: the main process moves the windows; the page cannot see it | COMP | still |
-| POP-10 | Buttons: hover, pressed, focus | None | Colour, fast; pressed sinks slightly (`scale` .98, as BTN-02) | COMP | done |
+| POP-10 | Buttons: hover, pressed, focus | None | Colour, fast; pressed sinks slightly (`--motion-press`, wide ones `--motion-press-wide`) | COMP | done |
 | POP-11 | Page could not load, bridge missing | Text | Still: the page is broken then; one line of text that must simply be readable | COMP | still |
 | POP-12 | Light ↔ dark | At once | Still: the popup follows the computer's appearance only (CSS media query). No control is pressed, and by the time the page hears of it the new colours are already drawn, so there is nothing to spread from | COMP | still |
 | POP-13 | Choices and buttons of a request that arrives | With the content | Still: no stagger, the person did not open it and an answer may be waiting | COMP | still |
@@ -428,14 +428,14 @@ One window is reused. The main process hides it first and tells the page after.
 | TRAY-01 | Opens | Opacity 180 ms, position 240 ms | Keep opacity and position (now `translate` only, no `scale`); the height reported is `offsetHeight`. The very first opening after start is drawn while still hidden, as before | COMP | done |
 | TRAY-02 | Closes | Hidden at once | Still: the main process hides the window before the page knows | COMP | still |
 | TRAY-03 | Recent rows: new, gone, reordered, "외 N개" | Rebuilt on every refresh | `M.update` with `item.id`, scope per opening: new rows fade, moved rows slide, gone ones go at once. "외 N개" just changes | COMP | done |
-| TRAY-04 | Counts, summary, times, notes | Text | Counts and the summary fade or roll when they really change (waits for the shared helper). Relative times are time passing: still | COMP | todo |
+| TRAY-04 | Counts, summary, times, notes | Text | The counts and the summary roll when they really change while the popover is open (`M.value`). Notes and relative times (time passing) are still | COMP | done |
 | TRAY-05 | Recent section empty ↔ filled | `hidden`, in the layout | Fades in while the popover is open | COMP | done |
 | TRAY-06 | Quit confirmation opens / closes | `hidden`, in the layout; the window follows its height | Rises into its final height; closes at once: the window shrinks at once, so a leaving picture would be cut off | COMP | done |
 | TRAY-07 | Live dot | Slow pulse, also with nothing running | Only while something runs (rule 9) | COMP | done |
 | TRAY-08 | Rows and buttons: hover, pressed | Colour, `scale(.97)`, fast | Keep on the buttons; rows and "외 N개" also sink when pressed | COMP | done |
 | TRAY-09 | Language, theme | At once | Still: the main process sends them with the state before the popover is shown. A change while it is open reaches it only with the next state, and it has no pressed control | COMP | still |
-| TRAY-10 | Sections and rows as the popover opens | With the card | Small stagger: the person opened it (waits for the shared helper) | COMP | todo |
-| TRAY-11 | A recent row leaves | Gone at once | Leaving picture while the rest closes up (waits for the shared helper) | COMP | todo |
+| TRAY-10 | Sections and rows as the popover opens | With the card | Small stagger once for each opening (`M.stagger`); a refresh plays nothing | COMP | done |
+| TRAY-11 | A recent row leaves | Gone at once | Leaving picture while the rest closes up (`leave: true`); the last row takes its section along | COMP | done |
 | TRAY-12 | Recent section empties, "quit" hint and tags change words | At once | Still: the window shrinks with the section; the words change with their rows | COMP | still |
 
 ### Pulled-out terminal window
@@ -450,7 +450,7 @@ One window is reused. The main process hides it first and tells the page after.
 | DET-06 | Header being dragged | Class | Still: the window follows the pointer itself | COMP | still |
 | DET-07 | Terminal ↔ chat, and the chat itself | Desktop chat code | As CHAT-01 to CHAT-27: the same `terminal-chat.js` | CHAT | done |
 | DET-08 | Reconnecting, chat errors | Screen reader / console only | Still: nothing is drawn (screen reader and console only) | COMP | still |
-| DET-09 | Light ↔ dark, changed in the main window or by the computer | At once | The shared spread (theme.js, waits for it): the window is often beside the main one | COMP | todo |
+| DET-09 | Light ↔ dark, changed in the main window or by the computer | At once | The shared spread (theme.js) from the middle of the window, terminal colours in the same step; a hidden window has the new look at once. Checked in a real pulled-out window | COMP | done |
 
 ### Phone
 
@@ -459,21 +459,21 @@ Every change replaces whole lists, every 1.5 s (chat) or 3 s (list).
 | ID | Surface and change | Today | Motion, or why not | Owner | Status |
 |---|---|---|---|---|---|
 | PHONE-01 | List → chat, chat → list, opened from a notification | `hidden` swap | New screen fades in from the side it belongs to; old one goes at once; typing and Back work at once. Safari's own back swipe adds its own motion | COMP | done |
-| PHONE-02 | First load of the list | Empty, then filled | Small stagger once, when the page is opened (waits for the shared helper) | COMP | todo |
+| PHONE-02 | First load of the list | Empty, then filled | Small stagger once, when the page is opened | COMP | done |
 | PHONE-03 | Terminals, panels, projects: new, gone, other order | Rebuilt every 3 s | `M.update` with `data-surface`, `data-panel`, `data-project`; a new scope for each visit, so what changed while away is not played | COMP | done |
 | PHONE-04 | Terminal state chip and mark | Rebuilt | A new state fades in | COMP | done |
-| PHONE-05 | Summary bar | Stays, class | Colour, fast; counts fade or roll when they change (waits for the shared helper) | COMP | todo |
+| PHONE-05 | Summary bar | Stays, class | Colour, fast; its counts roll when they change while the list is shown | COMP | done |
 | PHONE-06 | Computer not ready, offline, back | Notice, `hidden` | Fades in for a new message | COMP | done |
 | PHONE-07 | "+ 새 세션" choice opens, creating, failed | Rebuilt | The choice arrives and the rest slides; creating dims at once; a failure is the notice (PHONE-06) | COMP | done |
 | PHONE-08 | Computers bar: online, offline, unknown | Rebuilt every 30 s | A computer that appears fades in, and one whose state changes fades its new words in; a rebuild that says the same plays nothing | COMP | done |
 | PHONE-09 | Install button and hint, notification button and refusals | `hidden`, text | Fade in once | COMP | done |
 | PHONE-10 | Conversation opened: loading, session starting, empty, error | Rebuilt | Loading takes its place at once; what was read fades in over it, once per showing; an error fades in | COMP | done |
 | PHONE-11 | New message, tool row, working line, background card | Whole log replaced | Turn rows come from their side (yours from the right, the AI's from the left) by message id and place; `M.keepBeat`; the working line and background card fade in once. More than six at once (the phone slept) are drawn finished. A redraw in the middle of a fade goes on with the new element, never over (also PHONE-12, PHONE-14) | COMP | done |
-| PHONE-12 | Tool row opened / closed | Whole log replaced | Content fades in on the person's tap and the chevron turns. What is read after the tap joins the same fade. The rows of an opened group get a small stagger (waits for the shared helper). No height: the log measures itself to keep the reader's place | COMP | todo |
+| PHONE-12 | Tool row opened / closed | Whole log replaced | Content fades in on the person's tap and the chevron turns. What is read after the tap joins the same fade. The rows of an opened group come one after the other. No height: the log measures itself to keep the reader's place | COMP | done |
 | PHONE-13 | Older rows | Whole log replaced, place kept | Still: they are added above, outside the screen, while the person scrolls; a fade would flicker under the finger | COMP | still |
 | PHONE-14 | Sent message: queued, sending, sent, failed, becomes logged | Rebuilt | The sent bubble fades in once, not again when it becomes the logged message; a failed border colour fades in | COMP | done |
 | PHONE-15 | Question box, stop confirmation | Stays, `hidden`; content rebuilt | Arrive when they open, the question box also for another question; leave at once. Screen text changing is not another question | COMP | done |
-| PHONE-16 | Answer picked, keys disabled | Rebuilt | The picked answer's highlight travels (waits for the shared helper); keys show pressed at once | COMP | todo |
+| PHONE-16 | Answer picked, keys disabled | Rebuilt | With several questions the picked answer's highlight travels inside its question (`M.travel`); a single answer is sent and coloured at once; buttons sink when pressed | COMP | done |
 | PHONE-17 | AI off, upload progress, short messages (`#off`) | Text, `hidden` | Fades in when it appears | COMP | done |
 | PHONE-18 | Attachments | Rebuilt per file and per thumbnail | Added arrives, the rest closes up (`M.update`, `data-unattach`) | COMP | done |
 | PHONE-19 | Slash menu | Stays, `hidden` | `motion-pop` on the box; it fades out with its rows still in it, as on the desktop. A closing box lets taps through and takes no keys | COMP | done |
@@ -481,9 +481,9 @@ Every change replaces whole lists, every 1.5 s (chat) or 3 s (list).
 | PHONE-21 | Text box grows, on-screen keyboard, scrolling | At once | Still: it follows typing, the finger and the keyboard | COMP | still |
 | PHONE-22 | Model chip, header dot, stop button | Class, `hidden` | Colour, fast; the chip, stop and "stop and send" buttons fade in when they appear, a changed model name fades; the header dot beats while the AI works | COMP | done |
 | PHONE-23 | Light ↔ dark | None | Still: the phone page is dark only (`color-scheme: dark`), it never changes | COMP | still |
-| PHONE-24 | Removed rows, files, notices, question box and stop confirmation | Gone at once | Leaving picture while the real node is gone at once (waits for the shared helper) | COMP | todo |
-| PHONE-25 | Counts: "n개 일하는 중", summary | Text | Fade or roll on a real change (waits for the shared helper). Minutes passing: still | COMP | todo |
-| PHONE-26 | "+ 새 세션" choice buttons | With the row | Small stagger (waits for the shared helper) | COMP | todo |
+| PHONE-24 | Removed rows, files, notices, question box and stop confirmation | Gone at once | Leaving picture while the real node is gone at once (`M.leave`, `leave: true`); a browser that cannot make one just drops it | COMP | done |
+| PHONE-25 | Counts: "n개 일하는 중", summary | Text | Roll on a real change. Minutes passing: still | COMP | done |
+| PHONE-26 | "+ 새 세션" choice buttons | With the row | Small stagger; closed, a leaving picture | COMP | done |
 | PHONE-27 | Composer off ↔ on, "Copied" mark, computer chips pressed, notify button words | At once | Fade, fast | COMP | done |
 | PHONE-28 | Composer changing to two rows while the AI works | At once | Still: the text box is under the finger; it must not move while being aimed at | COMP | still |
 
