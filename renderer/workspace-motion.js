@@ -197,8 +197,8 @@ window.WhiteboxWorkspaceMotion = function createWorkspaceMotion({ root, ready })
 
   // ---- Lists in dialogs and popovers ----
   // `opened`: false while it is being drawn for opening, which is its first picture.
-  function list(container, { items, key, scope = '', opened }, write) {
-    M.update(container, { items, key, scope, quiet: !opened || !ready(), from: node => key(node) === 'empty' ? 'none' : 'above' }, write);
+  function list(container, { items, key, scope = '', opened, values = '' }, write) {
+    M.update(container, { items, key, scope, quiet: !opened || !ready(), leave: true, values, from: node => key(node) === 'empty' ? 'none' : 'above' }, write);
   }
 
   // ---- Something that stays in the page and takes space in it ----
@@ -221,6 +221,14 @@ window.WhiteboxWorkspaceMotion = function createWorkspaceMotion({ root, ready })
   }
   // A list in a dialog that has just been opened.
   function opened(nodes) { if (ready()) M.stagger(nodes, { from: 'above' }); }
+  // Sections of the settings: the light in the list travels, the parts of the new
+  // page come one after the other. The old page is gone at once: two texts in one
+  // place could not be read.
+  function section(nav, pages, name, write) {
+    const old = pages.find(page => !page.hidden)?.dataset.settingsPage;
+    M.travel(nav, { selected: '[aria-current=page]', scope: 'settings', quiet: !ready() || !nav.getClientRects().length }, write);
+    if (old !== name) opened(pages.find(page => page.dataset.settingsPage === name)?.children || []);
+  }
   // A count or a short status word.
   function text(node, value) {
     const before = node.textContent, now = String(value);
@@ -229,5 +237,5 @@ window.WhiteboxWorkspaceMotion = function createWorkspaceMotion({ root, ready })
     if (ready() && !node.hidden) M.value(node, before);
   }
 
-  return { sidebar, groups, sidebarShown, panes, mark, list, appear, selection, text, sidebarHides, here, status, opened };
+  return { sidebar, groups, sidebarShown, panes, mark, list, appear, selection, text, sidebarHides, here, status, opened, section };
 };

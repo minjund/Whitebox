@@ -165,7 +165,7 @@
   document.body.append(root);
   const $ = selector => root.querySelector(selector);
   const motion = window.WhiteboxWorkspaceMotion({ root, ready: () => initialized });
-  window.WhiteboxMotion.details(root);
+  window.WhiteboxMotion.details(root, { grow: '#wbSettings, #wbTrash' });
   // A Claude/Codex terminal can be read as a chat inside its own pane.
   const chat = window.WhiteboxTerminalChat({
     root, api, t, esc, activeId: () => activeId(), session: id => sessions.get(id),
@@ -195,13 +195,14 @@
   root.append(backgroundPopup);
   function settingsSection(name = 'general') {
     if (!$(`[data-settings-page="${name}"]`)) return;
-    for (const page of root.querySelectorAll('[data-settings-page]')) {
-      if ($('#wbSettings').open) motion.appear(page, page.dataset.settingsPage === name); else page.hidden = page.dataset.settingsPage !== name;
-    }
-    for (const button of root.querySelectorAll('[data-settings-section]')) {
-      if (button.dataset.settingsSection === name) button.setAttribute('aria-current', 'page');
-      else button.removeAttribute('aria-current');
-    }
+    const pages = [...root.querySelectorAll('[data-settings-page]')];
+    motion.section($('.wb-settings-nav'), pages, name, () => {
+      for (const page of pages) page.hidden = page.dataset.settingsPage !== name;
+      for (const button of root.querySelectorAll('[data-settings-section]')) {
+        if (button.dataset.settingsSection === name) button.setAttribute('aria-current', 'page');
+        else button.removeAttribute('aria-current');
+      }
+    });
     if (name === 'remote') window.WhiteboxRemoteSettings?.open($('#wbRemote'));
     else window.WhiteboxRemoteSettings?.close();
     $('#wbSettingsContent').scrollTop = 0;
@@ -258,7 +259,7 @@
       error: t('업데이트를 확인하지 못했습니다.'), unsupported: t('수동 업데이트가 필요합니다.') };
     const status = updateOperation === 'check' ? 'checking' : update.status || 'idle';
     const error = updateActionError || update.error || update.checkError || '';
-    $('#wbUpdateStatus').textContent = status === 'current' && error ? labels.error : labels[status] || labels.idle;
+    motion.text($('#wbUpdateStatus'), status === 'current' && error ? labels.error : labels[status] || labels.idle);
     $('#wbUpdateCheckedAt').textContent = update.checkedAt ? msg`마지막 확인: ${new Date(update.checkedAt).toLocaleString(window.WhiteboxI18n.getLocaleTag())}` : '';
     motion.appear($('#wbUpdateError'), Boolean(error));
     $('#wbUpdateError').textContent = error;
@@ -270,7 +271,7 @@
     install.textContent = update.installMode === 'automatic' ? t('업데이트 설치') : t(update.status === 'downloaded' ? '설치 파일 열기' : '설치 파일 받기');
     motion.appear($('[data-action="update-release"]'), Boolean(update.latestVersion));
     const progress = $('#wbUpdateProgress');
-    progress.hidden = update.status !== 'downloading';
+    motion.appear(progress, update.status === 'downloading');
     progress.value = Math.max(0, Math.min(100, Number(update.progress) || 0));
     const notes = $('#wbUpdateNotes');
     motion.appear(notes, Boolean(update.notes));
@@ -584,7 +585,8 @@
       const seconds = Math.max(0, Math.floor((Date.now() - start) / 1000));
       return seconds >= 60 ? `${Math.floor(seconds / 60)}${t('분')} ${seconds % 60}${t('초')}` : `${seconds}${t('초')}`;
     };
-    $('#wbBackgroundCount').textContent = value.count.toLocaleString(window.WhiteboxI18n.getLocaleTag());
+    const count = value.count.toLocaleString(window.WhiteboxI18n.getLocaleTag());
+    if (backgroundPopup.hidden) $('#wbBackgroundCount').textContent = count; else motion.text($('#wbBackgroundCount'), count);
     $('#wbBackgroundOwner').textContent = title(backgroundPopover.id);
     const markup = value.items.map(item => `<li data-job="${esc(item.id || `${item.kind}:${item.label}:${item.startedAt || ''}`)}"><div>${icon(item.kind === 'agent' ? 'layers' : item.kind === 'monitor' ? 'eye' : 'terminal')}<span>${esc(item.label)}</span></div><small>${t(item.kind === 'monitor' ? '감시 중' : item.state === 'waiting' ? '입력 대기' : '실행 중')}<span>${esc(elapsed(item.startedAt))}</span></small></li>`).join('');
     const jobs = $('#wbBackgroundJobs');
@@ -853,7 +855,7 @@
     const dialog = $('#wbStaleSessions'), locale = window.WhiteboxI18n.getLocaleTag();
     $('#wbStaleTitle').textContent = msg`3일 넘게 안 쓴 터미널 ${targets.length}개를 휴지통으로 옮길까요?`;
     $('#wbStaleList').innerHTML = targets.map(({ id, owner }) => `<li><strong>${esc(title(id))}</strong><small>${esc(owner.name || t('독립 패널'))} · ${esc(t('마지막 사용'))} ${esc(new Date(lastUseOf(id)).toLocaleDateString(locale))}</small></li>`).join('');
-    dialog.returnValue = ''; dialog.showModal();
+    dialog.returnValue = ''; dialog.showModal(); motion.opened($('#wbStaleList').children);
     const answer = await new Promise(resolve => dialog.addEventListener('close', () => resolve(dialog.returnValue), { once: true }));
     if (answer !== 'clean') return;
     for (const { id } of targets) if (sessions.has(id) && !trashed(id)) await trashInstance(id);
@@ -925,7 +927,7 @@
     dialog.style.left = `${Math.round(box.right + 8)}px`;
     dialog.style.top = `${Math.round(Math.max(8, Math.min(box.top, window.innerHeight - 420)))}px`;
     drawReviewList();
-    dialog.show();
+    dialog.show(); motion.opened($('#wbReviewItems').children);
     for (const id of reviewQueue()) readReviewPreview(id);
   }
   root.addEventListener('click', event => {
@@ -1907,7 +1909,7 @@
       const contents = history.length ? `<details class="wb-trash-content" data-trash-content="${esc(item.id)}" ${opened.has(item.id) ? 'open' : ''}><summary>${esc(t('보관된 글과 분석 보기'))} (${history.length})</summary>${history.map(task => `<article class="wb-task"><h2>${esc(window.WhiteboxReviewDecision.displayTitle(task))}</h2>${window.WhiteboxReviewDecision.render(task, { t, esc, taskKey: task.taskId || task.analysisId }) || `<p>${esc(t('AI 분석 없이 기록'))}</p><p>${esc(task.actual)}</p>`}</article>`).join('')}</details>` : '';
       return msg`<article class="wb-trash-row" data-trash-item="${esc(item.id)}"><div><strong>${esc(provider)} · ${esc(item.name)} · ${esc(item.id.slice(-5))}</strong><small>${esc(item.projectName)} · ${esc(new Date(item.deletedAt).toLocaleString(window.WhiteboxI18n.getLocaleTag()))}</small><small>${session ? stoppedArchiveSession(session) ? t('세션 종료됨 · 출력과 검토 기록 보관') : session.status === 'running' ? t('실행 중 · 자동 검토 중지') : t('원래 실행 세션에 연결할 수 없습니다. 새 셸로 대체하지 않습니다.') : t('원래 실행 세션에 연결할 수 없습니다. 새 셸로 대체하지 않습니다.')}</small></div><div class="wb-trash-actions"><button data-restore-instance="${esc(item.id)}" ${!busy && restorable ? '' : 'disabled'} aria-busy="${restoring}" aria-label="${esc(provider)} ${esc(item.name)} ${esc(item.id.slice(-5))} 복구">${restoring ? t('복원 중…') : restorable ? stoppedArchiveSession(session) ? t('종료된 기록 복원') : msg`${esc(provider)} 세션 복구` : t('세션 연결 불가')}</button><button data-purge-instance="${esc(item.id)}" class="wb-danger" ${busy ? 'disabled' : ''} aria-label="${esc(item.name)} 영구 삭제">영구 삭제</button></div>${contents}</article>`;
     }).join('') || t('<div class="wb-trash-empty">휴지통이 비어 있습니다.</div>');
-    if (markup !== lastTrashMarkup || force) motion.list($('#wbTrashList'), { items: '.wb-trash-row, .wb-trash-empty', key: node => node.dataset.trashItem || 'empty', opened: $('#wbTrash').open },
+    if (markup !== lastTrashMarkup || force) motion.list($('#wbTrashList'), { items: '.wb-trash-row, .wb-trash-empty', key: node => node.dataset.trashItem || 'empty', values: '[data-restore-instance]', opened: $('#wbTrash').open },
       () => { $('#wbTrashList').innerHTML = markup; lastTrashMarkup = markup; });
   }
   // Progress and results replace each other in place; only the first line is news.
@@ -2338,7 +2340,7 @@
       renderLayout();
     }
     if (action === 'trash') {
-      renderTrash(true); trashNotice(''); $('#wbTrash').showModal();
+      renderTrash(true); trashNotice(''); $('#wbTrash').showModal(); motion.opened($('#wbTrashList').children);
       for (const item of trash) {
         if (!trashSession(item)) continue;
         const review = await api.terminalReview?.({ id: item.id, creationId: item.creationId, enabled: false });

@@ -27,7 +27,8 @@ module.exports = async function listChecks({ run, media, assert }) {
     const row = id => '<div class="wb-instance-row"><button class="wb-instance" data-instance="' + id + '" style="height:30px"><span class="wb-instance-copy"><strong>' + id + '</strong></span></button></div>';
     const html = projects => projects.map(([id, ...rows]) => '<section class="wb-project" data-project-id="' + id + '"><div class="wb-space-row"><button data-toggle-project="' + id + '" aria-expanded="true"><i class="wb-icon"></i></button></div><div class="wb-project-terminals"><section class="wb-panel-group" data-drop-panel="' + id + '"><div class="wb-panel-members">' + rows.map(row).join('') + '</div></section></div></section>').join('');
     const kinds = ['scroll', 'focusin', 'focusout', 'focus', 'blur', 'selectionchange', 'resize', 'toggle', 'beforetoggle'];
-    const play = async draw => {
+    const trashRow = id => '<article class="wb-trash-row" data-trash-item="' + id + '" style="height:60px"><div><strong>' + id + '</strong></div><div class="wb-trash-actions"><button data-restore-instance="' + id + '">x</button></div></article>', trashHtml = projects => projects.flatMap(([, ...rows]) => rows.map(trashRow)).join('');
+    const play = async (draw, html) => {
       const heard = [], hear = event => { if (!event.target.shadowRoot) heard.push(event.type); }, field = $('#wbProjectSearch'), result = [];
       draw([['p', 'a', 'b', 'c'], ['q', 'd', 'e', 'f']]); field.focus(); field.setSelectionRange(0, 0); box.scrollTop = 40; await frame(); await frame();
       for (const kind of kinds) window.addEventListener(kind, hear, true);
@@ -38,14 +39,34 @@ module.exports = async function listChecks({ run, media, assert }) {
       }
       for (const kind of kinds) window.removeEventListener(kind, hear, true); sizes.disconnect(); return result;
     };
-    try { const plain = await play(projects => { box.innerHTML = html(projects); }), moved = await play(projects => motion.sidebar(box, {}, () => { box.innerHTML = html(projects); })); return { plain, moved, pictures: moved.pictures }; } finally { box.remove(); }`);
-  assert.deepEqual(quiet.pictures, [1, 0, 1], `the second one is out of view: ${JSON.stringify(quiet)}`); assert.deepEqual(quiet.moved, quiet.plain, 'pictures disturb nothing');
-  assert(quiet.plain[0][0] === 40 && quiet.plain[2][1] > 130, `the list can be scrolled: ${JSON.stringify(quiet.plain)}`);
+    const plain = html => projects => { box.innerHTML = html(projects); };
+    try {
+      const sidebar = [await play(plain(html), html), await play(projects => motion.sidebar(box, {}, () => plain(html)(projects)), html)];
+      const trash = [await play(plain(trashHtml), trashHtml), await play(projects => motion.list(box, { items: '.wb-trash-row', key: node => node.dataset.trashItem, opened: true }, () => plain(trashHtml)(projects)), trashHtml)];
+      return { sidebar, trash, pictures: [sidebar[1].pictures, trash[1].pictures] };
+    } finally { box.remove(); }`);
+  // The second one that goes is out of view: no picture. The third time a project goes, or two rows of the trash.
+  assert.deepEqual(quiet.pictures, [[1, 0, 1], [1, 0, 2]], JSON.stringify(quiet));
+  for (const [plain, moved] of [quiet.sidebar, quiet.trash]) {
+    assert.deepEqual(moved, plain, 'pictures disturb nothing');
+    assert(plain[0][0] === 40 && plain[2][1] > 130, `the list can be scrolled: ${JSON.stringify(plain)}`);
+  }
 
   // Never a terminal: a pane goes at once, whoever asks.
   assert.deepEqual(await page(`return [WhiteboxMotion.leave($('#wbCanvas .wb-pane')), WhiteboxMotion.leave($('#wbCanvas')), layers().length];`), [null, null, 0]);
   // The sidebar goes to its side, the columns are settled at once.
   assert.deepEqual(await page(`const seen = [], button = $('[data-action=toggle-sidebar]'); button.click(); seen.push(getComputedStyle($('.wb-sidebar')).display === 'none' || $('.wb-main').getBoundingClientRect().left < 20, layers().length); await clear(); button.click(); await settled(); return seen;`), [true, 1]);
+  // Settings: the light goes to the pressed section; a part that is opened grows, closed it shrinks and leaves its picture.
+  assert.deepEqual(await page(`const seen = [], nav = name => $('[data-settings-section=' + name + ']'); $('.wb-sidebar-bottom [data-action=settings]').click(); await rest($('#wbSettings')); seen.push(light('.wb-settings-nav').length);
+    const from = nav('general').getBoundingClientRect().top; nav('shortcuts').click(); const travel = light('.wb-settings-nav')[0]; travel.pause(); travel.currentTime = 0; seen.push(nav('shortcuts').getAttribute('aria-current'), Math.abs(nav('shortcuts').getBoundingClientRect().top + parseFloat(getComputedStyle(nav('shortcuts'), '::before').top) - from) <= 1, layers().length); travel.play(); await rest($('#wbSettings'));
+    nav('general').click(); await rest($('#wbSettings')); const box = $('#wbUpdateNotes'); box.hidden = false; box.open = false; box.querySelector('pre').textContent = 'one, two'; const shut = box.offsetHeight, summary = box.querySelector('summary'); box.scrollIntoView({ block: 'center' });
+    summary.click(); await until(() => box.open && moving(box).length > 1, 'opening'); seek(box, 0); seen.push(box.offsetHeight === shut); await rest(box); const full = box.offsetHeight; seen.push(full > shut);
+    summary.click(); seen.push(layers().length); await until(() => !box.open && moving(box).length, 'closing'); seek(box, 0); seen.push(box.offsetHeight === full); await rest(box); seen.push(box.offsetHeight === shut, box.getAttribute('style')); box.hidden = true; $('#wbSettingsContent').scrollTop = 0; $('#wbSettings').close(); await rest($('#wbSettings')); await clear(); return seen;`),
+  [0, 'page', true, 0, true, true, 1, true, true, null], 'settings');
+  // The same words are no news, other ones are; a name is news in another place only.
+  assert.deepEqual(await page(`const node = document.createElement('b'); $('.wb-topbar').append(node); const motion = WhiteboxWorkspaceMotion({ root: document.querySelector('#terminalWorkspace'), ready: () => true }), seen = [], count = () => { const now = node.getAnimations().length; node.getAnimations().forEach(item => item.cancel()); return now; };
+    try { motion.text(node, 1); seen.push(count()); motion.text(node, 2); seen.push(count(), node.textContent); motion.text(node, 2); seen.push(count()); motion.here(node, 'a'); motion.here(node, 'a'); seen.push(count()); motion.here(node, 'b'); seen.push(count()); return seen; } finally { node.remove(); }`), [0, 1, '2', 0, 0, 1]);
+
   await media('reduce');
   assert.deepEqual(await page(`const toggle = () => all('[data-toggle-project]')[0]; toggle().click(); const seen = [layers().length]; toggle().click(); const other = all('#wbSpaces .wb-instance').find(row => !row.matches('.active')); other.click(); seen.push(light('.wb-instance.active').length, getComputedStyle($('.wb-instance.active'), '::before').top); return seen;`), [0, 0, '0px']);
   await media('no-preference');

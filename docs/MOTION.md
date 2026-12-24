@@ -60,14 +60,14 @@ M.update(container, {
   scope: conversationId,     // another scope is another picture: nothing plays
   from: 'above',             // above | below | left | right | none, or node => one of them
   move: true,                // false: items that changed place jump
-  leave: true,               // what is gone leaves a fading picture (rule 5)
+  leave: true,               // or node => boolean: what is gone leaves a fading picture (rule 5)
   values: '.wb-count',       // counts and status words in the items: a changed one rolls (rule 14)
   quiet: Boolean(query),     // true: do not show this change (typing in a search, a drag)
 }, () => { container.innerHTML = html; });
 
 M.enter(node, { from: 'above', duration: 'base' }); // one node just added by a real change
 M.play(node, keyframes, { duration: 'fast', easing: 'out' }); // anything else; null when nothing moves
-M.leave(node);                                      // BEFORE it is hidden or removed; also a list from one place
+M.leave(node, { to: 'none' });                      // BEFORE it is hidden or removed; also a list from one place; `to`: where it goes
 M.stagger(nodes, { from: 'below', delay: 0 });      // a list or screen just opened: [Animation, …]
 M.value(node, before);                              // text already changed; `before` is the old text
 M.height(node, before);                             // section already opened or closed; `before` in px, 0 = was not there
@@ -75,7 +75,7 @@ M.travel(container, { selected: '.is-on', scope: ids.join() }, () => { /* select
 M.spread(change, { from: { x, y } });               // the whole page between two looks (theme.js)
 const arrived = M.arrivals();                       // for logs: keys that just came in at the end
 arrived(conversationId, rowIds).forEach(id => M.enter(nodeOf(id), { from: 'none' }));
-M.details(root);   // <details> opened by the person fades its content in
+M.details(root, { grow: '#wbTrash' }); // <details> opened by the person fades its content in; inside `grow` it also opens and closes its height
 M.keepBeat(node);  // spinners in rebuilt markup go on instead of starting over (update does this)
 M.reduced();       // for `behavior: M.reduced() ? 'auto' : 'smooth'`
 ```
@@ -88,8 +88,8 @@ rebuild, set `currentTime` of the new Animation.
 - **`leave`** draws a still copy in a layer of its own on top of the page, in a
   shadow root, clipped to the scroll areas the node was in. No selector, id, text or
   accessibility tree finds it, no list or `scrollHeight` counts it, clicks go
-  through. What lies under an open dialog, is out of view or has more than 200
-  elements leaves nothing. It costs about 0.1 ms for each element inside.
+  through. What lies under an open dialog, is out of view, has more than 300
+  elements or holds a terminal (any `<canvas>`) leaves nothing. It costs about 0.1 ms for each element inside.
   Not for something with `motion-pop` / `motion-fade`: those fade out by themselves.
 - **`travel`** moves the highlight, not the row. The selected row draws it itself,
   under every text of the list:
@@ -274,6 +274,7 @@ CHAT = chat-motion, COMP = companion-motion. "Rebuilt" = written again with
 | SIDE-22 | "업데이트 있음" badge | `hidden` | Fades in once when it appears, its picture fades when it goes | WS | done |
 | SIDE-23 | "새 그룹" and "새 패널" rows while dragging | Class on the root | Still: they are drop targets and must not move under the pointer; their colour as the target fades (DRAG-04) | WS | still |
 | SIDE-24 | Counts, names, "↗" own-window mark, tooltips | Text | Still: a name is read, not watched, and changes only when the person renames it. Numbers: SIDE-08, 16-19. The browser draws the tooltips | WS | still |
+| SIDE-25 | Search field: focus, typing, the ⌘K hint | At once | Still: typing starts at once and results follow each key (SIDE-05); the browser draws the focus | WS | still |
 
 ### Dragging
 
@@ -321,41 +322,44 @@ CHAT = chat-motion, COMP = companion-motion. "Rebuilt" = written again with
 |---|---|---|---|---|---|
 | DLG-01 | "패널 분리 · 화면 배치" | Stays, `showModal` | `motion-pop`, backdrop fades | WS | done |
 | DLG-02 | "프로젝트를 목록에서 삭제할까요?" | Same | Same | WS | done |
-| DLG-03 | "3일 넘게 안 쓴 터미널…" | Same | Same | WS | done |
+| DLG-03 | "3일 넘게 안 쓴 터미널…" | Same | `motion-pop`, its rows come one after the other | WS | done |
 | DLG-04 | "휴지통을 비울까요?" and "인스턴스를 영구 삭제할까요?" (over the trash) | Same | Same | WS | done |
-| DLG-05 | "확인할 답" list opens / closes | Stays, `dialog.show()` | `motion-pop`, no backdrop | WS | done |
-| DLG-06 | Its items: loading → text, one answered, empty | Rebuilt about every second, no comparison | Write only when it differs; removed is gone at once and the rest closes up | WS | done |
+| DLG-05 | "확인할 답" list opens / closes | Stays, `dialog.show()` | `motion-pop`, no backdrop; its rows come one after the other | WS | done |
+| DLG-06 | Its items: loading → text, one answered, empty | Rebuilt about every second, no comparison | Write only when it differs; removed is gone at once, its picture fades, the rest closes up. The text of an answer just appears: it is there to be read | WS | done |
 | DLG-07 | Background-work popover opens / closes | Stays, `hidden` | `motion-pop` | WS | done |
-| DLG-08 | Its rows: work added, ended, elapsed time | Rebuilt every second | Added arrives; time just changes | WS | done |
+| DLG-08 | Its rows: work added, ended, elapsed time | Rebuilt every second | Added arrives, ended leaves a picture; the number in the heading rolls; time just changes | WS | done |
 | DLG-09 | Panel colour picker | Stays, `hidden`; measured before it is placed | `motion-pop` | WS | done |
-| DLG-10 | Panel colour changed | Pane stays, sidebar rebuilt | Pane border and header: colour, fast. Sidebar: at once | WS | done |
+| DLG-10 | Panel colour changed | Pane stays, sidebar rebuilt | Pane border and header: colour, fast. Sidebar: at once: each row draws its line in that colour with its own `::before` and `::after`, and the rows are written again | WS | done |
 | DLG-11 | Native menus, select lists, colour well, folder dialog, tooltips | System | Still: drawn by the system | WS | still |
+| DLG-12 | Fields in "화면 배치" and the chosen colour in the picker | System lists; the picker closes with the choice | Still: the lists are the system's, and the picker is gone before a mark could move. Its buttons sink (BTN-02) | WS | still |
 
 ### Settings and trash
 
 | ID | Surface and change | Today | Motion, or why not | Owner | Status |
 |---|---|---|---|---|---|
 | SET-01 | Settings open / close | Stays, `showModal` | `motion-pop`, backdrop fades | WS | done |
-| SET-02 | Another section | `hidden`, in the layout | New section fades in; old one goes at once | WS | done |
-| SET-03 | Current section, hovered section | Stays | Colour (from the shared button rule) | WS | done |
+| SET-02 | Another section | `hidden`, in the layout | The parts of the new section come one after the other. The old one is gone at once: two texts in one place could not be read | WS | done |
+| SET-03 | Current section, hovered section | Stays | The light travels to the pressed section (180 ms); hover is colour | WS | done |
 | SET-04 | Theme choice | affectUI sliding pill, 160-220 ms | Keep the component's own motion | CHAT | done |
 | SET-05 | Switches: request notifications, open on the phone | Knob jumps | Knob slides, fast. The phone switch is rebuilt, so it plays from the change | WS | done |
-| SET-06 | Font size and font preview; step buttons disabled | At once | Still: the size is what is being judged | WS | still |
+| SET-06 | Font size and font preview; step buttons disabled | At once | Still: the size is what is being judged, and sizes in between cannot be chosen. The step buttons sink and fade when disabled | WS | still |
 | SET-07 | "설정이 적용되었습니다." | Text | Fades in per change | WS | done |
-| SET-08 | Update: status text, last check | Text | Still: text | WS | still |
-| SET-09 | Update: buttons, error, notes appear | `hidden` | Fade in once when they appear | WS | done |
-| SET-10 | Update download progress | Native bar | Still: shows the real value | WS | still |
-| SET-11 | Phone page: state, address and QR, connected phones, notices | Rebuilt every 5 s, no comparison; an opened "SSH" part closes by itself | Write only when it differs (this also keeps "SSH" open); address part fades in when switched on | WS | done |
-| SET-12 | "복사" → "복사됨" / "복사 못 함"; "알림 끄기" disabled | Text 1.5 s | Colour only; text just changes | WS | done |
-| SET-13 | "SSH로 연결하기", "이번 버전의 변경 사항" opened | Native `<details>` | Content fades in (`M.details`) | WS | done |
-| SET-14 | Notification status and hook problems | Text | Still: text | WS | still |
+| SET-08 | Update: status text, last check | Text | The status word rolls when it changes; versions and the time of the last check just change | WS | done |
+| SET-09 | Update: buttons, error, notes appear | `hidden` | Fade in once when they appear, leave as a picture | WS | done |
+| SET-10 | Update download progress | Native bar | The bar fades in and leaves as a picture. Its value: still, it shows the real progress | WS | done |
+| SET-11 | Phone page: state, address and QR, connected phones, notices | Rebuilt every 5 s, no comparison; an opened "SSH" part closes by itself | Write only when it differs (this also keeps "SSH" open). Its parts (address and QR, phones, notices) arrive, leave as pictures and make room for each other | WS | done |
+| SET-12 | "복사" → "복사됨" / "복사 못 함"; "알림 끄기" disabled | Text 1.5 s | The word rolls, both ways; disabled is colour | WS | done |
+| SET-13 | "SSH로 연결하기", "이번 버전의 변경 사항" opened | Native `<details>` | Opens and closes its height; content fades in, and out as a picture (`M.details` with `grow`) | WS | done |
+| SET-14 | Notification status and hook problems | Text | Still: whole sentences to be read (rule 14) | WS | still |
 | SET-15 | Light ↔ dark: pressed here, or changed by the system or another window | Every colour at once | The new look spreads as a circle from the press (keyboard: from the control; otherwise from the middle of the window), over open dialogs and terminals. The choice counts at once and the page goes on working; pressed again midway the circle turns round (`M.spread`, rule 13) | WS | done |
-| TRASH-01 | Trash opens / closes | Stays, `showModal` | `motion-pop`, backdrop fades | WS | done |
-| TRASH-02 | One removed or restored, all removed | Rebuilt, no comparison | Gone at once, the rest closes up | WS | done |
-| TRASH-03 | "복원 중…", not restorable, buttons disabled | Rebuilt | Still: text and disabled look, at once | WS | still |
+| SET-16 | Language or screen font changed | All texts at once | Still: every text is written again and takes another width; a fade of the whole window would only delay reading | WS | still |
+| SET-17 | Fixed parts: AI connection card, shortcuts, versions | Nothing changes | Come with their section (SET-02) | WS | done |
+| TRASH-01 | Trash opens / closes | Stays, `showModal` | `motion-pop`, backdrop fades; its rows come one after the other | WS | done |
+| TRASH-02 | One removed or restored, all removed | Rebuilt, no comparison | Gone at once, its picture fades, the rest closes up | WS | done |
+| TRASH-03 | "복원 중…", not restorable, buttons disabled | Rebuilt | The word on the button rolls ("복원 중…" and back); disabled look at once, because the list is written again | WS | done |
 | TRASH-04 | Notice: progress, result, failure | Text | Fades in when it appears; "삭제 중 3/9" just changes | WS | done |
 | TRASH-05 | "휴지통이 비어 있습니다." | Rebuilt | Fades in when the last one goes | WS | done |
-| TRASH-06 | "보관된 글과 분석 보기" and the parts inside opened | Native `<details>` | Content fades in (`M.details`) | WS | done |
+| TRASH-06 | "보관된 글과 분석 보기" and the parts inside opened | Native `<details>` | As SET-13 | WS | done |
 | BTN-01 | Every workspace button: hover | Colour, fast | Keep | WS | done |
 | BTN-02 | Pressed | None | Every workspace button sinks (`--motion-press`), rows and other wide ones less (`--motion-press-wide`); a disabled one does not. The chat has its own | WS | done |
 | BTN-03 | Disabled ↔ enabled | At once | Fade, fast, on buttons that stay in the page | WS | done |

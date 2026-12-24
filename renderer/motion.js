@@ -361,12 +361,21 @@
 
   // <details> inside `root`: the opened content fades in when the person opens
   // it, not when a rebuild writes it open.
-  function details(root) {
+  //   grow  selector of the parts where a section may also open and close its
+  //         height and leave a picture: no terminal there, nothing measures it
+  function details(root, { grow = '' } = {}) {
     root.addEventListener('click', event => {
       const box = event.target.closest?.('summary')?.parentElement;
-      if (!box?.matches('details') || box.open) return;
+      if (!box?.matches('details')) return;
+      const grows = Boolean(grow && box.closest(grow)), was = box.open;
+      if (was && !grows) return;
+      const before = grows ? box.offsetHeight : 0, inside = () => [...box.children].filter(child => !child.matches('summary'));
+      // The browser closes it after this event; a click that is prevented leaves nothing to see but a short fade.
+      if (was && !event.defaultPrevented) leave(inside());
       requestAnimationFrame(() => {
-        if (box.open) for (const child of box.children) if (!child.matches('summary')) enter(child);
+        if (box.open === was) return;
+        if (!was) inside().forEach(child => enter(child));
+        if (grows) height(box, before);
       });
     });
   }
