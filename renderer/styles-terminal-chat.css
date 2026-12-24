@@ -83,7 +83,11 @@
 
 /* Chat pane: lies over the live terminal inside its pane, so the PTY keeps its size. */
 #terminalWorkspace .wb-pane > .wb-chat { position:absolute; left:0; right:0; bottom:0; top:40px; z-index:2; display:flex; flex-direction:column; min-height:0; background:var(--clean-bg, var(--wb-bg)); color:var(--clean-text, var(--wb-text)); border-radius:0 0 inherit inherit; }
-#terminalWorkspace .wb-pane > .wb-chat[hidden] { display:none; }
+/* Back to the terminal: it is there and takes the keys and clicks at once, the chat's
+   picture fades over it. Only this way: coming in is terminal-chat.js. */
+#terminalWorkspace .wb-pane > .wb-chat[hidden] { display:none; opacity:0; pointer-events:none; transition:opacity var(--motion-fast) var(--motion-ease-in), display var(--motion-fast) allow-discrete; }
+/* A row that comes from below its place does not make the log longer meanwhile. */
+#terminalWorkspace .wb-pane .wb-chat-column { overflow-y:clip; }
 #terminalWorkspace .wb-chat-log { flex:1; min-height:0; overflow-x:hidden; overflow-y:auto; padding:14px 16px 8px; font-size:13px; line-height:1.65; overscroll-behavior:contain; }
 #terminalWorkspace .wb-chat-log:focus-visible { outline:2px solid var(--wb-panel-color); outline-offset:-2px; }
 #terminalWorkspace .wb-chat-msg { margin:0 0 12px; }
@@ -124,7 +128,7 @@
 #terminalWorkspace .wb-gauge { display:inline-flex; align-items:center; gap:6px; flex:none; }
 #terminalWorkspace .wb-gauge-label { flex:none; }
 #terminalWorkspace .wb-gauge-bar { position:relative; flex:none; width:56px; height:5px; border-radius:3px; background:color-mix(in srgb, var(--clean-text, var(--wb-text)) 12%, transparent); overflow:hidden; }
-#terminalWorkspace .wb-gauge-bar i { position:absolute; inset:0 auto 0 0; border-radius:3px; background:color-mix(in srgb, var(--clean-text, var(--wb-text)) 55%, transparent); }
+#terminalWorkspace .wb-gauge-bar i { position:absolute; inset:0 auto 0 0; border-radius:3px; background:color-mix(in srgb, var(--clean-text, var(--wb-text)) 55%, transparent); transition:width var(--motion-slow) var(--motion-ease-move), background-color var(--motion-slow) var(--motion-ease-move); }
 #terminalWorkspace .wb-gauge[data-level=warn] .wb-gauge-bar i { background:var(--wb-usage-warn, #c98a2b); }
 #terminalWorkspace .wb-gauge[data-level=high] .wb-gauge-bar i { background:var(--wb-danger, #d0564b); }
 #terminalWorkspace .wb-gauge b { flex:none; font-weight:600; color:var(--clean-text, var(--wb-text)); }
@@ -283,7 +287,7 @@
 /* Hover, pressed and disabled colours of every chat button. Written here because
    the phone page and a pulled-out window do not load styles-workspace-clean.css. */
 #terminalWorkspace :is(.wb-chat-copy, .wb-chat-badge, .wb-chat-older, .wb-chat-tool, .wb-chat-stop, .wb-chat-status button, .wb-chat-notice button, .wb-chat-file button) { transition:var(--motion-colors); }
-#terminalWorkspace :is(.wb-chat-send, .wb-chat-model) { transition:var(--motion-colors), opacity var(--motion-fast) var(--motion-ease-out); }
+#terminalWorkspace :is(.wb-chat-send, .wb-chat-model, .wb-chat-q-submit) { transition:var(--motion-colors), opacity var(--motion-fast) var(--motion-ease-out); }
 
 /* Desktop chat composer (affectUI free parts): a 14px card with a 1px ring, a Text Area at
    13.5px / 20px that grows with its text, files above it, and a bar of 32px icon buttons.

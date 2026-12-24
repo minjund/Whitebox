@@ -322,6 +322,11 @@
         : `<p>${esc(t('맞는 명령이나 스킬이 없어요'))}</p>`;
       box.querySelector('[aria-selected="true"]')?.scrollIntoView?.({ block: 'nearest' });
     }
+    // The arrows only move the mark; the rows stay the ones they are.
+    function mark() {
+      box.querySelectorAll('[data-slash]').forEach((row, n) => row.setAttribute('aria-selected', String(n === index)));
+      box.querySelector('[aria-selected="true"]')?.scrollIntoView?.({ block: 'nearest' });
+    }
     async function update() {
       const q = query();
       if (q === null) { close(); return; }
@@ -359,7 +364,7 @@
         if (!items.length) return false;
         if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
           event.preventDefault();
-          index = (index + (event.key === 'ArrowDown' ? 1 : items.length - 1)) % items.length; draw(); return true;
+          index = (index + (event.key === 'ArrowDown' ? 1 : items.length - 1)) % items.length; mark(); return true;
         }
         if ((event.key === 'Enter' && !event.shiftKey && !event.metaKey && !event.ctrlKey) || event.key === 'Tab') { event.preventDefault(); pick(index); return true; }
         return false;
