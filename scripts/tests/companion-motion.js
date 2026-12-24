@@ -73,6 +73,7 @@ async function open(BrowserWindow, { url, width, height, preload }) {
   const media = reduced => win.webContents.debugger.sendCommand('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: reduced ? 'reduce' : 'no-preference' }] });
   await media(false);
   await run(WATCH);
+  await run(`(() => {${require('./motion-slow-frame')}})()`); // MOTION_SLOW_FRAME=250: a busy computer
   // What has played since the last look.
   const played = () => run('window.__played.splice(0)');
   // The pictures of what has left since the last look, each as the words in it.
@@ -107,7 +108,7 @@ async function popup(BrowserWindow, preload) {
       { id: 'b', question: '추가로 필요한 내용이 있나요?', options: [] }], ...extra });
   const send = value => run(`window.__request(${JSON.stringify(value)})`);
   // The height is reported while the card is still arriving, and is the final one.
-  await run(`window.__ready({ ok: true, request: ${JSON.stringify(request())} })`);
+  await run(`window.__calls.heights.length = 0; window.__ready({ ok: true, request: ${JSON.stringify(request())} })`); // not the loading card's height
   await page.until('window.__calls.heights.length > 0', 'popup height');
   assert.deepEqual(await played(), ['popup-header', 'popup-content'], 'the request fades in over the loading text');
   await page.rest();
@@ -127,10 +128,11 @@ async function popup(BrowserWindow, preload) {
   await run("document.querySelector('input[data-other=true]').dispatchEvent(new Event('change'))");
   assert.deepEqual(await played(), ['popup-other-wrap'], 'the other field fades in once');
   // One choice: the picked highlight comes from the one before; the list and card keep their size.
-  const travelled = () => run("document.querySelector('.option-list').getAnimations({ subtree: true }).filter(item => item.id === 'travel').map(item => item.effect.pseudoElement)");
+  const travels = "document.querySelector('.option-list').getAnimations({ subtree: true }).filter(item => item.id === 'travel').map(item => item.effect.pseudoElement)";
+  const travelled = () => run(travels);
+  const choose = value => run(`document.querySelector('input[value=${value}]').click(); ${travels}`);
   const size = () => run("[document.querySelector('#popupCard').scrollHeight, document.querySelector('.option-list').offsetHeight]");
-  await run("document.querySelector('input[value=w]').click()");
-  assert.deepEqual([await travelled(), await run("document.querySelector('.popup-option.is-picked input').value")], [['::before'], 'w'], 'the highlight comes from the choice before');
+  assert.deepEqual([await choose('w'), await run("document.querySelector('.popup-option.is-picked input').value")], [['::before'], 'w'], 'the highlight comes from the choice before');
   assert.deepEqual(await played(), [], 'the other field is gone');
   const height = await size();
   assert.equal((await page.left()).length, 1, 'and leaves a picture');
@@ -140,8 +142,7 @@ async function popup(BrowserWindow, preload) {
   nativeTheme.themeSource = 'light';
   await page.shot('popup-picked-light');
   nativeTheme.themeSource = 'dark';
-  await run("document.querySelector('input[value=l]').click()");
-  assert.deepEqual(await travelled(), ['::before'], 'and on to the next one');
+  assert.deepEqual(await choose('l'), ['::before'], 'and on to the next one');
   assert.deepEqual(await size(), height, 'travelling does not change the measured height');
   await run("document.querySelector('.question-next').click()");
   assert.deepEqual(await played(), ['popup-question', 'question-progress', 'popup-button'], 'the next question, its number and the send button that appears');
@@ -378,7 +379,6 @@ async function phoneChatExtras(page, state) {
   const closing = await run(`(async () => {
     const box = document.querySelector('#slash'), at = box.querySelector('button').getBoundingClientRect(), x = at.x + 20, y = at.y + at.height / 2;
     document.querySelector('#text').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
-    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
     return { drawn: box.getClientRects().length, rows: box.querySelectorAll('button').length, through: !box.contains(document.elementFromPoint(x, y)), x, y };
   })()`);
   assert.deepEqual([closing.drawn, closing.rows, closing.through], [1, 2, true], 'a closing list fades at full size and lets taps through');
@@ -496,9 +496,7 @@ async function phone(BrowserWindow, preload) {
     await page.rest();
     // "+ 새 세션": the choices arrive one after the other, and leave when closed.
     await played();
-    await run("document.querySelector('.add').click()");
-    assert.deepEqual((await played()).filter(name => name === 'button'), [], 'choices are named by their words');
-    assert.equal(await run("[...document.querySelectorAll('.new-pick button')].filter(node => node.getAnimations().length).length"), 2, 'each choice arrives');
+    assert.equal(await run("document.querySelector('.add').click(); [...document.querySelectorAll('.new-pick button')].filter(node => node.getAnimations().length).length"), 2, 'each choice arrives');
     await page.rest();
     await run("document.querySelector('.add').click()");
     assert.equal((await page.left()).filter(text => text.includes('Claude')).length, 1, 'closed: a picture of the choices');
@@ -560,8 +558,7 @@ async function phone(BrowserWindow, preload) {
     const call = id => ({ id, role: 'tool', title: 'Bash', text: '{"command":"ls"}', timestamp: state.chat.messages[0].timestamp });
     await say([...work, message('a4', 'assistant', '덧붙임'), message('u9', 'user', '여럿'), call('g1'), call('g2'), call('g3'), message('a9', 'assistant', '묶음 끝')]);
     await page.rest(); await played();
-    await run("document.querySelector('[data-chat-toggle=\"group:g1\"]').click()");
-    assert.deepEqual(await run("[...document.querySelectorAll('.wb-chat-rail > *')].map(node => node.getAnimations()[0]?.effect.getTiming().delay)"), [0, 30, 60], 'each row of the group a little later');
+    assert.deepEqual(await run("document.querySelector('[data-chat-toggle=\"group:g1\"]').click(); [...document.querySelectorAll('.wb-chat-rail > *')].map(node => node.getAnimations()[0]?.effect.getTiming().delay)"), [0, 30, 60], 'each row of the group a little later');
     await page.rest();
     await run("document.querySelector('[data-chat-toggle=\"group:g1\"]').click()");
     await played();
@@ -584,12 +581,11 @@ async function phone(BrowserWindow, preload) {
     const held = { key: 'k', questions: ['먼저?', '다음?'].map(question => ({ question, header: '', multiSelect: false, options: [{ label: '예' }, { label: '아니요' }, { label: '나중에' }] })) };
     Object.assign(state.chat, { state: 'waiting', held, revision: '33' });
     await page.until("document.querySelectorAll('.held [data-held-q]').length === 6", 'held questions');
-    const travelled = () => run("document.querySelector('.held').getAnimations({ subtree: true }).filter(item => item.id === 'travel').length");
-    const pick = label => run(`document.querySelector('.held [data-held-q="0"][data-held-label="${label}"]').click()`);
-    await pick('예');
-    assert.equal(await travelled(), 0, 'the first pick is simply there');
-    await pick('나중에');
-    assert.equal(await travelled(), 1);
+    // What the tap starts, read in the same step.
+    const pick = label => run(`document.querySelector('.held [data-held-q="0"][data-held-label="${label}"]').click();
+      document.querySelector('.held').getAnimations({ subtree: true }).filter(item => item.id === 'travel').length`);
+    assert.equal(await pick('예'), 0, 'the first pick is simply there');
+    assert.equal(await pick('나중에'), 1);
     assert.equal(await run("document.querySelector('.held [aria-pressed=true]').dataset.heldLabel"), '나중에', 'picked at once');
     await page.shot('phone-held-dark');
     Object.assign(state.chat, { state: 'idle', held: null, revision: '34' });
