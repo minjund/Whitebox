@@ -86,6 +86,8 @@ module.exports = async function chatMotionChecks({ evaluate, win }) {
       await check('below, many', 'ANSWER 7', y('ANSWER 7'), async () => { for (let i = 0; i < 25; i++) await poll(rows = [...rows, say('m' + i, 'MANY ' + i)]); });
       state.older = { messages: [say('e1', 'EARLY ' + tall, 'assistant', { timestamp: old })], older: null };
       await check('older above', 'ANSWER 7', y('ANSWER 7'), async () => { $('[data-chat-older]').click(); await wait(0); await wait(0); });
+      await check('older above and one below in one redraw', 'ANSWER 7', y('ANSWER 7'), () => { rows = [say('e0', 'EARLIER ' + tall, 'assistant', { timestamp: old }), say('e1', 'EARLY ' + tall, 'assistant', { timestamp: old }), ...rows, say('b9', tall)]; return poll(rows); });
+      seen.push(['both are there', log().textContent.includes('EARLIER') && Boolean(rows.at(-1).id === 'b9')]);
       const grow = (id, text) => { rows = rows.map(row => row.id === id ? { ...row, text } : row); return poll(rows); };
       await check('a row above grows, one comes below', 'ANSWER 7', y('ANSWER 7'), () => { rows = [...rows, say('b2', tall)]; return grow('a3', 'ANSWER 3 ' + tall); });
       await check('a row above shrinks', 'ANSWER 7', y('ANSWER 7'), () => grow('a3', 'ANSWER 3'));
@@ -105,7 +107,7 @@ module.exports = async function chatMotionChecks({ evaluate, win }) {
       press(); await rest(); press(); await frame(); await rest(); seen.push(['terminal and back: the latest', bottom() === 0]);
       await poll(rows = [...rows, say('b5', tall)]); seen.push(['at the latest it follows', bottom() === 0]); return seen;`);
     assert.deepEqual(reader.filter(([, right]) => right !== true), []);
-    assert.equal(reader.length, 17);
+    assert.equal(reader.length, 19);
     // A sent message arrives once: sending, sent, held by the AI and logged are the same message. The same words sent again are a new one.
     const sent = await run(`const rows = past(9), seen = []; await open(rows); type('HELLO'); seen.push(plays(), $('textarea').value); await wait(0); await wait(0); seen.push($('.is-pending').dataset.state, plays()); await settle();
       seen.push(await poll()); state.result.working = true; state.result.waiting = [{ text: 'HELLO', timestamp: now() }]; await poll(rows); await settle();
@@ -153,14 +155,20 @@ module.exports = async function chatMotionChecks({ evaluate, win }) {
       // Not while the person holds the log or has text in it selected; the selection stays.
       const more = async id => { rows.push(say(id, 'MORE ' + id)); await poll(rows); const count = move().length; await rest(); return count; };
       log().dispatchEvent(new PointerEvent('pointerdown')); await wait(450); seen.push(await more('h1')); window.dispatchEvent(new PointerEvent('pointerup')); await wait(450); seen.push(await more('h2') > 0);
+      // However the press ends: the window left, a drag taken over or dropped elsewhere, or no end seen at all.
+      for (const end of [new Event('blur'), new PointerEvent('pointercancel'), new DragEvent('dragend'), new PointerEvent('pointermove', { buttons: 0 })]) { log().dispatchEvent(new PointerEvent('pointerdown')); await wait(450); window.dispatchEvent(new PointerEvent('pointermove', { buttons: 1 })); const held = await more('e' + rows.length); window.dispatchEvent(end); await wait(450); seen.push(held === 0 && await more('e' + rows.length) > 0); }
       const text = host.querySelectorAll('.wb-chat-text')[20]; getSelection().selectAllChildren(text); const chosen = String(getSelection()); seen.push(await more('h3'), chosen.length > 0 && String(getSelection()) === chosen); getSelection().removeAllRanges(); return seen;`);
-    assert.deepEqual(glides, [true, true, true, 0, 0, true, 0, 0, 0, 0, true, 0, true]);
+    assert.deepEqual(glides, [true, true, true, 0, 0, true, 0, 0, 0, 0, true, true, true, true, true, 0, true]);
     // The question card: once per question, gone at once; picking an answer is only a pick.
     const asks = await run(`await open(past(9)); const seen = [], q = (key, text) => ({ provider: 'claude', sessionId: 's1', key, questions: [{ question: text, multiSelect: true, options: [{ label: 'A' }, { label: 'B' }] }] });
       const ask = async list => { state.questions = list; ticks[0](); await wait(0); await wait(0); return plays(); };
       seen.push(await ask([q('k1', 'FIRST?')])); await settle(); const pick = $('[data-chat-hook]'); pick.click(); seen.push(plays(), $('[data-chat-hook]').getAttribute('aria-pressed'), pick === $('[data-chat-hook]'), $('[data-chat-hook-send]').disabled);
-      seen.push(await ask([q('k2', 'SECOND?')])); await settle(); seen.push(await ask([]), $('.wb-chat-notice').hidden, getComputedStyle($('.wb-chat-notice')).display); return seen;`);
-    assert.deepEqual(asks, [['glide', '~notice: AI가 묻고 있어요터미널로'], [], 'true', true, false, ['q-foot: 답 보내기', 'q-head: AI가 묻고 있어요터미널로', 'q: SECOND?AB'], ['glide'], true, 'none']);
+      // The same words asked again are another question: nothing of the first is kept, no pick, no focus, no element.
+      const words = [q('k2', 'SECOND?')]; $('[data-chat-hook]').focus(); const first = $('[data-chat-hook]');
+      seen.push(await ask(words)); await settle(); const mine = $('[data-chat-hook]'); mine.click(); $('[data-chat-hook]').focus(); await ask([q('k3', 'SECOND?')]);
+      const next = $('[data-chat-hook]'); seen.push(first.isConnected, mine.isConnected, next.dataset.chatHook, next.getAttribute('aria-pressed'), document.activeElement === next, $('[data-chat-hook-send]').disabled);
+      mine.click(); seen.push($('[data-chat-hook]').getAttribute('aria-pressed')); await settle(); seen.push(await ask([]), $('.wb-chat-notice').hidden, getComputedStyle($('.wb-chat-notice')).display); return seen;`);
+    assert.deepEqual(asks, [['glide', '~notice: AI가 묻고 있어요터미널로'], [], 'true', true, false, ['q-foot: 답 보내기', 'q-head: AI가 묻고 있어요터미널로', 'q: SECOND?AB'], false, false, 'k3', 'false', false, true, 'false', ['glide'], true, 'none']);
     // The "/" list, the files and the drop mark.
     const composer = await run(`await open(past(9)); const seen = [], input = $('textarea'), box = $('.wb-chat-slash'), slide = () => box.getAnimations().length;
       const write = async text => { input.focus(); input.value = text; input.setSelectionRange(text.length, text.length); input.dispatchEvent(new Event('input', { bubbles: true })); await wait(0); await wait(0); };

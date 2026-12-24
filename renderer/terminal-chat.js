@@ -870,7 +870,10 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
     const show = node.dataset.show || '', last = asked.get(node), flatText = value => flat(value).slice(0, 2000);
     const name = held ? flatText(held.questions.map(question => question.question).join(' '))
       : shown ? flatText(shown.question || shown.title || shown.kind) + (shown.kind === 'choice' ? '' : `\n${flatText(shown.detail)}`) : unread ? 'screen' : '';
-    asked.set(node, { show, name });
+    // In place only while it is exactly this question with these answers: a press begun on
+    // one question must never end on another, and neither may its focus.
+    const exact = held ? `held ${held.key}` : shown ? JSON.stringify([shown.kind, shown.title, shown.question, shown.detail, shown.url, shown.choices.map(choice => [choice.id, choice.label])]) : '';
+    asked.set(node, { show, name, exact });
     if (box.hidden) { delete box.dataset.html; return !wasHidden && last?.show === show; }
     const view = `<button type="button" class="wb-chat-q-terminal" data-chat-terminal-view>${esc(t('터미널로 보기'))}</button>`;
     let html;
@@ -888,7 +891,7 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
       const code = shown.kind === 'code' ? `<div class="wb-chat-q">${shown.url ? `<button type="button" class="wb-chat-q-submit" data-chat-signin="${esc(shown.url)}">${esc(t('로그인 페이지 열기'))}</button>` : ''}<p>${esc(t('로그인 페이지가 코드를 주면 여기에 붙여 넣어 주세요.'))}</p><div class="wb-chat-q-code"><input type="password" autocomplete="off" spellcheck="false" aria-label="${esc(t('로그인 코드'))}" data-chat-code-input><button type="button" data-chat-code-send>${esc(t('코드 보내기'))}</button></div></div>` : '';
       html = `<div class="wb-chat-q-head"><b>${esc(titleText ? t(titleText) : shown.kind === 'choice' ? t('AI가 묻고 있어요') : t(shown.title || 'AI가 묻고 있어요'))}</b>${view}</div><div class="wb-chat-q">${shown.title && shown.kind === 'choice' ? `<span class="wb-chat-q-chip">${esc(shown.title)}</span>` : ''}${shown.question ? `<p>${esc(shown.kind === 'codex-edit-approval' ? t(shown.question) : shown.question)}</p>` : ''}${shown.kind === 'choice' && shown.detail ? `<pre class="wb-chat-q-screen">${esc(shown.detail)}</pre>` : ''}${shown.kind === 'choice' ? '' : shown.detail ? `<small class="wb-chat-q-detail">${esc(shown.detail)}</small>` : ''}<div class="wb-chat-q-options">${choices.map(choice => `<button type="button" data-chat-choice="${esc(choice.id)}" data-chat-fingerprint="${esc(shown.fingerprint)}"${typeof choice.checked === 'boolean' ? ` aria-pressed="${choice.checked}"` : ''}${choice.next ? ' class="is-next"' : ''}><span>${esc(choice.next ? t('다음 질문으로') : shown.kind === 'codex-edit-approval' ? t(choice.label) : choice.label)}</span>${choice.description && choice.description !== choice.label ? `<small>${esc(choice.description)}</small>` : ''}</button>`).join('')}</div></div>${code}`;
     }
-    if (box.dataset.html !== html) { if (last?.name === name) writeBox(box, html); else box.innerHTML = html; box.dataset.html = html; }
+    if (box.dataset.html !== html) { if (exact && last?.exact === exact) writeBox(box, html); else box.innerHTML = html; box.dataset.html = html; }
     if (last?.show !== show || last.name === name) return false;
     const M = window.WhiteboxMotion;
     if (!last.name) M?.enter(box, { from: 'below' });
@@ -1395,7 +1398,11 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
   if (typeof document !== 'undefined') document.addEventListener('visibilitychange', () => { if (!document.hidden) keepAll(); });
   if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
     window.addEventListener('focus', keepAll);
-    for (const type of ['pointerup', 'pointercancel']) window.addEventListener(type, () => { for (const node of nodes.values()) if (handsOn.get(node) === Infinity) handsOn.set(node, performance.now()); }, true);
+    // However a press ends: let go outside the window, taken over by a drag or a menu, or the window left.
+    const letGo = () => { for (const node of nodes.values()) if (handsOn.get(node) === Infinity) handsOn.set(node, performance.now()); };
+    for (const type of ['pointerup', 'pointercancel', 'dragend', 'drop', 'blur']) window.addEventListener(type, letGo, true);
+    // None of those came (the end was seen by another window): the pointer comes back with no button down.
+    for (const type of ['pointermove', 'pointerover']) window.addEventListener(type, event => { if (!event.buttons) letGo(); }, { capture: true, passive: true });
   }
 
   return {
