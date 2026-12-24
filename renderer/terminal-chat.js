@@ -27,6 +27,7 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
   const stages = new WeakMap();     // chat node -> what its last picture held
   const pressed = new WeakMap();    // chat node -> key of the row just opened or closed
   const asked = new WeakMap();      // chat node -> { show, name } of the question last drawn
+  const handsOn = new WeakMap();    // chat node -> when its log was last scrolled or pressed (Infinity: held down)
   const copied = new WeakMap();     // chat node -> { index, text } of the copy button just pressed
   const greeted = new WeakSet();    // messages typed here that have been drawn once
   const entering = new Set();       // ids the person just turned into a chat
@@ -341,8 +342,10 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
     // reset must not be read as the reader's scroll.
     let touchedAt = 0, touchedShow = '';
     // The reader's own scroll or press ends a held row's place (a new press sets its own).
-    const touched = () => { endLayoutMotion(node); touchedAt = performance.now(); touchedShow = node.dataset.show || ''; anchors.delete(node); };
+    const touched = () => { endLayoutMotion(node); handsOn.set(node, performance.now()); touchedAt = performance.now(); touchedShow = node.dataset.show || ''; anchors.delete(node); };
     for (const type of ['wheel', 'touchmove', 'pointerdown', 'keydown']) log.addEventListener(type, touched, { passive: true });
+    // Held down (dragging the scroll bar, selecting): the hand is on the log until it lets go.
+    log.addEventListener('pointerdown', () => { handsOn.set(node, Infinity); });
     log.addEventListener('scroll', () => {
       // A scroll while hidden is the lost position, never the reader.
       if (!log.clientHeight) { touchedAt = 0; return; }
@@ -730,7 +733,9 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
       start(`result:${name}`, where => where.body(name).filter(item => !item.matches('.wb-chat-tool-detail:not(.is-output)')));
     }
     stage.details = details;
-    if (slides && (news || card)) glide(M, stage, log, shift + gliding);
+    // Not under a hand on the log, nor while text in it is selected or being selected.
+    const chosen = window.getSelection?.(), busyHand = performance.now() - (handsOn.get(node) || -1000) < 400 || chosen && !chosen.isCollapsed && log.contains(chosen.anchorNode);
+    if (slides && (news || card) && !busyHand) glide(M, stage, log, shift + gliding);
     M.keepBeat(column);
   }
   // The room the rows that open take now, before a redraw: also in the middle of opening.
@@ -1388,7 +1393,10 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
   // Back from a locked screen or another app: every shown log returns to the reader's place.
   const keepAll = () => requestAnimationFrame(() => { for (const node of nodes.values()) if (!node.hidden) keepPlace(node); });
   if (typeof document !== 'undefined') document.addEventListener('visibilitychange', () => { if (!document.hidden) keepAll(); });
-  if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') window.addEventListener('focus', keepAll);
+  if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+    window.addEventListener('focus', keepAll);
+    for (const type of ['pointerup', 'pointercancel']) window.addEventListener(type, () => { for (const node of nodes.values()) if (handsOn.get(node) === Infinity) handsOn.set(node, performance.now()); }, true);
+  }
 
   return {
     render, isChat, focus,

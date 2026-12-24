@@ -146,8 +146,15 @@ module.exports = async function chatMotionChecks({ evaluate, win }) {
     const glides = await run(`const rows = past(40), seen = []; await open(rows); const y = () => host.querySelectorAll('.wb-chat-turn')[8].getBoundingClientRect().top;
       const move = () => host.querySelector('.wb-chat').getAnimations({ subtree: true }).filter(item => item.playState === 'running' && String(item.effect.getKeyframes()[0].translate || '').startsWith('0px')), put = ms => { for (const item of move()) item.currentTime = ms; };
       const start = y(); rows.push(say('n1', 'ONE')); await poll(rows); put(0); seen.push(Math.abs(y() - start) < 1); put(50); const mid = y(); rows.push(say('n2', 'TWO')); await poll(rows); put(0); seen.push(mid < start, Math.abs(y() - mid) < 6);
-      log().dispatchEvent(new WheelEvent('wheel')); seen.push(move().length, bottom()); return seen;`);
-    assert.deepEqual(glides, [true, true, true, 0, 0]);
+      log().dispatchEvent(new WheelEvent('wheel')); seen.push(move().length, bottom());
+      // Quickly one after another it never lags further behind than one glide, and ends at the latest message.
+      await wait(450); let most = 0; for (let i = 0; i < 12; i++) { const at = log().scrollTop; rows.push(say('q' + i, 'QUICK ' + i)); await poll(rows); for (const item of move()) most = Math.max(most, Math.abs(parseFloat(getComputedStyle(item.effect.target).translate.split(' ')[1]) || 0)); }
+      seen.push(most > 0 && most <= 160, bottom()); await rest(); seen.push(move().length, bottom());
+      // Not while the person holds the log or has text in it selected; the selection stays.
+      const more = async id => { rows.push(say(id, 'MORE ' + id)); await poll(rows); const count = move().length; await rest(); return count; };
+      log().dispatchEvent(new PointerEvent('pointerdown')); await wait(450); seen.push(await more('h1')); window.dispatchEvent(new PointerEvent('pointerup')); await wait(450); seen.push(await more('h2') > 0);
+      const text = host.querySelectorAll('.wb-chat-text')[20]; getSelection().selectAllChildren(text); const chosen = String(getSelection()); seen.push(await more('h3'), chosen.length > 0 && String(getSelection()) === chosen); getSelection().removeAllRanges(); return seen;`);
+    assert.deepEqual(glides, [true, true, true, 0, 0, true, 0, 0, 0, 0, true, 0, true]);
     // The question card: once per question, gone at once; picking an answer is only a pick.
     const asks = await run(`await open(past(9)); const seen = [], q = (key, text) => ({ provider: 'claude', sessionId: 's1', key, questions: [{ question: text, multiSelect: true, options: [{ label: 'A' }, { label: 'B' }] }] });
       const ask = async list => { state.questions = list; ticks[0](); await wait(0); await wait(0); return plays(); };
