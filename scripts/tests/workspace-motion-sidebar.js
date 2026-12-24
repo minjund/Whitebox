@@ -70,7 +70,9 @@ module.exports = async function sidebarChecks({ run, watch, media, assert, win }
     for (const [name, projects, rows] of [['5x4', 5, 4], ['12x8', 12, 8], ['20x12', 20, 12], ['40x20', 40, 20]]) result[name] = { plain: time(projects, rows, plain), motion: time(projects, rows, draw) };
     return result;`);
   console.log(`motion cost per sidebar rebuild, projects x terminals, ms: ${JSON.stringify(cost)}`);
-  assert(Object.values(cost).every(({ plain, motion }) => motion - plain < 30), JSON.stringify(cost));
+  // 30 ms where the largest list itself takes up to 15 ms to write (a Mac mini: 12), and in proportion on a slower computer.
+  const budget = 30 * Math.max(1, cost['40x20'].plain / 15);
+  assert(Object.values(cost).every(({ plain, motion }) => motion - plain < budget), `${JSON.stringify(cost)}, allowed ${budget} ms more`);
 
   await media('reduce');
   assert.deepEqual(await run(`const seen = [], toggle = () => all('[data-toggle-project]')[0]; for (let turn = 0; turn < 2; turn++) { toggle().click(); seen.push(toggle().getAttribute('aria-expanded'), document.querySelector('#wbSpaces').getAnimations({ subtree: true }).length); await frame(); }
