@@ -70,7 +70,11 @@ app.whenReady().then(async () => {
   // one, so a 90s backstop failed healthy runs.
   // MOTION_SLOW_FRAME (tests/motion-slow-frame.js) makes every frame longer on purpose, and with it the run.
   const slowFrame = require('./tests/motion-slow-frame');
-  const deadline = setTimeout(() => { console.error('Workspace E2E timed out'); app.exit(1); }, slowFrame ? 900000 : 300000);
+  // The motion parts draw many frames, and a Windows runner without a graphics card draws
+  // few in a second: there each finished part starts the time again (timeAgain).
+  let deadline;
+  const timeAgain = () => { clearTimeout(deadline); deadline = setTimeout(() => { console.error('Workspace E2E timed out'); app.exit(1); }, slowFrame ? 900000 : 300000); };
+  timeAgain();
   try {
     ipcMain.handle('app:bootstrap', event => { if (bootstrapPush) event.sender.send('app:update-state', bootstrapPush); return ({ update: bootstrapUpdate, versions: { app: '2.0.0' }, platform: { id: process.platform, localShell: process.platform === 'win32' ? 'powershell' : 'shell' }, workspaces, terminalWorkspace: { defaultCwd: profile } }); });
     ipcMain.handle('app:update-check', event => { updateCheckCalls++; if (updateCheckFailure) throw new Error(updateCheckFailure); event.sender.send('app:update-state', updateCheckResponse); return updateCheckResponse; });
@@ -301,9 +305,9 @@ app.whenReady().then(async () => {
       clearTimeout(deadline); await manager.dispose(); win.destroy(); app.exit(0); return;
     }
     if (process.argv.includes('--responsive-only')) {
-      await checkResponsiveReview();
-      await require('./tests/workspace-motion')({ evaluate, win });
-      await require('./tests/workspace-motion-app')({ evaluate, waitFor, win, manager });
+      await checkResponsiveReview(); timeAgain();
+      await require('./tests/workspace-motion')({ evaluate, win }); timeAgain();
+      await require('./tests/workspace-motion-app')({ evaluate, waitFor, win, manager, timeAgain });
       clearTimeout(deadline); await manager.dispose(); win.destroy(); app.exit(0); return;
     }
     await evaluate("WhiteboxI18n.setLocale('ko')");
@@ -1292,11 +1296,12 @@ app.whenReady().then(async () => {
     await waitFor('WhiteboxWorkspace.getState().trash.length === 1', 'archive legacy-restored record');
     await evaluate('document.querySelector("[data-action=trash]").click()');
     console.log('PASS responsive trash restore: visible progress, one replay read, duplicate suppression, blocked-background independence, failed-mount retry and legacy stopped archives');
-    await evaluate(`document.querySelector('[data-purge-instance="${last}"]').click()`);
+    await evaluate(`window.trashBeforeCancel = document.querySelector('#wbTrashList').innerHTML; document.querySelector('[data-purge-instance="${last}"]').click()`);
     await waitFor('document.querySelector("#wbClose").open', 'permanent delete confirmation');
-    await evaluate('window.purgeBeforeCancel = document.querySelector("[data-purge-instance]"); document.querySelector("#wbClose button[value=cancel]").click()');
+    await evaluate('document.querySelector("#wbClose button[value=cancel]").click()');
     await waitFor('!WhiteboxWorkspace.getState().busy', 'cancel purge settled');
-    assert.equal(await evaluate('window.purgeBeforeCancel.isConnected && !window.purgeBeforeCancel.disabled'), true, 'a cancelled deletion leaves the trash row as it was');
+    // Opening the trash also asks the host about each row; that answer may draw the row again behind the question.
+    assert.deepEqual(await evaluate(`(() => { const list = document.querySelector('#wbTrashList'); return [list.innerHTML === window.trashBeforeCancel, list.querySelector('[data-purge-instance]').disabled, [...document.body.children].filter(item => item.shadowRoot && item.inert).length]; })()`), [true, false, 0], 'a cancelled deletion leaves the trash row as it was');
     assert.equal(manager.get(last).pid, null);
     assert.equal(manager.get(last).status, 'stopped');
     await evaluate(`document.querySelector('[data-purge-instance="${last}"]').click()`);

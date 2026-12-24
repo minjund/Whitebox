@@ -4,7 +4,7 @@
 const assert = require('node:assert/strict');
 const page = require('./motion-page');
 
-module.exports = async function workspaceMotionChecks({ evaluate, waitFor, win, manager }) {
+module.exports = async function workspaceMotionChecks({ evaluate, waitFor, win, manager, timeAgain }) {
   const { debugger: cdp } = win.webContents, attached = cdp.isAttached();
   if (!attached) cdp.attach('1.3');
   const media = value => cdp.sendCommand('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value }] });
@@ -24,10 +24,10 @@ module.exports = async function workspaceMotionChecks({ evaluate, waitFor, win, 
   try {
     await media('no-preference');
     await waitFor('!WhiteboxWorkspace.getState().busy && WhiteboxWorkspace.getState().sessions.some(item => item.pid > 0)', 'terminal ready');
-    await require('./workspace-motion-sidebar')({ run, watch, media, assert, win, manager });
-    await require('./workspace-motion-panes')({ run, watch, media, assert, win, manager, evaluate, waitFor });
-    await require('./workspace-motion-dialogs')({ run, watch, media, assert, win });
-    await require('./workspace-motion-lists')({ run, media, assert });
+    await require('./workspace-motion-sidebar')({ run, watch, media, assert, win, manager }); timeAgain();
+    await require('./workspace-motion-panes')({ run, watch, media, assert, win, manager, evaluate, waitFor }); timeAgain();
+    await require('./workspace-motion-dialogs')({ run, watch, media, assert, win }); timeAgain();
+    await require('./workspace-motion-lists')({ run, media, assert }); timeAgain();
     await require('./workspace-motion-theme')({ run, media, assert, win, manager });
   } finally {
     await cdp.sendCommand('Emulation.setEmulatedMedia', { features: [] }).catch(() => {});
