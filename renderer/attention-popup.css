@@ -597,6 +597,13 @@ body { font-size: 14px; line-height: 1.6; }
 /* Motion (docs/MOTION.md, POP rows): colour on hover, a slight sink when
    pressed, a short dim while an answer is being sent. */
 .popup-button, .popup-dismiss { transition: var(--motion-colors), opacity var(--motion-fast) var(--motion-ease-out), scale var(--motion-fast) var(--motion-ease-out); }
-.popup-button:active:not(:disabled), .popup-dismiss:active:not(:disabled) { scale: .98; }
+.popup-button:active:not(:disabled) { scale: var(--motion-press-wide); }
+.popup-dismiss:active:not(:disabled) { scale: var(--motion-press); }
 .popup-option { transition: var(--motion-colors), opacity var(--motion-fast) var(--motion-ease-out); }
 .popup-text, .popup-other-text { transition: border-color var(--motion-fast) var(--motion-ease-out), box-shadow var(--motion-fast) var(--motion-ease-out); }
+/* The one picked choice draws its highlight under the text, so it can travel
+   from the choice before (M.travel). Several picks keep their own colour. */
+.option-list { isolation: isolate; }
+.popup-option { position: relative; }
+.option-list .popup-option.is-picked { border-color: transparent; background: transparent; transition: none; }
+.popup-option.is-picked::before { content: ''; position: absolute; inset: -1px; z-index: -1; border: 1px solid var(--accent); border-radius: inherit; background: color-mix(in srgb, var(--accent) 10%, var(--surface)); }
