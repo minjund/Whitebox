@@ -60,7 +60,7 @@ window.WhiteboxChatControls = function createChatControls({ t, esc }) {
     node.append(menu);
     const button = name => node.querySelector(`[data-chat-control="${name}"]`);
     const rowsOf = () => [...menu.querySelectorAll('[data-chat-row]')];
-    let opened = '', active = 0;
+    let opened = '', active = 0, drawn = '';
     const outside = event => { if (!menu.contains(event.target) && !button(opened)?.contains(event.target)) close(); };
     function close() {
       if (!opened) return;
@@ -68,6 +68,7 @@ window.WhiteboxChatControls = function createChatControls({ t, esc }) {
       button(opened)?.setAttribute('aria-expanded', 'false'); opened = '';
       window.removeEventListener('pointerdown', outside, true); window.removeEventListener('resize', close);
       if (menu.matches(':popover-open')) menu.hidePopover();
+      menu.removeAttribute('aria-label'); menu.removeAttribute('aria-activedescendant'); menu.innerHTML = ''; // Its words belong to the language it was opened in.
       if (held) input.focus({ preventScroll: true });
     }
     function activate(index) {
@@ -86,13 +87,22 @@ window.WhiteboxChatControls = function createChatControls({ t, esc }) {
     // the row itself, or an arrow key and then Enter. Pressing its button twice does nothing.
     function redraw() {
       if (!opened) return;
+      // The workspace moves a pane when it lays the panes out again, and the browser closes a
+      // moved popover: back with its focus, or closed for good when its button is off the screen.
+      const moved = !menu.matches(':popover-open');
+      if (moved && !button(opened).getClientRects().length) { close(); return; }
+      if (moved) { menu.showPopover(); place(); if (document.activeElement === document.body) menu.focus({ preventScroll: true }); }
       const { label, value, rows, note } = menus[opened]();
       const content = `${rows.map((row, at) => `${row.divided ? '<hr>' : ''}<div ${row.action ? 'role="menuitem"' : `role="menuitemradio" aria-checked="${row.id === value}"`} id="${key}-${at}" data-chat-row="${esc(row.id)}"><span><b>${esc(row.name)}</b>${row.tag ? ` <i>${esc(row.tag)}</i>` : ''}${row.path ? pathHtml(row.note) : row.note ? `<small>${esc(row.note)}</small>` : ''}</span>${row.action ? '' : ICONS.check}</div>`).join('')}${note ? `<p>${esc(note)}</p>` : ''}`;
       menu.setAttribute('aria-label', label);
       if (menu.dataset.html === content) return;
       menu.innerHTML = content; menu.dataset.html = content;
+      // The same rows in other words (the language changed): the active one stays active.
+      const same = drawn === JSON.stringify(rows.map(row => row.id)), was = active;
+      drawn = JSON.stringify(rows.map(row => row.id));
       active = -1; menu.removeAttribute('aria-activedescendant');
-      if (!rows.some(row => row.action)) activate(rows.findIndex(row => row.id === value));
+      if (same) { if (was >= 0) activate(was); }
+      else if (!rows.some(row => row.action)) activate(rows.findIndex(row => row.id === value));
       place();
     }
     // Under its button when it fits there (the text above stays readable), else on the side with more room.
@@ -106,7 +116,7 @@ window.WhiteboxChatControls = function createChatControls({ t, esc }) {
     }
     function open(name) {
       close();
-      opened = name; menu.dataset.html = '';
+      opened = name; menu.dataset.html = ''; drawn = '';
       button(name).setAttribute('aria-expanded', 'true');
       window.addEventListener('pointerdown', outside, true); window.addEventListener('resize', close);
       menu.showPopover(); redraw(); menu.focus({ preventScroll: true });

@@ -18,7 +18,9 @@ app.whenReady().then(async () => {
   const manager = new TerminalManager({ storeFile: path.join(profile, 'terminals.json') });
   const activityReader = new (require('../src/terminalActivity').TerminalActivity)();
   const startFixture = process.argv.includes('--chat-start-only') ? require('./tests/chat-start-screen').createFixture({ manager, profile }) : null;
-  const chatFixture = startFixture ? startFixture : process.argv.includes('--chat-only') ? require('./tests/terminal-chat-mode').createFixture({ manager, profile, root }) : null;
+  // The language check covers the chat screens too, with the same fixture behind them.
+  const localeFixture = process.argv.includes('--locale-only') ? require('./tests/chat-start-screen').createFixture({ manager, profile }) : null;
+  const chatFixture = startFixture || localeFixture ? startFixture || localeFixture : process.argv.includes('--chat-only') ? require('./tests/terminal-chat-mode').createFixture({ manager, profile, root }) : null;
   const errors = [];
   const captured = new Map();
   const adapterDirectory = path.join(profile, 'panel-bin');
@@ -316,6 +318,10 @@ app.whenReady().then(async () => {
     }
     if (process.argv.includes('--hide-only')) {
       await require('./tests/terminal-hide-view')({ evaluate, waitFor, win, manager, profile });
+      clearTimeout(deadline); await manager.dispose(); win.destroy(); app.exit(0); return;
+    }
+    if (process.argv.includes('--locale-only')) {
+      await require('./tests/workspace-locale-switch')({ evaluate, waitFor, manager, win, fixture: localeFixture });
       clearTimeout(deadline); await manager.dispose(); win.destroy(); app.exit(0); return;
     }
     if (process.argv.includes('--responsive-only')) {
@@ -1862,7 +1868,7 @@ app.whenReady().then(async () => {
     app.exit(0);
   } catch (error) {
     console.error(error);
-    if (chatFixture && !startFixture) {
+    if (chatFixture?.controller) {
       console.error('Chat jobs:', [...chatFixture.controller.jobs.values()]);
       console.error('Chat UI:', await win.webContents.executeJavaScript(`JSON.stringify(Array.from(document.querySelectorAll('.wb-chat'), node => ({ hidden: node.hidden, log: node.querySelector('.wb-chat-log')?.textContent.slice(-600), notice: node.querySelector('.wb-chat-notice')?.textContent })))`).catch(error => String(error)));
     }

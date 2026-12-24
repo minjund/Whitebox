@@ -20,19 +20,30 @@
     'cert-failed': 'HTTPS 인증서를 받지 못했어요. 10분 뒤 다시 시도해요.'
   };
   const TAILSCALE_DNS = 'https://login.tailscale.com/admin/dns';
-  let root = null, status = null, unsubscribe = null, timer = 0;
+  let root = null, status = null, unsubscribe = null, timer = 0, shown = '';
   const t = text => window.WhiteboxWorkspaceI18n?.t(text) || text;
   const escape = value => String(value ?? '').replace(/[&<>"']/g, char => `&#${char.charCodeAt(0)};`);
 
   function copyButton(value) {
     return `<button type="button" class="wb-remote-copy" data-copy="${escape(value)}">${escape(t('복사'))}</button>`;
   }
-  function render() {
+  // Redrawing drops focus, selected text and the "copied" label, so the 5-second
+  // poll (onlyChanges) leaves the page alone when nothing changed. A redraw that
+  // is needed keeps the SSH section open.
+  function render({ onlyChanges = false } = {}) {
     if (!root) return;
-    if (!status?.available) { root.innerHTML = `<p class="wb-remote-note">${escape(t('이 Whitebox에서는 휴대폰 페이지를 쓸 수 없어요.'))}</p>`; return; }
+    const html = markup();
+    if (onlyChanges && html === shown) return;
+    const sshOpen = Boolean(root.querySelector('.wb-remote-ssh')?.open);
+    root.innerHTML = shown = html;
+    const ssh = root.querySelector('.wb-remote-ssh');
+    if (ssh) ssh.open = sshOpen;
+  }
+  function markup() {
+    if (!status?.available) return `<p class="wb-remote-note">${escape(t('이 Whitebox에서는 휴대폰 페이지를 쓸 수 없어요.'))}</p>`;
     const on = status.state === 'on';
     const devices = status.devices || [], pushDevices = status.pushDevices || [];
-    root.innerHTML = `
+    return `
       <div class="wb-setting-row"><div><label for="wbRemoteEnabled"><strong>${escape(t('휴대폰에서 열기'))}</strong></label><p id="wbRemoteDescription">${escape(t(STATE_TEXT[status.state] || STATE_TEXT.error))}</p></div>
         <label class="wb-setting-switch"><input id="wbRemoteEnabled" type="checkbox" role="switch" aria-describedby="wbRemoteDescription" ${status.enabled ? 'checked' : ''}/><span></span></label></div>
       ${on ? `<div class="wb-remote-address">
@@ -53,9 +64,9 @@
         <p class="wb-remote-url">${escape(t('명령'))} <code>whitebox phone</code>${copyButton('whitebox phone')}</p>
       </details>`;
   }
-  async function refresh() {
+  async function refresh(options) {
     try { status = await window.whitebox.phoneStatus(); } catch { status = { available: false }; }
-    render();
+    render(options);
   }
   function bind(element) {
     element.addEventListener('change', async event => {
@@ -88,7 +99,7 @@
       if (!unsubscribe && window.whitebox.onPhoneStatus) unsubscribe = window.whitebox.onPhoneStatus(next => { status = next; render(); });
       clearInterval(timer);
       // The connected-phone list changes without a state change.
-      timer = setInterval(refresh, 5000);
+      timer = setInterval(() => refresh({ onlyChanges: true }), 5000);
       return refresh();
     },
     close() { clearInterval(timer); timer = 0; }

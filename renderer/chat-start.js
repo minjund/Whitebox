@@ -16,21 +16,24 @@ window.WhiteboxChatStart = function createChatStart(context) {
 
   const node = document.createElement('section');
   node.className = 'wb-chat wb-chat-start';
-  node.setAttribute('aria-label', t('새 채팅'));
-  node.innerHTML = `<div class="wb-start-body"><h2>${esc(t('무엇을 할까요?'))}</h2>
-    <div class="wb-start-providers" role="radiogroup" aria-label="${esc(t('AI 고르기'))}">${PROVIDERS.map(([id, name]) => `<label data-start-provider="${id}"><input type="radio" name="wbStartProvider" value="${id}"><span>${window.WhiteboxProviderLogo(id)}${name}</span></label>`).join('')}</div>
+  // Korean source words: mount translates them, and relabel() again when the language changes.
+  window.WhiteboxWorkspaceI18n.mount(node)([`<div class="wb-start-body"><h2>무엇을 할까요?</h2>
+    <div class="wb-start-providers" role="radiogroup" aria-label="AI 고르기">${PROVIDERS.map(([id, name]) => `<label data-start-provider="${id}"><input type="radio" name="wbStartProvider" value="${id}"><span>${window.WhiteboxProviderLogo(id)}${name}</span></label>`).join('')}</div>
     <p class="wb-start-note" role="status" hidden></p>
     <p class="wb-start-error" role="alert" hidden></p>
-    ${kit.html({ placeholder: t('첫 메시지를 써 주세요'), tools: parts.html('codeMode', parts.ICONS.code, false), actions: parts.rowHtml() })}
+    ${kit.html({ placeholder: '첫 메시지를 써 주세요', tools: parts.html('codeMode', parts.ICONS.code, false), actions: parts.rowHtml() })}
     <p class="wb-start-cost" role="status" hidden></p>
     ${parts.html('folder', icon('folder'))}</div>
-    <div class="wb-chat-log" role="log" aria-live="polite" hidden></div>`;
+    <div class="wb-chat-log" role="log" aria-live="polite" hidden></div>`]);
   const $ = selector => node.querySelector(selector);
   const body = $('.wb-start-body'), log = $('.wb-chat-log'), note = $('.wb-start-note'), error = $('.wb-start-error'), cost = $('.wb-start-cost');
   const nameOf = id => PROVIDERS.find(item => item[0] === id)?.[1] || '';
   const composer = kit.attach({ node, submit, report: showError });
 
-  function showError(message) { error.textContent = message || ''; error.hidden = !message; }
+  // `say`: the words, or a function that says them in the language of the moment.
+  let said = '';
+  function showError(say) { said = say || ''; drawError(); }
+  function drawError() { const text = typeof said === 'function' ? said() : said; error.textContent = text; error.hidden = !text; }
   const missing = id => known?.[id]?.available === false;
   // The last choice is kept even while that AI is missing; the other one is used meanwhile.
   function current() { return missing(picked) ? PROVIDERS.map(item => item[0]).find(id => !missing(id)) || '' : picked; }
@@ -120,6 +123,7 @@ window.WhiteboxChatStart = function createChatStart(context) {
 
   function draw() {
     const chosen = current();
+    node.setAttribute('aria-label', t('새 채팅'));
     for (const [id, name] of PROVIDERS) {
       const label = $(`[data-start-provider="${id}"]`), input = label.querySelector('input');
       input.disabled = missing(id) || sending; input.checked = id === chosen;
@@ -157,6 +161,16 @@ window.WhiteboxChatStart = function createChatStart(context) {
     checking = false; checkedAt = Date.now(); draw();
   }
 
+  const preparing = provider => t('{ai} 준비 중…').replace('{ai}', nameOf(provider));
+  // The language changed, on screen or while this screen is put away: every word again,
+  // around the typed text, the files, the choices and an open menu.
+  function relabel() {
+    window.WhiteboxWorkspaceI18n.translate(node);
+    composer.relabel(); drawFolders(); draw(); drawError();
+    if (!log.hidden) log.querySelector('.wb-chat-status').textContent = preparing(log.dataset.provider);
+  }
+  window.addEventListener('whitebox:locale-changed', relabel);
+
   async function submit() {
     const provider = current(), files = composer.files(), text = composer.text();
     if (sending || !provider || !text && !files.length) return;
@@ -165,17 +179,17 @@ window.WhiteboxChatStart = function createChatStart(context) {
     try {
       if (files.length) message = [text, ...await composer.savedPaths()].filter(Boolean).join('\n');
     } catch (failure) {
-      sending = false; draw(); showError(`${t('첨부한 파일을 저장하지 못했어요')}: ${failure.message || failure}`); return;
+      sending = false; draw(); showError(() => `${t('첨부한 파일을 저장하지 못했어요')}: ${failure.message || failure}`); return;
     }
-    if (message.length > 60000) { sending = false; draw(); showError(t('메시지가 너무 길어요. 60000자 이하로 나눠 보내 주세요.')); return; }
+    if (message.length > 60000) { sending = false; draw(); showError(() => t('메시지가 너무 길어요. 60000자 이하로 나눠 보내 주세요.')); return; }
     // The person's words and files are kept until the AI has them.
     const draft = { provider, choice: choiceFor(provider), message, text, files, folder: folderKey };
     controls.close(); composer.clearText(); composer.clearFiles();
-    log.innerHTML = `<div class="wb-chat-column"><div class="wb-chat-msg is-user is-pending" data-state="starting"><div class="wb-chat-bubble">${esc(message).replace(/\n/gu, '<br>')}</div><div class="wb-chat-status">${esc(t('{ai} 준비 중…').replace('{ai}', nameOf(provider)))}</div></div></div>`;
-    body.hidden = true; log.hidden = false;
+    log.innerHTML = `<div class="wb-chat-column"><div class="wb-chat-msg is-user is-pending" data-state="starting"><div class="wb-chat-bubble">${esc(message).replace(/\n/gu, '<br>')}</div><div class="wb-chat-status">${esc(preparing(provider))}</div></div></div>`;
+    log.dataset.provider = provider; body.hidden = true; log.hidden = false;
     try { await context.start(draft); }
-    catch (failure) { giveBack(draft, String(failure.message || failure)); }
-    finally { sending = false; body.hidden = false; log.hidden = true; draw(); }
+    catch (failure) { giveBack(draft, failure.say || String(failure.message || failure)); }
+    finally { sending = false; body.hidden = false; log.hidden = true; log.innerHTML = ''; draw(); }
   }
   // A start that failed: the words and files come back, with the reason. So do its AI,
   // model and options, unless another message is being written here already.

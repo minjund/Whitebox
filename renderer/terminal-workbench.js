@@ -298,6 +298,10 @@ window.WhiteboxTerminalWorkbench = function createModule(context) {
     return released;
   }
 
+  // Terminal id -> the theme its app was last told. A rebuilt view cannot read
+  // it from the replay, whose limit can also cut off the app's color query.
+  const appColorSchemes = new Map();
+
   function createXtermHost(key, session = null) {
     const engine = window.WhiteboxTerminalEngine;
     if (!engine?.Terminal || !engine?.FitAddon) throw new Error(t('terminal.error.screen_unavailable'));
@@ -323,6 +327,8 @@ window.WhiteboxTerminalWorkbench = function createModule(context) {
       ...xtermOptions(inputDisabled),
       ...(fixedGrid || {}),
     });
+    terminal.answeredColorScheme = appColorSchemes.get(key) || '';
+    terminal.onAppColorScheme = scheme => appColorSchemes.set(key, scheme);
     if (typeof terminal.attachCustomKeyEventHandler === 'function') {
       terminal.attachCustomKeyEventHandler(event => {
         // macOS Cmd+W belongs to the app menu (close this window), never the

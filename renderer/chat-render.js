@@ -131,7 +131,7 @@
   }
   function clock(value) {
     const date = new Date(value);
-    return Number.isFinite(date.getTime()) ? date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '';
+    return Number.isFinite(date.getTime()) ? date.toLocaleTimeString((typeof window !== 'undefined' && window.WhiteboxI18n?.getLocaleTag?.()) || [], { hour: '2-digit', minute: '2-digit' }) : '';
   }
   const fmt = (key, count) => t(key).replace('{n}', String(count));
   // What a tool call did and on what, from its name and recorded input.

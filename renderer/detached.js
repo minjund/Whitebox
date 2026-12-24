@@ -152,6 +152,8 @@
       view.setFontSize?.(fonts.fontSize);
       if (fonts.fontFamily) view.setFontFamily?.(fonts.fontFamily);
     }
+    // Its chat follows the workspace's language, as it does the theme.
+    if (event.key === 'whitebox:locale:v1' && window.WhiteboxI18n?.setLocale(event.newValue)) { window.WhiteboxWorkspaceI18n?.retranslate(); chat?.render(); }
     if (['whitebox:theme-mode:v1', 'whitebox:theme:v1'].includes(event.key)) {
       const preference = localStorage.getItem('whitebox:theme-mode:v1') || localStorage.getItem('whitebox:theme:v1') || 'dark';
       window.WhiteboxTheme?.setTheme?.(preference, { persist: false });

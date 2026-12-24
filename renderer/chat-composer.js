@@ -10,7 +10,9 @@ window.WhiteboxChatComposer = function createChatComposer({ api, t, esc }) {
     up: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6"/></svg>',
   };
   // `menu` sits above the box, `tools` after the attach button, `actions` before the send button.
-  const html = ({ menu = '', tools = '', actions = '', placeholder = t('AI에게 보낼 메시지') } = {}) => `<form class="wb-chat-composer is-rich">${menu}<div class="wb-chat-files" hidden></div><textarea rows="1" aria-label="${esc(t('AI에게 보낼 메시지'))}" placeholder="${esc(placeholder)}"></textarea><div class="wb-chat-bar"><button type="button" class="wb-chat-tool" data-chat-attach title="${esc(`${t('파일·이미지 첨부')} · ${t('이미지는 끌어 놓거나 붙여 넣어도 돼요')}`)}" aria-label="${esc(t('파일·이미지 첨부'))}">${ICONS.plus}</button>${tools}<span class="wb-chat-spacer"></span>${actions}<button type="submit" class="wb-chat-send" title="${esc(t('보내기'))} (Enter)">${ICONS.up}<span class="wb-chat-sr">${esc(t('보내기'))}</span></button></div><input type="file" multiple hidden data-chat-file-input></form><div class="wb-chat-drop" hidden>${esc(t('여기에 놓으면 첨부돼요'))}</div>`;
+  // The words are the Korean source: the screen draws this with WhiteboxWorkspaceI18n.mount,
+  // which translates it and follows a language change.
+  const html = ({ menu = '', tools = '', actions = '', placeholder = 'AI에게 보낼 메시지' } = {}) => `<form class="wb-chat-composer is-rich">${menu}<div class="wb-chat-files" hidden></div><textarea rows="1" aria-label="AI에게 보낼 메시지" placeholder="${esc(placeholder)}"></textarea><div class="wb-chat-bar"><button type="button" class="wb-chat-tool" data-chat-attach title="파일·이미지 첨부 · 이미지는 끌어 놓거나 붙여 넣어도 돼요" aria-label="파일·이미지 첨부">${ICONS.plus}</button>${tools}<span class="wb-chat-spacer"></span>${actions}<button type="submit" class="wb-chat-send" title="보내기 (Enter)">${ICONS.up}<span class="wb-chat-sr">보내기</span></button></div><input type="file" multiple hidden data-chat-file-input></form><div class="wb-chat-drop" hidden>여기에 놓으면 첨부돼요</div>`;
 
   // The page allows only data: images, so the preview is a small data: copy
   // (128px), which also keeps a large screenshot out of memory.
@@ -26,6 +28,7 @@ window.WhiteboxChatComposer = function createChatComposer({ api, t, esc }) {
   const fileSize = bytes => bytes >= 1024 * 1024 ? `${(bytes / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`;
 
   // `node` holds html(); `keydown` returns true for a key it handled itself.
+  // `report` gets a function that says the problem, so a line that stays can follow the language.
   function attach({ node, submit, report, keydown = () => false }) {
     let list = [];
     const form = node.querySelector('form'), input = form.querySelector('textarea');
@@ -40,8 +43,8 @@ window.WhiteboxChatComposer = function createChatComposer({ api, t, esc }) {
     }
     function add(files) {
       for (const file of files) {
-        if (list.length >= MAX_FILES) { report(t('파일은 한 번에 10개까지 첨부할 수 있어요.')); break; }
-        if (file.size > MAX_FILE_BYTES) { report(`${file.name}: ${t('20MB보다 큰 파일은 첨부할 수 없어요.')}`); continue; }
+        if (list.length >= MAX_FILES) { report(() => t('파일은 한 번에 10개까지 첨부할 수 있어요.')); break; }
+        if (file.size > MAX_FILE_BYTES) { report(() => `${file.name}: ${t('20MB보다 큰 파일은 첨부할 수 없어요.')}`); continue; }
         const item = { key: crypto.randomUUID(), file, name: file.name || 'image.png', size: file.size, image: /^image\//u.test(file.type), url: '' };
         list.push(item);
         if (item.image) thumbnail(file).then(url => { item.url = url; draw(); }).catch(() => { item.image = false; draw(); });
@@ -91,6 +94,13 @@ window.WhiteboxChatComposer = function createChatComposer({ api, t, esc }) {
       // Files taken back after a failed start keep their previews.
       restoreFiles(items) { list = [...items, ...list].slice(0, MAX_FILES); draw(); },
       clearFiles() { list = []; draw(); },
+      // The language changed: only the words are replaced, so the focus stays where it is.
+      relabel() {
+        for (const remove of box.querySelectorAll('[data-chat-unattach]')) {
+          const item = list.find(entry => entry.key === remove.dataset.chatUnattach);
+          if (item) remove.setAttribute('aria-label', `${item.name} ${t('첨부 빼기')}`);
+        }
+      },
       // The typed text without control characters, as it is sent.
       text: () => input.value.replace(/[\x00-\x08\x0b-\x0c\x0e-\x1f\x7f]/gu, '').trim(),
       clearText() { input.value = ''; input.style.height = ''; },
