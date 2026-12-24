@@ -1301,7 +1301,7 @@ app.whenReady().then(async () => {
     await evaluate('document.querySelector("#wbClose button[value=cancel]").click()');
     await waitFor('!WhiteboxWorkspace.getState().busy', 'cancel purge settled');
     // Opening the trash also asks the host about each row; that answer may draw the row again behind the question.
-    assert.deepEqual(await evaluate(`(() => { const list = document.querySelector('#wbTrashList'); return [list.innerHTML === window.trashBeforeCancel, list.querySelector('[data-purge-instance]').disabled, [...document.body.children].filter(item => item.shadowRoot && item.inert).length]; })()`), [true, false, 0], 'a cancelled deletion leaves the trash row as it was');
+    assert.deepEqual(await evaluate(`(() => { const list = document.querySelector('#wbTrashList'); return [list.innerHTML === window.trashBeforeCancel, list.querySelector('[data-purge-instance]').disabled, [...document.body.children].filter(item => item.shadowRoot?.querySelector('.wb-trash-row')).length]; })()`), [true, false, 0], 'a cancelled deletion leaves the trash row as it was');
     assert.equal(manager.get(last).pid, null);
     assert.equal(manager.get(last).status, 'stopped');
     await evaluate(`document.querySelector('[data-purge-instance="${last}"]').click()`);
