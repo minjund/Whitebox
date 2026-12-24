@@ -331,7 +331,7 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
     node.addEventListener('keydown', event => {
       if (event.key === 'Enter' && !event.isComposing && event.target.matches?.('[data-chat-code-input]')) { event.preventDefault(); sendCode(id, event.target); }
     });
-    // Where the reader is: at the latest message (pinned) or a distance from the bottom.
+    // Where the reader is: at the latest message (pinned) or at the rows on screen (held).
     // Only the reader's own scrolling moves it. A hidden or parked log reads as
     // scrolled to the top, and a resize or re-wrap moves scrollTop without the
     // reader; those are put back from the kept place instead.
@@ -350,6 +350,7 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
       const fromBottom = log.scrollHeight - log.clientHeight - log.scrollTop;
       node.dataset.pinned = String(fromBottom < 48);
       node.dataset.fromBottom = String(Math.max(0, fromBottom));
+      if (fromBottom < 48) held.delete(node); else holdRows(node);
       // Near the top: the earlier rows come in above, and the view stays where it is.
       if (log.scrollTop < 160 && views.get(id)?.history?.older) loadOlder(id);
     }, { passive: true });
@@ -371,7 +372,69 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
   const anchors = new WeakMap();    // chat node -> { key, top, at } of the row just opened or closed
   const ANCHOR_MS = 4000;
   function newShow(node) { node.dataset.show = String(Number(node.dataset.show || 0) + 1); shownAt.set(node, performance.now()); }
-  function keepPlace(node) {
+  // Where a reader higher up is: the rows on screen and how far each is from the top of
+  // the log. The first one still there keeps its distance, so nothing that comes or
+  // changes under it, or above it, moves the text being read. (A distance from the
+  // bottom alone moved it up by the height of every new message.)
+  const held = new WeakMap();       // chat node -> { width, rows: [{ key, top, height }] }
+  function rowElements(node) {
+    const id = [...nodes].find(([, item]) => item === node)?.[0], view = views.get(id), list = [];
+    const children = [...node.querySelector('.wb-chat-log').firstElementChild?.children || []];
+    const boxes = children.filter(item => item.matches('.wb-chat-turn, .wb-chat-divider'));
+    (view && !view.error ? drawnTurns.get(id) || [] : []).forEach((turn, index) => {
+      const box = boxes[index];
+      if (!box) return;
+      // Its rows are looked up only for the turns asked about.
+      list.push({ box, rows: () => {
+        if (turn.divider) return [[turn.divider.id, box]];
+        const own = turn.user ? [[turn.user.id, box.firstElementChild]] : [], steps = box.querySelector(':scope > .wb-chat-ai > .wb-chat-ai-bubble')?.children;
+        stepsOf(turn.rows).forEach((step, at) => {
+          const item = steps?.[at], rail = step.length > 1 ? item?.querySelector(':scope > .wb-chat-rail') : null;
+          own.push([step[0].id, item]);
+          if (rail) step.forEach((row, inner) => { if (inner) own.push([row.id, rail.children[inner]]); });
+        });
+        return own.filter(([, item]) => item);
+      }, has: key => turn.divider?.id === key || turn.user?.id === key || turn.rows.some(row => row.id === key) });
+    });
+    const waiting = children.filter(item => item.classList.contains('is-pending'));
+    const mine = queues.get(id) || [];
+    mine.forEach((item, index) => { const box = waiting[waiting.length - mine.length + index]; if (box) list.push({ box, rows: () => [[item, box]], has: key => key === item }); });
+    return list;
+  }
+  function holdRows(node, keep = null) {
+    const log = node.querySelector('.wb-chat-log'), area = log.getBoundingClientRect(), rows = [];
+    let after = 0;
+    for (const turn of rowElements(node)) {
+      if (turn.box.getBoundingClientRect().bottom <= area.top) continue;
+      for (const [key, item] of turn.rows()) {
+        const rect = item.getBoundingClientRect();
+        // Those on screen (a sliver of one is not what is being read), and a few under it in case none of them stays.
+        if (rect.bottom <= area.top + 12 || rect.top >= area.bottom && ++after > 3) continue;
+        rows.push({ key, top: rect.top - area.top, height: rect.height });
+      }
+      if (after > 3) break;
+    }
+    // The place asked for, not the pixel the browser rounded it to: it would drift.
+    const same = keep && rows.find(row => row.key === keep.key);
+    if (same) same.top = keep.top;
+    if (rows.length) held.set(node, { width: log.clientWidth, rows });
+  }
+  function holdPlace(node, log) {
+    const place = held.get(node), now = place ? rowElements(node) : [], area = log.getBoundingClientRect();
+    for (const row of place?.rows || []) {
+      const item = now.find(turn => turn.has(row.key))?.rows().find(([key]) => key === row.key)?.[1];
+      if (!item) continue;
+      const rect = item.getBoundingClientRect();
+      // Wrapped to another width, a long row is held at the same part of it.
+      const top = row.top < 0 && place.width !== log.clientWidth && row.height ? row.top * rect.height / row.height : row.top;
+      const moved = rect.top - area.top - top;
+      if (Math.abs(moved) >= .5) log.scrollTop += moved;
+      return row;
+    }
+    return null;
+  }
+  // `drawn`: the rows were written again, so the ones to hold are looked up again.
+  function keepPlace(node, drawn = false) {
     const log = node.querySelector('.wb-chat-log');
     if (!log?.clientHeight) return;
     // A row just opened or closed (an earlier-conversation summary, a tool row
@@ -387,9 +450,15 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
         const fromBottom = log.scrollHeight - log.clientHeight - log.scrollTop;
         node.dataset.pinned = String(fromBottom < 48);
         node.dataset.fromBottom = String(Math.max(0, fromBottom));
+        if (node.dataset.pinned === 'false') holdRows(node);
         return;
       }
     }
+    if (node.dataset.pinned === 'false') {
+      const row = holdPlace(node, log);
+      if (row) { if (drawn && held.get(node).width === log.clientWidth) holdRows(node, row); return; }
+    }
+    // At the latest message, or a conversation with none of those rows.
     const end = log.scrollHeight - log.clientHeight;
     const top = node.dataset.pinned !== 'false' ? end : Math.max(0, end - Number(node.dataset.fromBottom || 0));
     if (Math.abs(log.scrollTop - top) >= 1) log.scrollTop = top;
@@ -492,13 +561,12 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
     const from = node.dataset.pinned !== 'false' && !anchors.has(node) && log.clientHeight ? log.scrollTop : null, heights = openHeights(node), gliding = stages.get(node)?.moving.get('glide')?.at('translate') || 0;
     if (node.dataset.html !== html) {
       if (!node.dataset.html) node.dataset.pinned = 'true';
-      // Rows added above keep the reader's place: the kept distance from the bottom.
       const watcher = watchers.get(id), old = log.firstElementChild;
       const column = patchLog(log, html); node.dataset.html = html;
       markCopied(id, node);
       // The content's own height (fonts, opened rows, re-wrap) keeps the place too.
       if (column !== old) { if (old) watcher?.unobserve(old); watcher?.observe(column); }
-      keepPlace(node);
+      keepPlace(node, true);
     }
     const stopButton = node.querySelector('.wb-chat-stop'), busy = working(id), stopShown = busy && stopButton.hidden;
     stopButton.hidden = !busy;
