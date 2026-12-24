@@ -3095,6 +3095,8 @@ function registerIpcHandlers() {
   handleTrusted('terminals:conversation', payload => terminalConversation().read(payload));
   // The 5-hour and weekly limits of Codex and of every Claude profile. A slow profile comes back as loading.
   handleTrusted('providers:usage', () => require('./src/providerUsage').collectProviderUsage({ cacheFile: userFile('provider-usage.json') }));
+  // Claude's own sign-in for a profile that needs it, in a terminal of the main window.
+  handleTrusted('terminals:claude-login', payload => require('./src/claudeLogin').openClaudeLoginTerminal(payload, { usage: require('./src/providerUsage').claudeProfileUsage(userFile('provider-usage.json')), manager: terminalManager, createTerminal: options => require('./bin/panel-provider').createWorkspaceTerminal(terminalManager, options, path.join(bridgeHome, '.whitebox', 'bin')) }));
   // An AI's question that Whitebox's own question hook holds (the popup), so a
   // chat pane can show it and answer it the same way the popup does.
   handleTrusted('attention:hook-questions', () => heldHookQuestions());

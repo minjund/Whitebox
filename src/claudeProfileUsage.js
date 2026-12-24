@@ -15,6 +15,8 @@ const TTL_MS = 3 * 60_000;
 const RETRY_MS = 5 * 60_000;
 // Reading a login is a local check, so a renewed or new login shows up soon.
 const LOCAL_MS = 30_000;
+// How long a sign-in Whitebox opened a terminal for is looked out for.
+const LOGIN_WAIT_MS = 15 * 60_000;
 const ANSWER_MS = 900;
 const MAX_REQUESTS = 3;
 const MAX_LOGIN_READS = 4;
@@ -60,12 +62,15 @@ async function readFileOrEmpty(file) {
   }
 }
 
+// The folder as Claude Code is given it, and as its keychain item is named after.
+const claudeConfigDir = (dir, platform = process.platform) => platform === 'darwin' ? dir.normalize('NFC') : dir;
+
 // Claude Code names a folder's keychain item after the folder it was given in
 // CLAUDE_CONFIG_DIR, and uses the plain name when that is not set. A plain
 // `claude` is what the default profile means, so the plain item wins there.
 function keychainServices(dir, isDefault) {
   const base = 'Claude Code-credentials';
-  const suffixed = `${base}-${sha256(dir.normalize('NFC')).slice(0, 8)}`;
+  const suffixed = `${base}-${sha256(claudeConfigDir(dir, 'darwin')).slice(0, 8)}`;
   return isDefault ? [base, suffixed] : [suffixed];
 }
 
@@ -167,7 +172,7 @@ class ClaudeProfileUsage {
     const standard = path.join(this.home, '.claude');
     return claudeHomes({ home: this.home, env: this.env }).map(dir => {
       const isDefault = dir === standard, id = claudeProfileId(dir);
-      if (!this.states.has(id)) this.states.set(id, { login: '', account: '', token: '', good: null, last: null, needsLogin: false, checkAt: 0, requestAt: 0, running: null });
+      if (!this.states.has(id)) this.states.set(id, { login: '', account: '', token: '', good: null, last: null, needsLogin: false, loginUntil: 0, checkAt: 0, requestAt: 0, running: null });
       return { id, dir, isDefault, name: profileName(dir, isDefault), state: this.states.get(id),
         folder: dir.startsWith(this.home + path.sep) ? `~${dir.slice(this.home.length)}` : dir };
     }).sort((a, b) => Number(b.isDefault) - Number(a.isDefault) || byName.compare(a.name, b.name));
@@ -241,8 +246,29 @@ class ClaudeProfileUsage {
     if (this.now() < state.checkAt) return null;
     state.running = this.check(profile)
       .catch(() => { state.login ||= 'present'; state.last = { reason: 'request-failed' }; })
-      .finally(() => { state.running = null; state.checkAt = this.now() + LOCAL_MS; });
+      .finally(() => {
+        state.running = null;
+        // While a sign-in is under way its end shows on the very next call.
+        state.checkAt = state.needsLogin && this.now() < state.loginUntil ? 0 : this.now() + LOCAL_MS;
+      });
     return state.running;
+  }
+
+  // The folder of a profile that needs signing in again, as its login is now.
+  async loginProfile(id) {
+    const profile = this.profiles().find(item => item.id === id);
+    if (!profile) throw new Error('이 Claude 프로필을 찾지 못했어요. 목록을 다시 확인해 주세요.');
+    const { state } = profile;
+    await state.running;
+    state.checkAt = 0;
+    await this.refresh(profile);
+    if (!state.needsLogin) throw new Error('이 프로필은 지금 다시 로그인하지 않아도 돼요.');
+    return { id, dir: profile.dir, isDefault: profile.isDefault };
+  }
+
+  expectLogin(id) {
+    const state = this.states.get(id);
+    if (state) Object.assign(state, { loginUntil: this.now() + LOGIN_WAIT_MS, checkAt: 0 });
   }
 
   async collect() {
@@ -275,4 +301,4 @@ class ClaudeProfileUsage {
   }
 }
 
-module.exports = { ClaudeProfileUsage, readClaudeLogin, keychainServices };
+module.exports = { ClaudeProfileUsage, readClaudeLogin, keychainServices, claudeConfigDir };

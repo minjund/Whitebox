@@ -106,10 +106,13 @@ function cachedCodexUsage(home) {
 }
 
 let claude = null;
+function claudeProfileUsage(cacheFile = '') {
+  claude ||= new ClaudeProfileUsage({ home: os.homedir(), cacheFile });
+  return claude;
+}
 async function collectProviderUsage({ cacheFile = '' } = {}) {
   const home = os.homedir();
-  claude ||= new ClaudeProfileUsage({ home, cacheFile });
-  const [claudeUsage, codexUsage] = await Promise.all([claude.collect(), cachedCodexUsage(home)]);
+  const [claudeUsage, codexUsage] = await Promise.all([claudeProfileUsage(cacheFile).collect(), cachedCodexUsage(home)]);
   return {
     generatedAt: new Date().toISOString(),
     providers: {
@@ -126,5 +129,6 @@ module.exports = {
   windowValue,
   codexRateLimitsFromText,
   codexUsageWindows,
+  claudeProfileUsage,
   collectProviderUsage,
 };
