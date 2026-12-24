@@ -128,9 +128,9 @@
   // on every rebuild. Counting them from the page's own clock keeps the beat.
   function keepBeat(container) {
     if (!container?.getAnimations || off()) return;
-    for (const animation of container.getAnimations({ subtree: true })) {
-      if (animation.effect?.getTiming().iterations === Infinity) animation.startTime = 0;
-    }
+    // Read them all before setting any: each read after a change makes the page work out its styles again.
+    const repeating = container.getAnimations({ subtree: true }).filter(animation => animation.effect?.getTiming().iterations === Infinity);
+    for (const animation of repeating) animation.startTime = 0;
   }
 
   // For logs whose rows are drawn elsewhere: tells which keys have just arrived
