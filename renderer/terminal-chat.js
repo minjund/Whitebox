@@ -202,7 +202,7 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
   // The button's word, not the state "멈춤" (Stopped) the shared table already has.
   const stopLabel = () => ({ en: 'Stop', 'zh-CN': '停止' })[window.WhiteboxI18n?.getLocale?.()] || '멈춤';
   // The stop button's word is not in the shared table ('멈춤' there means stopped).
-  window.addEventListener('whitebox:locale-changed', () => {
+  if (typeof window.addEventListener === 'function') window.addEventListener('whitebox:locale-changed', () => {
     for (const node of nodes.values()) {
       const button = node.querySelector('.wb-chat-stop');
       if (!button) continue;
