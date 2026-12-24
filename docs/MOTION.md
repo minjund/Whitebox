@@ -18,8 +18,8 @@ that use it. How each page gets them:
 |---|---|---|---|
 | `renderer/index.html` | yes | yes | |
 | `renderer/detached.html` | yes | yes | Does not load `styles-workspace-clean.css`, so it has no global reduced-motion reset. The tokens do that job |
-| `renderer/attention-popup.html` | yes | add when needed | CSP `'self'` only: no `style=""` in markup, no `<style>`. `element.animate()` is allowed |
-| `renderer/tray-popover.html` | yes | add when needed | Same CSP |
+| `renderer/attention-popup.html` | yes | yes | CSP `'self'` only: no `style=""` in markup, no `<style>`. `element.animate()` is allowed |
+| `renderer/tray-popover.html` | yes | yes | Same CSP |
 | `renderer/phone/index.html` | `/motion.css` | `/motion.js` | Served through `SHARED` in `src/phoneWeb.js`, kept offline through `SHELL` in `renderer/phone/sw.js`. The service worker asks the computer first, so its cache name does not change |
 | `renderer/brand-profile-recovery.html` | no | no | CSP `default-src 'none'`, empty body, never shown (REC-01) |
 
@@ -329,16 +329,16 @@ So: no `scale` above 1, nothing travelling down, no animated height.
 
 | ID | Surface and change | Today | Motion, or why not | Owner | Status |
 |---|---|---|---|---|---|
-| POP-01 | Card appears | 180 ms, once per window, on the loading state | Keep; make sure it is seen after the window shows | COMP | todo |
-| POP-02 | Loading → request | Rebuilt | Content fades in, fast | COMP | todo |
+| POP-01 | Card appears | 180 ms, once per window, on the loading state | Kept, once per window: fade and a 6 px rise (`translate`; the old `scale` made the measured height short while it played). Running when the window shows | COMP | done |
+| POP-02 | Loading → request | Rebuilt | Content fades in, fast | COMP | done |
 | POP-03 | Same request, new content | Rebuilt | Still: not a new request | COMP | still |
-| POP-04 | Next / previous question | `hidden`, in the layout | New page fades in; old one goes at once (a test needs it) | COMP | todo |
-| POP-05 | Option picked, "기타" field | Native, `hidden` | Colour, fast; field fades in | COMP | todo |
-| POP-06 | Sending | Disabled, dimmed | Dims, fast | COMP | todo |
-| POP-07 | Failed, already answered, required answer missing | Text, written twice per failure | Fades in when the text is new | COMP | todo |
+| POP-04 | Next / previous question | `hidden`, in the layout | New page fades in; old one goes at once (a test needs it) | COMP | done |
+| POP-05 | Option picked, "기타" field | Native, `hidden` | Colour, fast; field fades in | COMP | done |
+| POP-06 | Sending | Disabled, dimmed | Buttons dim and come back, fast (native inputs dim at once) | COMP | done |
+| POP-07 | Failed, already answered, required answer missing | Text, written twice per failure | Fades in when the text is new | COMP | done |
 | POP-08 | Answered, dismissed, expired, answered elsewhere: the card goes | Window closed at once | Still: the page is not told, and an exit needs a main-process change (and a window that ignores clicks meanwhile) | COMP | still |
 | POP-09 | Other popups move up or down | Native windows jump | Still: moved by the main process | COMP | still |
-| POP-10 | Buttons: hover, pressed, focus | None | Colour, fast | COMP | todo |
+| POP-10 | Buttons: hover, pressed, focus | None | Colour, fast; pressed sinks slightly (`scale` .98, as BTN-02) | COMP | done |
 | POP-11 | Page could not load, bridge missing | Text | Still: rare, text | COMP | still |
 
 ### Tray popover
@@ -347,13 +347,13 @@ One window is reused. The main process hides it first and tells the page after.
 
 | ID | Surface and change | Today | Motion, or why not | Owner | Status |
 |---|---|---|---|---|---|
-| TRAY-01 | Opens | Opacity 180 ms, position 240 ms | Keep. The height is measured while the card is scaled to .98, so it is reported about 2 % short: use `translate` only, or `offsetHeight` | COMP | todo |
+| TRAY-01 | Opens | Opacity 180 ms, position 240 ms | Keep opacity and position (now `translate` only, no `scale`); the height reported is `offsetHeight`. The very first opening after start is drawn while still hidden, as before | COMP | done |
 | TRAY-02 | Closes | Hidden at once | Still: hidden by the main process before the page knows | COMP | still |
-| TRAY-03 | Recent rows: new, gone, reordered, "외 N개" | Rebuilt on every refresh | `M.update` with `item.id` (not in the markup yet), scope per opening | COMP | todo |
+| TRAY-03 | Recent rows: new, gone, reordered, "외 N개" | Rebuilt on every refresh | `M.update` with `item.id`, scope per opening: new rows fade, moved rows slide, gone ones go at once. "외 N개" just changes | COMP | done |
 | TRAY-04 | Counts, summary, times, notes | Text | Still: text | COMP | still |
-| TRAY-05 | Recent section empty ↔ filled | `hidden`, in the layout | Fades in while the popover is open | COMP | todo |
-| TRAY-06 | Quit confirmation opens / closes | `hidden`, in the layout; the window follows its height | Fades in at its final height; closes at once | COMP | todo |
-| TRAY-07 | Live dot | Slow pulse, also with nothing running | Only while something runs (rule 9) | COMP | todo |
+| TRAY-05 | Recent section empty ↔ filled | `hidden`, in the layout | Fades in while the popover is open | COMP | done |
+| TRAY-06 | Quit confirmation opens / closes | `hidden`, in the layout; the window follows its height | Fades in at its final height; closes at once | COMP | done |
+| TRAY-07 | Live dot | Slow pulse, also with nothing running | Only while something runs (rule 9) | COMP | done |
 | TRAY-08 | Rows and buttons: hover, pressed | Colour, `scale(.97)`, fast | Keep | COMP | done |
 | TRAY-09 | Language, theme | At once | Still: applied before it opens | COMP | still |
 
@@ -363,9 +363,9 @@ One window is reused. The main process hides it first and tells the page after.
 |---|---|---|---|---|---|
 | DET-01 | Window opens, is raised, closes, goes back | Native window | Still: the system's own window motion | COMP | still |
 | DET-02 | Picture of the terminal while tearing off, then the live terminal | Picture hidden after two frames | Still: a cross-fade would show two different texts | COMP | still |
-| DET-03 | Terminal gone, not running | Note, `hidden` | Fades in once | COMP | todo |
-| DET-04 | Title and panel colour | Text, colour | Colour, fast | COMP | todo |
-| DET-05 | Pin on / off, chat button, hover | None | Colour, fast. This page lacks the workspace's button rule | COMP | todo |
+| DET-03 | Terminal gone, not running | Note, `hidden` | Fades in once | COMP | done |
+| DET-04 | Title and panel colour | Text, colour | Panel colour: colour, fast. The title is text and just changes | COMP | done |
+| DET-05 | Pin on / off, chat button, hover | None | Colour, fast. This page lacks the workspace's button rule | COMP | done |
 | DET-06 | Header being dragged | Class | Still: direct manipulation | COMP | still |
 | DET-07 | Terminal ↔ chat, and the chat itself | Desktop chat code | As CHAT-01 to CHAT-27 | CHAT | todo |
 | DET-08 | Reconnecting, chat errors | Screen reader / console only | Still: nothing is drawn | COMP | still |
@@ -376,28 +376,28 @@ Every change replaces whole lists, every 1.5 s (chat) or 3 s (list).
 
 | ID | Surface and change | Today | Motion, or why not | Owner | Status |
 |---|---|---|---|---|---|
-| PHONE-01 | List → chat, chat → list, opened from a notification | `hidden` swap | New screen fades in from the side it belongs to; old one goes at once; typing and Back work at once | COMP | todo |
+| PHONE-01 | List → chat, chat → list, opened from a notification | `hidden` swap | New screen fades in from the side it belongs to; old one goes at once; typing and Back work at once. Safari's own back swipe adds its own motion | COMP | done |
 | PHONE-02 | First load of the list | Empty, then filled | Still: rule 4 | COMP | still |
-| PHONE-03 | Terminals, panels, projects: new, gone, other order | Rebuilt every 3 s | `M.update` with `data-surface` and new keys for panels / projects | COMP | todo |
-| PHONE-04 | Terminal state chip and mark | Rebuilt | A new state fades in; `M.keepBeat` | COMP | todo |
-| PHONE-05 | Summary bar | Stays, class | Colour, fast | COMP | todo |
-| PHONE-06 | Computer not ready, offline, back | Notice, `hidden` | Fades in for a new message | COMP | todo |
-| PHONE-07 | "+ 새 세션" choice opens, creating, failed | Rebuilt | Choice arrives; the rest slides | COMP | todo |
+| PHONE-03 | Terminals, panels, projects: new, gone, other order | Rebuilt every 3 s | `M.update` with `data-surface`, `data-panel`, `data-project`; a new scope for each visit, so what changed while away is not played | COMP | done |
+| PHONE-04 | Terminal state chip and mark | Rebuilt | A new state fades in. The list has no spinner to keep in beat | COMP | done |
+| PHONE-05 | Summary bar | Stays, class | Colour, fast | COMP | done |
+| PHONE-06 | Computer not ready, offline, back | Notice, `hidden` | Fades in for a new message | COMP | done |
+| PHONE-07 | "+ 새 세션" choice opens, creating, failed | Rebuilt | The choice arrives and the rest slides; creating dims at once; a failure is the notice (PHONE-06) | COMP | done |
 | PHONE-08 | Computers bar: online, offline, unknown | Rebuilt every 30 s | Still: rarely changes, and a rebuild is not a change | COMP | still |
-| PHONE-09 | Install button and hint, notification button and refusals | `hidden`, text | Fade in once | COMP | todo |
-| PHONE-10 | Conversation opened: loading, session starting, empty, error | Rebuilt | Still for the log (rule 4); an error fades in | COMP | todo |
-| PHONE-11 | New message, tool row, working line, background card | Whole log replaced | `M.arrivals`; fade only; `M.keepBeat` | COMP | todo |
-| PHONE-12 | Tool row opened / closed | Whole log replaced | Content fades in on the person's tap | COMP | todo |
+| PHONE-09 | Install button and hint, notification button and refusals | `hidden`, text | Fade in once | COMP | done |
+| PHONE-10 | Conversation opened: loading, session starting, empty, error | Rebuilt | Still for the log (rule 4); an error fades in | COMP | done |
+| PHONE-11 | New message, tool row, working line, background card | Whole log replaced | `M.arrivals` over turn rows keyed by message id and place; fade only; `M.keepBeat`; the working line and background card fade in once. More than six at once (the phone slept) are drawn finished | COMP | done |
+| PHONE-12 | Tool row opened / closed | Whole log replaced | Content fades in on the person's tap | COMP | done |
 | PHONE-13 | Older rows | Whole log replaced, place kept | Still: the reader's place must not move | COMP | still |
-| PHONE-14 | Sent message: queued, sending, sent, failed, becomes logged | Rebuilt | As CHAT-14 and CHAT-15 | COMP | todo |
-| PHONE-15 | Question box, stop confirmation | Stays, `hidden`; content rebuilt | Arrive when they open; leave at once | COMP | todo |
+| PHONE-14 | Sent message: queued, sending, sent, failed, becomes logged | Rebuilt | The sent bubble fades in once, not again when it becomes the logged message; a failed border colour fades in | COMP | done |
+| PHONE-15 | Question box, stop confirmation | Stays, `hidden`; content rebuilt | Arrive when they open, the question box also for another question; leave at once. Screen text changing is not another question | COMP | done |
 | PHONE-16 | Answer picked, keys disabled | Rebuilt | Still: immediate | COMP | still |
-| PHONE-17 | AI off, upload progress, short messages (`#off`) | Text, `hidden` | Fades in when it appears | COMP | todo |
-| PHONE-18 | Attachments | Rebuilt per file and per thumbnail | As CHAT-20 (`data-unattach`) | COMP | todo |
-| PHONE-19 | Slash menu | Stays, `hidden` | `motion-pop` on the box | COMP | todo |
-| PHONE-20 | Buttons, rows: pressed | Colour swap | Colour, fast; no hover-only motion | COMP | todo |
+| PHONE-17 | AI off, upload progress, short messages (`#off`) | Text, `hidden` | Fades in when it appears | COMP | done |
+| PHONE-18 | Attachments | Rebuilt per file and per thumbnail | Added arrives, the rest closes up (`M.update`, `data-unattach`) | COMP | done |
+| PHONE-19 | Slash menu | Stays, `hidden` | `motion-pop` on the box; it closes at once, because it is emptied as it closes | COMP | done |
+| PHONE-20 | Buttons, rows: pressed | Colour swap | Pressed shows at once and fades back, fast; no hover-only motion | COMP | done |
 | PHONE-21 | Text box grows, on-screen keyboard, scrolling | At once | Still: follows the finger and the keyboard | COMP | still |
-| PHONE-22 | Model chip, header dot, stop button | Class, `hidden` | Colour, fast | COMP | todo |
+| PHONE-22 | Model chip, header dot, stop button | Class, `hidden` | Colour, fast | COMP | done |
 
 ### Not a surface
 

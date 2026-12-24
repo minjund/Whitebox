@@ -1,0 +1,304 @@
+'use strict';
+// Motion outside the main window (docs/MOTION.md, POP, TRAY, DET and PHONE
+// rows) in the real pages: what plays for a real change, and that a refresh,
+// a reopening or reduced motion plays nothing. Each page's bridge (and for the
+// phone page, the computer) is a stand-in. Run by test:attention-popup.
+// With WB_SHOTS=<folder> it also saves a picture of each surface.
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const http = require('node:http');
+const os = require('node:os');
+const path = require('node:path');
+const { nativeTheme } = require('electron');
+
+const renderer = path.join(__dirname, '..', '..', 'renderer');
+const shots = process.env.WB_SHOTS || '';
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+
+const PRELOAD = `
+  window.__calls = { heights: [], decisions: 0 };
+  window.__decide = { ok: true };
+  if (location.pathname.endsWith('attention-popup.html')) window.attentionPopup = {
+    ready: () => new Promise(resolve => { window.__ready = resolve; }),
+    onRequest: callback => { window.__request = callback; }, onError: callback => { window.__error = callback; },
+    resize: async ({ height }) => { window.__calls.heights.push(height); },
+    decide: async () => { window.__calls.decisions += 1; return window.__decide; }, dismiss: async () => ({ ok: true }), openMain: async () => ({ ok: true }),
+  };
+  if (location.pathname.endsWith('tray-popover.html')) window.trayPopover = {
+    ready: () => new Promise(() => {}), onState: callback => { window.__state = callback; }, onHidden: callback => { window.__hidden = callback; },
+    resize: async height => { window.__calls.heights.push(height); }, openMain: async () => {}, quit: async () => {}, dismiss: async () => {},
+  };
+`;
+// Notes each animation the page starts by itself (CSS transitions are not these).
+const WATCH = `(() => {
+  window.__played = [];
+  const animate = Element.prototype.animate;
+  Element.prototype.animate = function (...args) {
+    // A request's words name its row (and an answer's bubble has none).
+    const user = !this.id && this.querySelector?.('.wb-chat-user-text')?.textContent;
+    window.__played.push(this.dataset.surface || this.dataset.id || this.dataset.panel && 'panel:' + this.dataset.panel || this.id || (user && 'message:' + user) || String(this.className).split(' ')[0]);
+    return animate.apply(this, args);
+  };
+})()`;
+
+async function open(BrowserWindow, { url, width, height, preload }) {
+  const win = new BrowserWindow({ width, height, useContentSize: true, show: false, webPreferences: { preload, contextIsolation: false, sandbox: false, backgroundThrottling: false } });
+  await (url.startsWith('http') ? win.loadURL(url) : win.loadFile(url));
+  win.webContents.debugger.attach('1.3');
+  const run = code => win.webContents.executeJavaScript(code, true);
+  const media = reduced => win.webContents.debugger.sendCommand('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: reduced ? 'reduce' : 'no-preference' }] });
+  await media(false);
+  await run(WATCH);
+  // What has played since the last look.
+  const played = () => run('window.__played.splice(0)');
+  const until = async (code, label) => {
+    for (let i = 0; i < 300; i++) { if (await run(code)) return; await sleep(30); }
+    assert.fail(`timed out: ${label}`);
+  };
+  const shot = async name => {
+    if (!shots) return;
+    await sleep(400);
+    fs.mkdirSync(shots, { recursive: true });
+    fs.writeFileSync(path.join(shots, `${name}.png`), (await win.webContents.capturePage()).toPNG());
+  };
+  assert.equal(await run('document.visibilityState'), 'visible', 'motion is only checked on a page that counts as visible');
+  return { win, run, media, played, until, shot };
+}
+
+async function popup(BrowserWindow, preload) {
+  const page = await open(BrowserWindow, { url: path.join(renderer, 'attention-popup.html'), width: 400, height: 560, preload });
+  const { run, played } = page;
+  const request = extra => ({ id: 'q', type: 'question', locale: 'ko', title: '확인 요청', project: 'mediagw', provider: 'Claude', canDeny: true, denyLabel: '거부', submitLabel: '답변 보내기',
+    questions: [{ id: 'a', question: '어디서 실행할까요?', allowOther: true, options: [{ id: 'w', value: 'w', label: 'Windows' }, { id: 'l', value: 'l', label: 'WSL' }] },
+      { id: 'b', question: '추가로 필요한 내용이 있나요?', options: [] }], ...extra });
+  const send = value => run(`window.__request(${JSON.stringify(value)})`);
+  // The height is reported while the card is still arriving, and is the final one.
+  await run(`window.__ready({ ok: true, request: ${JSON.stringify(request())} })`);
+  await page.until('window.__calls.heights.length > 0', 'popup height');
+  assert.deepEqual(await played(), ['popup-header', 'popup-content'], 'the request fades in over the loading text');
+  await sleep(300);
+  assert.equal(await run('window.__calls.heights[0]'), await run("Math.ceil(document.querySelector('#popupCard').getBoundingClientRect().height)"), 'the card is not scaled while it is measured');
+  await page.shot('popup-dark');
+  await send(request({ title: '확인 요청 2' }));
+  assert.deepEqual(await played(), [], 'new content of the same request does not fade');
+  await run("document.querySelector('input[data-other=true]').click()");
+  await run("document.querySelector('input[data-other=true]').dispatchEvent(new Event('change'))");
+  assert.deepEqual(await played(), ['popup-other-wrap'], 'the other field fades in once');
+  await run("document.querySelector('.question-next').click()");
+  assert.deepEqual(await played(), ['popup-question'], 'the next question fades in');
+  await run("document.querySelector('textarea').value = 'x'; window.__decide = { ok: false, error: { message: '이미 답한 요청입니다.' } }; document.querySelector('input[value=w]').click(); document.querySelector('.popup-form').requestSubmit()");
+  await page.until("document.querySelector('.popup-error').textContent !== ''", 'popup error');
+  await run("window.__error({ message: '이미 답한 요청입니다.' })");
+  assert.deepEqual(await played(), ['popup-error'], 'one failure reported twice fades in once');
+  await page.shot('popup-failed-dark');
+  nativeTheme.themeSource = 'light';
+  await page.shot('popup-light');
+  nativeTheme.themeSource = 'dark';
+  await page.media(true);
+  await run("document.querySelector('.question-previous').click()");
+  assert.deepEqual(await played(), [], 'reduced motion: nothing moves');
+  assert.equal(await run("getComputedStyle(document.querySelector('.popup-card')).animationDuration"), '0s');
+  await page.shot('popup-reduced');
+  page.win.destroy();
+}
+
+async function tray(BrowserWindow, preload) {
+  const page = await open(BrowserWindow, { url: path.join(renderer, 'tray-popover.html'), width: 364, height: 520, preload });
+  const { run, played } = page;
+  const item = id => ({ id, kind: 'terminal', provider: 'claude', title: `터미널 ${id}`, meta: 'Whitebox', updatedAt: '' });
+  const state = (ids, extra = {}) => run(`window.__state(${JSON.stringify({ locale: 'ko', theme: 'dark', terminals: ids.length, runs: 0, items: ids.map(item), more: 0,
+    copy: { summary: `세션 ${ids.length}개`, terminalsLabel: '터미널', runsLabel: '직접 실행', unit: '개', recent: '최근', open: 'Whitebox 열기', quit: '종료', quitHint: '터미널은 유지', confirmTitle: 'Whitebox를 종료할까요?', confirmKeep: '터미널 유지', confirmStop: '실행 중지', cancel: '취소', confirmQuit: '종료', tagTerminal: '터미널', tagRun: '실행' }, ...extra })})`);
+  const beat = () => run("getComputedStyle(document.querySelector('.dot'), '::after').animationName");
+  await state([]);
+  assert.equal(await beat(), 'none', 'nothing running: the dot is still');
+  await run('window.__hidden()');
+  await state(['a', 'b']);
+  await page.until("document.querySelector('.card').classList.contains('shown')", 'tray shown');
+  assert.equal(await beat(), 'ping');
+  assert.deepEqual(await played(), [], 'what changed while it was closed is not played');
+  // The height reported while the card is still moving in is the finished one.
+  assert.equal(await run('window.__calls.heights.at(-1)'), await run("document.querySelector('.card').offsetHeight"));
+  await state(['a', 'b']);
+  assert.deepEqual(await played(), [], 'a refresh plays nothing');
+  await state(['c', 'a', 'b']);
+  assert.deepEqual(await played(), ['c', 'a', 'b'], 'the new row arrives and the others make room');
+  await page.shot('tray-dark');
+  await run("document.querySelector('#quit').click()");
+  assert.deepEqual(await played(), ['confirm'], 'the question fades in');
+  await page.shot('tray-confirm-dark');
+  await run("document.querySelector('#cancelQuit').click()");
+  assert.deepEqual(await played(), [], 'and closes at once');
+  await state(['c'], { theme: 'light' });
+  await page.shot('tray-light');
+  await played();
+  await run('window.__hidden()');
+  await state(['d', 'e']);
+  assert.deepEqual(await played(), [], 'opened again: drawn finished');
+  await page.media(true);
+  await state(['f', 'd', 'e']);
+  await run("document.querySelector('#quit').click()");
+  assert.deepEqual(await played(), [], 'reduced motion: nothing moves');
+  assert.equal(await beat(), 'none');
+  await page.shot('tray-reduced');
+  page.win.destroy();
+}
+
+async function detached(BrowserWindow, preload) {
+  const page = await open(BrowserWindow, { url: path.join(renderer, 'detached.html'), width: 640, height: 360, preload });
+  const { run } = page;
+  await page.until("!document.querySelector('#detachedNote').hidden", 'detached note');
+  await run("document.querySelector('#detachedTitle').textContent = 'Claude · Whitebox'; document.documentElement.style.setProperty('--wb-panel-color', '#7d9fc8')");
+  const transition = selector => run(`getComputedStyle(document.querySelector('${selector}')).transitionDuration`);
+  assert.match(await transition('#detachedPin'), /^0\.12s/u, 'header buttons change colour softly');
+  await page.shot('detached-dark');
+  await run("document.documentElement.dataset.theme = 'light'");
+  await page.shot('detached-light');
+  await page.media(true);
+  assert.match(await transition('#detachedPin'), /^0s/u);
+  await page.shot('detached-reduced');
+  page.win.destroy();
+}
+
+// The computer behind the phone page: its own files, and /api answers the test sets.
+function computer() {
+  const files = { '/': 'phone/index.html', '/phone.js': 'phone/phone.js', '/phone.css': 'phone/phone.css', '/motion.css': 'motion.css', '/motion.js': 'motion.js', '/chat.css': 'styles-terminal-chat.css', '/chat-render.js': 'chat-render.js' };
+  const types = { html: 'text/html; charset=utf-8', js: 'text/javascript; charset=utf-8', css: 'text/css; charset=utf-8' };
+  const at = new Date(Date.now() - 600000).toISOString();
+  const message = (id, role, text) => ({ id, role, text, timestamp: at });
+  const state = { panels: [], chat: { available: true, messages: [], revision: '1', state: 'idle', providerPid: 7, creationId: 'c', provider: 'claude' } };
+  const server = http.createServer((request, response) => {
+    const url = new URL(request.url, 'http://x');
+    const json = value => { response.writeHead(200, { 'content-type': 'application/json' }); response.end(JSON.stringify(value)); };
+    if (url.pathname === '/api/list') return json({ panels: state.panels });
+    if (url.pathname === '/api/chat') return json(state.chat);
+    if (url.pathname === '/api/chat/older') return json({ messages: [message('old-u', 'user', '더 예전 요청'), message('old-a', 'assistant', '더 예전 답')], older: null });
+    if (url.pathname === '/api/chat/send') return json({ ok: true, job: { midTurn: true } });
+    if (url.pathname.startsWith('/api/')) return json({ computers: [] });
+    if (url.pathname === '/icon.png') { response.writeHead(200, { 'content-type': 'image/png' }); return response.end(fs.readFileSync(path.join(renderer, 'phone', 'icon-192.png'))); }
+    const file = files[url.pathname];
+    if (!file) { response.writeHead(404); return response.end(); }
+    response.writeHead(200, { 'content-type': types[file.split('.').pop()] });
+    response.end(fs.readFileSync(path.join(renderer, file), 'utf8').replace('__WHITEBOX_HOST__', 'mac'));
+  });
+  return { state, server, message };
+}
+
+async function phone(BrowserWindow, preload) {
+  const { state, server, message } = computer();
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  const terminal = (id, extra = {}) => ({ id, title: `작업 ${id}`, provider: 'claude', state: 'idle', ...extra });
+  const panel = terminals => [{ id: 'p', projectId: 's', project: 'Whitebox', panel: '백엔드', terminals }];
+  state.panels = panel([terminal('a'), terminal('b')]);
+  let page;
+  try {
+    page = await open(BrowserWindow, { url: `http://127.0.0.1:${server.address().port}/`, width: 390, height: 760, preload });
+    const { run, played } = page;
+    const listed = ids => page.until(`[...document.querySelectorAll('#panels [data-surface]')].map(row => row.dataset.surface).join() === '${ids}'`, `list ${ids}`);
+    await listed('a,b');
+    await played();
+    await sleep(3300);
+    assert.deepEqual(await played(), [], 'a list refresh plays nothing');
+    state.panels = panel([terminal('a', { state: 'working' }), terminal('b'), terminal('n')]);
+    await listed('a,b,n');
+    assert.deepEqual(await played(), ['n', 'chip'], 'a new row arrives and a new state fades in');
+    await page.shot('phone-list-dark');
+
+    state.chat.messages = [message('u1', 'user', '첫 요청'), message('a1', 'assistant', '첫 답')];
+    await run("document.querySelector('[data-surface=b]').click()");
+    await page.until("document.querySelector('#log').textContent.includes('첫 답')", 'conversation');
+    assert.deepEqual(await played(), ['chat'], 'the chat comes in; its past does not');
+    await sleep(1700);
+    assert.deepEqual(await played(), [], 'a poll plays nothing');
+    const say = async (messages, extra = {}) => {
+      Object.assign(state.chat, { messages, revision: String(Number(state.chat.revision) + 1), ...extra });
+      await page.until(`document.querySelector('#log').textContent.includes(${JSON.stringify(messages.at(-1).text)})`, messages.at(-1).text);
+    };
+    const talk = [...state.chat.messages, message('u2', 'user', '둘째 요청'), message('a2', 'assistant', '둘째 답')];
+    await say(talk);
+    assert.deepEqual(await played(), ['message:둘째 요청', 'wb-chat-ai'], 'only the new request and its answer arrive');
+    // A message sent from here arrives once, not again when the conversation logs it.
+    state.chat.state = 'working'; state.chat.working = true; state.chat.revision = '10';
+    await page.until("document.querySelector('.wb-chat-working') !== null", 'working line');
+    assert.deepEqual(await played(), ['wb-chat-working']);
+    await run("document.querySelector('#text').value = '셋째 요청'; document.querySelector('#compose').requestSubmit()");
+    await page.until("document.querySelector('.is-pending') !== null", 'sent message');
+    await sleep(1700);
+    assert.deepEqual(await played(), ['message:셋째 요청'], 'the sent bubble arrives once');
+    const third = { ...message('u3', 'user', '셋째 요청'), timestamp: new Date().toISOString() };
+    await say([...talk, third], { state: 'idle', working: false });
+    await page.until("document.querySelector('.is-pending') === null", 'logged');
+    assert.deepEqual(await played(), [], 'logged, it is the same message');
+    await page.shot('phone-chat-dark');
+    // Opened by a tap: its content fades; redrawn open by a poll: nothing.
+    const work = [...talk, third, { id: 't1', role: 'tool', title: 'Bash', text: '{"command":"npm test"}', timestamp: state.chat.messages[0].timestamp }, message('a3', 'assistant', '셋째 답')];
+    await say(work);
+    await played();
+    await run("document.querySelector('[data-chat-toggle=\"tool:t1\"]').click()");
+    assert.deepEqual(await played(), ['wb-chat-tool-detail']);
+    await say([...work, message('a4', 'assistant', '덧붙임')]);
+    assert.deepEqual(await played(), ['wb-chat-msg'], 'the open row is not played again');
+    state.chat.older = 'cursor'; state.chat.revision = '30';
+    // Loaded by the button, or already by the reader's place being near the top.
+    await page.until("document.querySelector('[data-chat-older]') !== null || document.querySelector('#log').textContent.includes('더 예전 요청')", 'older');
+    await run("document.querySelector('[data-chat-older]')?.click()");
+    await page.until("document.querySelector('#log').textContent.includes('더 예전 요청')", 'older rows');
+    assert.deepEqual(await played(), [], 'rows loaded above are not arrivals');
+    // A question box: arrives when it opens, stays quiet while the screen's words change.
+    Object.assign(state.chat, { state: 'waiting', question: '1. 예\n2. 아니요', revision: '31' });
+    await page.until("!document.querySelector('#question').hidden", 'question');
+    await sleep(1700);
+    assert.deepEqual(await played(), ['question']);
+    await page.shot('phone-question-dark');
+    Object.assign(state.chat, { state: 'idle', question: '', revision: '32' });
+    await page.until("document.querySelector('#question').hidden", 'question gone');
+    await played();
+    await run("document.querySelector('#back').click()");
+    await listed('a,b,n');
+    assert.deepEqual(await played(), ['list'], 'back: the list comes in, finished');
+    await run("document.querySelector('[data-surface=b]').click()");
+    await page.until("document.querySelector('#log').textContent.includes('덧붙임')", 'again');
+    assert.deepEqual(await played(), ['chat'], 'opened again: the conversation is not replayed');
+    // Attachments: only the added one arrives.
+    const attach = name => run(`(() => { const data = new DataTransfer(); data.items.add(new File(['x'], '${name}')); const pick = document.querySelector('#filePick'); pick.files = data.files; pick.dispatchEvent(new Event('change')); })()`);
+    await attach('one.txt'); await sleep(300); await attach('two.txt');
+    assert.deepEqual(await played(), ['wb-chat-file', 'wb-chat-file'], 'each added file arrives once');
+    await sleep(300);
+    await run("document.querySelector('[data-unattach]').click()");
+    assert.deepEqual(await played(), ['wb-chat-file'], 'the removed file is gone at once and the other closes up');
+    assert.equal(await run("document.querySelectorAll('.wb-chat-file').length"), 1);
+    await page.media(true);
+    await say([...work, message('a5', 'assistant', '조용한 답')]);
+    await run("document.querySelector('#back').click()");
+    await listed('a,b,n');
+    state.panels = panel([terminal('a'), terminal('n'), terminal('z')]);
+    await listed('a,n,z');
+    assert.deepEqual(await played(), [], 'reduced motion: nothing moves');
+    await page.shot('phone-list-reduced');
+    await run("document.querySelector('[data-surface=a]').click()");
+    await page.until("document.querySelector('#log').textContent.includes('조용한 답')", 'reduced chat');
+    assert.deepEqual(await played(), []);
+    await page.shot('phone-chat-reduced');
+  } finally {
+    if (page) page.win.destroy();
+    server.closeAllConnections();
+    server.close();
+  }
+}
+
+module.exports = async function companionMotion({ BrowserWindow }) {
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'wb-companion-motion-'));
+  const preload = path.join(folder, 'preload.js');
+  fs.writeFileSync(preload, PRELOAD);
+  nativeTheme.themeSource = 'dark';
+  // Closing the last page between two checks must not end the app.
+  const keeper = new BrowserWindow({ show: false });
+  try {
+    for (const check of [popup, tray, detached, phone]) {
+      await check(BrowserWindow, preload);
+      console.log(`PASS companion motion: ${check.name}`);
+    }
+  } finally {
+    keeper.destroy();
+    fs.rmSync(folder, { recursive: true, force: true });
+  }
+};
