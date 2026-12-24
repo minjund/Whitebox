@@ -715,9 +715,10 @@
     if (activePanel) crumbPanel.style.setProperty('--wb-panel-color', panelColor(activePanel));
     const leaf = active ? title(active) : t('작업 공간');
     if ($('#wbBreadcrumbLeaf').textContent !== leaf) $('#wbBreadcrumbLeaf').textContent = leaf;
+    motion.here($('#wbBreadcrumbLeaf'), active || '');
     if (activeId()) {
       const markup = `${esc(title(activeId()))} ${stateBadge(terminalState(activeId()))}`;
-      if ($('#wbTerminalStatus').innerHTML !== markup) { $('#wbTerminalStatus').innerHTML = markup; window.WhiteboxMotion.keepBeat($('#wbTerminalStatus')); }
+      if ($('#wbTerminalStatus').innerHTML !== markup) { motion.status($('#wbTerminalStatus'), activeId(), () => { $('#wbTerminalStatus').innerHTML = markup; }); }
     }
   }
   function terminalPosition(id) {
@@ -768,6 +769,7 @@
     try { chat.render(); } catch (error) { report(error, 'chat'); }
     try { groups.sync(); groups.render(); } catch (error) { report(error, 'groups'); }
     $('#wbBreadcrumbProject').textContent = groups.active()?.name || space()?.name || t('내 작업 공간');
+    motion.here($('#wbBreadcrumbProject'), groups.active()?.id || space()?.id || '');
     renderInstances();
     renderTrash();
     refreshPaneChrome();
@@ -1466,7 +1468,9 @@
       onInputFocus: focused => { if (focused && activeId() !== session.id) selectPane(session.id); },
     }).then(dispose => {
       pane.dispose = dispose; pane.loading = false;
-      node.querySelector('.wb-pane-loading')?.remove();
+      const cover = node.querySelector('.wb-pane-loading');
+      if (cover && initialized) window.WhiteboxMotion.leave(cover);
+      cover?.remove();
       refreshPaneChrome(); renderInstances();
       return pane;
     }).catch(error => {
@@ -1543,7 +1547,7 @@
   }
   function hideForeignTerminalError() {
     const banner = $('#wbError');
-    if (!banner.hidden && banner.dataset.terminalId && banner.dataset.terminalId !== activeId()) banner.hidden = true;
+    if (!banner.hidden && banner.dataset.terminalId && banner.dataset.terminalId !== activeId()) motion.appear(banner, false);
   }
   // What the canvas shows instead of terminals, if anything.
   const emptyScreen = () => tab()?.pending ? 'creating' : canvasLayout() ? '' : space()?.canvasHidden ? 'hidden' : 'empty';
@@ -1587,7 +1591,7 @@
     if (busy) return;
     if (!destination) destination = standalone;
     if (panelId && !destination.tabs.some(item => item.id === panelId)) return;
-    busy = true; $('#wbError').hidden = true;
+    busy = true; motion.appear($('#wbError'), false);
     const owner = destination, previousTab = owner.tabs.find(item => item.id === panelId);
     // A group that already holds this panel's terminal takes the new terminal
     // in: the group changes, no second group is made. That is the group on
@@ -2219,7 +2223,7 @@
       }
     }
     renderCollaborationStatus();
-    if ($('#wbError').dataset.scope === 'collaboration') $('#wbError').hidden = true;
+    if ($('#wbError').dataset.scope === 'collaboration') motion.appear($('#wbError'), false);
   }
   // Handled ids otherwise grow for the app's lifetime. Ids of jobs main no
   // longer reports are kept up to a bound (save() already persists only the
@@ -2297,7 +2301,7 @@
       $('#wbFont').dispatchEvent(new Event('change', { bubbles: true }));
       return;
     }
-    if (action === 'dismiss-error') $('#wbError').hidden = true;
+    if (action === 'dismiss-error') motion.appear($('#wbError'), false);
     if (action === 'toggle-sidebar') { motion.sidebarHides(); root.classList.toggle('sidebar-hidden'); motion.sidebarShown(); }
 
     if (action === 'new') return createTerminal();
@@ -2393,7 +2397,7 @@
       if (pane?.error && sessions.has(id)) {
         panes.delete(id); pane.node.remove();
         const mounted = ensurePane(sessions.get(id));
-        renderLayout(false); mounted.then(() => { if ($('#wbError').dataset.connection === 'true') $('#wbError').hidden = true; }).catch(report);
+        renderLayout(false); mounted.then(() => { if ($('#wbError').dataset.connection === 'true') motion.appear($('#wbError'), false); }).catch(report);
       }
     }
     if (button.dataset.newPanel) createTerminal('', owners().find(item => item.id === button.dataset.newPanel)).catch(report);
@@ -2510,7 +2514,7 @@
   // resume a cold renderer that already exhausted its bounded initial reads.
   api?.onTerminalConnection?.(value => {
     const connected = value.state === 'connected';
-    drawConnection = () => { $('#wbConnection').textContent = connected ? t('셸 연결됨') : t('셸 다시 연결 중…'); };
+    drawConnection = () => { motion.text($('#wbConnection'), connected ? t('셸 연결됨') : t('셸 다시 연결 중…')); };
     drawConnection();
     if (value.state !== 'connected') return;
     connectionRevision++;
@@ -2696,7 +2700,7 @@
     setInterval(() => { if (reviews.get(activeId())?.state === 'reviewing' || reviews.get(activeId())?.retryAt > Date.now()) renderChatState(); }, 1000);
     window.WhiteboxWorkspace = { createTerminal, selectPane, captureReviews, trashInstance, popOut, getState: () => ({ busy, spaces, standalone, trash, selectedSpace, pinnedPanels, activeId: activeId(), sessions: [...sessions.values()], outside: [...outside.keys()] }) };
     initialized = true;
-    if ($('#wbError').dataset.scope === 'startup') $('#wbError').hidden = true;
+    if ($('#wbError').dataset.scope === 'startup') motion.appear($('#wbError'), false);
     document.title = `Whitebox ${bootstrap.versions.app}`;
   }
   initializeWorkspace();

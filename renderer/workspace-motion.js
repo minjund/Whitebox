@@ -178,7 +178,7 @@ window.WhiteboxWorkspaceMotion = function createWorkspaceMotion({ root, ready })
         if (animation && !enter) for (let split = node.parentElement; split && split !== canvas; split = split.parentElement) M.play(split, [{ overflow: 'visible' }, { overflow: 'visible' }], { duration: 'slow' });
       }
       // An empty or waiting screen comes in once, not with every render.
-      if (screenNow && screenNow !== screenWas) M.enter(canvas.firstElementChild, { from: 'none' });
+      if (screenNow && screenNow !== screenWas) M.stagger(canvas.firstElementChild?.children || [], { from: 'none' });
     }
     screenWas = screenNow;
     for (const mark of canvas.querySelectorAll('.wb-creating, .wb-pane > header .wb-pane-state[data-state=working]')) M.keepBeat(mark);
@@ -208,6 +208,19 @@ window.WhiteboxWorkspaceMotion = function createWorkspaceMotion({ root, ready })
     node.hidden = !shown;
     if (arrives && ready()) M.enter(node, options);
   }
+  // Where the person is: the name comes up when it is another place, not when the same place gets another title.
+  const places = new Map(); // node -> id
+  function here(node, id) {
+    const was = places.get(node);
+    places.set(node, id);
+    if (was !== undefined && was !== id && ready()) M.enter(node, { from: 'none' });
+  }
+  // One line about the selected terminal, written again: only a new state mark of the same terminal is news.
+  function status(node, id, write) {
+    redraw(node, id, { items: '.wb-terminal-state', key: item => (MARKS.has(item.dataset.state) ? item.dataset.state : ''), from: 'none' }, write);
+  }
+  // A list in a dialog that has just been opened.
+  function opened(nodes) { if (ready()) M.stagger(nodes, { from: 'above' }); }
   // A count or a short status word.
   function text(node, value) {
     const before = node.textContent, now = String(value);
@@ -216,5 +229,5 @@ window.WhiteboxWorkspaceMotion = function createWorkspaceMotion({ root, ready })
     if (ready() && !node.hidden) M.value(node, before);
   }
 
-  return { sidebar, groups, sidebarShown, panes, mark, list, appear, selection, text, sidebarHides };
+  return { sidebar, groups, sidebarShown, panes, mark, list, appear, selection, text, sidebarHides, here, status, opened };
 };

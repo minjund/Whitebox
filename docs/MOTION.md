@@ -284,35 +284,35 @@ CHAT = chat-motion, COMP = companion-motion. "Rebuilt" = written again with
 | DRAG-03 | Half of a pane marked as the drop place; whole screen "원래 자리로" | Attribute removed and set again on **every** pointer move | Fades in, fast. Needs the attribute to be written only when the target changes, or it would start over per move | WS | done |
 | DRAG-04 | Sidebar drop places: panel (join), group, new group, new panel | Same | Colour, fast, with the same condition | WS | done |
 | DRAG-05 | Dropped: the terminal is in its new place | Rebuilt | Covered by SIDE-04, SIDE-14, WS-05 | WS | done |
-| DRAG-06 | Cancelled: Escape, window loses focus | At once | Still: cancelling is immediate | WS | still |
+| DRAG-06 | Cancelled: Escape, window loses focus | At once | Still: the small copy may hold a picture of the terminal, and cancelling must look cancelled | WS | still |
 | DRAG-07 | Divider dragged, moved by keyboard, grid turned | Follows the pointer; the terminal is fitted 80 ms after the last change | Still: direct manipulation, and rule 7 | WS | still |
 
 ### Main area
 
 | ID | Surface and change | Today | Motion, or why not | Owner | Status |
 |---|---|---|---|---|---|
-| WS-01 | Empty screens: no terminal, none shown | Rebuilt by `renderLayout` | Fades in when the screen becomes empty, not on later renders | WS | done |
-| WS-02 | "패널 생성 중…" | Pulse | Fades in once; pulse stays (status) | WS | done |
+| WS-01 | Empty screens: no terminal, none shown | Rebuilt by `renderLayout` | When the screen becomes empty its picture, words and button come one after the other, not on later renders | WS | done |
+| WS-02 | "패널 생성 중…" | Pulse | The parts come once, one after the other; pulse stays (status) | WS | done |
 | WS-03 | Terminal added beside another (split) | None | New pane fades in from the side it was added; the others take their final size once | WS | done |
-| WS-04 | Pane hidden, trashed, pulled out | None | Gone at once. The rest takes its final size once and is simply there; a pane that keeps its size slides (WS-05) | WS | done |
+| WS-04 | Pane hidden, trashed, pulled out | None | Gone at once, without a picture: a terminal is never pictured, and the rest takes its final size in the same step. A pane that keeps its size slides (WS-05) | WS | done |
 | WS-05 | Panes change place (drag, arrange, back from a window) | None | Slide to the new place at the final size; a pane whose size changes is simply there. Not while composing text or holding a divider | WS | done |
 | WS-06 | Another terminal, group or project shown | None | Panes that were not on screen fade in, fast; ready for typing at once | WS | done |
-| WS-07 | "넓게 보기" and back | None | The wide pane: at once (rule 7). Back: the others and the sidebar fade in | WS | done |
+| WS-07 | "넓게 보기" and back | None | The wide pane: at once, its terminal takes its final size once (rule 7). Back: the others and the sidebar fade in | WS | done |
 | WS-08 | Selected pane: ring and header colour | Stays, class; none | Colour, fast | WS | done |
-| WS-09 | Pane title, tokens, project name, header buttons shown / hidden | Text, `hidden` | Still: text, and buttons must not move under the pointer | WS | still |
+| WS-09 | Pane title, tokens, project name, header buttons shown / hidden | Text, `hidden` | Still: titles and tokens change by themselves while a program works, and buttons must not move under the pointer | WS | still |
 | WS-10 | Pane state mark | Written again when any header value changes, so the spinner starts over | Spinner keeps its beat; a new mark fades in | WS | done |
-| WS-11 | "시작 중…" over a pane | Removed when connected | Still: it must uncover the terminal at once | WS | still |
+| WS-11 | "시작 중…" over a pane | Removed when connected | The terminal is there at once, the words over it fade out as a picture | WS | done |
 | WS-12 | Connection failed + "다시 연결" | Rebuilt, none | Fades in | WS | done |
-| WS-13 | Shell connection lost / back | Footer text; panes are mounted again | Still: text; the panes keep their place | WS | still |
-| WS-14 | Footer: selected terminal and state | Rebuilt when changed | Spinner keeps its beat; text just changes | WS | done |
-| WS-15 | Error banner: appears, other message, dismissed, resolved | `hidden`, in the layout above the terminals; the same failure is reported again every second | Fades in for a new message only. Leaves at once, so the terminals resize once | WS | done |
-| WS-16 | "협업 연결 확인 필요" line | `hidden`, mostly gone again in the same refresh | Still: it is on screen too briefly | WS | still |
+| WS-13 | Shell connection lost / back | Footer text; panes are mounted again | The words in the footer roll when they change; the panes keep their place | WS | done |
+| WS-14 | Footer: selected terminal and state | Rebuilt when changed | Spinner keeps its beat; a new state mark of the same terminal fades in; the title just changes | WS | done |
+| WS-15 | Error banner: appears, other message, dismissed, resolved | `hidden`, in the layout above the terminals; the same failure is reported again every second | Fades in for a new message only. Its space is given back at once, so the terminals resize once; its picture fades out over them | WS | done |
+| WS-16 | "협업 연결 확인 필요" line | `hidden`, mostly gone again in the same refresh | Still: the next successful refresh, mostly within a second, removes it; it would only flicker | WS | still |
 | WS-17 | Terminal tab strip (`#wbTabs`) | Always `hidden` | Still: never shown | WS | still |
-| WS-18 | Path at the top: panel colour, names | Stays | Colour, fast; text just changes | WS | done |
-| WS-19 | Light ↔ dark | The page and the terminals change at once, but every button fades its colours: for a moment button text is unreadable on the new background | No motion at all: buttons must change together with the page, so the colour fade is held off for that one change | WS | done |
+| WS-18 | Path at the top: panel colour, names | Stays | Colour, fast; the names come up when another terminal, group or project is shown, not when a title changes | WS | done |
+| WS-19 | Light ↔ dark | The page and the terminals change at once, but every button fades its colours: for a moment button text is unreadable on the new background | See SET-15: page, terminals and buttons change in one step, under the spreading circle | WS | done |
 | WS-20 | Divider hover / focus | None | Colour, fast | WS | done |
-| WS-21 | "휴대폰에서 보는 중" label on a terminal | Attribute | Still: it lies on the terminal | WS | still |
-| WS-22 | Terminal text, cursor, IME text, scrollbar | Engine; the cursor blinks | Still: rule 7. Scrollbar colour is the engine's own | WS | still |
+| WS-21 | "휴대폰에서 보는 중" label on a terminal | `::after` on the terminal's own element | Still: the element is taken out and put back with each render, so any CSS arrival would play again (rule 2) | WS | still |
+| WS-22 | Terminal text, cursor, IME text, scrollbar | Engine; the cursor blinks | Still: rule 7, no motion inside the canvas. Scrollbar colour is the engine's own | WS | still |
 | WS-23 | Startup, reload, window resize, narrow layouts | At once | Still: rule 4 | WS | still |
 
 ### Dialogs, menus, popovers
@@ -357,9 +357,9 @@ CHAT = chat-motion, COMP = companion-motion. "Rebuilt" = written again with
 | TRASH-05 | "휴지통이 비어 있습니다." | Rebuilt | Fades in when the last one goes | WS | done |
 | TRASH-06 | "보관된 글과 분석 보기" and the parts inside opened | Native `<details>` | Content fades in (`M.details`) | WS | done |
 | BTN-01 | Every workspace button: hover | Colour, fast | Keep | WS | done |
-| BTN-02 | Pressed | None | Dialog, empty-screen and settings buttons sink slightly (`scale`, fast). Icon and row buttons: none | WS | done |
+| BTN-02 | Pressed | None | Every workspace button sinks (`--motion-press`), rows and other wide ones less (`--motion-press-wide`); a disabled one does not. The chat has its own | WS | done |
 | BTN-03 | Disabled ↔ enabled | At once | Fade, fast, on buttons that stay in the page | WS | done |
-| BTN-04 | Keyboard focus ring | At once | Still: rule 14 | WS | still |
+| BTN-04 | Keyboard focus ring | At once | Still: the focus must be where the key put it, without delay (rule 14) | WS | still |
 
 ### Chat and results
 
