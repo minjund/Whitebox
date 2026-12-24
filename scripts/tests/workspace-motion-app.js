@@ -16,7 +16,7 @@ module.exports = async function workspaceMotionChecks({ evaluate, waitFor, win, 
     const kind = animation => { const first = animation.effect.getKeyframes()[0]; return animation.transitionProperty || animation.animationName || (first.opacity === '0' ? 'enter' : first.rotate ? 'turn ' + first.rotate : 'move'); };
     // selector -> what plays on it now, spinners left out
     const playing = selector => all(selector).map(node => node.getAnimations().filter(item => item.playState === 'running' && item.effect.getTiming().iterations !== Infinity).map(kind).join('+'));
-    const settled = () => rest(document.querySelector('#terminalWorkspace'));
+    const settled = async () => { await rest(document.querySelector('#terminalWorkspace')); await until(() => ![...document.body.children].some(item => item.shadowRoot && item.inert), 'the pictures are gone'); };
     { ${body} }
   })()`);
   // Watches from before something is sent to the page; the result is read with the returned function.

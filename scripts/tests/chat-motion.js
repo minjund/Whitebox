@@ -51,9 +51,9 @@ module.exports = async function chatMotionChecks({ evaluate, win }) {
       throw new Error('Never came to rest: ' + JSON.stringify({ visible: document.visibilityState, clock: document.timeline.currentTime, now: performance.now(), left: left().map(item => ({ on: item.effect.target.className, pending: item.pending, start: item.startTime, at: item.currentTime })) }));
     };
     // On to the next step where the end is not what is looked at: everything is put at its end, which costs a frame and not a motion.
-    const settle = async () => { for (const item of left()) item.finish(); await new Promise(resolve => requestAnimationFrame(resolve)); };
+    const settle = async () => { for (const item of [...left(), ...[...document.querySelectorAll(PICTURE)].flatMap(node => [...node.getAnimations(), ...node.shadowRoot.getAnimations()])]) item.finish(); await new Promise(resolve => requestAnimationFrame(resolve)); };
     // Pictures of what has just gone (WhiteboxMotion.leave): over the page, never in it.
-    const pictures = () => document.querySelectorAll('body > [aria-hidden=true][popover]').length;
+    const PICTURE = 'body > [aria-hidden=true][popover]', pictures = () => document.querySelectorAll(PICTURE).length;
     const poll = async messages => { if (messages) Object.assign(state.result, { messages, liveFrom: messages[0]?.id || '', revision: 'r' + ++state.rev }); ticks[0](); await done(); return plays(); };
     const press = () => $('[data-chat-terminal]').click();
     const open = async messages => { Object.assign(state.result, { messages, liveFrom: messages[0]?.id || '', revision: 'r' + ++state.rev }); press(); await done(); const first = plays(); await frame(); await poll(); await settle(); return first; };
