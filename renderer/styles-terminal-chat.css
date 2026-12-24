@@ -211,7 +211,7 @@
 #terminalWorkspace .wb-chat-badge svg { width:15px; height:15px; }
 #terminalWorkspace .wb-chat-badge-label { flex:0 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 #terminalWorkspace .wb-chat-badge-detail { flex:1; min-width:0; margin-left:8px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-family:var(--font-mono, ui-monospace, monospace); font-size:12.5px; }
-#terminalWorkspace .wb-chat-badge-chevron { display:grid; place-items:center; flex:none; margin-left:auto; padding-left:8px; opacity:.7; transition:transform var(--motion-fast) var(--motion-ease-out); }
+#terminalWorkspace .wb-chat-badge-chevron { display:grid; place-items:center; flex:none; margin-left:auto; padding-left:8px; opacity:.7; }
 #terminalWorkspace .wb-chat-badge[aria-expanded="true"] .wb-chat-badge-chevron { transform:rotate(90deg); }
 #terminalWorkspace .wb-chat-rail { margin:2px 0 6px 20px; padding-left:12px; border-left:1px solid var(--chat-line); }
 #terminalWorkspace .wb-chat-rail .wb-chat-work { margin:0; }
@@ -280,6 +280,11 @@
 #terminalWorkspace .wb-chat-stop { width:auto; min-height:30px; padding:0 10px; border:1px solid var(--wb-usage-warn, #c98a2b); border-radius:7px; background:transparent; color:var(--chat-text); font-size:12px; white-space:nowrap; cursor:pointer; }
 #terminalWorkspace .wb-chat-stop[hidden] { display:none; }
 
+/* Hover, pressed and disabled colours of every chat button. Written here because
+   the phone page and a pulled-out window do not load styles-workspace-clean.css. */
+#terminalWorkspace :is(.wb-chat-copy, .wb-chat-badge, .wb-chat-older, .wb-chat-tool, .wb-chat-stop, .wb-chat-status button, .wb-chat-notice button, .wb-chat-file button) { transition:var(--motion-colors); }
+#terminalWorkspace :is(.wb-chat-send, .wb-chat-model) { transition:var(--motion-colors), opacity var(--motion-fast) var(--motion-ease-out); }
+
 /* Desktop chat composer (affectUI free parts): a 14px card with a 1px ring, a Text Area at
    13.5px / 20px that grows with its text, files above it, and a bar of 32px icon buttons.
    The phone page shares this file and keeps its own composer (no .is-rich). */
@@ -302,9 +307,9 @@
 #terminalWorkspace .wb-chat-file button { position:absolute; top:4px; right:4px; display:grid; place-items:center; width:18px; min-width:18px; height:18px; min-height:18px; padding:0; border:0; border-radius:9px;
   background:rgba(0,0,0,.62); color:#f2f2f2; font-size:12px; line-height:1; cursor:pointer; }
 #terminalWorkspace .wb-chat-bar { display:flex; align-items:center; gap:4px; padding:6px 8px 8px; }
-#terminalWorkspace .wb-chat-tool { display:grid; place-items:center; width:32px; min-width:32px; height:32px; min-height:32px; padding:0; border:1px solid transparent; border-radius:10px; background:transparent; color:var(--chat-muted); cursor:pointer; transition:background-color var(--motion-fast) var(--motion-ease-out), color var(--motion-fast) var(--motion-ease-out); }
+#terminalWorkspace .wb-chat-tool { display:grid; place-items:center; width:32px; min-width:32px; height:32px; min-height:32px; padding:0; border:1px solid transparent; border-radius:10px; background:transparent; color:var(--chat-muted); cursor:pointer; }
 #terminalWorkspace .wb-chat-tool:hover { background:var(--chat-s2); color:var(--chat-text); }
-#terminalWorkspace .wb-chat-model { display:inline-flex; align-items:center; gap:4px; flex:none; max-width:180px; height:28px; min-height:28px; padding:0 8px 0 10px; border:1px solid var(--chat-line); border-radius:999px; background:transparent; color:var(--chat-muted); font-size:12px; font-weight:500; cursor:pointer; transition:background-color var(--motion-fast) var(--motion-ease-out), color var(--motion-fast) var(--motion-ease-out); }
+#terminalWorkspace .wb-chat-model { display:inline-flex; align-items:center; gap:4px; flex:none; max-width:180px; height:28px; min-height:28px; padding:0 8px 0 10px; border:1px solid var(--chat-line); border-radius:999px; background:transparent; color:var(--chat-muted); font-size:12px; font-weight:500; cursor:pointer; }
 #terminalWorkspace .wb-chat-model:hover:not(:disabled) { background:var(--chat-s2); color:var(--chat-text); }
 #terminalWorkspace .wb-chat-model:disabled { opacity:.55; cursor:default; }
 #terminalWorkspace .wb-chat-model[hidden] { display:none; }
