@@ -2418,7 +2418,8 @@
   function applyLocale() {
     window.WhiteboxWorkspaceI18n.retranslate();
     standalone.name = t('독립 패널');
-    $('#wbConnection').innerHTML = shellConnected ? t('<i></i>셸 연결됨') : `<i></i>${esc(t('셸 다시 연결 중…'))}`;
+    // Before the first connection the frame's own label is retranslated above.
+    drawConnection?.();
     ui?.actionButton?.($('#wbSettingsClose'), { type: 'submit', variant: 'ghost', ariaLabel: t('설정 닫기'), icon: icon('close'), value: 'close' });
     ui?.actionButton?.($('#wbSettingsDone'), { type: 'submit', variant: 'primary', label: t('완료'), value: 'close' });
     ui?.actionButton?.($('#wbFontDecrease'), { action: 'settings-font-smaller', ariaLabel: t('글자 작게'), label: '−' });
@@ -2446,7 +2447,8 @@
     applyUiFont(); save();
   });
 
-  let shellConnected = true;
+  // Redraws the connection label the way it was last drawn, in the current language.
+  let drawConnection = null;
   let initialization = null, initialized = false, waitingForStartupHost = false, connectionRevision = 0;
   function handleTerminalState(payload) {
     let usageChanged = false;
@@ -2475,8 +2477,9 @@
   // Register before the first inventory request. A late real connection must
   // resume a cold renderer that already exhausted its bounded initial reads.
   api?.onTerminalConnection?.(value => {
-    shellConnected = value.state === 'connected';
-    $('#wbConnection').textContent = shellConnected ? t('셸 연결됨') : t('셸 다시 연결 중…');
+    const connected = value.state === 'connected';
+    drawConnection = () => { $('#wbConnection').textContent = connected ? t('셸 연결됨') : t('셸 다시 연결 중…'); };
+    drawConnection();
     if (value.state !== 'connected') return;
     connectionRevision++;
     if (!initialized) {
@@ -2609,7 +2612,8 @@
     // Hydrate visible panes first; unopened panels retain their PTYs without allocating views.
     $('#wbFont').value = fontSize;
     renderUpdates();
-    $('#wbConnection').innerHTML = t('<i></i>셸 연결됨');
+    drawConnection = () => { $('#wbConnection').innerHTML = t('<i></i>셸 연결됨'); };
+    drawConnection();
     renderLayout(false);
     api.onTerminalReview?.(({ id, value }) => {
       const session = sessions.get(id);
