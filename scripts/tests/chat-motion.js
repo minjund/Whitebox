@@ -100,7 +100,7 @@ module.exports = async function chatMotionChecks({ evaluate, win }) {
       await write('hi'); await frame(); seen.push(box.hidden, box.offsetHeight === tall, getComputedStyle(box).pointerEvents, input.value); await wait(200); seen.push(getComputedStyle(box).display);
       const drop = (name, type = 'text/plain') => { const data = new DataTransfer(); data.items.add(new File(['x'], name, { type })); $('.wb-chat').dispatchEvent(new DragEvent('drop', { dataTransfer: data, bubbles: true, cancelable: true })); return plays(); };
       seen.push(drop('a.txt')); await settle(); seen.push(drop('b.txt')); await settle(); $('[data-chat-unattach]').click(); seen.push(host.querySelectorAll('.wb-chat-file').length, plays()); return seen;`);
-    assert.deepEqual(composer, [false, true, 0, 2, true, true, 'none', 'hi', 'none', ['file: TXTa.txt1 KB×'], ['file: TXTb.txt1 KB×'], 1, ['file: TXTb.txt1 KB×']]);
+    assert.deepEqual(composer, [false, true, 0, 2, true, true, 'none', 'hi', 'none', ['file: TXTa.txt1 KB×'], ['file: TXTb.txt1 KB×'], 1, ['~file: TXTb.txt1 KB×']]);
     // Shown again (terminal and back, or a pane laid out again): what came meanwhile is not news; the next message is.
     const again = await run(`const rows = past(9), seen = []; await open(rows); press(); seen.push($('.wb-chat').hidden, getComputedStyle($('.wb-chat')).display);
       rows.push(say('m1', 'MEANWHILE')); seen.push(await open(rows)); rows.push(say('m2', 'NOW')); seen.push(await poll(rows)); await settle();
