@@ -58,7 +58,12 @@
     try { showPinned(await api?.setPinned?.(pinButton.getAttribute('aria-pressed') !== 'true')); } catch {}
   });
 
-  function showNote(text) { note.textContent = text; note.hidden = false; }
+  function showNote(text) {
+    const appeared = note.hidden;
+    note.textContent = text;
+    note.hidden = false;
+    if (appeared) window.WhiteboxMotion?.enter(note, { from: 'none' });
+  }
 
   // While the window is being torn off it only shows the pane's picture.
   api?.onPreview?.(detail => {
