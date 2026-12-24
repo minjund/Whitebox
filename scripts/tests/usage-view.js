@@ -30,6 +30,15 @@ const manyProfiles = () => answer([
   profile('ubion', { shortWindow: value(0), weekly: value(100, 5 * 24 * HOUR) }),
 ], { codex: { available: false, reason: 'usage-not-observed' } });
 
+// Profiles that must sign in again, beside idle ones that must not.
+const reloginProfiles = () => answer([
+  profile(''),
+  profile('pb1', { stale: true, reason: 'login-required', updatedAt: later(-5 * HOUR), shortWindow: value(72), weekly: value(48, 3 * 24 * HOUR) }),
+  unreadable('pb4', 'login-required'),
+  unreadable('pb5', 'token-expired'),
+  profile('pb7', { stale: true, reason: 'token-expired', updatedAt: later(-3 * HOUR) }),
+]);
+
 async function run({ evaluate, waitFor, win, manager, fixture, setUsage, usageCalls }) {
   const reload = async () => { await win.reload(); await waitFor('Boolean(window.WhiteboxWorkspace)', 'workspace after reload'); };
   const openConnections = () => evaluate('document.querySelector("[data-action=settings]").click(); document.querySelector("[data-settings-section=connections]").click()');
@@ -155,6 +164,50 @@ async function run({ evaluate, waitFor, win, manager, fixture, setUsage, usageCa
   await evaluate("WhiteboxI18n.setLocale('ko'); WhiteboxTheme.setTheme('dark')");
   console.log('PASS 연결 usage: one and twelve profiles, loading/none/failed/unreadable/expired/old/Codex-unrecorded states, no missing value as 0%, stable rows, late profiles, reads stop when closed, ko/en/zh, light/dark, narrow');
 
+  // A profile that must sign in again is marked by words beside its name, with
+  // or without old values; an idle profile is not.
+  setUsage(reloginProfiles());
+  await reload();
+  await openConnections();
+  await waitFor(`${group('claude')}.querySelectorAll('.wb-usage-row').length === 5`, 'the sign-in states are listed');
+  const signIn = Object.fromEntries((await rows()).map(row => [row.name, row]));
+  const marked = () => evaluate(`[...document.querySelectorAll('#wbUsage .wb-usage-row')].filter(row => row.querySelector('.wb-usage-mark')).map(row => row.querySelector('strong').textContent + ':' + row.querySelector('.wb-usage-mark').textContent).join()`);
+  assert.equal(await marked(), 'pb1:재로그인 필요,pb4:재로그인 필요');
+  assert.deepEqual(signIn.pb1.values, ['72%', '48%'], 'old values stay');
+  assert.match(signIn.pb1.text, /5시간 전 값 · 이 프로필로 Claude를 열고 \/login을 실행해 주세요/u);
+  assert.match(signIn.pb4.text, /\/login을 실행해 주세요/u);
+  assert.deepEqual(signIn.pb4.values, []);
+  for (const name of ['pb1', 'pb4']) assert.doesNotMatch(signIn[name].text, /한동안|login-required/u);
+  for (const name of ['pb5', 'pb7']) {
+    assert.match(signIn[name].text, /한동안 안 써서/u);
+    assert.doesNotMatch(signIn[name].text, /로그인|login/u, `${name} is not asked to sign in`);
+  }
+  const foot = `${group('claude')}.querySelector('.wb-usage-foot')`;
+  assert.match(await evaluate(`${foot}.textContent`), /^한동안 안 쓴 프로필/u);
+  await capture('relogin-ko-dark');
+  await closeSettings();
+  for (const [locale, theme, width, name, mark] of [['ko', 'light', 1200, 'relogin-ko-light', '재로그인 필요'], ['en', 'dark', 1200, 'relogin-en-dark', 'Sign in again'], ['zh-CN', 'light', 1200, 'relogin-zh-light', '需要重新登录'], ['ko', 'light', 360, 'relogin-ko-360', '재로그인 필요'], ['en', 'dark', 360, 'relogin-en-360', 'Sign in again']]) {
+    win.setContentSize(width, 800);
+    await evaluate(`WhiteboxI18n.setLocale('${locale}'); WhiteboxTheme.setTheme('${theme}')`);
+    await reload();
+    await openConnections();
+    await waitFor(`${group('claude')}.querySelectorAll('.wb-usage-row').length === 5`, `${name} lists the profiles`);
+    assert.equal(await marked(), `pb1:${mark},pb4:${mark}`);
+    assert.equal(await evaluate(`(() => { const content = document.querySelector('#wbSettingsContent'); return content.scrollWidth <= content.clientWidth + 1 && [...content.querySelectorAll('.wb-usage-mark')].every(node => node.getBoundingClientRect().right <= content.getBoundingClientRect().right); })()`), true, `${name} fits`);
+    if (locale !== 'ko') assert.doesNotMatch(await evaluate('document.querySelector("#wbUsage").textContent'), /\p{Script=Hangul}/u, `${locale} is fully translated`);
+    await capture(name);
+    await closeSettings();
+  }
+  win.setContentSize(1450, 900);
+  await evaluate("WhiteboxI18n.setLocale('ko'); WhiteboxTheme.setTheme('dark')");
+  setUsage(answer([profile(''), unreadable('pb4', 'login-required')]));
+  await reload();
+  await openConnections();
+  await waitFor(`${group('claude')}.querySelectorAll('.wb-usage-row').length === 2`, 'no idle profile');
+  assert.equal(await evaluate(`${foot}.hidden`), true, 'the idle footer is not shown for a sign-in row');
+  await closeSettings();
+  console.log('PASS 연결 usage sign-in: marked in words with and without old values, apart from idle rows and their footer, ko/en/zh, light/dark, narrow');
+
   // The chat gauge shows the profile its terminal runs on.
   setUsage(answer([profile(''), profile('pb4', { shortWindow: value(64), weekly: value(21, 4 * 24 * HOUR) })]));
   await reload();
@@ -184,6 +237,17 @@ async function run({ evaluate, waitFor, win, manager, fixture, setUsage, usageCa
   fixture.claudeProfileId = 'id-default';
   await waitFor(`${line}.querySelectorAll('.wb-gauge').length === 3`, 'the default profile when the terminal runs on it');
   assert.equal(await percents(), '20% 12% 37%');
+  // Old values of a profile that must sign in again do not look current.
+  setUsage(reloginProfiles());
+  await reload();
+  fixture.claudeProfileId = 'id-pb1';
+  if (!await evaluate(`${pane}.classList.contains('is-chat')`)) {
+    await waitFor('!document.querySelector("[data-workspace-mode=chat]").disabled', 'the chat view again');
+    await evaluate('document.querySelector("[data-workspace-mode=chat]").click()');
+  }
+  await waitFor(`${line} && [...${line}.querySelectorAll('.wb-gauge b')].map(node => node.textContent).join(' ') === '20% 72% 48%'`, 'its old values');
+  assert.deepEqual(await evaluate(`[...${line}.querySelectorAll('.wb-gauge')].slice(1).map(gauge => [gauge.dataset.stale, /5시간 전 값/.test(gauge.title)])`), [['true', true], ['true', true]], 'marked old, with their age');
+  await capture('relogin-chat');
   await evaluate('document.querySelector("[data-workspace-mode=terminal]").click()');
   console.log("PASS chat gauge usage: a non-default profile, the default one, and no account limits for an unknown profile");
   await new Promise(resolve => process.stdout.write('', resolve));

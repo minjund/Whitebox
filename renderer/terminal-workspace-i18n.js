@@ -99,6 +99,8 @@
   ["한동안 안 쓴 프로필은 최신 값을 못 읽어요. Claude를 그 프로필로 한 번 쓰면 다시 보여요.", "A profile not used for a while has no newer value. Use Claude once with that profile and it shows again.", "一段时间未使用的配置无法读取最新数值。用该配置使用一次 Claude 即可重新显示。"],
   ["Claude 프로필을 찾지 못했어요", "No Claude profile found", "未找到 Claude 配置"],
   ["아직 기록된 사용량이 없어요. Codex를 한 번 쓰면 보여요", "No usage recorded yet. Use Codex once and it shows here", "还没有用量记录。使用一次 Codex 后会显示"],
+  ["재로그인 필요", "Sign in again", "需要重新登录"],
+  ["이 프로필로 Claude를 열고 /login을 실행해 주세요", "Open Claude with this profile and run /login", "用此配置打开 Claude 并运行 /login"],
   ['{hours}시간 전 값', 'as of {hours}h ago', '{hours}小时前的值'],
   ['{days}일 전 값', 'as of {days}d ago', '{days}天前的值'],
   ['{minutes}분 전 값', 'as of {minutes}m ago', '{minutes}分钟前的值'],

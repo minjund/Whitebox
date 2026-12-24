@@ -9,6 +9,9 @@
   };
   const t = text => window.WhiteboxWorkspaceI18n.t(text);
   const esc = value => window.WhiteboxRendererUtils.esc(value);
+  // The saved login can no longer renew itself: only this state asks for a
+  // sign-in. It is marked beside the name, unlike an idle profile's quiet line.
+  const LOGIN_AGAIN = '이 프로필로 Claude를 열고 /login을 실행해 주세요';
   const reasonText = reason => t(REASON_TEXT[reason]
     || (String(reason || '').startsWith('http-') ? REASON_TEXT['request-failed'] : '사용량을 읽지 못했어요'));
   let root = null, timer = 0, unsubscribe = null;
@@ -31,19 +34,21 @@
         : { kind: index ? 'weekly' : 'short', label, percent: null, title: t('값 없음'), missing: t('값 없음') })}</div>`;
     }).join('');
   }
-  const nameCell = (name, detail) => `<div class="wb-usage-name"><strong title="${esc(name)}">${esc(name)}</strong>${detail ? `<span title="${esc(detail)}">${esc(detail)}</span>` : ''}</div>`;
+  const nameCell = (name, detail, mark = '') => `<div class="wb-usage-name"><div class="wb-usage-title"><strong title="${esc(name)}">${esc(name)}</strong>${mark ? `<em class="wb-usage-mark">${esc(mark)}</em>` : ''}</div>${detail ? `<span title="${esc(detail)}">${esc(detail)}</span>` : ''}</div>`;
   const status = text => `<p class="wb-usage-status">${esc(text)}</p>`;
 
   function claudeRow(profile) {
     const name = profile.name || t('기본 프로필');
+    const signIn = profile.reason === 'login-required';
+    const why = () => (signIn ? t(LOGIN_AGAIN) : reasonText(profile.reason));
     let body;
-    if (!profile.available) body = status(profile.loading ? t('읽는 중…') : reasonText(profile.reason));
+    if (!profile.available) body = status(signIn ? why() : profile.loading ? t('읽는 중…') : why());
     else {
       // Saved values are shown while the first read still runs: that is not a failure.
-      const note = profile.stale ? [window.WhiteboxUsage.ageText(t, profile.updatedAt), profile.loading ? t('읽는 중…') : reasonText(profile.reason)].filter(Boolean).join(' · ') : '';
+      const note = profile.stale ? [window.WhiteboxUsage.ageText(t, profile.updatedAt), profile.loading && !signIn ? t('읽는 중…') : why()].filter(Boolean).join(' · ') : '';
       body = cells(profile) + (note ? `<p class="wb-usage-note">${esc(note)}</p>` : '');
     }
-    return { key: String(profile.id), html: nameCell(name, profile.folder) + body };
+    return { key: String(profile.id), html: nameCell(name, profile.folder, signIn ? t('재로그인 필요') : '') + body };
   }
   function codexRow(codex) {
     if (!codex?.available) {
