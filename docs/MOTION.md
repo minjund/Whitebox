@@ -119,7 +119,8 @@ file loads.
    which a Korean/Japanese/Chinese composition is open does not move.
 8. **Only `opacity` and `translate`, plus colours.** Use the `translate` property,
    not `transform`: many components already use `transform` for their position.
-   Nothing that is measured with `getBoundingClientRect` may be scaled. An
+   One exception: a pressed button may sink with `scale: .97` (BTN-02, TRAY-08).
+   Nothing else that is measured with `getBoundingClientRect` may be scaled. An
    element travelling *down* past the end of a scroll area makes that area longer
    for a moment, so inside a list held at its bottom use `from: 'none'`. Smooth
    scrolling is not used in the chat log; it fights the code that keeps the
@@ -235,7 +236,7 @@ CHAT = chat-motion, COMP = companion-motion. "Rebuilt" = written again with
 | WS-16 | "협업 연결 확인 필요" line | `hidden`, mostly gone again in the same refresh | Still: it is on screen too briefly | WS | still |
 | WS-17 | Terminal tab strip (`#wbTabs`) | Always `hidden` | Still: never shown | WS | still |
 | WS-18 | Path at the top: panel colour, names | Stays | Colour, fast; text just changes | WS | done |
-| WS-19 | Light ↔ dark | The page and the terminals change at once, but every button fades its colours: for a moment button text is unreadable on the new background | No motion at all: buttons must change together with the page, so the colour fade is held off for that one change | WS | todo |
+| WS-19 | Light ↔ dark | The page and the terminals change at once, but every button fades its colours: for a moment button text is unreadable on the new background | No motion at all: buttons must change together with the page, so the colour fade is held off for that one change | WS | done |
 | WS-20 | Divider hover / focus | None | Colour, fast | WS | done |
 | WS-21 | "휴대폰에서 보는 중" label on a terminal | Attribute | Still: it lies on the terminal | WS | still |
 | WS-22 | Terminal text, cursor, IME text, scrollbar | Engine; the cursor blinks | Still: rule 7. Scrollbar colour is the engine's own | WS | still |
