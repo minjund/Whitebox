@@ -12,7 +12,13 @@
 #terminalWorkspace #wbSettings .wb-settings-layout{display:grid;grid-template-columns:157px minmax(0,1fr);flex:1;min-height:0}
 #terminalWorkspace #wbSettings .wb-settings-nav{display:flex;flex-direction:column;gap:6px;padding:19px 12px;background:var(--settings-nav);border-right:1px solid var(--settings-line);overflow:auto}
 #terminalWorkspace #wbSettings .wb-settings-nav button{display:flex;align-items:center;gap:10px;width:100%;padding:11px 12px;background:transparent;border:0;border-radius:6px;text-align:left;color:var(--settings-muted);font-size:13px;font-weight:400;min-width:0;min-height:42px}
-#terminalWorkspace #wbSettings .wb-settings-nav button[aria-current=page],#terminalWorkspace #wbSettings .wb-settings-nav button:hover{background:var(--settings-active);color:var(--settings-ink)}
+#terminalWorkspace #wbSettings .wb-settings-nav button:is([aria-current=page],:hover){color:var(--settings-ink)}
+#terminalWorkspace #wbSettings .wb-settings-nav button:not([aria-current=page]):hover{background:var(--settings-active)}
+/* The light of the open section lies under every text of the list, so it can travel (SET-03). */
+#terminalWorkspace #wbSettings .wb-settings-nav{isolation:isolate}
+#terminalWorkspace #wbSettings .wb-settings-nav button{position:relative}
+#terminalWorkspace #wbSettings .wb-settings-nav button[aria-current=page]{background:transparent}
+#terminalWorkspace #wbSettings .wb-settings-nav button[aria-current=page]::before{content:'';position:absolute;inset:0;z-index:-1;border-radius:6px;background:var(--settings-active);pointer-events:none}
 #terminalWorkspace #wbSettings .wb-settings-nav .wb-icon{width:16px;height:16px;flex:none}
 #terminalWorkspace #wbSettings .wb-settings-nav>small{font-size:12px;font-weight:600;color:var(--settings-faint);padding:14px 12px 0;margin-top:auto;letter-spacing:-.3px}
 #terminalWorkspace #wbSettings .wb-settings-content{padding:25px 28px;min-width:0;min-height:0;overflow:auto;scrollbar-gutter:stable}

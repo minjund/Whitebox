@@ -56,13 +56,13 @@ module.exports = async function paneChecks({ run, watch, media, assert, win, man
     assert.deepEqual(dropped, { now: [order[0], order[2], order[1]], moved: { 0: '', 1: 'move', 2: 'move' }, clip: 'visible', clipAfter: 'hidden', ghost: 0, left: { 0: '', 1: '', 2: '' } }, JSON.stringify(dropped));
 
     // Another project (empty), back again, the same again; wide view and back.
-    const visits = await run(`${panes} const seen = [], [one, two] = state().spaces.map(item => item.id), visit = id => $('.wb-space[data-space="' + id + '"]').click(), empty = () => playing('#wbCanvas > .wb-empty').join();
+    const visits = await run(`${panes} const seen = [], [one, two] = state().spaces.map(item => item.id), visit = id => $('.wb-space[data-space="' + id + '"]').click(), empty = () => playing('#wbCanvas > .wb-empty > *').join();
       visit(two); seen.push(all('#wbCanvas > .wb-empty').length, empty()); await settled(); visit(two); seen.push(empty());
       visit(one); seen.push(Object.values(panes()).join()); await settled(); visit(one); seen.push(Object.values(panes()).join());
       const typed = () => Boolean(document.activeElement.closest('.wb-pane.is-selected')); seen.push(await until(typed, 'typing'));
       $('.wb-pane.is-selected [data-expand-terminal]').click(); seen.push(all('#wbCanvas .wb-pane').length, Object.values(panes()).join()); await settled();
       $('.wb-pane.is-selected [data-expand-terminal]').click(); const back = panes(); seen.push(Object.values(back).sort().join(), playing('.wb-sidebar').join()); await settled(); return seen;`);
-    assert.deepEqual(visits, [1, 'enter', '', 'enter,enter,enter', ',,', true, 1, '', ',enter,enter', 'enter'], JSON.stringify(visits));
+    assert.deepEqual(visits, [1, 'enter,enter,enter,enter', ',,,', 'enter,enter,enter', ',,', true, 1, '', ',enter,enter', 'enter'], JSON.stringify(visits));
     // Selecting a pane that is on screen fades its colours; nothing is drawn again.
     assert.deepEqual(await run(`const other = $('#wbCanvas .wb-pane:not(.is-selected)'); other.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })); return [other.classList.contains('is-selected'), playing('.wb-pane.is-selected').join().includes('box-shadow'), playing('.wb-pane.is-selected > header').join().includes('background-color')];`), [true, true, true]);
     // The same failure again and again is one message.

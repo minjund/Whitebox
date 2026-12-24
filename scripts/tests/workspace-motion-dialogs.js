@@ -16,7 +16,7 @@ module.exports = async function dialogChecks({ run, media, assert, win }) {
   handle('phone:set-enabled', (_event, value) => { if (value === 'fail') throw new Error('no'); phone = { ...phone, enabled: Boolean(value?.enabled ?? value), state: (value?.enabled ?? value) ? 'on' : 'off', url: 'http://100.64.0.1:7790', qr: '<svg viewBox="0 0 1 1"></svg>' }; return phone; });
   const remote = await run(`const seen = [], section = name => $('[data-settings-section=' + name + ']').click();
     $('.wb-sidebar-bottom [data-action=settings]').click(); seen.push(playing('[data-settings-page]').filter(Boolean).length);
-    section('terminal'); seen.push(playing('[data-settings-page=terminal]').join(), $('[data-settings-page=general]').hidden); section('remote'); await until(() => $('#wbRemoteEnabled'), 'phone page');
+    section('terminal'); seen.push(playing('[data-settings-page=terminal] > *')[0], $('[data-settings-page=general]').hidden); section('remote'); await until(() => $('#wbRemoteEnabled'), 'phone page');
     seen.push(playing('#wbRemote *').join('')); const row = $('#wbRemote .wb-setting-row'); $('.wb-remote-ssh summary').click(); await tick(); seen.push(playing('.wb-remote-ssh > p').join());
     await rest($('#wbRemote')); await WhiteboxRemoteSettings.open($('#wbRemote')); seen.push(row.isConnected, $('.wb-remote-ssh').open); // read again: the same page
     $('#wbRemoteEnabled').click(); const knob = $('#wbRemoteEnabled + span'); seen.push(playing('#wbSettingsSaved').join(), playing('#wbRemoteEnabled + span').join().includes('translate'));
@@ -32,26 +32,26 @@ module.exports = async function dialogChecks({ run, media, assert, win }) {
     picker.querySelector('[data-pick-color][aria-pressed=false]').click(); seen.push(picker.hidden, playing('.wb-pane').join().includes('border-top-color'), playing('.wb-pane > header').join().includes('background-color'), halfway(picker)); await settled(); seen.push(taken, look(picker)); return seen;`);
   assert.deepEqual(colour, ['part', true, true, true, 'part', 0, 'gone'], JSON.stringify(colour));
 
-  // The trash: opening is the first picture; a removed row closes up, the last one leaves the empty text.
+  // The trash: its rows come one after the other when the person opens it; a removed row closes up, the last one leaves the empty text.
   const trash = await run(`const seen = [], rows = () => playing('.wb-trash-row').join(), remove = async () => { $('[data-purge-instance]').click(); await until(() => $('#wbClose').open, 'asked'); const left = state().trash.length; $('#wbClose [value=close]').click(); await until(() => state().trash.length === left - 1 && !state().busy, 'deleted'); };
     await WhiteboxWorkspace.trashInstance(all('#wbCanvas .wb-pane')[1].dataset.terminalId); await until(() => state().trash.length === 2 && !state().busy, 'two in the trash');
     $('[data-action=trash]').click(); seen.push($('#wbTrash').open, rows()); await rest($('#wbTrash'));
     await remove(); seen.push(rows()); await rest($('#wbTrash')); await remove(); seen.push(all('.wb-trash-row').length, playing('.wb-trash-empty').join()); $('[data-action=trash-close]').click(); await rest($('#wbTrash')); return seen;`);
-  assert.deepEqual(trash, [true, ',', 'move', 0, 'enter'], JSON.stringify(trash));
+  assert.deepEqual(trash, [true, 'enter,enter', 'move', 0, 'enter'], JSON.stringify(trash));
 
   // Rows of the two lists that need a working AI, by the same helper.
   assert.deepEqual(await run(`const box = document.createElement('ul'); document.querySelector('#terminalWorkspace').append(box); const motion = WhiteboxWorkspaceMotion({ root: document.querySelector('#terminalWorkspace'), ready: () => true });
     const draw = (ids, scope, opened = true) => { motion.list(box, { items: 'li', key: node => node.dataset.id, scope, opened }, () => { box.innerHTML = ids.map(id => '<li data-id="' + id + '">' + id + '</li>').join(''); }); return [...box.children].map(node => node.getAnimations().map(kind).join()).join(); };
     try { return [draw(['a'], 1, false), draw(['a', 'b'], 1), draw(['x', 'y'], 2)]; } finally { box.remove(); }`), ['', ',enter', ','], 'opening and another terminal are first pictures');
 
-  // Pressed: a dialog button sinks a little, a row button does not.
+  // Pressed: a button sinks a little, a wide row less.
   const press = async selector => {
     const at = await run(`const box = $('${selector}').getBoundingClientRect(); return { x: Math.round(box.x + box.width / 2), y: Math.round(box.y + box.height / 2) };`), cdp = win.webContents.debugger;
     const send = (type, held) => cdp.sendCommand('Input.dispatchMouseEvent', { type, ...at, button: held || type === 'mouseReleased' ? 'left' : 'none', buttons: held ? 1 : 0, clickCount: type === 'mouseMoved' ? 0 : 1 });
     await send('mouseMoved'); await send('mousePressed', true); const scale = await run(`await until(() => $('${selector}').matches(':active'), 'pressed'); await rest($('${selector}')); return getComputedStyle($('${selector}')).scale;`); await send('mouseReleased'); return scale;
   };
   await run(`$('.wb-sidebar-bottom [data-action=settings]').click(); await rest($('#wbSettings'));`);
-  assert.deepEqual([await press('#wbSettingsDone button'), await press('.wb-project .wb-space')], ['0.97', 'none']);
+  assert.deepEqual([await press('#wbSettingsDone button'), await press('.wb-project .wb-space')], ['0.97', '0.985']);
   await media('reduce');
   assert.deepEqual(await run(`const seen = [], dialog = $('#wbSettings'); $('.wb-sidebar-bottom [data-action=settings]').click(); seen.push(look(dialog)); $('[data-settings-section=remote]').click(); await until(() => $('#wbRemoteEnabled'), 'phone page'); $('#wbRemoteEnabled').click(); await until(() => !$('.wb-remote-address'), 'phone page off');
     seen.push(dialog.getAnimations({ subtree: true }).length, getComputedStyle($('#wbRemoteEnabled + span')).translate); dialog.close(); seen.push(look(dialog)); return seen;`), ['full', 0, '0px', 'gone'], 'reduced');

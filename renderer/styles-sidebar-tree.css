@@ -229,3 +229,12 @@
 
 /* A terminal shown in a window of its own: a small arrow after its name. */
 #terminalWorkspace .wb-instance-row.is-outside .wb-instance-copy strong::after { content:" ↗"; opacity:.65; font-weight:400; }
+
+/* The light behind the selected terminal and group is drawn under the texts of the
+   whole list, so it can travel to the next row (WhiteboxMotion.travel, SIDE-06). */
+#terminalWorkspace .wb-sidebar-scroll, #terminalWorkspace .wb-groups { isolation:isolate; }
+#terminalWorkspace .wb-sidebar .wb-panel-members .wb-instance { position:relative; }
+#terminalWorkspace .wb-sidebar .wb-panel-members .wb-instance.active, [data-theme=dark] #terminalWorkspace .wb-sidebar .wb-panel-members .wb-instance.active, #terminalWorkspace .wb-groups .wb-group-row.active { background:none; }
+#terminalWorkspace .wb-sidebar .wb-panel-members .wb-instance.active::before, #terminalWorkspace .wb-groups .wb-group-row.active::before { content:''; position:absolute; inset:0; z-index:-1; border-radius:var(--tv-r); background:var(--tv-fill); pointer-events:none; }
+/* Counts roll when they change. */
+#terminalWorkspace :is(.wb-meta-count, .wb-background-badge span, #wbProjectCount, #wbTrashCount, .wb-group-copy small) { display:inline-block; }

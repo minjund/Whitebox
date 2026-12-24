@@ -35,15 +35,19 @@
     const html = markup();
     if (onlyChanges && html === shown) return;
     const M = window.WhiteboxMotion, knob = () => root.querySelector('#wbRemoteEnabled + span'), place = () => knob() && getComputedStyle(knob()).translate;
-    const first = !shown, was = place(), address = Boolean(root.querySelector('.wb-remote-address'));
+    const first = !shown, was = place();
     const sshOpen = Boolean(root.querySelector('.wb-remote-ssh')?.open);
-    root.innerHTML = shown = html;
-    const ssh = root.querySelector('.wb-remote-ssh');
-    if (ssh) ssh.open = sshOpen;
+    const write = () => {
+      root.innerHTML = shown = html;
+      const ssh = root.querySelector('.wb-remote-ssh');
+      if (ssh) ssh.open = sshOpen;
+    };
+    // Its parts come, go and make room for each other. A part is known by its class and heading.
+    if (M) M.update(root, { items: '#wbRemote > *', key: node => `${node.className} ${node.querySelector(':scope > div > strong, :scope > div > label')?.textContent || ''}`, leave: true, quiet: first }, write);
+    else write();
     if (first || !M) return;
     const now = place();
     if (was && now && was !== now) M.play(knob(), [{ translate: was }, { translate: now }], { duration: 'fast' });
-    if (!address) M.enter(root.querySelector('.wb-remote-address'));
   }
   function markup() {
     if (!status?.available) return `<p class="wb-remote-note">${escape(t('이 Whitebox에서는 휴대폰 페이지를 쓸 수 없어요.'))}</p>`;
@@ -93,9 +97,10 @@
       }
       const button = event.target.closest('[data-copy]');
       if (!button) return;
-      try { await (window.whitebox.writeClipboard ? window.whitebox.writeClipboard(button.dataset.copy) : navigator.clipboard.writeText(button.dataset.copy)); button.textContent = t('복사됨'); }
-      catch { button.textContent = t('복사 못 함'); }
-      setTimeout(() => { button.textContent = t('복사'); }, 1500);
+      const say = text => { const before = button.textContent; button.textContent = t(text); window.WhiteboxMotion?.value(button, before); };
+      try { await (window.whitebox.writeClipboard ? window.whitebox.writeClipboard(button.dataset.copy) : navigator.clipboard.writeText(button.dataset.copy)); say('복사됨'); }
+      catch { say('복사 못 함'); }
+      setTimeout(() => say('복사'), 1500);
     });
   }
   window.WhiteboxRemoteSettings = Object.freeze({

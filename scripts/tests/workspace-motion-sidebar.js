@@ -50,14 +50,14 @@ module.exports = async function sidebarChecks({ run, watch, media, assert, win }
     try { ${body} } finally { box.remove(); }`);
   assert.deepEqual(await fixture(`const seen = []; draw(''); draw(project('p', instance('a'))); seen.push(plays()); // still starting: the first picture
     ready = true; draw(project('p', instance('a'))); seen.push(plays());
-    draw(project('p', instance('a', 'working'), '<i class="wb-meta-spin"></i>1')); seen.push(plays()); await settled();
-    draw(project('p', instance('a', 'working'), '<i class="wb-meta-spin"></i>2')); seen.push(plays(), box.querySelector('.wb-meta-spin').getAnimations()[0].startTime);
+    draw(project('p', instance('a', 'working'), '<i class="wb-meta-spin"></i><span class="wb-meta-count">1</span>')); seen.push(plays()); await settled();
+    draw(project('p', instance('a', 'working'), '<i class="wb-meta-spin"></i><span class="wb-meta-count">2</span>')); seen.push(plays(), box.querySelector('.wb-meta-spin').getAnimations()[0].startTime);
     draw(project('p', instance('a', 'idle'))); seen.push(plays());
     draw(project('p', instance('a', 'needs-review', 'job'))); seen.push(plays()); await settled();
     draw(project('p', instance('b') + instance('a', 'needs-review', 'job'))); seen.push(plays()); return seen;`),
-  [[], [], ['wb-space-meta', 'wb-terminal-state'], [], 0, [], ['wb-terminal-state', 'wb-background-badge'], ['wb-instance-row', 'wb-instance-row']], 'marks are news once');
+  [[], [], ['wb-space-meta', 'wb-terminal-state'], ['wb-meta-count'], 0, [], ['wb-terminal-state', 'wb-background-badge'], ['wb-instance-row', 'wb-instance-row']], 'marks are news once');
   // A new group's highlight goes on after a rebuild, does not arrive a second time and shows no more once it is over.
-  const born = await fixture(`ready = true; let bornAt = Date.now(); const list = (name, extra = '') => motion.groups(box, () => bornAt, () => { box.innerHTML = '<div class="wb-side-heading"></div><div class="wb-group-list">' + (name ? '<div class="wb-group-row is-born" data-group-row="g"><span class="wb-group-name">' + name + '</span><small class="wb-group-born">new</small></div>' : '') + extra + '</div>'; });
+  const born = await fixture(`ready = true; let bornAt = Date.now(); const list = (name, extra = '') => motion.groups(box, () => bornAt, {}, () => { box.innerHTML = '<div class="wb-side-heading"></div><div class="wb-group-list">' + (name ? '<div class="wb-group-row is-born" data-group-row="g"><span class="wb-group-name">' + name + '</span><small class="wb-group-born">new</small></div>' : '') + extra + '</div>'; });
     list(''); list('one'); const own = () => box.querySelector('.is-born').getAnimations(), first = own().map(item => item.animationName || 'enter'), time = () => Math.max(...own().map(item => item.currentTime));
     await wait(200); list('two'); const again = own().map(item => item.animationName || 'enter'), went = time();
     list('two', '<div class="wb-group-row" data-group-row="h"></div>'); return { first, again, went, other: plays() };`);
