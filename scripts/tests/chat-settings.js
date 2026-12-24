@@ -130,25 +130,30 @@ const OPTIONS = {
   claude: { efforts: LEVELS, defaultEffort: 'medium', speeds: [], models: { opus: { efforts: LEVELS, defaultEffort: 'medium', speeds: [] }, sonnet: { efforts: LEVELS, defaultEffort: '', speeds: [] } } },
   codex: { ...levels([]), models: { 'gpt-6.3-astra': levels(['low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'persistent']), 'gpt-6.1-terra': levels(['low', 'medium', 'high', 'xhigh', 'max', 'ultra']) } },
 };
-function world(directory, ai, { log = '', native = {} } = {}) {
+const CLAUDE = { darwin: '/bin/claude', win32: 'C:\\Users\\me\\.local\\bin\\claude.exe' };
+function world(directory, ai, { log = '', native = {}, platform = 'darwin', claude = CLAUDE[platform] } = {}) {
   const session = { id: 'terminal:1', creationId: 'workspace:one', pid: 100, status: 'running', cols: ai.cols, rows: 40, title: 'zsh' };
   const live = full => ({ ...session, outputSequence: ai.sequence, ...(full ? { replay: ai.replay() } : {}) });
-  const w = { ai, session, before: null, native: { available: false, ...native, ...(log ? { source: { file: log } } : {}) }, processes: [{ pid: 101, ancestorPids: [100], provider: ai.provider }] };
+  // Time passes only while the code waits, so a slow computer changes nothing.
+  const w = { ai, session, before: null, time: 0, started: Date.now(), refresh: null, native: { available: false, ...native, ...(log ? { source: { file: log } } : {}) }, processes: [{ pid: 101, ancestorPids: [100], provider: ai.provider }] };
   const manager = {
     list: () => [live(false)], get: async (id, full) => id === session.id ? live(full) : null, rawWriteDeliverySupported: () => true,
     write: async (id, data, { expectedOutputSequence } = {}) => {
-      w.before?.(data);
+      await w.before?.(data);
       if (expectedOutputSequence !== undefined && expectedOutputSequence !== ai.sequence) throw Object.assign(new Error('stale'), { code: 'TERMINAL_PROMPT_STALE', deliveryState: 'rejected' });
       ai.type(data); return { ok: true };
     },
     respond: async (id, key) => { ai.type(key); return { ok: true }; },
   };
-  w.app = new TerminalCollaboration({ directory, manager: () => manager, enableControl: false,
-    activity: { observe: async (members, frames) => { w.seen = frames.get(session.id)?.text; return new Map(); } }, completion: { observe: async () => w.native },
+  w.now = () => w.started + w.time;
+  w.app = new TerminalCollaboration({ directory, manager: () => manager, enableControl: false, now: w.now,
+    activity: { observe: async (members, frames) => { await w.refresh; w.seen = frames.get(session.id)?.text; return new Map(); } }, completion: { observe: async () => w.native },
     monitor: { scan: () => ({ available: true, processes: w.processes }) },
-    chatProviders: Object.assign(new ChatProviders({ options: async () => OPTIONS, models: async () => ({}), env: {}, resolve: () => '/bin/claude', version: async () => '2.1.357 (Claude Code)' })) });
-  w.app.settings.pace = 0.02;
-  w.sync = () => w.app.sync({ groups: [{ id: 'panel', cwd: '/', members: [live(false)] }], frames: [{ id: session.id, creationId: session.creationId, outputSequence: ai.sequence, inputDraft: '', text: ai.rows().join('\n') }] });
+    chatProviders: new ChatProviders({ platform, options: async () => OPTIONS, models: async () => ({}), env: {}, resolve: () => claude, probe: () => ({ claude, codex: 'C:\\npm\\codex.cmd' }), version: async () => '2.1.357 (Claude Code)' }) });
+  w.app.settings.clock = () => w.time;
+  w.app.settings.pause = async (ms = 120) => { w.time += ms; await new Promise(setImmediate); };
+  w.sync = () => w.app.sync({ groups: [{ id: 'panel', cwd: '/', members: [live(false)] }], frames: [{ id: session.id, creationId: session.creationId, outputSequence: ai.sequence, inputDraft: '', text: w.drawn() }] });
+  w.drawn = () => ai.rows().join('\n').replace(/\x1b\[[\d;]*m/gu, '');
   w.target = { groupId: 'panel', targetId: session.id, targetCreationId: session.creationId, targetProviderPid: 101, targetProvider: ai.provider };
   w.read = () => w.app.chatSettings({ operation: 'chat-settings', ...w.target });
   w.set = (name, value, id = randomUUID()) => w.app.chatSetting({ operation: 'chat-setting', id, name, value, ...w.target });
@@ -200,7 +205,7 @@ function registerChatSettingsTests({ test }) {
     assert.equal((await w.set('effort', 'low')).ok, true);
     w.ai.shownEffort = ''; w.ai.log = []; w.ai.sequence++;
     assert.equal((await w.read()).effort, 'low');
-    fs.appendFileSync(file, row(Date.now() + 1000, { type: 'assistant', effort: 'xhigh', message: { role: 'assistant', model: 'claude-opus-5-6', content: [] } }) + '\n');
+    fs.appendFileSync(file, row(w.now() + 1000, { type: 'assistant', effort: 'xhigh', message: { role: 'assistant', model: 'claude-opus-5-6', content: [] } }) + '\n');
     assert.equal((await w.read()).effort, 'xhigh', 'changed in the terminal since');
   });
 
@@ -216,8 +221,17 @@ function registerChatSettingsTests({ test }) {
     assert.equal((await w.set('effort', 'low')).ok, true); assert.equal(w.ai.keys.length, 5 + 6, 'already so: nothing to type');
   });
 
-  scenario('Ultracode goes on by itself and off with a plain level', async directory => {
-    const w = await open(directory, new Claude({ effort: 'high', footer: true, below: true }));
+  // Only Claude's own .exe says its version on Windows; an npm .cmd is not asked.
+  scenario('an npm Claude on Windows offers no Ultracode, and its levels are set as anywhere', async directory => {
+    const w = await open(directory, new Claude(), { platform: 'win32', claude: 'C:\\npm\\claude.cmd' });
+    assert.deepEqual((await w.read()).efforts, LEVELS);
+    assert.equal((await w.set('effort', 'ultracode')).code, 'INVALID_REQUEST'); assert.deepEqual(w.ai.keys, []);
+    assert.equal((await w.set('effort', 'high')).ok, true); assert.deepEqual(w.ai.keys, ['/effort', '\r', '\x1b[C', 's']); w.clean();
+  });
+
+  for (const platform of ['darwin', 'win32']) scenario(`Ultracode goes on by itself and off with a plain level (${platform})`, async directory => {
+    const w = await open(directory, new Claude({ effort: 'high', footer: true, below: true }), { platform });
+    assert.equal((await w.read()).efforts.at(-1), 'ultracode');
     assert.deepEqual(await w.set('effort', 'ultracode'), { ok: true, code: '', error: '', effort: 'high', ultracode: true, speed: '' });
     assert.deepEqual(w.ai.keys, ['/effort', ' ultracode', '\r']);
     const off = await w.set('effort', 'high');
@@ -308,6 +322,7 @@ function registerChatSettingsTests({ test }) {
     assert.deepEqual(less.ai.keys.slice(-2), ['\x1b', '\x1b'], 'one level at a time');
     const stuck = await open(directory, new Claude({ stuck: true }));
     assert.equal((await stuck.set('effort', 'high')).code, 'MENU_OPEN', 'the person is told when it could not be closed');
+    assert.ok(stuck.ai.keys.filter(key => key === '\x1b').length <= Math.ceil(5000 / 120) + 1, `${stuck.ai.keys.length} keys: one Escape per wait of 120 ms`);
     assert.equal(stuck.app.settings.holds('terminal:1'), false);
   });
 
@@ -328,17 +343,21 @@ function registerChatSettingsTests({ test }) {
   });
 
   scenario('the animation after "ultra" is waited out, not called busy', async directory => {
-    const w = await open(directory, new Codex({ effort: 'ultra' })), rows = w.ai.rows.bind(w.ai), get = w.app.manager().get; let left = 0;
+    const w = await open(directory, new Codex({ effort: 'ultra' })), rows = w.ai.rows.bind(w.ai), get = w.app.manager().get; let until = 0;
     assert.equal((await w.read()).effort, 'ultra');
-    w.ai.rows = () => rows().map(row => left > 0 && / · ~\/work$/u.test(row) ? '            U        L    T    R        A' : row);
-    w.app.manager().get = async (...args) => { if (left > 0) { left--; w.ai.sequence++; } return get(...args); };
-    left = 5; const read = await w.read();
+    // 2.2 s, as measured in Codex 0.179.0; it redraws all the time meanwhile.
+    const playing = () => w.time < until;
+    w.ai.rows = () => rows().map(row => playing() && / · ~\/work$/u.test(row) ? '            U        L    T    R        A' : row);
+    w.app.manager().get = async (...args) => { if (playing()) w.ai.sequence++; return get(...args); };
+    until = w.time + 2200; const read = await w.read();
     assert.deepEqual([read.known, read.speed, read.efforts.length, read.speeds.length], [false, null, 7, 1], 'the lists stay while the row is covered');
-    left = 24; const result = await w.set('speed', 'priority');
+    w.before = () => assert.equal(playing(), false, 'no key into the animation');
+    const result = await w.set('speed', 'priority');
     assert.deepEqual([result.ok, result.speed], [true, 'priority']); assert.deepEqual(w.ai.keys, ['/fast', '\r']); w.clean();
     // Not for ever, and with no key.
-    const other = w.ai.keys.length; left = Infinity;
+    const other = w.ai.keys.length, from = w.time; until = Infinity;
     assert.equal((await w.set('speed', '')).code, 'BUSY'); assert.equal(w.ai.keys.length, other);
+    assert.ok(w.time - from >= 3000 && w.time - from < 4000, `looked again for ${w.time - from} ms`);
   });
 
   scenario('a Codex whose status line is the person\'s own is set by the model its log names', async directory => {
@@ -351,20 +370,64 @@ function registerChatSettingsTests({ test }) {
 
   scenario('no message, answer or second change goes in meanwhile, and the panels do not see the menu', async directory => {
     const w = await open(directory, new Claude()), before = w.seen;
-    let during = null, half = null;
+    let during = null, read = null, half = null;
+    // The menu stays open until all of them have had their turn.
     w.before = data => {
-      if (data !== '\x1b[C' || during) return;
-      half = { id: w.session.id, creationId: w.session.creationId, outputSequence: w.ai.sequence, inputDraft: '', text: w.ai.rows().join('\n') };
-      during = Promise.all([w.sync().then(() => w.seen), w.app.chatSend({ id: randomUUID(), message: '안녕', ...w.target }), w.set('speed', 'fast'), w.read()]);
+      if (data !== '\x1b[C' || during) return during;
+      assert.equal(w.app.settings.holds('terminal:1'), true);
+      half = { id: w.session.id, creationId: w.session.creationId, outputSequence: w.ai.sequence, inputDraft: '', text: w.drawn() };
+      read = w.read();
+      // "sendNow" passes over every other reason to wait.
+      during = Promise.all([w.sync().then(() => w.seen), ...[false, true].map(sendNow => w.app.chatSend({ id: randomUUID(), message: '안녕', sendNow, ...w.target })), w.set('speed', 'fast')]);
+      return during;
     };
     assert.equal((await w.set('effort', 'high')).ok, true);
-    const [seen, sent, second, read] = await during;
+    const [seen, sent, now, second] = await during;
     assert.ok(half.text.includes('Smarter')); assert.equal(seen, before, 'the screen before the menu stands');
-    assert.deepEqual(sent, { deferred: true, reason: 'screen' }); assert.equal(second.code, 'BUSY'); assert.equal(read.effort, 'high', 'reading waits for the change');
+    assert.deepEqual([sent, now], [{ deferred: true, reason: 'screen' }, { deferred: true, reason: 'screen' }]);
+    assert.equal(second.code, 'BUSY'); assert.equal((await read).effort, 'high', 'reading waits for the change');
     // The window's last look at the open menu can come after it closed.
     await w.app.sync({ groups: [{ id: 'panel', cwd: '/', members: [{ ...w.session, outputSequence: w.ai.sequence }] }], frames: [half] });
     assert.equal(w.seen, before);
     await w.sync(); assert.ok(w.seen.includes('Set effort level to high')); w.clean();
+  });
+
+  // A slow panel refresh can hold a message back until the change is over. It
+  // goes in then, after the last key; never between two of them.
+  scenario('a message sent at any key of a change goes in after it or not yet', async directory => {
+    const whole = ['/effort', ' ultracode off', '\r', '/effort', '\r', '\x1b[C', 's'];
+    for (const slow of [false, true]) for (let at = 0; at < whole.length; at++) {
+      const w = await open(directory, new Claude({ ultracode: true })); let sent = null, over = () => {}, key = 0;
+      if (slow) w.refresh = new Promise(resolve => { over = resolve; });
+      w.before = data => {
+        if (data.startsWith('\x1b[200~')) assert.equal(w.app.settings.holds('terminal:1'), false, 'the terminal is free again');
+        else if (key++ === at) { void w.sync(); sent = w.app.chatSend({ id: randomUUID(), message: '안녕', sendNow: true, ...w.target }); }
+      };
+      const result = await w.set('effort', 'high'); over();
+      assert.deepEqual([result.ok, w.ai.effort, w.ai.ultracode], [true, 'high', false]);
+      const { ok, deferred } = await sent;
+      assert.deepEqual(w.ai.keys, ok ? [...whole, '\x1b[200~안녕\x1b[201~\r'] : whole, `key ${at}`);
+      if (slow) assert.equal(ok, true); else assert.ok(ok || deferred);
+    }
+  });
+
+  // An answered menu and a message kept after a stop get their Enter later,
+  // outside the queue, by a frame that can be from before the change.
+  scenario('no delayed Enter lands in a menu of the settings', async directory => {
+    const w = await open(directory, new Claude()), { app } = w; app.menuPollMs = app.resubmitPollMs = 1;
+    const menu = ['▔'.repeat(40), ' Switch account?', ' ❯ Yes', '   No', ' Enter to confirm · Esc to cancel'].join('\n'), rule = '─'.repeat(40);
+    const prompt = require('../../renderer/terminal-prompt').detectChatPrompt(menu), marked = prompt.choices.find(choice => choice.current).id;
+    const late = async () => {
+      const frame = { ...app.frames.get('terminal:1'), at: w.now() + 1000 };
+      app.frames.set('terminal:1', { ...frame, text: menu }); const answered = await app.confirmMenu('terminal:1', prompt.fingerprint, marked, randomUUID(), 0);
+      app.frames.set('terminal:1', { ...frame, text: [rule, '❯ kept message', rule].join('\n') });
+      return [answered, await app.resubmitQueued('terminal:1', { id: randomUUID(), request: 'kept message' })];
+    };
+    let during = null;
+    w.before = data => { if (data === '\x1b[C') return during ??= late(); return undefined; };
+    assert.equal((await w.set('effort', 'high')).ok, true);
+    assert.deepEqual(await during, [false, false]); assert.deepEqual(w.ai.keys, ['/effort', '\r', '\x1b[C', 's']); w.clean();
+    w.before = null; assert.deepEqual(await late(), [true, true], 'and they still go in when nothing is being set');
   });
 
   scenario('the commands typed for the buttons are not messages of the chat', async directory => {

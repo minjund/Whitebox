@@ -33,7 +33,8 @@ const SCREENS = {
   codexUpdate: ['  Update available! 0.179.0 -> 0.180.0', '', '› 1. Update now (runs `npm install -g @openai/codex`)', '  2. Skip', '  3. Skip until next version', '', '  Press enter to continue'].join('\n'),
 };
 
-function world(directory, overrides = {}) {
+// The platform is named: the paste switch and the shell differ on Windows.
+function world(directory, { platform = 'darwin', ...overrides } = {}) {
   const w = { now: Date.UTC(2026, 11, 24), sessions: new Map(), processes: [], screens: new Map(), adopted: true, paste: undefined,
     created: [], commands: [], writes: [], responses: [], refuse: null, commandResult: { ok: true, deliveryState: 'accepted' } };
   const manager = {
@@ -56,7 +57,7 @@ function world(directory, overrides = {}) {
       w.sessions.set(session.id, session); return session;
     }, ...overrides,
   };
-  w.app = new TerminalCollaboration(w.options);
+  w.app = new TerminalCollaboration(w.options); w.app.starts.platform = platform;
   w.sync = async (ms = 1000) => {
     w.now += ms;
     const live = w.adopted ? [...w.sessions.values()].filter(session => session.status === 'running') : [];
@@ -78,15 +79,15 @@ function registerChatStartTests({ test }) {
     try { await action(directory); } finally { fs.rmSync(directory, { recursive: true, force: true }); }
   });
 
-  for (const provider of ['claude', 'codex']) scenario(`${provider} starts in the panel, then takes the first message once`, async directory => {
-    const w = world(directory), message = '첫 줄 "따옴표" \'작은\' `rm -rf ~` $(whoami) && exit\n둘째 줄; echo $HOME\n' + '긴 글 '.repeat(4000);
+  for (const platform of ['darwin', 'win32']) for (const provider of ['claude', 'codex']) scenario(`${provider} starts in the panel, then takes the first message once (${platform})`, async directory => {
+    const w = world(directory, { platform }), message = '첫 줄 "따옴표" \'작은\' `rm -rf ~` $(whoami) && exit\n둘째 줄; echo $HOME\n' + '긴 글 '.repeat(4000);
     const request = w.request(provider, message);
     w.adopted = false;
     const [first, again] = await Promise.all([w.app.chatStart(request), w.app.chatStart(request)]);
     assert.equal(first.ok, true); assert.equal(again.terminal.id, first.terminal.id);
     assert.equal(w.created.length, 1, 'the same id makes one terminal');
     assert.equal(first.terminal.creationId, `workspace:chat:${request.id}`);
-    assert.equal(w.created[0].cwd, directory);
+    assert.equal(w.created[0].cwd, directory); assert.equal(w.created[0].type, platform === 'win32' ? 'powershell' : 'shell');
     const before = await w.sync();
     assert.equal(before.jobs.find(job => job.id === request.id).state, 'opening', 'the window sees the start before the terminal is in a panel');
     assert.equal(w.commands.length, 0, 'no AI before the terminal is in a panel');
@@ -136,7 +137,7 @@ function registerChatStartTests({ test }) {
     w.show(terminal.id, SCREENS.claude); w.paste = false;
     for (let i = 0; i < 3; i++) await w.sync();
     assert.equal(w.writes.length, 0, 'bracketed paste is off');
-    const windows = world(directory), other = windows.request(); windows.app.starts.platform = 'win32'; windows.paste = false;
+    const windows = world(directory, { platform: 'win32' }), other = windows.request(); windows.paste = false;
     const shell = await windows.launch(other); windows.show(shell.terminal.id, SCREENS.claude); await windows.sync(); await windows.sync();
     assert.equal(windows.created[0].type, 'powershell'); assert.equal(windows.commands[0].command, 'claude');
     assert.equal(windows.job(other.id).state, 'running', 'ConPTY may not pass the switch on');
@@ -277,7 +278,7 @@ function registerChatStartTests({ test }) {
       ['claude', { codeMode: true }, `${code}=1 claude`, `$env:${code}='1'; try { claude } finally { Remove-Item Env:${code} }`],
       ['codex', { model: 'gpt-6.2-sol', effort: 'xhigh', speed: 'priority' }, `${codex} --model 'gpt-6.2-sol' -c model_reasoning_effort=xhigh -c service_tier=priority`, `${codex} --model 'gpt-6.2-sol' -c model_reasoning_effort=xhigh -c service_tier=priority`]];
     for (const [provider, choice, posix, windows] of cases) for (const platform of ['darwin', 'win32']) {
-      const w = world(directory), request = { ...w.request(provider), ...choice }; w.app.starts.platform = platform;
+      const w = world(directory, { platform }), request = { ...w.request(provider), ...choice };
       const started = await w.app.chatStart(request); await w.sync();
       assert.deepEqual(w.commands.map(item => item.command), [platform === 'win32' ? windows : posix]);
       assert.deepEqual([started.job.start.effort, started.job.start.speed, started.job.start.codeMode], [choice.effort || '', choice.speed || '', Boolean(choice.codeMode)]);

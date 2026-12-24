@@ -486,6 +486,8 @@ class TerminalCollaboration {
         if (prompt?.kind !== 'menu' || prompt.fingerprint !== fingerprint) return false;
         if (prompt.choices.find(item => item.id === choiceId)?.current) {
           const live = await this.manager().get(targetId, false);
+          // Its frame is from before a settings change that runs now: an Enter would land in that menu.
+          if (this.settings.holds(targetId)) return false;
           await this.manager().respond(targetId, 'Enter', { deliveryId: `${deliveryId}:enter`, expectedOutputSequence: live?.outputSequence ?? frame.outputSequence });
           return true;
         }
@@ -577,6 +579,7 @@ class TerminalCollaboration {
       const end = lines.findIndex((line, row) => row > prompt && (!line.trim() || /^\s*[─━]{8,}\s*$/u.test(line)));
       const box = prompt >= 0 ? lines.slice(prompt, end > prompt ? end : prompt + 12).join(' ').replace(/^\s*[›❯»]\s?/u, '').replace(/\s+/gu, ' ') : '';
       if (!box.includes(start)) continue;
+      if (this.settings.holds(targetId)) return false; // As in confirmMenu.
       await this.manager().write(targetId, '\r', { deliveryId: `chat-resubmit:${job.id}` });
       return true;
     }

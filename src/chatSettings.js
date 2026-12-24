@@ -218,8 +218,8 @@ class ChatSettings {
     const settled = this.settled.get(frame.id);
     return Boolean(settled && settled.creationId === frame.creationId && frame.outputSequence < settled.sequence);
   }
-  pause(ms = POLL_MS) { return new Promise(resolve => setTimeout(resolve, ms * (this.pace ?? 1))); }
-  clock() { return performance.now() / (this.pace ?? 1); }
+  pause(ms = POLL_MS) { return new Promise(resolve => setTimeout(resolve, ms)); }
+  clock() { return performance.now(); }
 
   async resolve({ groupId, targetId, targetCreationId, targetProviderPid, targetProvider } = {}) {
     if ([groupId, targetId].some(value => typeof value !== 'string' || !/^[a-zA-Z0-9:._-]{1,200}$/u.test(value)) || typeof targetCreationId !== 'string'
@@ -385,8 +385,9 @@ class ChatSettings {
       const typed = run.typed && view.box.draft && !view.menu && !view.question && run.typed.startsWith(view.box.draft) ? view.box.draft : '';
       const pressed = (view.menu || typed) && await this.press(run, view.menu ? ESCAPE : '\x7f'.repeat(typed.length), view);
       if (this.clock() > until) return false;
-      if (pressed) for (let wait = 0; wait < 6 && (await this.look(run)).sequence === view.sequence; wait++) await this.pause();
-      else await this.pause();
+      // At least one wait: a menu that only redraws is not pressed without end.
+      let waits = pressed ? 6 : 1;
+      do await this.pause(); while (--waits > 0 && (await this.look(run)).sequence === view.sequence);
     }
   }
 
