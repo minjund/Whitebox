@@ -17,12 +17,12 @@
     || (String(reason || '').startsWith('http-') ? REASON_TEXT['request-failed'] : '사용량을 읽지 못했어요'));
   let root = null, timer = 0, unsubscribe = null, signIn = null, opening = '';
   const failures = new Map(); // profile id -> why its sign-in terminal did not open
-  const names = new Map();    // profile id -> the name shown in its row
+  const names = new Map();    // profile id -> its own name ('' for the default one)
 
   function group(name, title) {
     return `<section class="wb-usage-group" data-usage="${name}" aria-labelledby="wbUsage-${name}">
       <h4 id="wbUsage-${name}">${title}</h4>
-      <div class="wb-usage-head" aria-hidden="true" hidden><span></span><span>${esc(t('5시간 한도'))}</span><span>${esc(t('주간 한도'))}</span></div>
+      <div class="wb-usage-head" aria-hidden="true" hidden><span></span><span></span><span></span></div>
       <ul class="wb-usage-list" aria-labelledby="wbUsage-${name}"></ul>
       <p class="wb-usage-empty" role="status" hidden></p>
       <p class="wb-usage-foot" hidden></p>
@@ -47,7 +47,7 @@
   function claudeRow(profile) {
     const name = profile.name || t('기본 프로필'), id = String(profile.id);
     const expired = profile.reason === 'login-required';
-    names.set(id, name);
+    names.set(id, profile.name || '');
     const age = profile.stale ? window.WhiteboxUsage.ageText(t, profile.updatedAt) : '';
     let body = '';
     if (!profile.available) {
@@ -112,7 +112,11 @@
   function fill(name, rows, empty = '', foot = '') {
     const section = root.querySelector(`[data-usage="${name}"]`);
     patch(section.querySelector('.wb-usage-list'), rows);
-    section.querySelector('.wb-usage-head').hidden = !section.querySelector('.wb-usage-cell');
+    const head = section.querySelector('.wb-usage-head');
+    head.hidden = !section.querySelector('.wb-usage-cell');
+    // The language can change while the page is kept: the heads are words too.
+    head.children[1].textContent = t('5시간 한도');
+    head.children[2].textContent = t('주간 한도');
     for (const [selector, text] of [['.wb-usage-empty', empty], ['.wb-usage-foot', foot]]) {
       const line = section.querySelector(selector);
       if (line.textContent !== text) line.textContent = text;
@@ -172,6 +176,9 @@
     window.removeEventListener('focus', recheck);
     unsubscribe?.(); unsubscribe = null;
   }
+
+  // Changed on another settings page: the kept page is not left in the old language.
+  window.addEventListener('whitebox:locale-changed', render);
 
   window.WhiteboxUsageSettings = Object.freeze({ open, close });
 })();

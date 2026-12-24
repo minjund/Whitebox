@@ -494,7 +494,12 @@
     const session = sessions.get(id);
     const review = reviews.get(id);
     const tasks = review?.result?.tasks || savedReview(session)?.result?.tasks || [];
-    return window.WhiteboxTerminalReviewTurns.terminalName(tasks, review?.preview) || signInNames.get(id) || review?.provider || session?.title || t('터미널');
+    return window.WhiteboxTerminalReviewTurns.terminalName(tasks, review?.preview) || signInTitle(id) || review?.provider || session?.title || t('터미널');
+  }
+  // Worded when read, so it follows a language change.
+  function signInTitle(id) {
+    const name = signInNames.get(id);
+    return name === undefined ? '' : t('{name} 프로필 로그인').replace('{name}', () => name || t('기본 프로필'));
   }
   function terminalState(id) {
     const session = sessions.get(id), pane = panes.get(id);
@@ -1633,7 +1638,7 @@
   // again. Only the profile id leaves the renderer. A press after a failure
   // reuses its creation id, so it cannot open a second terminal or sign-in.
   const signInCreations = new Map(); // profile id -> creationId not yet answered
-  const signInNames = new Map();     // terminal id -> the profile it signs in
+  const signInNames = new Map();     // terminal id -> the profile it signs in ('' the default)
   async function openSignInTerminal(profileId, name) {
     let failure = busy ? new Error(t('다른 터미널을 만드는 중이에요. 잠시 뒤 다시 눌러 주세요.')) : null;
     if (!failure && !signInCreations.has(profileId)) signInCreations.set(profileId, `workspace:${uuid()}`);
@@ -1642,7 +1647,7 @@
       open: options => api.claudeLoginTerminal({ profileId, ...options }),
       created: session => {
         signInCreations.delete(profileId);
-        signInNames.set(session.id, t('{name} 프로필 로그인').replace('{name}', () => name));
+        signInNames.set(session.id, name);
         $('#wbSettings').close();
       },
       failed: error => { failure = error; },

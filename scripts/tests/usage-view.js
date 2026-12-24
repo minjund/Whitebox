@@ -327,6 +327,77 @@ async function run({ evaluate, waitFor, win, manager, fixture, setUsage, usageCa
   assert.equal(await evaluate(`document.activeElement === window.__button && /6시간 전 값/.test(window.__button.closest('li').textContent)`), true, 'redrawn around the focused button');
   await evaluate('Date.now = window.__now; true');
 
+  // An in-place language change leaves the same words as a page drawn fresh in
+  // that language: every visible text, title and aria-label.
+  const texts = selector => evaluate(`(() => {
+    const root = document.querySelector(${JSON.stringify(selector)}), found = [];
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT);
+    for (let node = walker.currentNode; node; node = walker.nextNode()) {
+      const element = node.nodeType === Node.TEXT_NODE ? node.parentElement : node;
+      if (!element.getClientRects().length) continue;
+      if (node.nodeType === Node.TEXT_NODE) { if (node.data.trim()) found.push(node.data.trim()); }
+      else for (const name of ['title', 'aria-label']) if (node.getAttribute(name)) found.push(name + '=' + node.getAttribute(name));
+    }
+    return found;
+  })()`);
+  const loginPane = `#wbCanvas .wb-pane[data-terminal-id="${opened}"]`;
+  const chooseLanguage = async locale => {
+    await evaluate(`document.querySelector('#wbLanguage').value='${locale}'; document.querySelector('#wbLanguage').dispatchEvent(new Event('change', { bubbles: true }))`);
+    await waitFor(`document.documentElement.dataset.locale === '${locale}'`, `${locale} chosen`);
+  };
+  const connectionsTexts = async () => {
+    await openConnections();
+    await waitFor(`${group('claude')}.querySelectorAll('.wb-usage-row').length === 5`, 'the sign-in rows');
+    const found = await texts('#wbSettings [data-settings-page=connections]');
+    await closeSettings();
+    return found;
+  };
+  const switched = {};
+  for (const locale of ['en', 'zh-CN']) {
+    // Drawn in Korean, then changed where the user changes it: 연결 → 일반 → 연결.
+    await openConnections();
+    await waitFor(`${group('claude')}.querySelectorAll('.wb-usage-row').length === 5`, 'drawn before the change');
+    await evaluate(`document.querySelector('[data-settings-section=general]').click()`);
+    await chooseLanguage(locale);
+    assert.doesNotMatch(await evaluate(`document.querySelector('#wbUsage').textContent`), /\p{Script=Hangul}/u, `${locale}: the page left behind is translated too`);
+    // The terminal's name is read while nothing else has redrawn it.
+    const name = await evaluate(`document.querySelector('${loginPane} .wb-pane-title').textContent`);
+    await evaluate(`document.querySelector('[data-settings-section=connections]').click()`);
+    const page = await texts('#wbSettings [data-settings-page=connections]');
+    await closeSettings();
+    switched[locale] = { name, page };
+    await chooseLanguage('ko');
+    assert.equal(await evaluate(`document.querySelector('${loginPane} .wb-pane-title').textContent`), 'pb4 프로필 로그인');
+  }
+  for (const [locale, name] of [['en', 'Sign in to profile pb4'], ['zh-CN', null]]) {
+    await evaluate(`WhiteboxI18n.setLocale('${locale}')`);
+    await reload();
+    const fresh = await connectionsTexts();
+    assert.deepEqual(switched[locale].page, fresh, `${locale}: the switched 연결 page reads like a fresh one`);
+    assert.doesNotMatch(switched[locale].name, /\p{Script=Hangul}/u, `${locale}: the sign-in terminal is renamed`);
+    if (name) assert.equal(switched[locale].name, name);
+    await evaluate("WhiteboxI18n.setLocale('ko')");
+    await reload();
+  }
+  // The chat gauge line changes at once too, not on its 30 second redraw.
+  const chatId = id, chatLine = `document.querySelector('#wbCanvas .wb-pane[data-terminal-id="${chatId}"] .wb-chat-usage')`;
+  fixture.claudeProfileId = 'id-pb1';
+  await evaluate(`document.querySelector('#wbCanvas .wb-pane[data-terminal-id="${chatId}"] [data-chat-terminal]').click()`);
+  await waitFor(`${chatLine}?.querySelectorAll('.wb-gauge').length === 3`, 'the chat gauge');
+  const chatSelector = `#wbCanvas .wb-pane[data-terminal-id="${chatId}"] .wb-chat-usage`;
+  const gaugeTexts = async () => (await texts(chatSelector)).map(text => text.replace(/\d+ ?(h|m|d|小时|分钟|天|시간|분|일)/gu, 'N$1'));
+  await openConnections();
+  await evaluate(`document.querySelector('[data-settings-section=general]').click()`);
+  await chooseLanguage('en');
+  const chatSwitched = await gaugeTexts();
+  await closeSettings();
+  assert(chatSwitched.length > 3);
+  assert.doesNotMatch(chatSwitched.join(' '), /\p{Script=Hangul}/u, 'the gauge line, its title and aria-label follow at once');
+  await evaluate(`document.querySelector('#wbCanvas .wb-pane[data-terminal-id="${chatId}"] [data-chat-terminal]').click()`);
+  await evaluate("WhiteboxI18n.setLocale('ko')");
+  await reload();
+  console.log('PASS 연결 usage after an in-place language change: page, sign-in terminal name and chat gauge read like fresh ones');
+
   // Signed in: the window focus asks again at once, and reopening does too.
   await closeSettings();
   await openConnections();
