@@ -105,6 +105,7 @@ function createFixture({ manager, profile, root }) {
 }
 
 async function run({ evaluate, waitFor, manager, win, fixture }) {
+  await require('./chat-motion')({ evaluate, win });
   const id = await evaluate('WhiteboxWorkspace.getState().activeId');
   const pane = `#wbCanvas .wb-pane[data-terminal-id=${lit(id)}]`;
   const q = selector => lit(selector);

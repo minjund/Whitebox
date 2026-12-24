@@ -220,24 +220,31 @@
   // Rows of agent work: consecutive tool calls (and the thinking between them)
   // share one row that opens to each. The rows before `answer` are notes; that
   // row is the answer.
+  const isWork = row => row.role === 'tool' || row.role === 'thinking';
+  // The rows behind each element of an AI bubble, in order: [[row], [tool, tool], …].
+  function stepsOf(rows) {
+    const steps = [];
+    for (const row of rows) {
+      if (isWork(row) && steps.length && isWork(steps.at(-1)[0])) steps.at(-1).push(row);
+      else steps.push([row]);
+    }
+    return steps;
+  }
   function rowsHtml(id, rows, answer = 0) {
     const parts = [];
-    for (let index = 0; index < rows.length; index++) {
-      const row = rows[index];
+    let next = 0;
+    for (const group of stepsOf(rows)) {
+      const row = group[0], index = next;
+      next += group.length;
       if (row.role === 'event') { parts.push(eventHtml(row)); continue; }
-      const work = item => item?.role === 'tool' || item?.role === 'thinking';
-      if (!work(row) && index < answer) { parts.push(noteHtml(id, row)); continue; }
-      if (!work(row)) { parts.push(`<div class="wb-chat-msg is-ai${index === answer && index > 0 ? ' is-answer' : ''}"><div class="wb-chat-text">${markdown(row.text)}</div></div>`); continue; }
-      let end = index;
-      while (work(rows[end + 1])) end += 1;
-      const group = rows.slice(index, end + 1);
+      if (!isWork(row) && index < answer) { parts.push(noteHtml(id, row)); continue; }
+      if (!isWork(row)) { parts.push(`<div class="wb-chat-msg is-ai${index === answer && index > 0 ? ' is-answer' : ''}"><div class="wb-chat-text">${markdown(row.text)}</div></div>`); continue; }
       if (group.length === 1) parts.push(toolHtml(id, row));
       else {
         const key = `group:${row.id}`, expanded = isOpen(id, key);
         const last = group.filter(item => item.role === 'tool').at(-1);
         parts.push(`<div class="wb-chat-work">${disclosure(key, expanded, last ? toolKind(last) : 'think', workLabel(group) || t('작업 자세히 보기'))}${expanded ? `<div class="wb-chat-rail">${group.map(tool => toolHtml(id, tool)).join('')}</div>` : ''}</div>`);
       }
-      index = end;
     }
     return parts.join('');
   }
@@ -307,7 +314,8 @@
       const match = input.value.slice(0, input.selectionStart ?? input.value.length).match(/^\s*([/$])([\w.:-]*)$/u);
       return match ? match[2].toLowerCase() : null;
     };
-    function close() { token += 1; items = []; box.hidden = true; box.innerHTML = ''; }
+    // The rows stay in the hidden box: emptied, it would shrink while it fades out.
+    function close() { token += 1; items = []; box.hidden = true; }
     function draw() {
       box.hidden = false;
       box.innerHTML = items.length ? items.map((item, n) => `<button type="button" role="option" aria-selected="${n === index}" data-slash="${n}"><b>${esc(item.insert)}</b><span>${esc(item.description)}</span><small>${esc(t(SOURCE[item.source] || ''))}</small></button>`).join('')
@@ -402,5 +410,5 @@
   const messageKey = text => String(text || '').replace(IMAGE_PATH_LINE, ' ').replace(/\[Image(?: #\d+|: source: [^\]\n]*)\]/gu, ' ').replace(/\s+/gu, ' ').trim();
   const sameMessage = (a, b) => messageKey(a) === messageKey(b);
 
-  return { markdown, inline, svg, isOpen, toggle, copies, details, workLabel, toolDetail, toolKind, rowsHtml, userHtml, userTextHtml, turnHtml, turnsOf, slashMenu, history, sameMessage };
+  return { markdown, inline, svg, isOpen, toggle, copies, details, workLabel, toolDetail, toolKind, rowsHtml, stepsOf, userHtml, userTextHtml, turnHtml, turnsOf, slashMenu, history, sameMessage };
 });
