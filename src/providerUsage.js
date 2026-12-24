@@ -3,33 +3,11 @@
 const fsp = require('fs/promises');
 const os = require('os');
 const path = require('path');
-const { execFile } = require('child_process');
+const { ClaudeProfileUsage } = require('./claudeProfileUsage');
+const { clampPercent, windowValue } = require('./usageWindow');
 
 const CACHE_TTL_MS = 60_000;
 const MAX_LOG_BYTES = 2 * 1024 * 1024;
-let cached = null;
-let cachedAt = 0;
-
-function clampPercent(value) {
-  if (value === null || value === undefined || typeof value === 'boolean' || (typeof value === 'string' && !value.trim())) return null;
-  const number = Number(value);
-  return Number.isFinite(number) ? Math.max(0, Math.min(100, number)) : null;
-}
-
-function windowValue(label, usedPercent, resetsAt, windowMinutes = 0) {
-  const used = clampPercent(usedPercent);
-  if (used === null) return null;
-  const resetDate = resetsAt
-    ? new Date(Number(resetsAt) < 10_000_000_000 ? Number(resetsAt) * 1000 : resetsAt)
-    : null;
-  return {
-    label,
-    usedPercent: used,
-    remainingPercent: Math.max(0, 100 - used),
-    resetsAt: resetDate && Number.isFinite(resetDate.getTime()) ? resetDate.toISOString() : '',
-    windowMinutes: Number(windowMinutes || 0),
-  };
-}
 
 async function newestJsonlFiles(root, depth = 0) {
   if (depth > 6) return [];
@@ -120,118 +98,27 @@ async function collectCodexUsage(home) {
   return { provider: 'codex', available: false, source: 'codex-session', reason: 'usage-not-observed' };
 }
 
-function execFileText(file, args, timeout = 3000) {
-  return new Promise((resolve, reject) => {
-    execFile(file, args, { encoding: 'utf8', timeout, windowsHide: true }, (error, stdout) => {
-      if (error) reject(error);
-      else resolve(String(stdout || '').trim());
-    });
-  });
+// Codex's limits come from walking its session logs: read at most once a minute.
+let codex = null;
+function cachedCodexUsage(home) {
+  if (!codex || Date.now() - codex.at > CACHE_TTL_MS) codex = { at: Date.now(), value: collectCodexUsage(home) };
+  return codex.value;
 }
 
-async function claudeAccessToken(home) {
-  try {
-    if (process.platform === 'darwin') {
-      const raw = await execFileText('security', ['find-generic-password', '-s', 'Claude Code-credentials', '-w']);
-      return JSON.parse(raw)?.claudeAiOauth?.accessToken || '';
-    }
-    const raw = await fsp.readFile(path.join(home, '.claude', '.credentials.json'), 'utf8');
-    return JSON.parse(raw)?.claudeAiOauth?.accessToken || '';
-  } catch {
-    return '';
-  }
-}
-
-// The account usage endpoint answers 429 when it is asked often (Claude Code
-// and status lines ask it too). A failed read keeps the last good values,
-// marked stale, and the endpoint is not asked again until the wait is over.
-const CLAUDE_TTL_MS = 3 * 60_000;
-const CLAUDE_RETRY_MS = 5 * 60_000;
-const claudeState = { good: null, nextAt: 0, last: null, loaded: '' };
-function retryAfterMs(response) {
-  const raw = response?.headers?.get?.('retry-after');
-  const seconds = Number(raw);
-  const ms = Number.isFinite(seconds) ? seconds * 1000 : Date.parse(raw || '') - Date.now();
-  return Number.isFinite(ms) && ms > 0 ? Math.min(30 * 60_000, Math.max(60_000, ms)) : CLAUDE_RETRY_MS;
-}
-async function readClaudeUsage(home, fetchImpl = fetch, readToken = claudeAccessToken) {
-  const token = await readToken(home);
-  if (!token) return { result: { provider: 'claude', available: false, source: 'anthropic-oauth', reason: 'not-signed-in' }, wait: CLAUDE_RETRY_MS };
-  try {
-    const response = await fetchImpl('https://api.anthropic.com/api/oauth/usage', {
-      method: 'GET',
-      headers: {
-        authorization: `Bearer ${token}`,
-        'anthropic-beta': 'oauth-2025-04-20',
-      },
-      signal: AbortSignal.timeout(5000),
-    });
-    if (!response.ok) {
-      return { result: { provider: 'claude', available: false, source: 'anthropic-oauth', reason: `http-${response.status}` }, wait: response.status === 429 ? retryAfterMs(response) : CLAUDE_RETRY_MS };
-    }
-    const usage = await response.json();
-    return { result: {
-      provider: 'claude',
-      available: true,
-      source: 'anthropic-oauth',
-      plan: '',
-      shortWindow: windowValue('5시간 한도', usage?.five_hour?.utilization, usage?.five_hour?.resets_at, 300),
-      weekly: windowValue('주간 한도', usage?.seven_day?.utilization, usage?.seven_day?.resets_at, 10080),
-      modelWindow: windowValue('Sonnet 주간 한도', usage?.seven_day_sonnet?.utilization, usage?.seven_day_sonnet?.resets_at, 10080),
-      updatedAt: new Date().toISOString(),
-    }, wait: CLAUDE_TTL_MS };
-  } catch {
-    return { result: { provider: 'claude', available: false, source: 'anthropic-oauth', reason: 'request-failed' }, wait: CLAUDE_RETRY_MS };
-  }
-}
-
-// The last good values are also kept in a file, so an app that starts while the
-// endpoint is busy still shows them (marked with their age).
-async function loadGood(file) {
-  if (!file || claudeState.loaded === file) return;
-  claudeState.loaded = file;
-  try {
-    const saved = JSON.parse(await fsp.readFile(file, 'utf8'));
-    if (saved?.provider === 'claude' && saved.available === true && Date.parse(saved.updatedAt) && !claudeState.good) claudeState.good = saved;
-  } catch { /* nothing kept yet */ }
-}
-async function saveGood(file, value) {
-  if (!file) return;
-  try { await fsp.writeFile(`${file}.tmp`, JSON.stringify(value), { mode: 0o600 }); await fsp.rename(`${file}.tmp`, file); } catch { /* best effort */ }
-}
-async function collectClaudeUsage(home, { force = false, fetchImpl, readToken, now = Date.now(), cacheFile = '' } = {}) {
-  await loadGood(cacheFile);
-  if (force || now >= claudeState.nextAt || !claudeState.last) {
-    const { result, wait } = await readClaudeUsage(home, fetchImpl, readToken);
-    claudeState.nextAt = now + wait;
-    if (result.available) { claudeState.good = result; await saveGood(cacheFile, result); }
-    claudeState.last = result;
-  }
-  const last = claudeState.last;
-  if (last.available || !claudeState.good) return last;
-  // The last values read, with why they could not be refreshed.
-  return { ...claudeState.good, stale: true, reason: last.reason };
-}
-
-async function collectProviderUsage(options = {}) {
-  const force = Boolean(options.force);
-  if (!force && cached && Date.now() - cachedAt < CACHE_TTL_MS) return cached;
+let claude = null;
+async function collectProviderUsage({ cacheFile = '' } = {}) {
   const home = os.homedir();
-  const [claude, codex] = await Promise.all([
-    collectClaudeUsage(home, { force, fetchImpl: options.fetchImpl, cacheFile: options.cacheFile }),
-    collectCodexUsage(home),
-  ]);
-  cached = {
+  claude ||= new ClaudeProfileUsage({ home, cacheFile });
+  const [claudeUsage, codexUsage] = await Promise.all([claude.collect(), cachedCodexUsage(home)]);
+  return {
     generatedAt: new Date().toISOString(),
     providers: {
-      claude,
-      codex,
+      claude: claudeUsage,
+      codex: codexUsage,
       gemini: { provider: 'gemini', available: false, source: 'provider', reason: 'usage-not-supported' },
       grok: { provider: 'grok', available: false, source: 'provider', reason: 'usage-not-supported' },
     },
   };
-  cachedAt = Date.now();
-  return cached;
 }
 
 module.exports = {
@@ -240,6 +127,4 @@ module.exports = {
   codexRateLimitsFromText,
   codexUsageWindows,
   collectProviderUsage,
-  collectClaudeUsage,
-  resetClaudeUsageForTest: () => Object.assign(claudeState, { good: null, nextAt: 0, last: null, loaded: '' }),
 };

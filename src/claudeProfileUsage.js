@@ -1,0 +1,259 @@
+'use strict';
+
+const crypto = require('crypto');
+const fsp = require('fs/promises');
+const os = require('os');
+const path = require('path');
+const { execFile } = require('child_process');
+const { claudeHomes, claudeProfileId } = require('./claudeHomes');
+const { windowValue } = require('./usageWindow');
+
+// The account usage endpoint answers 429 when it is asked often (Claude Code
+// and status lines ask it too). A failed read keeps the last good values,
+// marked stale, and the endpoint is not asked again until the wait is over.
+const TTL_MS = 3 * 60_000;
+const RETRY_MS = 5 * 60_000;
+// Reading a login is a local check, so a renewed or new login shows up soon.
+const LOCAL_MS = 30_000;
+const ANSWER_MS = 900;
+const MAX_REQUESTS = 3;
+const MAX_LOGIN_READS = 4;
+const USAGE_URL = 'https://api.anthropic.com/api/oauth/usage';
+const KEYCHAIN_ITEM_NOT_FOUND = 44;
+
+const sha256 = value => crypto.createHash('sha256').update(value).digest('hex');
+
+function limiter(max) {
+  let active = 0;
+  const waiting = [];
+  const next = () => {
+    if (active >= max || !waiting.length) return;
+    active += 1;
+    const { task, resolve, reject } = waiting.shift();
+    Promise.resolve().then(task).then(resolve, reject).finally(() => { active -= 1; next(); });
+  };
+  return task => new Promise((resolve, reject) => { waiting.push({ task, resolve, reject }); next(); });
+}
+
+function retryAfterMs(response, now) {
+  const raw = response?.headers?.get?.('retry-after');
+  const seconds = Number(raw);
+  const ms = Number.isFinite(seconds) ? seconds * 1000 : Date.parse(raw || '') - now;
+  return Number.isFinite(ms) && ms > 0 ? Math.min(30 * 60_000, Math.max(60_000, ms)) : RETRY_MS;
+}
+
+function readKeychain(service) {
+  return new Promise((resolve, reject) => {
+    // The child's error text is dropped: only whether the item exists matters.
+    execFile('security', ['find-generic-password', '-s', service, '-w'], { encoding: 'utf8', timeout: 3000, windowsHide: true }, (error, stdout) => {
+      if (!error) resolve(String(stdout || '').trim());
+      else if (error.code === KEYCHAIN_ITEM_NOT_FOUND) resolve('');
+      else reject(new Error('keychain-unreadable'));
+    });
+  });
+}
+
+async function readFileOrEmpty(file) {
+  try { return await fsp.readFile(file, 'utf8'); } catch (error) {
+    if (['ENOENT', 'ENOTDIR'].includes(error.code)) return '';
+    throw new Error('file-unreadable');
+  }
+}
+
+// Claude Code names a folder's keychain item after the folder it was given in
+// CLAUDE_CONFIG_DIR, and uses the plain name when that is not set. A plain
+// `claude` is what the default profile means, so the plain item wins there.
+function keychainServices(dir, isDefault) {
+  const base = 'Claude Code-credentials';
+  const suffixed = `${base}-${sha256(dir.normalize('NFC')).slice(0, 8)}`;
+  return isDefault ? [base, suffixed] : [suffixed];
+}
+
+// The limits belong to an account in an organization. Only this hash is kept.
+function accountHash(value) {
+  return value?.accountUuid ? sha256(`whitebox-claude-account:${value.accountUuid}:${value.organizationUuid || ''}`).slice(0, 24) : '';
+}
+
+async function folderAccount(dir, isDefault, home) {
+  for (const file of [...(isDefault ? [path.join(home, '.claude.json')] : []), path.join(dir, '.claude.json')]) {
+    try {
+      const account = accountHash(JSON.parse(await fsp.readFile(file, 'utf8'))?.oauthAccount);
+      if (account) return account;
+    } catch { /* No readable account in this file. */ }
+  }
+  return '';
+}
+
+// Reads a profile's own login and never changes it. An item can exist with no
+// Claude login in it (it also holds MCP logins); that is not signed in.
+async function readClaudeLogin({ dir, isDefault, home, platform = process.platform, keychain = readKeychain }) {
+  const sources = [
+    ...(platform === 'darwin' ? keychainServices(dir, isDefault).map(service => () => keychain(service)) : []),
+    () => readFileOrEmpty(path.join(dir, '.credentials.json')),
+  ];
+  let unreadable = false;
+  for (const read of sources) {
+    let login;
+    try {
+      const raw = await read();
+      if (!raw) continue;
+      login = JSON.parse(raw)?.claudeAiOauth;
+    } catch { unreadable = true; break; }
+    if (typeof login?.accessToken !== 'string' || !login.accessToken) continue;
+    return { status: 'ok', token: login.accessToken, expiresAt: Number(login.expiresAt) || 0,
+      account: accountHash(login) || await folderAccount(dir, isDefault, home) };
+  }
+  return unreadable ? { status: 'unreadable', account: await folderAccount(dir, isDefault, home) } : { status: 'missing' };
+}
+
+async function requestUsage(token, fetchImpl, now) {
+  try {
+    const response = await fetchImpl(USAGE_URL, {
+      method: 'GET',
+      headers: { authorization: `Bearer ${token}`, 'anthropic-beta': 'oauth-2025-04-20' },
+      signal: AbortSignal.timeout(5000),
+    });
+    if (response.status === 401) return { reason: 'token-expired', rejected: true, wait: RETRY_MS };
+    if (!response.ok) return { reason: `http-${response.status}`, wait: response.status === 429 ? retryAfterMs(response, now()) : RETRY_MS };
+    const usage = await response.json();
+    return { reason: '', wait: TTL_MS, values: {
+      shortWindow: windowValue('5시간 한도', usage?.five_hour?.utilization, usage?.five_hour?.resets_at, 300),
+      weekly: windowValue('주간 한도', usage?.seven_day?.utilization, usage?.seven_day?.resets_at, 10080),
+      modelWindow: windowValue('Sonnet 주간 한도', usage?.seven_day_sonnet?.utilization, usage?.seven_day_sonnet?.resets_at, 10080),
+      updatedAt: new Date(now()).toISOString(),
+    } };
+  } catch {
+    return { reason: 'request-failed', wait: RETRY_MS };
+  }
+}
+
+function profileName(dir, isDefault) {
+  return isDefault ? '' : path.basename(dir).replace(/^\.claude-/u, '');
+}
+
+const byName = new Intl.Collator('en', { numeric: true, sensitivity: 'base' });
+
+// The 5-hour and weekly limits of every Claude profile on this computer. Each
+// profile has its own values, reason and waits, so one that is slow, busy or
+// signed out changes nothing for the others.
+class ClaudeProfileUsage {
+  constructor({ home = os.homedir(), env = process.env, cacheFile = '', fetchImpl = (...args) => fetch(...args), readLogin = readClaudeLogin,
+    now = Date.now, answerMs = ANSWER_MS } = {}) {
+    Object.assign(this, { home: path.resolve(home), env, cacheFile, fetchImpl, readLogin, now, answerMs });
+    this.states = new Map();
+    this.request = limiter(MAX_REQUESTS);
+    this.loginRead = limiter(MAX_LOGIN_READS);
+    this.saved = null;
+    this.saving = Promise.resolve();
+  }
+
+  // Folders are looked up on every call, so a new profile appears by itself.
+  profiles() {
+    const standard = path.join(this.home, '.claude');
+    return claudeHomes({ home: this.home, env: this.env }).map(dir => {
+      const isDefault = dir === standard, id = claudeProfileId(dir);
+      if (!this.states.has(id)) this.states.set(id, { login: '', account: '', token: '', good: null, last: null, checkAt: 0, requestAt: 0, running: null });
+      return { id, dir, isDefault, name: profileName(dir, isDefault), state: this.states.get(id),
+        folder: dir.startsWith(this.home + path.sep) ? `~${dir.slice(this.home.length)}` : dir };
+    }).sort((a, b) => Number(b.isDefault) - Number(a.isDefault) || byName.compare(a.name, b.name));
+  }
+
+  // Good values are kept in a file too, so an app that starts while a profile
+  // cannot be read still shows them with their age. The file of older versions
+  // does not say whose values it holds, so it is not used.
+  loadSaved() {
+    this.saved ||= (async () => {
+      try {
+        const file = JSON.parse(await fsp.readFile(this.cacheFile, 'utf8'));
+        if (file?.version === 2 && file.profiles && typeof file.profiles === 'object') return file.profiles;
+      } catch { /* Nothing kept yet. */ }
+      return {};
+    })();
+    return this.saved;
+  }
+
+  save(id, state) {
+    if (!this.cacheFile || !state.account) return;
+    const entry = { account: state.account, values: state.good };
+    this.saving = this.saving.then(async () => {
+      const profiles = await this.loadSaved();
+      profiles[id] = entry;
+      for (const key of Object.keys(profiles)) if (!this.states.has(key)) delete profiles[key];
+      await fsp.writeFile(`${this.cacheFile}.tmp`, JSON.stringify({ version: 2, profiles }), { mode: 0o600 });
+      await fsp.rename(`${this.cacheFile}.tmp`, this.cacheFile);
+    }).catch(() => { /* Best effort. */ });
+  }
+
+  // Another account's values must not stay under this folder. When neither
+  // login names its account, a changed token is treated as another account.
+  async useAccount(id, state, account, token) {
+    const changed = state.account && account ? state.account !== account : Boolean(state.token && token && state.token !== token);
+    if (changed) Object.assign(state, { good: null, last: null, requestAt: 0, account: '' });
+    if (account) state.account = account;
+    if (state.good || !state.account) return;
+    const kept = (await this.loadSaved())[id];
+    if (kept?.account === state.account && Number.isFinite(Date.parse(kept.values?.updatedAt))) state.good = kept.values;
+  }
+
+  async check({ id, dir, isDefault, state }) {
+    const login = await this.loginRead(() => this.readLogin({ dir, isDefault, home: this.home }));
+    if (login.status === 'missing') { state.login = 'missing'; return; }
+    const token = login.token ? sha256(login.token) : '';
+    await this.useAccount(id, state, login.account, token);
+    const renewed = Boolean(token && state.token && token !== state.token);
+    if (token) state.token = token;
+    state.login = 'present';
+    // A login renewed after it was refused is worth asking with at once.
+    if (renewed && state.last?.rejected) state.requestAt = 0;
+    if (state.last && this.now() < state.requestAt) return;
+    if (login.status !== 'ok') { state.last = { reason: 'credential-unreadable' }; return; }
+    // Claude renews the token itself when the profile is used. Renewing it
+    // here could sign the user out of that profile.
+    if (login.expiresAt && login.expiresAt <= this.now()) { state.last = { reason: 'token-expired' }; return; }
+    const { values, wait, ...last } = await this.request(() => requestUsage(login.token, this.fetchImpl, this.now));
+    state.requestAt = this.now() + wait;
+    state.last = last;
+    if (values) { state.good = values; this.save(id, state); }
+  }
+
+  refresh(profile) {
+    const { state } = profile;
+    if (state.running) return state.running;
+    if (this.now() < state.checkAt) return null;
+    state.running = this.check(profile)
+      .catch(() => { state.login ||= 'present'; state.last = { reason: 'request-failed' }; })
+      .finally(() => { state.running = null; state.checkAt = this.now() + LOCAL_MS; });
+    return state.running;
+  }
+
+  async collect() {
+    const profiles = this.profiles();
+    const running = profiles.map(profile => this.refresh(profile)).filter(Boolean);
+    if (running.length) {
+      let timer;
+      await Promise.race([Promise.all(running), new Promise(resolve => { timer = setTimeout(resolve, this.answerMs); })]);
+      clearTimeout(timer);
+    }
+    return this.snapshot(profiles);
+  }
+
+  snapshot(profiles) {
+    const listed = profiles.filter(({ state }) => state.login === 'present').map(({ id, name, folder, isDefault, state }) => {
+      const { good, last } = state;
+      return { id, name, folder, isDefault, available: Boolean(good), loading: !last, stale: Boolean(good) && (!last || Boolean(last.reason)),
+        reason: last?.reason || '', updatedAt: good?.updatedAt || '', shortWindow: good?.shortWindow || null, weekly: good?.weekly || null };
+    });
+    const standard = profiles.find(profile => profile.isDefault);
+    const shown = listed.find(profile => profile.isDefault);
+    const base = { provider: 'claude', source: 'anthropic-oauth' };
+    // The fields callers used before there were profiles: the default profile.
+    const current = !shown ? { ...base, available: false, reason: standard.state.login === 'missing' ? 'not-signed-in' : 'loading' }
+      : !shown.available ? { ...base, available: false, reason: shown.reason || 'loading' }
+        : { ...base, available: true, plan: '', shortWindow: shown.shortWindow, weekly: shown.weekly, modelWindow: standard.state.good.modelWindow || null,
+          updatedAt: shown.updatedAt, ...(shown.stale ? { stale: true, reason: shown.reason } : {}) };
+    // A folder whose login is still being looked up is not listed yet.
+    return { ...current, profiles: listed, profilesLoading: listed.some(profile => profile.loading) || profiles.some(({ state }) => !state.login) };
+  }
+}
+
+module.exports = { ClaudeProfileUsage, readClaudeLogin, keychainServices };

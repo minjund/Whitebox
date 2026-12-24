@@ -1,5 +1,6 @@
 'use strict';
 
+const crypto = require('crypto');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -37,4 +38,9 @@ function cachedClaudeHomes(options = {}, ttlMs = 10_000) {
   };
 }
 
-module.exports = { claudeHomes, cachedClaudeHomes };
+// One stable name for a profile folder, without its path, for the renderer.
+function claudeProfileId(dir) {
+  return crypto.createHash('sha256').update(path.resolve(dir)).digest('hex').slice(0, 12);
+}
+
+module.exports = { claudeHomes, claudeProfileId, cachedClaudeHomes };

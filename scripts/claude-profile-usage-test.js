@@ -1,0 +1,210 @@
+'use strict';
+
+// Every Claude profile folder has its own login, limits, reason and waits.
+// Temporary homes and a fake endpoint only: no real login is read.
+const assert = require('node:assert/strict');
+const fs = require('node:fs/promises');
+const os = require('node:os');
+const path = require('node:path');
+const { ClaudeProfileUsage, readClaudeLogin, keychainServices } = require('../src/claudeProfileUsage');
+const { claudeProfileId } = require('../src/claudeHomes');
+const { TerminalReviewCompletion } = require('../src/terminalReviewCompletion');
+const { TerminalActivity } = require('../src/terminalActivity');
+
+const MINUTE = 60_000;
+const usageReply = used => ({ ok: true, status: 200, headers: { get: () => null }, json: async () => ({ five_hour: { utilization: used, resets_at: '2030-01-01T00:00:00Z' }, seven_day: { utilization: used + 1 } }) });
+const errorReply = (status, retryAfter = null) => ({ ok: false, status, headers: { get: name => name === 'retry-after' ? retryAfter : null } });
+
+module.exports = async function claudeProfileUsageTest() {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'whitebox-claude-profiles-'));
+  let count = 0;
+  async function fixture() {
+    const home = path.join(root, `home-${++count}`), cacheFile = path.join(root, `cache-${count}.json`);
+    const world = { home, cacheFile, clock: Date.parse('2029-12-31T20:00:00Z'), calls: [], replies: {} };
+    world.dir = name => path.join(home, name ? `.claude-${name}` : '.claude');
+    world.signIn = async (name, { token = `fake-login-${name || 'default'}`, account = `person-${name || 'default'}`, expiresAt = world.clock + 600 * MINUTE } = {}) => {
+      await fs.mkdir(path.join(world.dir(name), 'projects'), { recursive: true });
+      await fs.writeFile(path.join(world.dir(name), '.credentials.json'), JSON.stringify({ claudeAiOauth: { accessToken: token, expiresAt, accountUuid: account, organizationUuid: 'org' } }));
+    };
+    world.open = (options = {}) => new ClaudeProfileUsage({ home, env: {}, cacheFile, now: () => world.clock, answerMs: 2000,
+      readLogin: args => readClaudeLogin({ ...args, platform: 'linux' }),
+      fetchImpl: async (url, { headers }) => {
+        const token = headers.authorization.replace('Bearer ', '');
+        world.calls.push(token);
+        const reply = world.replies[token];
+        return typeof reply === 'function' ? reply() : reply || usageReply(10);
+      }, ...options });
+    await fs.mkdir(home);
+    return world;
+  }
+  const names = result => result.profiles.map(item => item.name);
+  const pick = (result, name) => result.profiles.find(item => item.name === name);
+
+  try {
+    { // Several profiles, a folder without a login, order, and no leaks.
+      const world = await fixture();
+      for (const name of ['', 'pb10', 'pb4', 'pb1']) await world.signIn(name);
+      await fs.mkdir(world.dir('config')); await fs.writeFile(path.join(world.dir('config'), 'settings.json'), '{}');
+      await fs.mkdir(world.dir('gateway')); await fs.writeFile(path.join(world.dir('gateway'), 'settings.json'), '{}');
+      await fs.writeFile(path.join(world.dir('gateway'), '.credentials.json'), JSON.stringify({ mcpOAuth: { server: {} } }));
+      world.replies['fake-login-pb4'] = usageReply(44);
+      const usage = world.open(), result = await usage.collect();
+      assert.deepEqual(names(result), ['', 'pb1', 'pb4', 'pb10'], 'default first, natural order, folders without a Claude login left out');
+      assert.deepEqual(result.profiles.map(item => item.isDefault), [true, false, false, false]);
+      const pb4 = pick(result, 'pb4');
+      assert.deepEqual(Object.keys(pb4).sort(), ['available', 'folder', 'id', 'isDefault', 'loading', 'name', 'reason', 'shortWindow', 'stale', 'updatedAt', 'weekly']);
+      assert.equal(pb4.shortWindow.usedPercent, 44); assert.equal(pb4.weekly.usedPercent, 45);
+      assert.equal(pb4.shortWindow.resetsAt, '2030-01-01T00:00:00.000Z');
+      assert.equal(pb4.folder, `~${path.sep}.claude-pb4`); assert.equal(pb4.id, claudeProfileId(world.dir('pb4')));
+      assert.deepEqual([pb4.available, pb4.loading, pb4.stale, pb4.reason], [true, false, false, '']);
+      assert.equal(result.profilesLoading, false);
+      assert.equal(result.available, true); assert.equal(result.shortWindow.usedPercent, 10, 'the old fields are the default profile');
+      assert.equal(result.stale, undefined);
+      assert.equal(world.calls.length, 4, 'the default profile is asked once, folders without a login never');
+      await usage.saving;
+      const kept = await fs.readFile(world.cacheFile, 'utf8');
+      for (const text of [kept, JSON.stringify(result)]) assert(!/fake-login|person-|Bearer/u.test(text), 'no token or account id leaves the reader');
+
+      // A profile folder added while the app runs.
+      await world.signIn('new');
+      assert(names(await usage.collect()).includes('new'), 'a new folder shows on the next call');
+      assert.equal(world.calls.length, 5, 'and asks only for itself');
+      // A folder that signs in later.
+      await world.signIn('config');
+      assert(!names(await usage.collect()).includes('config'));
+      world.clock += MINUTE;
+      assert(names(await usage.collect()).includes('config'), 'a later login shows within a minute');
+    }
+
+    { // A 429 on one profile only.
+      const world = await fixture();
+      await world.signIn(''); await world.signIn('busy');
+      const usage = world.open(); await usage.collect();
+      world.clock += 4 * MINUTE;
+      world.replies['fake-login-busy'] = errorReply(429, '600'); world.replies['fake-login-default'] = usageReply(20);
+      let result = await usage.collect();
+      const busy = pick(result, 'busy');
+      assert.deepEqual([busy.available, busy.stale, busy.reason, busy.shortWindow.usedPercent], [true, true, 'http-429', 10]);
+      assert.equal(busy.updatedAt, new Date(world.clock - 4 * MINUTE).toISOString(), 'old values keep the time they were read');
+      assert.deepEqual([pick(result, '').stale, result.shortWindow.usedPercent], [false, 20], 'the other profile is read as usual');
+      world.replies['fake-login-busy'] = usageReply(30);
+      const asked = () => world.calls.filter(token => token === 'fake-login-busy').length, before = asked();
+      world.clock += 9 * MINUTE; await usage.collect();
+      assert.equal(asked(), before, 'no request before Retry-After has passed');
+      world.clock += 2 * MINUTE; result = await usage.collect();
+      assert.deepEqual([asked(), pick(result, 'busy').stale, pick(result, 'busy').shortWindow.usedPercent], [before + 1, false, 30]);
+
+      // The old values after a restart, while the endpoint is busy.
+      await usage.saving;
+      world.replies['fake-login-busy'] = errorReply(429);
+      const restarted = pick(await world.open().collect(), 'busy');
+      assert.deepEqual([restarted.available, restarted.stale, restarted.reason, restarted.shortWindow.usedPercent], [true, true, 'http-429', 30]);
+
+      // Signed in to another account: the first account's values are gone.
+      await world.signIn('busy', { token: 'fake-login-busy', account: 'person-other' });
+      const other = pick(await world.open().collect(), 'busy');
+      assert.deepEqual([other.available, other.shortWindow, other.reason], [false, null, 'http-429'], 'kept values of another account are not shown');
+    }
+
+    { // An account change while the app runs, on a profile that was just read.
+      const world = await fixture();
+      await world.signIn('');
+      const usage = world.open(); await usage.collect();
+      await world.signIn('', { token: 'fake-login-second', account: 'person-second' });
+      world.replies['fake-login-second'] = errorReply(500);
+      world.clock += MINUTE;
+      const result = await usage.collect();
+      assert.deepEqual([result.available, result.reason, result.profiles[0].shortWindow], [false, 'http-500', null]);
+    }
+
+    { // An expired login: no request, own reason, picked up soon once Claude renews it.
+      const world = await fixture();
+      await world.signIn('idle', { expiresAt: world.clock + 5 * MINUTE });
+      const usage = world.open(); await usage.collect();
+      world.clock += 10 * MINUTE;
+      let idle = pick(await usage.collect(), 'idle');
+      assert.deepEqual([idle.available, idle.stale, idle.reason, idle.shortWindow.usedPercent, world.calls.length], [true, true, 'token-expired', 10, 1]);
+      await world.signIn('idle', { token: 'fake-login-renewed' });
+      world.replies['fake-login-renewed'] = usageReply(60);
+      world.clock += MINUTE; idle = pick(await usage.collect(), 'idle');
+      assert.deepEqual([idle.stale, idle.reason, idle.shortWindow.usedPercent], [false, '', 60]);
+      // Refused by the server before its stored expiry.
+      world.clock += 4 * MINUTE; world.replies['fake-login-renewed'] = errorReply(401);
+      assert.equal(pick(await usage.collect(), 'idle').reason, 'token-expired');
+      await world.signIn('idle', { token: 'fake-login-again' });
+      world.clock += MINUTE; idle = pick(await usage.collect(), 'idle');
+      assert.deepEqual([idle.reason, idle.shortWindow.usedPercent], ['', 10], 'a renewed login does not wait five minutes');
+    }
+
+    { // Unreadable login, failed request, and the file of an older version.
+      const world = await fixture();
+      await world.signIn(''); await world.signIn('broken');
+      await fs.writeFile(path.join(world.dir('broken'), '.credentials.json'), '{"claudeAiOauth": fake-login');
+      await fs.writeFile(world.cacheFile, JSON.stringify({ provider: 'claude', available: true, updatedAt: '2029-12-31T19:00:00Z', shortWindow: { usedPercent: 99 } }));
+      world.replies['fake-login-default'] = () => { throw new Error('fake-login-default must not be repeated'); };
+      const result = await world.open().collect();
+      assert.deepEqual([pick(result, 'broken').available, pick(result, 'broken').reason], [false, 'credential-unreadable']);
+      assert.deepEqual([result.available, result.reason], [false, 'request-failed'], 'values without a known account are not shown');
+      assert(!JSON.stringify(result).includes('fake-login'), 'error text is not passed on');
+    }
+
+    { // A slow profile does not hold back the others; at most three requests at once.
+      const world = await fixture();
+      for (const name of ['', 'a', 'b', 'c', 'd', 'e']) await world.signIn(name);
+      let release, active = 0, most = 0;
+      const held = new Promise(resolve => { release = resolve; });
+      const usage = world.open({ answerMs: 150, fetchImpl: async (url, { headers }) => {
+        most = Math.max(most, ++active);
+        try { if (headers.authorization.endsWith('-a')) await held; else await new Promise(resolve => setTimeout(resolve, 5)); return usageReply(10); } finally { active -= 1; }
+      } });
+      let result = await usage.collect();
+      assert.deepEqual([pick(result, 'a').loading, pick(result, 'a').available, result.profilesLoading], [true, false, true]);
+      assert(result.profiles.filter(item => item.name !== 'a').every(item => item.available && !item.loading), 'the others are complete');
+      assert.equal(most, 3);
+      release(); await new Promise(resolve => setTimeout(resolve, 20));
+      result = await usage.collect();
+      assert.deepEqual([pick(result, 'a').loading, pick(result, 'a').available, result.profilesLoading], [false, true, false], 'it finishes in the background');
+    }
+
+    { // The macOS keychain: item names, and which one wins for the default profile.
+      const dir = '/Users/someone/.claude', store = {}, asked = [];
+      const keychain = async service => { asked.push(service); if (store[service] instanceof Error) throw store[service]; return store[service] || ''; };
+      const read = () => readClaudeLogin({ dir, isDefault: true, home: path.join(root, 'none'), platform: 'darwin', keychain });
+      const [plain, suffixed] = keychainServices(dir, true);
+      assert.equal(plain, 'Claude Code-credentials'); assert.match(suffixed, /^Claude Code-credentials-[0-9a-f]{8}$/u);
+      assert.deepEqual(keychainServices('/Users/someone/.claude-pb1', false).length, 1, 'another profile never reads the default item');
+      assert.equal((await read()).status, 'missing');
+      store[suffixed] = JSON.stringify({ claudeAiOauth: { accessToken: 'fake-suffixed' } });
+      assert.equal((await read()).token, 'fake-suffixed');
+      store[plain] = JSON.stringify({ claudeAiOauth: { accessToken: 'fake-plain' } });
+      assert.equal((await read()).token, 'fake-plain', 'the plain item wins');
+      store[plain] = new Error('locked');
+      assert.equal((await read()).status, 'unreadable', 'a locked item is not replaced by another login');
+    }
+
+    { // Which profile a running Claude terminal uses.
+      const world = await fixture();
+      await world.signIn(''); await world.signIn('work');
+      const start = Date.parse('2029-12-31T19:00:00Z'), session = extra => JSON.stringify({ pid: 301, kind: 'interactive', sessionId: '6a2a9d43-61a4-4d7e-9a3f-7c11c0f5b8a1', cwd: '/project', startedAt: start, status: 'idle', ...extra });
+      for (const name of ['', 'work']) await fs.mkdir(path.join(world.dir(name), 'sessions'));
+      await fs.writeFile(path.join(world.dir(''), 'sessions/301.json'), session({ startedAt: start - 60 * MINUTE }));
+      const file = path.join(world.dir('work'), 'sessions/301.json');
+      await fs.writeFile(file, session());
+      const completion = new TerminalReviewCompletion({ claudeHomes: () => [world.dir(''), world.dir('work')], codexHome: path.join(world.home, '.codex') });
+      const observe = async (provider, pid) => {
+        const activity = new TerminalActivity({ completion, platform: 'win32' });
+        const child = { provider, pid, ancestorPids: [300], startedAt: new Date(start).toISOString() };
+        const seen = await activity.observe([{ id: 'one', creationId: 'c', pid: 300, provider }], new Map(), { available: true, processes: [child] });
+        return seen.get('one');
+      };
+      assert.equal((await observe('claude', 301)).claudeProfileId, claudeProfileId(world.dir('work')), 'an ended process with the same pid in another folder is passed over');
+      await fs.writeFile(file, '{');
+      assert.equal((await observe('claude', 301)).claudeProfileId, claudeProfileId(world.dir('work')), 'a file being written does not lose the profile');
+      assert.equal((await observe('claude', 302)).claudeProfileId, null, 'unknown is null, never the default profile');
+      assert(!('claudeProfileId' in await observe('codex', 303)));
+    }
+    console.log('PASS Claude profile usage: per-profile login, limits, reasons, waits, saved values and terminal match');
+  } finally { await fs.rm(root, { recursive: true, force: true }); }
+};
+
+if (require.main === module) module.exports().catch(error => { console.error(error); process.exit(1); });
