@@ -3,6 +3,9 @@
 (() => {
   const bridge = window.attentionPopup;
   const card = document.getElementById('popupCard');
+  const motion = window.WhiteboxMotion;
+  // Fades what has just appeared; opacity only, so the measured height is not touched.
+  const fadeIn = node => motion?.enter(node, { from: 'none', duration: 'fast' });
   let current = null;
   let currentRevision = '';
   let lifecycle = 0;
@@ -60,7 +63,10 @@
   function showFailure(error) {
     const message = error && error.message || localeText('failed');
     const target = card.querySelector('.popup-error');
-    if (target) target.textContent = message;
+    // One failure is reported twice (the call and the main process): only new words fade in.
+    if (!target || target.textContent === message) return;
+    target.textContent = message;
+    fadeIn(target);
   }
 
   function setBusy(next) {
@@ -243,7 +249,9 @@
     input.addEventListener('change', () => {
       if (otherWrap) {
         const selectedOther = [...wrapper.parentElement.querySelectorAll('input[data-other="true"]')].some(item => item.checked);
+        const appeared = selectedOther && otherWrap.hidden;
         otherWrap.hidden = !selectedOther;
+        if (appeared) fadeIn(otherWrap);
         if (selectedOther) {
           requestAnimationFrame(() => {
             const otherInput = otherWrap.querySelector('input');
@@ -364,8 +372,10 @@
     }
     function showPage(index) {
       if (busy) return;
+      const before = page;
       page = Math.max(0, Math.min(fields.length - 1, index));
       refreshPager();
+      if (page !== before) fadeIn(fields[page]);
       const error = card.querySelector('.popup-error');
       if (error) error.textContent = '';
       card.scrollTop = 0;
@@ -402,6 +412,8 @@
     if (!request || !request.id) return;
     const revision = JSON.stringify(request);
     if (current && revision === currentRevision) return;
+    // The request taking the loading text's place fades in; new content for it does not.
+    const first = !current;
     currentRevision = revision;
     lifecycle += 1;
     current = request;
@@ -430,6 +442,7 @@
     error.setAttribute('aria-atomic', 'true');
     content.append(error);
     card.append(content);
+    if (first) for (const part of card.children) fadeIn(part);
     scheduleMeasure(lifecycle);
   }
 
