@@ -416,14 +416,20 @@
   let arrangingId = '';
   let pendingCreation = null;
 
+  let lastErrorMarkup = '';
   function report(error, scope = 'general', terminalId = '') {
-    $('#wbError').hidden = false;
-    $('#wbError').dataset.scope = scope;
+    const banner = $('#wbError');
+    banner.dataset.scope = scope;
     // A terminal-scoped notice (a chat pane's delivery) belongs to that terminal only.
     $('#wbError').dataset.terminalId = terminalId || '';
     const message = String(error?.message || error).replace(/^Error invoking remote method '[^']+':\s*(?:Error:\s*)?/u, '');
     $('#wbError').dataset.connection = String(/명령창.*연결|터미널.*연결/u.test(message));
-    $('#wbError').innerHTML = `<span>${esc(message)}</span><button data-action="dismiss-error" aria-label="${t('닫기')}">${icon('close')}</button>`;
+    const markup = `<span>${esc(message)}</span><button data-action="dismiss-error" aria-label="${t('닫기')}">${icon('close')}</button>`;
+    // The same failure is reported again every second: only a new message is news.
+    if (banner.hidden || markup !== lastErrorMarkup) {
+      if (markup !== lastErrorMarkup) { banner.innerHTML = markup; lastErrorMarkup = markup; }
+      banner.hidden = true; motion.appear(banner, true);
+    }
     console.error('terminal-workspace:', error);
   }
   // One action (a new terminal, a trash) renders and saves several times. The
@@ -688,8 +694,7 @@
       expandButton.title = expandTitle;
       expandButton.setAttribute('aria-label', expandButton.title);
       const badge = pane.node.querySelector('.wb-pane-state');
-      badge.innerHTML = '<i aria-hidden="true"></i>';
-      badge.dataset.state = value.state;
+      motion.mark(badge, value.state);
       badge.setAttribute('role', 'img');
       badge.setAttribute('aria-label', value.label);
       badge.title = value.label;
@@ -702,7 +707,7 @@
     if ($('#wbBreadcrumbLeaf').textContent !== leaf) $('#wbBreadcrumbLeaf').textContent = leaf;
     if (activeId()) {
       const markup = `${esc(title(activeId()))} ${stateBadge(terminalState(activeId()))}`;
-      if ($('#wbTerminalStatus').innerHTML !== markup) $('#wbTerminalStatus').innerHTML = markup;
+      if ($('#wbTerminalStatus').innerHTML !== markup) { $('#wbTerminalStatus').innerHTML = markup; window.WhiteboxMotion.keepBeat($('#wbTerminalStatus')); }
     }
   }
   function terminalPosition(id) {
@@ -1172,12 +1177,12 @@
     if (dataset.dropDirection !== target.direction) dataset.dropDirection = target.direction;
     if (dataset.dropLabel !== label) dataset.dropLabel = label;
   }
+  const clearDrop = () => markDrop(null);
   function finishDrag() {
     draggingId = ''; draggingPanelId = ''; clearDrop(); root.classList.remove('is-dragging-terminal'); renderInstances();
   }
   function dropTarget(event) {
     // A group in the sidebar takes the dragged terminal or the whole dragged panel.
-  const clearDrop = () => markDrop(null);
     const groupRow = event.target.closest('#wbGroups [data-group-row]');
     if (groupRow) return { node: groupRow, groupId: groupRow.dataset.groupRow, direction: 'group' };
     // Anywhere else in the group section makes a new group, with one terminal too.
@@ -1452,6 +1457,7 @@
       if (restoring) { panes.delete(session.id); node.remove(); throw error; }
       pane.loading = false; pane.error = true;
       node.querySelector('.wb-terminal-mount').innerHTML = msg`<div class="wb-pane-loading" role="alert"><p>터미널 연결에 실패했습니다.</p><button data-retry-terminal="${esc(session.id)}">다시 연결</button></div>`;
+      if (initialized) window.WhiteboxMotion.enter(node.querySelector('.wb-pane-loading'), { from: 'none' });
       refreshPaneChrome(); renderInstances();
       throw error;
     });
@@ -1494,7 +1500,7 @@
         let edge = 0;
         const line = layout.parts(lines[index - 1].node, run.axis === 'column' ? 'row' : 'column').findIndex(cell => (edge += cell.share) >= along);
         layout.transpose(run, index - 1);
-        renderLayout(false);
+        renderLayout(false, true);
         const target = layout.divider(layout.parts(run, run.axis)[Math.max(0, line)].node, index);
         const moved = target && splitNodes.get(target)?.handle;
         if (moved?.isConnected) { moved.setPointerCapture(event.pointerId); save(); return; }
@@ -1523,7 +1529,16 @@
     const banner = $('#wbError');
     if (!banner.hidden && banner.dataset.terminalId && banner.dataset.terminalId !== activeId()) banner.hidden = true;
   }
-  function renderLayout(focus = true) {
+  // What the canvas shows instead of terminals, if anything.
+  const emptyScreen = () => tab()?.pending ? 'creating' : canvasLayout() ? '' : space()?.canvasHidden ? 'hidden' : 'empty';
+  // `held`: a divider is under the pointer, so nothing may slide.
+  function renderLayout(focus = true, held = false) {
+    motion.panes($('#wbCanvas'), { screen: emptyScreen, still: held }, () => drawLayout(focus));
+    renderNav(); save();
+    // Publish moves immediately, even while review analysis is in flight.
+    syncCollaboration().catch(error => report(error, 'collaboration'));
+  }
+  function drawLayout(focus) {
     hideForeignTerminalError();
     // Parking re-parents every pane, and Chromium drops focus from a moved
     // element (cutting any IME composition). Keep typing in the active pane.
@@ -1551,9 +1566,6 @@
       $('#wbTerminalStatus').textContent = t('선택한 터미널 없음');
       renderChatState();
     }
-    renderNav(); save();
-    // Publish moves immediately, even while review analysis is in flight.
-    syncCollaboration().catch(error => report(error, 'collaboration'));
   }
   async function createTerminal(axis = 'row', destination = space(), panelId = destination?.activeTab) {
     if (busy) return;

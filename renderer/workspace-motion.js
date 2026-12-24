@@ -68,6 +68,79 @@ window.WhiteboxWorkspaceMotion = function createWorkspaceMotion({ root, ready })
     sidebarWas = shown;
   }
 
+  // ---- Terminals on the canvas ----
+  // Every render takes all panes out and puts them back, so M.update does not
+  // fit: a pane that keeps its place keeps its motion, one that changes place
+  // slides at its final size, and one that changes size is simply there
+  // (a terminal is drawn once, at the size it ends up with).
+  const sliding = new Map(); // terminal id -> { node, animation, enter }
+  let onCanvas = new Set(), screenWas = '', composing = false;
+  for (const type of ['compositionstart', 'compositionupdate']) root.addEventListener(type, () => { composing = true; }, true);
+  root.addEventListener('compositionend', () => { composing = false; }, true);
+  function panePlaces(canvas) {
+    const result = new Map();
+    for (const node of canvas.querySelectorAll('.wb-pane')) {
+      const id = node.dataset.terminalId, rect = node.getBoundingClientRect();
+      if (!rect.width) continue;
+      const running = sliding.get(id)?.animation.playState === 'running';
+      const [dx = 0, dy = 0] = running ? (getComputedStyle(node).translate.match(/-?[\d.]+/gu) || []).map(Number) : [];
+      result.set(id, { node, dx, dy, x: rect.left - dx, y: rect.top - dy, w: rect.width, h: rect.height });
+    }
+    return result;
+  }
+  const near = (one, other) => Math.abs(one - other) <= Math.max(one, other) * .2;
+  function sideOf(node) {
+    const split = node.parentElement;
+    if (!split?.classList.contains('wb-split')) return 'none';
+    const first = split.firstElementChild === node;
+    return split.classList.contains('wb-split-row') ? first ? 'left' : 'right' : first ? 'above' : 'below';
+  }
+  function stop(id) { sliding.get(id)?.animation.cancel(); sliding.delete(id); }
+  // `still`: the panes are being held (a divider), so they only take their places.
+  function panes(canvas, { screen, still = false }, write) {
+    const quiet = still || composing || !ready() || M.reduced();
+    const before = quiet ? null : panePlaces(canvas), known = onCanvas;
+    write();
+    composing = false; // putting the pane back ends it, sometimes without an event; one that goes on says so
+    const nodes = [...canvas.querySelectorAll('.wb-pane')];
+    onCanvas = new Set(nodes.map(node => node.dataset.terminalId));
+    const screenNow = screen();
+    if (quiet) for (const id of [...sliding.keys()]) stop(id);
+    else {
+      const after = panePlaces(canvas), stays = [...after.keys()].some(id => known.has(id)), play = [];
+      for (const id of [...sliding.keys()]) if (!after.has(id) || sliding.get(id).node !== after.get(id).node) stop(id);
+      for (const [id, now] of after) {
+        const was = before.get(id);
+        if (!was) { if (!known.has(id)) play.push([id, now.node, true, () => stays ? M.enter(now.node, { from: sideOf(now.node) }) : M.enter(now.node, { from: 'none', duration: 'fast' })]); continue; }
+        if (Math.abs(was.x - now.x) + Math.abs(was.y - now.y) < 1) continue; // same place: what is running goes on
+        const x = was.x + was.dx - now.x, y = was.y + was.dy - now.y;
+        stop(id);
+        if (near(was.w, now.w) && near(was.h, now.h)) play.push([id, now.node, false, () => M.play(now.node, [{ translate: `${x}px ${y}px` }, { translate: '0px 0px' }], { duration: 'slow', easing: 'move' })]);
+      }
+      for (const [id, node, enter, start] of play) {
+        const animation = start();
+        if (animation) sliding.set(id, { node, animation, enter });
+        // The splits cut off what is outside them; not while a pane passes from one to another.
+        if (animation && !enter) for (let split = node.parentElement; split && split !== canvas; split = split.parentElement) M.play(split, [{ overflow: 'visible' }, { overflow: 'visible' }], { duration: 'slow' });
+      }
+      // An empty or waiting screen comes in once, not with every render.
+      if (screenNow && screenNow !== screenWas) M.enter(canvas.firstElementChild, { from: 'none' });
+    }
+    screenWas = screenNow;
+    for (const mark of canvas.querySelectorAll('.wb-creating, .wb-pane > header .wb-pane-state[data-state=working]')) M.keepBeat(mark);
+    sidebarShown();
+  }
+  // A state mark that stays in the page: a new state fades in, the same one is left alone.
+  function mark(node, state) {
+    const changed = node.dataset.state !== state;
+    if (!changed && node.firstElementChild) return;
+    node.innerHTML = '<i aria-hidden="true"></i>';
+    const first = !node.dataset.state;
+    node.dataset.state = state;
+    M.keepBeat(node);
+    if (!first && MARKS.has(state) && ready()) M.enter(node.firstElementChild, { from: 'none', duration: 'fast' });
+  }
+
   // ---- Something that stays in the page and takes space in it ----
   function appear(node, shown, options = { from: 'none' }) {
     const arrives = shown && node.hidden;
@@ -75,5 +148,5 @@ window.WhiteboxWorkspaceMotion = function createWorkspaceMotion({ root, ready })
     if (arrives && ready()) M.enter(node, options);
   }
 
-  return { sidebar, groups, sidebarShown, appear };
+  return { sidebar, groups, sidebarShown, panes, mark, appear };
 };
