@@ -246,16 +246,16 @@ CHAT = chat-motion, COMP = companion-motion. "Rebuilt" = written again with
 
 | ID | Surface and change | Today | Motion, or why not | Owner | Status |
 |---|---|---|---|---|---|
-| DLG-01 | "패널 분리 · 화면 배치" | Stays, `showModal` | `motion-pop`, backdrop fades | WS | todo |
-| DLG-02 | "프로젝트를 목록에서 삭제할까요?" | Same | Same | WS | todo |
-| DLG-03 | "3일 넘게 안 쓴 터미널…" | Same | Same | WS | todo |
-| DLG-04 | "휴지통을 비울까요?" and "인스턴스를 영구 삭제할까요?" (over the trash) | Same | Same | WS | todo |
-| DLG-05 | "확인할 답" list opens / closes | Stays, `dialog.show()` | `motion-pop`, no backdrop | WS | todo |
-| DLG-06 | Its items: loading → text, one answered, empty | Rebuilt about every second, no comparison | Write only when it differs; removed is gone at once and the rest closes up | WS | todo |
-| DLG-07 | Background-work popover opens / closes | Stays, `hidden` | `motion-pop` | WS | todo |
-| DLG-08 | Its rows: work added, ended, elapsed time | Rebuilt every second | Added arrives; time just changes | WS | todo |
-| DLG-09 | Panel colour picker | Stays, `hidden`; measured before it is placed | `motion-pop` | WS | todo |
-| DLG-10 | Panel colour changed | Pane stays, sidebar rebuilt | Pane border and header: colour, fast. Sidebar: at once | WS | todo |
+| DLG-01 | "패널 분리 · 화면 배치" | Stays, `showModal` | `motion-pop`, backdrop fades | WS | done |
+| DLG-02 | "프로젝트를 목록에서 삭제할까요?" | Same | Same | WS | done |
+| DLG-03 | "3일 넘게 안 쓴 터미널…" | Same | Same | WS | done |
+| DLG-04 | "휴지통을 비울까요?" and "인스턴스를 영구 삭제할까요?" (over the trash) | Same | Same | WS | done |
+| DLG-05 | "확인할 답" list opens / closes | Stays, `dialog.show()` | `motion-pop`, no backdrop | WS | done |
+| DLG-06 | Its items: loading → text, one answered, empty | Rebuilt about every second, no comparison | Write only when it differs; removed is gone at once and the rest closes up | WS | done |
+| DLG-07 | Background-work popover opens / closes | Stays, `hidden` | `motion-pop` | WS | done |
+| DLG-08 | Its rows: work added, ended, elapsed time | Rebuilt every second | Added arrives; time just changes | WS | done |
+| DLG-09 | Panel colour picker | Stays, `hidden`; measured before it is placed | `motion-pop` | WS | done |
+| DLG-10 | Panel colour changed | Pane stays, sidebar rebuilt | Pane border and header: colour, fast. Sidebar: at once | WS | done |
 | DLG-11 | Native menus, select lists, colour well, folder dialog, tooltips | System | Still: drawn by the system | WS | still |
 
 ### Settings and trash

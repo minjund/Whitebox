@@ -5,7 +5,7 @@
 window.WhiteboxWorkspaceMotion = function createWorkspaceMotion({ root, ready }) {
   const M = window.WhiteboxMotion;
   // Restoring at startup draws many times before the workspace is ready: all of it is the first picture.
-  const list = (container, name, options, write) => M.update(container, { ...options, scope: name, quiet: options.quiet || !ready() }, write);
+  const redraw = (container, name, options, write) => M.update(container, { ...options, scope: name, quiet: options.quiet || !ready() }, write);
 
   // ---- Sidebar ----
   const MARKS = new Set(['needs-review', 'waiting', 'working', 'failed']); // the only states drawn with a mark
@@ -32,7 +32,7 @@ window.WhiteboxWorkspaceMotion = function createWorkspaceMotion({ root, ready })
         turned: turning ? parseFloat(getComputedStyle(button.querySelector('.wb-icon')).rotate) || 0 : 0 });
     }
     chevrons.clear();
-    list(container, 'sidebar', { items: ITEMS, key: sidebarKey, from: small, quiet }, write);
+    redraw(container, 'sidebar', { items: ITEMS, key: sidebarKey, from: small, quiet }, write);
     if (quiet || !ready()) return;
     for (const button of toggles()) {
       const id = button.dataset.toggleProject, was = before.get(id), open = button.getAttribute('aria-expanded') === 'true';
@@ -51,7 +51,7 @@ window.WhiteboxWorkspaceMotion = function createWorkspaceMotion({ root, ready })
   // `bornAt`: group id -> when its highlight began. The highlight is a class in
   // the markup, so a redraw meanwhile would start it over: put it back in time.
   function groups(section, bornAt, write) {
-    list(section, 'groups', { items: '[data-group-row], .wb-group-menu, .wb-side-heading', key: groupKey }, write);
+    redraw(section, 'groups', { items: '[data-group-row], .wb-group-menu, .wb-side-heading', key: groupKey }, write);
     for (const row of section.querySelectorAll('.wb-group-row.is-born')) {
       const passed = Date.now() - bornAt(row.dataset.groupRow);
       for (const animation of row.getAnimations({ subtree: true })) {
@@ -141,6 +141,12 @@ window.WhiteboxWorkspaceMotion = function createWorkspaceMotion({ root, ready })
     if (!first && MARKS.has(state) && ready()) M.enter(node.firstElementChild, { from: 'none', duration: 'fast' });
   }
 
+  // ---- Lists in dialogs and popovers ----
+  // `opened`: false while it is being drawn for opening, which is its first picture.
+  function list(container, { items, key, scope = '', opened }, write) {
+    M.update(container, { items, key, scope, quiet: !opened || !ready(), from: node => key(node) === 'empty' ? 'none' : 'above' }, write);
+  }
+
   // ---- Something that stays in the page and takes space in it ----
   function appear(node, shown, options = { from: 'none' }) {
     const arrives = shown && node.hidden;
@@ -148,5 +154,5 @@ window.WhiteboxWorkspaceMotion = function createWorkspaceMotion({ root, ready })
     if (arrives && ready()) M.enter(node, options);
   }
 
-  return { sidebar, groups, sidebarShown, panes, mark, appear };
+  return { sidebar, groups, sidebarShown, panes, mark, list, appear };
 };

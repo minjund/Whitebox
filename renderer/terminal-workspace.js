@@ -116,8 +116,8 @@
       <footer class="wb-status"><span id="wbConnection"><i></i>터미널 연결 중</span><span id="wbTerminalStatus"></span><span>⌘/Ctrl T 터미널 추가 <b>·</b> ⌘/Ctrl D 분할</span></footer>
     </main>
     <div id="wbParking" hidden></div>
-    <dialog id="wbArrange"><form method="dialog"><header><h2>패널 분리 · 화면 배치</h2><button aria-label="닫기">${icon('close')}</button></header><p>패널을 분리해도 같은 화면에서 함께 봅니다. 다른 패널은 테두리 색으로 구분합니다.</p><label>함께 볼 패널<select id="wbMoveTarget"></select></label><label>배치<select id="wbMoveDirection"><option value="right">오른쪽에 배치</option><option value="down">아래에 배치</option><option value="left">왼쪽에 배치</option><option value="up">위에 배치</option></select></label><div class="wb-dialog-actions"><button type="button" data-action="detach-panel">패널 분리</button><button type="button" data-action="join-panel">같은 패널로 묶기</button><button value="cancel">취소</button><button type="button" data-action="move-terminal">분할 배치</button></div></form></dialog>
-    <dialog id="wbSettings" aria-labelledby="wbSettingsTitle"><form method="dialog" class="wb-settings-form">
+    <dialog id="wbArrange" class="motion-pop"><form method="dialog"><header><h2>패널 분리 · 화면 배치</h2><button aria-label="닫기">${icon('close')}</button></header><p>패널을 분리해도 같은 화면에서 함께 봅니다. 다른 패널은 테두리 색으로 구분합니다.</p><label>함께 볼 패널<select id="wbMoveTarget"></select></label><label>배치<select id="wbMoveDirection"><option value="right">오른쪽에 배치</option><option value="down">아래에 배치</option><option value="left">왼쪽에 배치</option><option value="up">위에 배치</option></select></label><div class="wb-dialog-actions"><button type="button" data-action="detach-panel">패널 분리</button><button type="button" data-action="join-panel">같은 패널로 묶기</button><button value="cancel">취소</button><button type="button" data-action="move-terminal">분할 배치</button></div></form></dialog>
+    <dialog id="wbSettings" class="motion-pop" aria-labelledby="wbSettingsTitle"><form method="dialog" class="wb-settings-form">
       <header class="wb-settings-header"><div class="wb-settings-heading"><span class="wb-settings-appmark">w.</span><div><h2 id="wbSettingsTitle">설정</h2><small>Whitebox</small></div></div><span id="wbSettingsClose"><button aria-label="설정 닫기">${icon('close')}</button></span></header>
       <div class="wb-settings-layout"><nav class="wb-settings-nav" aria-label="설정 항목">
         <button type="button" data-settings-section="general" aria-current="page">${icon('settings')}<span>일반</span></button>
@@ -154,12 +154,12 @@
       <section data-settings-page="shortcuts" aria-labelledby="wbSettingsShortcutsTitle" hidden><div class="wb-settings-section-title"><h3 id="wbSettingsShortcutsTitle">단축키</h3><p>자주 사용하는 동작을 빠르게 실행합니다.</p></div><dl class="wb-settings-shortcuts"><dt>⌘/Ctrl T</dt><dd>새 터미널</dd><dt>⌘/Ctrl D</dt><dd>오른쪽 분할</dd><dt>⌘/Ctrl Shift D</dt><dd>아래 분할</dd><dt>⌘/Ctrl 1–9</dt><dd>터미널 탭 이동</dd><dt>⌘/Ctrl Shift [ / ]</dt><dd>분할 터미널 이동</dd></dl></section>
       </div></div><footer class="wb-settings-footer"><span id="wbSettingsSaved" role="status" aria-live="polite"></span><span id="wbSettingsDone"><button value="close">완료</button></span></footer>
     </form></dialog>
-    <dialog id="wbRemoveProject"><form method="dialog"><h2>프로젝트를 목록에서 삭제할까요?</h2><p id="wbRemoveDescription"></p><p>실제 프로젝트 폴더와 파일은 그대로 남습니다.</p><div class="wb-dialog-actions"><button value="cancel">취소</button><button value="remove" class="wb-danger">프로젝트 삭제</button></div></form></dialog>
-    <dialog id="wbTrash"><header><h2>인스턴스 휴지통</h2><button data-action="trash-close" aria-label="휴지통 닫기">${icon('close')}</button></header><p>휴지통으로 옮기면 실행 중인 세션과 프로그램이 종료됩니다. 출력과 검토 기록은 남으며, 복원해도 프로그램을 다시 실행하지 않습니다.</p><div id="wbTrashList"></div><p id="wbTrashNotice" role="status"></p><div class="wb-dialog-actions"><button data-action="trash-empty" class="wb-danger" disabled>휴지통 전체 삭제</button></div></dialog>
-    <dialog id="wbReviewList" class="wb-review-popup" aria-labelledby="wbReviewListTitle"><h2 id="wbReviewListTitle">확인할 답</h2><ul id="wbReviewItems"></ul></dialog>
-    <dialog id="wbStaleSessions" aria-labelledby="wbStaleTitle"><form method="dialog"><h2 id="wbStaleTitle"></h2><p>휴지통으로 옮기면 실행 중인 프로그램이 종료돼요. 출력 기록은 휴지통에 남아요.</p><ul id="wbStaleList" class="wb-stale-list"></ul><div class="wb-dialog-actions"><button value="cancel">취소</button><button value="clean" class="wb-danger">휴지통으로 옮기기</button></div></form></dialog>
-    <dialog id="wbEmptyTrash"><form method="dialog"><h2>휴지통을 비울까요?</h2><p id="wbEmptyTrashDescription"></p><div class="wb-dialog-actions"><button value="cancel">취소</button><button value="empty" class="wb-danger">전체 영구 삭제</button></div></form></dialog>
-    <dialog id="wbClose"><form method="dialog"><h2>인스턴스를 영구 삭제할까요?</h2><p>실행 중인 프로그램도 종료됩니다. 삭제 후에는 이 인스턴스를 복구할 수 없습니다.</p><div><button value="cancel">취소</button><button value="close" class="wb-danger">영구 삭제</button></div></form></dialog>`;
+    <dialog id="wbRemoveProject" class="motion-pop"><form method="dialog"><h2>프로젝트를 목록에서 삭제할까요?</h2><p id="wbRemoveDescription"></p><p>실제 프로젝트 폴더와 파일은 그대로 남습니다.</p><div class="wb-dialog-actions"><button value="cancel">취소</button><button value="remove" class="wb-danger">프로젝트 삭제</button></div></form></dialog>
+    <dialog id="wbTrash" class="motion-pop"><header><h2>인스턴스 휴지통</h2><button data-action="trash-close" aria-label="휴지통 닫기">${icon('close')}</button></header><p>휴지통으로 옮기면 실행 중인 세션과 프로그램이 종료됩니다. 출력과 검토 기록은 남으며, 복원해도 프로그램을 다시 실행하지 않습니다.</p><div id="wbTrashList"></div><p id="wbTrashNotice" role="status"></p><div class="wb-dialog-actions"><button data-action="trash-empty" class="wb-danger" disabled>휴지통 전체 삭제</button></div></dialog>
+    <dialog id="wbReviewList" class="wb-review-popup motion-pop" aria-labelledby="wbReviewListTitle"><h2 id="wbReviewListTitle">확인할 답</h2><ul id="wbReviewItems"></ul></dialog>
+    <dialog id="wbStaleSessions" class="motion-pop" aria-labelledby="wbStaleTitle"><form method="dialog"><h2 id="wbStaleTitle"></h2><p>휴지통으로 옮기면 실행 중인 프로그램이 종료돼요. 출력 기록은 휴지통에 남아요.</p><ul id="wbStaleList" class="wb-stale-list"></ul><div class="wb-dialog-actions"><button value="cancel">취소</button><button value="clean" class="wb-danger">휴지통으로 옮기기</button></div></form></dialog>
+    <dialog id="wbEmptyTrash" class="motion-pop"><form method="dialog"><h2>휴지통을 비울까요?</h2><p id="wbEmptyTrashDescription"></p><div class="wb-dialog-actions"><button value="cancel">취소</button><button value="empty" class="wb-danger">전체 영구 삭제</button></div></form></dialog>
+    <dialog id="wbClose" class="motion-pop"><form method="dialog"><h2>인스턴스를 영구 삭제할까요?</h2><p>실행 중인 프로그램도 종료됩니다. 삭제 후에는 이 인스턴스를 복구할 수 없습니다.</p><div><button value="cancel">취소</button><button value="close" class="wb-danger">영구 삭제</button></div></form></dialog>`;
   document.body.append(root);
   const $ = selector => root.querySelector(selector);
   const motion = window.WhiteboxWorkspaceMotion({ root, ready: () => initialized });
@@ -186,7 +186,7 @@
     renderLayout: () => renderLayout(), save: () => save(), panelColor: panel => panelColor(panel), refreshNav: () => renderNav(), motion,
   });
   const backgroundPopup = document.createElement('section');
-  backgroundPopup.id = 'wbBackgroundPopover'; backgroundPopup.className = 'wb-background-popover'; backgroundPopup.hidden = true;
+  backgroundPopup.id = 'wbBackgroundPopover'; backgroundPopup.className = 'wb-background-popover motion-pop'; backgroundPopup.hidden = true;
   backgroundPopup.setAttribute('role', 'region'); backgroundPopup.setAttribute('aria-labelledby', 'wbBackgroundHeading');
   backgroundPopup.innerHTML = msg`<header><strong id="wbBackgroundHeading">백그라운드 작업 <span id="wbBackgroundCount"></span></strong><button type="button" data-close-background aria-label="작업 내역 닫기">${icon('close')}</button></header><p id="wbBackgroundOwner"></p><ul id="wbBackgroundJobs"></ul><p id="wbBackgroundMore" hidden></p>`;
   root.append(backgroundPopup);
@@ -373,14 +373,16 @@
     const panel = findPanel(id);
     if (!panel || !/^#[a-f0-9]{6}$/iu.test(color)) return;
     panel.color = color.toLowerCase();
-    save(); renderLayout(false);
+    // Nothing changes place: the panes stay in the page and fade to the new colour.
+    save(); refreshPaneChrome(); renderNav();
+    syncCollaboration().catch(error => report(error, 'collaboration'));
   }
   function openColorPicker(id, anchor) {
     const panel = findPanel(id);
     if (!panel) return;
     if (!colorPicker) {
       colorPicker = document.createElement('div');
-      colorPicker.className = 'wb-color-picker';
+      colorPicker.className = 'wb-color-picker motion-pop';
       colorPicker.setAttribute('role', 'dialog');
       colorPicker.addEventListener('click', event => {
         const swatch = event.target.closest('[data-pick-color]');
@@ -566,6 +568,7 @@
   function renderBackgroundPopover() {
     if (!backgroundPopover) return;
     const value = terminalBackground(backgroundPopover.id), activity = value?.activity;
+  let lastJobsMarkup = '';
     if (!value || activity.creationId !== backgroundPopover.creationId || activity.pid !== backgroundPopover.pid
       || activity.providerPid !== backgroundPopover.providerPid || activity.conversationId !== backgroundPopover.conversationId) {
       closeBackgroundPopover(backgroundPopup.contains(document.activeElement)); return;
@@ -578,8 +581,10 @@
     };
     $('#wbBackgroundCount').textContent = value.count.toLocaleString(window.WhiteboxI18n.getLocaleTag());
     $('#wbBackgroundOwner').textContent = title(backgroundPopover.id);
-    const markup = value.items.map(item => `<li><div>${icon(item.kind === 'agent' ? 'layers' : item.kind === 'monitor' ? 'eye' : 'terminal')}<span>${esc(item.label)}</span></div><small>${t(item.kind === 'monitor' ? '감시 중' : item.state === 'waiting' ? '입력 대기' : '실행 중')}<span>${esc(elapsed(item.startedAt))}</span></small></li>`).join('');
-    if ($('#wbBackgroundJobs').innerHTML !== markup) $('#wbBackgroundJobs').innerHTML = markup;
+    const markup = value.items.map(item => `<li data-job="${esc(item.id || `${item.kind}:${item.label}:${item.startedAt || ''}`)}"><div>${icon(item.kind === 'agent' ? 'layers' : item.kind === 'monitor' ? 'eye' : 'terminal')}<span>${esc(item.label)}</span></div><small>${t(item.kind === 'monitor' ? '감시 중' : item.state === 'waiting' ? '입력 대기' : '실행 중')}<span>${esc(elapsed(item.startedAt))}</span></small></li>`).join('');
+    const jobs = $('#wbBackgroundJobs');
+    if (jobs.dataset.owner !== backgroundPopover.id || markup !== lastJobsMarkup) motion.list(jobs, { items: '[data-job]', key: node => node.dataset.job, scope: backgroundPopover.id, opened: !backgroundPopup.hidden },
+      () => { jobs.innerHTML = markup; jobs.dataset.owner = backgroundPopover.id; lastJobsMarkup = markup; });
     const more = Math.max(0, value.count - value.items.length);
     $('#wbBackgroundMore').hidden = !more;
     $('#wbBackgroundMore').textContent = more ? `${t('추가 작업')} ${more}` : '';
@@ -894,7 +899,8 @@
   function drawReviewList() {
     const list = $('#wbReviewItems'), queue = reviewQueue();
     if (!list) return;
-    list.innerHTML = queue.length ? queue.map(id => {
+  let lastReviewMarkup = '';
+    const markup = queue.length ? queue.map(id => {
       const preview = reviewPreviews.get(id) || {}, panel = panelFor(id), owner = panelOwner(panel?.id);
       const index = owner?.tabs.indexOf(panel) ?? -1;
       const place = [owner?.name, panel && index >= 0 ? panelName(panel, index) : ''].filter(Boolean).join(' · ');
@@ -904,6 +910,8 @@
   }
   function openReviewList() {
     const dialog = $('#wbReviewList'), button = $('#wbReviewInbox');
+    if (markup === lastReviewMarkup) return;
+    motion.list(list, { items: 'li', key: node => node.querySelector('[data-review-open]')?.dataset.reviewOpen || 'empty', opened: $('#wbReviewList').open }, () => { list.innerHTML = markup; lastReviewMarkup = markup; });
     if (!dialog || !button) return;
     if (dialog.open) { dialog.close(); return; }
     const box = button.getBoundingClientRect();
