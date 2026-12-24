@@ -445,7 +445,7 @@ One window is reused. The main process hides it first and tells the page after.
 | DET-04 | Title and panel colour | Text, colour | Panel colour: colour, fast. The title is text and just changes | COMP | done |
 | DET-05 | Pin on / off, chat button, hover | None | Colour, fast. This page lacks the workspace's button rule | COMP | done |
 | DET-06 | Header being dragged | Class | Still: direct manipulation | COMP | still |
-| DET-07 | Terminal ↔ chat, and the chat itself | Desktop chat code | As CHAT-01 to CHAT-27: the same `terminal-chat.js` | CHAT | done |
+| DET-07 | Terminal ↔ chat, and the chat itself | Desktop chat code | As CHAT-01 to CHAT-31: the same `terminal-chat.js` | CHAT | done |
 | DET-08 | Reconnecting, chat errors | Screen reader / console only | Still: nothing is drawn | COMP | still |
 
 ### Phone
