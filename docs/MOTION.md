@@ -388,8 +388,8 @@ Every change replaces whole lists, every 1.5 s (chat) or 3 s (list).
 | PHONE-08 | Computers bar: online, offline, unknown | Rebuilt every 30 s | Still: rarely changes, and a rebuild is not a change | COMP | still |
 | PHONE-09 | Install button and hint, notification button and refusals | `hidden`, text | Fade in once | COMP | done |
 | PHONE-10 | Conversation opened: loading, session starting, empty, error | Rebuilt | Still for the log (rule 4); an error fades in | COMP | done |
-| PHONE-11 | New message, tool row, working line, background card | Whole log replaced | `M.arrivals` over turn rows keyed by message id and place; fade only; `M.keepBeat`; the working line and background card fade in once. More than six at once (the phone slept) are drawn finished | COMP | done |
-| PHONE-12 | Tool row opened / closed | Whole log replaced | Content fades in on the person's tap | COMP | done |
+| PHONE-11 | New message, tool row, working line, background card | Whole log replaced | `M.arrivals` over turn rows keyed by message id and place; fade only; `M.keepBeat`; the working line and background card fade in once. More than six at once (the phone slept) are drawn finished. A redraw in the middle of a fade goes on with the new element, never over (also PHONE-12, PHONE-14) | COMP | done |
+| PHONE-12 | Tool row opened / closed | Whole log replaced | Content fades in on the person's tap. What is read after the tap joins the same fade | COMP | done |
 | PHONE-13 | Older rows | Whole log replaced, place kept | Still: the reader's place must not move | COMP | still |
 | PHONE-14 | Sent message: queued, sending, sent, failed, becomes logged | Rebuilt | The sent bubble fades in once, not again when it becomes the logged message; a failed border colour fades in | COMP | done |
 | PHONE-15 | Question box, stop confirmation | Stays, `hidden`; content rebuilt | Arrive when they open, the question box also for another question; leave at once. Screen text changing is not another question | COMP | done |

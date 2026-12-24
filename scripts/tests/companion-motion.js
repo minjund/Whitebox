@@ -34,16 +34,24 @@ const PRELOAD = `
     resize: async height => { window.__calls.heights.push(height); }, openMain: async () => {}, quit: async () => {}, dismiss: async () => {},
   };
 `;
-// Notes each animation the page starts by itself (CSS transitions are not these).
+// Notes each animation the page starts by itself (CSS transitions are not
+// these). One cancelled and taken up on the element that replaced its own is the
+// same fade going on, not noted again (phoneRedraws checks that it does go on).
 const WATCH = `(() => {
   window.__played = [];
-  const animate = Element.prototype.animate;
+  const animate = Element.prototype.animate, latest = new Map();
   Element.prototype.animate = function (...args) {
-    if (args[0]?.[0]?.borderColor) { window.__played.push('border'); return animate.apply(this, args); }
     // A request's words name its row (and an answer's bubble has none).
     const user = !this.id && this.querySelector?.('.wb-chat-user-text')?.textContent;
-    window.__played.push(this.dataset.surface || this.dataset.id || this.dataset.panel && 'panel:' + this.dataset.panel || this.id || (user && 'message:' + user) || String(this.className).split(' ')[0]);
-    return animate.apply(this, args);
+    const name = args[0]?.[0]?.borderColor ? 'border'
+      : this.dataset.surface || this.dataset.id || this.dataset.panel && 'panel:' + this.dataset.panel || this.id || (user && 'message:' + user) || String(this.className).split(' ')[0];
+    const before = latest.get(name), goesOn = before && !before.node.isConnected && before.animation.cutShort;
+    const animation = animate.apply(this, args);
+    const cancel = animation.cancel.bind(animation);
+    animation.cancel = () => { animation.cutShort = animation.playState === 'running'; cancel(); };
+    latest.set(name, { node: this, animation });
+    if (!goesOn) window.__played.push(name);
+    return animation;
   };
 })()`;
 
@@ -171,14 +179,15 @@ function computer() {
   const types = { html: 'text/html; charset=utf-8', js: 'text/javascript; charset=utf-8', css: 'text/css; charset=utf-8' };
   const at = new Date(Date.now() - 600000).toISOString();
   const message = (id, role, text) => ({ id, role, text, timestamp: at });
-  const state = { panels: [], down: false, send: { ok: true, job: { midTurn: true } }, upload: true, chat: { available: true, messages: [], revision: '1', state: 'idle', providerPid: 7, creationId: 'c', provider: 'claude' } };
+  const state = { panels: [], down: false, sendWait: 0, detailWait: 0, send: { ok: true, job: { midTurn: true } }, upload: true, chat: { available: true, messages: [], revision: '1', state: 'idle', providerPid: 7, creationId: 'c', provider: 'claude' } };
   const server = http.createServer((request, response) => {
     const url = new URL(request.url, 'http://x');
     const json = value => { response.writeHead(200, { 'content-type': 'application/json' }); response.end(JSON.stringify(value)); };
     if (url.pathname === '/api/list') { if (!state.down) return json({ panels: state.panels }); response.writeHead(500); return response.end(); }
     if (url.pathname === '/api/chat') return json(state.chat);
     if (url.pathname === '/api/chat/older') return json({ messages: [message('old-u', 'user', '더 예전 요청'), message('old-a', 'assistant', '더 예전 답')], older: null });
-    if (url.pathname === '/api/chat/send') return json(state.send);
+    if (url.pathname === '/api/chat/send') return void setTimeout(() => json(state.send), state.sendWait);
+    if (url.pathname === '/api/chat/detail') return void setTimeout(() => json({ available: true, input: 'ls -la', output: 'total 0' }), state.detailWait);
     if (url.pathname === '/api/chat/file') { request.resume(); return void setTimeout(() => { if (state.upload) return json({ path: '/tmp/file' }); response.writeHead(500); response.end(); }, 300); }
     if (url.pathname === '/api/commands') return json({ commands: [{ name: 'compact', insert: '/compact', description: 'compact', source: 'builtin' }, { name: 'clear', insert: '/clear', description: 'clear', source: 'builtin' }] });
     if (url.pathname === '/api/push') return json({ public_key: 'key', on: false });
@@ -190,6 +199,71 @@ function computer() {
     response.end(fs.readFileSync(path.join(renderer, file), 'utf8').replace('__WHITEBOX_HOST__', 'mac'));
   });
   return { state, server, message };
+}
+
+// A fade is on the element now in the log, and further along than before: a
+// redraw neither cut it off nor started it over. Fades are slowed to be seen.
+async function phoneRedraws(page, state, message) {
+  const { run, win } = page;
+  const cdp = (method, params) => win.webContents.debugger.sendCommand(method, params);
+  const element = (selector, text) => `[...document.querySelectorAll('#log ${selector}')].filter(node => node.textContent.includes('${text}')).at(-1)`;
+  const fade = (selector, text = '') => run(`(() => { const node = ${element(selector, text)}; const running = node?.getAnimations().find(item => item.playState === 'running' && item.effect.getKeyframes()[0].opacity !== undefined); return running ? { at: running.currentTime, node: node.dataset.seen === '1' } : null; })()`);
+  const mark = (selector, text) => run(`${element(selector, text)}.dataset.seen = '1'`);
+  const goesOn = async (selector, redraw, label, text = '') => {
+    const before = await fade(selector, text);
+    assert(before, `${label}: fading`);
+    await mark(selector, text);
+    await redraw();
+    const after = await fade(selector, text);
+    assert(after && !after.node, `${label}: still fading after the redraw: ${JSON.stringify(after)}`);
+    assert(after.at >= before.at, `${label}: went on, not over: ${before.at} then ${after.at}`);
+  };
+  let revision = 100;
+  const change = async (values, until) => { Object.assign(state.chat, values, { revision: String(revision += 1) }); await page.until(until, until); };
+  const has = text => `document.querySelector('#log').textContent.includes('${text}')`;
+  // Earlier messages may still wait in the log: the newest is this check's.
+  const newest = state => `[...document.querySelectorAll('.is-pending')].at(-1)?.dataset.state === '${state}'`;
+  const send = text => run(`document.querySelector('#text').value = '${text}'; document.querySelector('#compose').requestSubmit()`);
+
+  await cdp('Animation.enable');
+  await cdp('Animation.setPlaybackRate', { playbackRate: 0.02 }); // 180 ms lasts 9 s
+  state.chat.messages = [message('r1', 'user', '앞 요청'), message('r2', 'assistant', '앞 답')];
+  await change({ state: 'idle', working: false, older: null }, has('앞 답'));
+
+  // Sending: the message is drawn, at once drawn again as "sending", and again when the computer answers.
+  state.sendWait = 2000;
+  await send('느린 요청');
+  await page.until(newest('sending'), 'sending');
+  assert(await fade('.wb-chat-msg.is-pending'), 'the sent bubble is fading in its first redraws');
+  await goesOn('.wb-chat-msg.is-pending', () => page.until(newest('sent'), 'sent'), 'sent bubble');
+  // Logged while it still fades: the same message, so the same fade.
+  const logged = { ...message('r3', 'user', '느린 요청'), timestamp: new Date().toISOString() };
+  await goesOn('.wb-chat-msg.is-user', () => change({ messages: [...state.chat.messages, logged] }, "![...document.querySelectorAll('.is-pending')].some(node => node.textContent.includes('느린 요청'))"), 'logged message', '느린 요청');
+  state.sendWait = 0;
+
+  // A new row and the working line, with another redraw in the middle.
+  await change({ messages: [...state.chat.messages, message('r4', 'assistant', '새 답')], working: true, state: 'working' }, has('새 답'));
+  assert(await fade('.wb-chat-working'), 'the working line fades in');
+  await goesOn('.wb-chat-working', () => change({ messages: [...state.chat.messages, message('r5', 'assistant', '더 쓴 답')] }, has('더 쓴 답')), 'working line');
+  const background = [{ kind: 'command', label: 'npm run dev', startedAt: new Date().toISOString() }];
+  await change({ background, backgroundCount: 1 }, "document.querySelector('.wb-chat-background') !== null");
+  await goesOn('.wb-chat-background', () => change({ messages: [...state.chat.messages, message('r6', 'assistant', '또 쓴 답')] }, has('또 쓴 답')), 'background card');
+  await change({ messages: [...state.chat.messages, message('r7', 'user', '새 요청')], background: [], backgroundCount: 0, working: false, state: 'idle' }, has('새 요청'));
+  await goesOn('.wb-chat-turn .wb-chat-msg.is-user', () => change({ messages: [...state.chat.messages, message('r8', 'assistant', '마지막 답')] }, has('마지막 답')), 'new message', '새 요청');
+
+  // One tool row, whose whole content is read when it opens.
+  const tool = { id: 'r10', role: 'tool', title: 'Bash', text: '{"command":"ls"}', more: true, timestamp: new Date().toISOString() };
+  await change({ messages: [...state.chat.messages, message('r9', 'user', '목록'), tool, message('r11', 'assistant', '끝')] }, has('끝'));
+  state.detailWait = 1000;
+  await run("document.querySelector('[data-chat-toggle=\"tool:r10\"]').click()");
+  await goesOn('.wb-chat-tool-detail', () => page.until(has('total 0'), 'detail read'), 'single tool row');
+  assert(await fade('.wb-chat-tool-detail.is-output'), 'what was read fades in with it');
+  // Closing it leaves nothing fading.
+  await run("document.querySelector('[data-chat-toggle=\"tool:r10\"]').click()");
+  assert.equal(await run("document.querySelector('.wb-chat-tool-detail')"), null);
+
+  await cdp('Animation.setPlaybackRate', { playbackRate: 1 });
+  await run('window.__played.splice(0)');
 }
 
 // The stop question, the "/" list, upload and error lines, a failed send and
@@ -210,7 +284,7 @@ async function phoneChatExtras(page, state) {
   await page.until("document.querySelector('#stop').hidden", 'idle');
 
   // No file left over: a send with one uploads it before the message goes.
-  await run("document.querySelectorAll('[data-unattach]').forEach(button => button.click())");
+  await run("for (let button; (button = document.querySelector('[data-unattach]'));) button.click()");
 
   // The "/" list. A hidden window gets focus and blur events only when told it has focus.
   await cdp('Emulation.setFocusEmulationEnabled', { enabled: true });
@@ -275,12 +349,12 @@ async function phoneChatExtras(page, state) {
   await sleep(100);
   assert.deepEqual((await played()).filter(name => name === 'off'), ['off', 'off'], 'the progress fades in, and then the error that takes its place');
   state.upload = true;
-  await run("document.querySelectorAll('[data-unattach]').forEach(button => button.click())");
+  await run("for (let button; (button = document.querySelector('[data-unattach]'));) button.click()");
   await page.until("document.querySelector('#off').hidden", 'line gone');
   await attach(Array.from({ length: 11 }, (_, index) => 'many' + index));
   assert.equal((await played()).filter(name => name === 'off').length, 1, 'a short notice fades in');
   await sleep(300);
-  await run("document.querySelectorAll('[data-unattach]').forEach(button => button.click())");
+  await run("for (let button; (button = document.querySelector('[data-unattach]'));) button.click()");
 
   // Pressed shows at once on every button of the chat, /chat.css's own included.
   await cdp('DOM.enable');
@@ -398,6 +472,7 @@ async function phone(BrowserWindow, preload) {
     assert.deepEqual(await played(), ['wb-chat-file'], 'the removed file is gone at once and the other closes up');
     assert.equal(await run("document.querySelectorAll('.wb-chat-file').length"), 1);
     await phoneChatExtras(page, state);
+    await phoneRedraws(page, state, message);
     await page.media(true);
     await say([...work, message('a5', 'assistant', '조용한 답')]);
     await run("document.querySelector('#back').click()");
