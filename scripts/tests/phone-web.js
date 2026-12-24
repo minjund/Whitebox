@@ -163,6 +163,7 @@ function selfSigned(name) {
   assert.equal(shared.headers['content-encoding'], 'gzip', 'text is gzipped for the phone');
   assert.ok(shared.raw.length < shared.text.length / 2);
   assert.equal((await fetchRaw({ port, pathname: '/chat.css' })).text, fs.readFileSync(path.join(root, 'renderer', 'styles-terminal-chat.css'), 'utf8'), 'and the desktop chat styles');
+  for (const name of ['motion.css', 'motion.js']) assert.equal((await fetchRaw({ port, pathname: `/${name}` })).text, fs.readFileSync(path.join(root, 'renderer', name), 'utf8'), `and the shared motion (${name})`);
   assert.doesNotMatch(page.headers['content-security-policy'], /wasm|ws:/, 'no WebAssembly or socket is allowed any more');
   assert.equal((await fetchRaw({ port, pathname: '/../package.json' })).status, 404, 'no other files');
   assert.equal((await fetchRaw({ port, pathname: '/terminal-chat.js' })).status, 404, 'only the shared files from renderer/');

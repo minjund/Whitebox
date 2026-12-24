@@ -295,6 +295,7 @@ app.whenReady().then(async () => {
     }
     if (process.argv.includes('--responsive-only')) {
       await checkResponsiveReview();
+      await require('./tests/workspace-motion')({ evaluate, win });
       clearTimeout(deadline); await manager.dispose(); win.destroy(); app.exit(0); return;
     }
     await evaluate("WhiteboxI18n.setLocale('ko')");

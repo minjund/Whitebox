@@ -26,7 +26,6 @@
   --btn-edge-3: #18171b;
   --btn-ring: #00000099;
   --btn-text: #fafafa;
-  --ease-out: cubic-bezier(.22, 1, .36, 1);
   color-scheme: dark;
 }
 
@@ -90,7 +89,7 @@ body {
 .card.shown {
   opacity: 1;
   transform: none;
-  transition: opacity .2s var(--ease-out), transform .28s var(--ease-out);
+  transition: opacity var(--motion-base) var(--motion-ease-out), transform var(--motion-slow) var(--motion-ease-out);
 }
 
 :root[data-placement="above"] .card { transform: translateY(4px) scale(.98); }
@@ -143,7 +142,7 @@ body {
   inset: 0;
   border-radius: 50%;
   background: var(--live);
-  animation: ping 1.8s var(--ease-out) infinite;
+  animation: ping var(--motion-pulse-slow) var(--motion-ease-out) infinite;
 }
 
 @keyframes ping {
@@ -202,7 +201,7 @@ body {
   font: inherit;
   text-align: left;
   cursor: pointer;
-  transition: background-color .18s ease;
+  transition: background-color var(--motion-fast) var(--motion-ease-out);
 }
 
 .row:hover,
@@ -286,7 +285,7 @@ body {
   font-size: 13px;
   font-weight: 500;
   cursor: pointer;
-  transition: background-color .18s ease, color .18s ease, transform .18s var(--ease-out);
+  transition: var(--motion-colors), transform var(--motion-fast) var(--motion-ease-out);
 }
 
 .btn:active { transform: scale(.97); }

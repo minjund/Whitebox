@@ -1,0 +1,407 @@
+# Motion
+
+How Whitebox moves, and every place where it does or deliberately does not.
+Motion explains a change that already happened. It is calm, short (120-240 ms),
+never bounces, and never makes the program wait.
+
+Shared files:
+
+| File | What it gives |
+|---|---|
+| `renderer/motion.css` | Tokens (`--motion-*`), the `motion-pop` / `motion-fade` classes, reduced motion |
+| `renderer/motion.js` | `window.WhiteboxMotion`, for markup that is rebuilt with `innerHTML` |
+
+The tokens are linked before a page's other styles, the helper before the scripts
+that use it. How each page gets them:
+
+| Page | `motion.css` | `motion.js` | Notes |
+|---|---|---|---|
+| `renderer/index.html` | yes | yes | |
+| `renderer/detached.html` | yes | yes | Does not load `styles-workspace-clean.css`, so it has no global reduced-motion reset. The tokens do that job |
+| `renderer/attention-popup.html` | yes | add when needed | CSP `'self'` only: no `style=""` in markup, no `<style>`. `element.animate()` is allowed |
+| `renderer/tray-popover.html` | yes | add when needed | Same CSP |
+| `renderer/phone/index.html` | `/motion.css` | `/motion.js` | Served through `SHARED` in `src/phoneWeb.js`, kept offline through `SHELL` in `renderer/phone/sw.js`. The service worker asks the computer first, so its cache name does not change |
+| `renderer/brand-profile-recovery.html` | no | no | CSP `default-src 'none'`, empty body, never shown (REC-01) |
+
+## Tokens
+
+| Token | Value | Reduced | Use |
+|---|---|---|---|
+| `--motion-fast` | 120 ms | 0 | Leaving, hover, pressed, small marks |
+| `--motion-base` | 180 ms | 0 | Arriving, expanding |
+| `--motion-slow` | 240 ms | 0 | Moving to another place, whole screens |
+| `--motion-ease-out` | `cubic-bezier(.25,.9,.3,1)` | same | Arriving, colours |
+| `--motion-ease-in` | `cubic-bezier(.4,0,1,1)` | same | Leaving |
+| `--motion-ease-move` | `cubic-bezier(.3,0,.2,1)` | same | From one place to another |
+| `--motion-shift` | 6 px | 0 | How far an arriving item travels |
+| `--motion-spin` | 900 ms | 0 | Spinner |
+| `--motion-pulse` | 1200 ms | 0 | Pulse: waiting for something about to finish |
+| `--motion-pulse-slow` | 2400 ms | 0 | Pulse: long-running, in the background |
+| `--motion-hover-wait` | 350 ms | **350 ms** | Wait before hover-only buttons appear. Not motion |
+| `--motion-colors` | background, text and border colour, fast | 0 | The colour part of a button's `transition` |
+
+`scripts/tests/motion-tokens.js` (part of `npm test`) refuses a hand-written
+length in a `transition` or `animation`, a repeat without a status token, an
+undefined token, and a page that does not link the tokens first.
+
+## Helper
+
+```js
+const M = window.WhiteboxMotion;
+
+// Rebuild a list and show only what changed. `write` always runs, synchronously.
+M.update(container, {
+  items: '[data-project-id], [data-instance-row]', // any depth
+  key: node => node.dataset.projectId || node.dataset.instanceRow, // survives a rebuild
+  scope: conversationId,     // another scope is another picture: nothing plays
+  from: 'above',             // above | below | left | right | none, or node => one of them
+  move: true,                // false: items that changed place jump
+  quiet: Boolean(query),     // true: do not show this change (typing in a search, a drag)
+}, () => { container.innerHTML = html; });
+
+M.enter(node, { from: 'above', duration: 'base' }); // one node just added by a real change
+M.play(node, keyframes, { duration: 'fast', easing: 'out' }); // anything else; null when nothing moves
+const arrived = M.arrivals();                       // for logs: keys that just came in at the end
+arrived(conversationId, rowIds).forEach(id => M.enter(nodeOf(id), { from: 'none' }));
+M.details(root);   // <details> opened by the person fades its content in
+M.keepBeat(node);  // spinners in rebuilt markup go on instead of starting over (update does this)
+M.reduced();       // for `behavior: M.reduced() ? 'auto' : 'smooth'`
+```
+
+Code that also runs in a test sandbox without the page (`chat-render.js`,
+`terminal-chat.js`) calls it as `window.WhiteboxMotion?.…` and never while the
+file loads.
+
+## Rules
+
+1. **Decide by how the element lives.**
+
+   | The element | Use |
+   |---|---|
+   | Stays in the page; a class or attribute changes | CSS `transition` with tokens |
+   | Stays in the page and lies over it; `hidden` or `<dialog>` shows it | class `motion-pop` or `motion-fade` |
+   | Stays in the page, takes space in the layout; `hidden` shows it | `M.enter(node)` when it goes from hidden to shown. It leaves at once: holding its space would move the page late |
+   | Is written again with `innerHTML` / `replaceChildren` | `M.update` or `M.arrivals`, never CSS |
+
+2. **A rebuild is not a change.** A CSS `animation`, `@starting-style` and the
+   two classes play each time an element is *created*, and most lists are created
+   again whenever anything in them changes, some every second. So none of them may be on rebuilt markup, except a status
+   repeat (rule 9). The same happens to anything inside a pane: `renderLayout`
+   takes every pane out of the page and puts it back.
+3. **Never mark new items in the markup.** Many renders are guarded by comparing
+   the new markup with the last one (`#wbSpaces`, `#wbInstances`, `#wbGroups`,
+   `#wbTabs`, the chat log). A one-time class makes that comparison differ twice,
+   once when it is added and once when it is removed, and plays again when
+   anything else in the row changes in between. `M.update` compares keys instead
+   and animates the finished nodes with the Web Animations API, which adds no
+   class, attribute or inline style. `is-born` in `terminal-groups.js` is the one
+   old exception (SIDE-07): it also shows a text label for 2.4 s, so it is state,
+   not only motion.
+4. **The first picture is not a change.** Startup, opening a conversation, going
+   to another project, a filter: draw it finished. That is what `scope`, the
+   first call and `quiet` are for. Older messages loaded above are not arrivals.
+5. **Actions never wait.** State, `hidden`, `close()`, focus, removal from the DOM
+   and messages to the main process happen first and at once. No `animationend`,
+   `transitionend`, `animation.finished` or timer may decide what happens next.
+   An item removed from a list is gone at once and the rest closes up; do not keep
+   a copy of it to fade out. A closed `motion-pop` lets clicks through
+   immediately and is no longer drawn after 120 ms. Move focus yourself when you
+   close something; do not count on the browser doing it.
+6. **Repeats must end right.** CSS transitions turn around by themselves.
+   `M.update` goes on from where the eye last saw an item. Do not add a class and
+   remove it with a timer.
+7. **Never resize a terminal during a motion.** Give the layout its final size
+   once, then move or fade with `translate` / `opacity`, which do not change what
+   `ResizeObserver` sees. Never animate `width`, `height`, `flex`, `inset` or
+   `grid-template-*` of anything that contains or sits beside a terminal, never
+   `scale` a pane, and do not animate the terminal canvas or its text. A pane in
+   which a Korean/Japanese/Chinese composition is open does not move.
+8. **Only `opacity` and `translate`, plus colours.** Use the `translate` property,
+   not `transform`: many components already use `transform` for their position.
+   Nothing that is measured with `getBoundingClientRect` may be scaled. An
+   element travelling *down* past the end of a scroll area makes that area longer
+   for a moment, so inside a list held at its bottom use `from: 'none'`. Smooth
+   scrolling is not used in the chat log; it fights the code that keeps the
+   reader's place.
+9. **A repeat means something is running.** Kept: spinners (working, loading,
+   creating) and pulses (background work, the tray's live dot while something is
+   running). They use only `transform` / `opacity`, stop when the work stops, and
+   need their own still look under reduced motion (`animation: none` with a
+   visible ring or dot). There are no decorative repeats.
+10. **No `will-change` left behind.** The browser promotes a running animation by
+    itself. The only `will-change` is on the drag ghost, which exists only during
+    a drag.
+11. **Reduced motion shows the final state at once.** The tokens become 0, the
+    helper returns without moving anything, and in the main window
+    `styles-workspace-clean.css` also removes every `transition` and `animation`
+    with `!important`. Two things outlive that on purpose and must keep doing so:
+    the 350 ms hover wait of the project buttons (it prevents wrong clicks) and
+    the still highlight of `is-born`. Use tokens and you need no media query,
+    except for repeats (rule 9).
+12. **The button trap.** `#terminalWorkspace button` sets `transition` with an id in
+    its selector. A plain `.wb-x { transition: … }` loses to it, and one that wins
+    *replaces* it, so the colour fade is gone. Write
+    `#terminalWorkspace .wb-x { transition: var(--motion-colors), opacity var(--motion-fast) var(--motion-ease-out); }`.
+13. **View Transitions are not used.** While one runs, clicks land on its picture
+    of the page, and it copies every terminal canvas.
+14. **No stagger, no motion on typing, text changes, counts, selection or
+    keyboard focus.** The answer to a click on a row is the row being selected.
+
+### Who moves the phone chat
+
+The phone draws its conversation with the desktop's `chat-render.js` and
+`styles-terminal-chat.css` (as `/chat.css`), but not with `terminal-chat.js`, and
+it replaces the whole log on each change.
+
+| File | Owner | May contain |
+|---|---|---|
+| `styles-terminal-chat.css` | chat-motion | Hover, pressed, colour and status repeats, all with tokens. **No arrival motion**: it would play on every phone redraw. Rules that only make sense on the desktop are scoped to `.is-rich` |
+| `chat-render.js` | chat-motion | No motion calls. Its markup is compared exactly by tests, so no new ids or classes on turns and bubbles |
+| `terminal-chat.js` | chat-motion | Arrival and expansion on the desktop and in pulled-out windows |
+| `phone/phone.js`, `phone/phone.css`, `phone/index.html` | companion-motion | Arrival and expansion on the phone, screens, sheets, its own boxes |
+
+So a status repeat or button colour is written once by chat-motion and reaches
+the phone; every arrival is written separately by the owner of the page's script,
+and neither script is loaded on the other's page.
+
+## Inventory
+
+Status: **done** works as described. **todo** to be built in phase B. **still**
+deliberately without motion, with the reason. Owners: WS = workspace-motion,
+CHAT = chat-motion, COMP = companion-motion. "Rebuilt" = written again with
+`innerHTML` / `replaceChildren`; "stays" = the node stays in the page.
+
+### Sidebar
+
+| ID | Surface and change | Today | Motion, or why not | Owner | Status |
+|---|---|---|---|---|---|
+| SIDE-01 | Project opened / closed | Rebuilt; the chevron's `transition` never plays | Panels arrive, projects below slide, chevron turns. Closing: gone at once, the rest closes up | WS | todo |
+| SIDE-02 | Project added | Rebuilt, none | Arrives, later ones slide | WS | todo |
+| SIDE-03 | Project removed | Rebuilt, none | Gone at once, the rest closes up | WS | todo |
+| SIDE-04 | Projects reordered (drag, Alt+↑/↓) | Rebuilt, none | Slide to the new place; focus stays on the moved one | WS | todo |
+| SIDE-05 | Search filter, no match | Rebuilt per key | Still: results must follow typing (`quiet`) | WS | still |
+| SIDE-06 | Selected project, panel, terminal | Rebuilt, none | Still: the answer to a click is immediate (rule 14) | WS | still |
+| SIDE-07 | Group made by a split ("그룹이 생겼어요") | `is-born` 1.1 s, label 2.4 s; starts over when the row changes meanwhile | Keep the longer highlight, it announces something the app did. Go on after a rebuild instead of starting over. Reduced: still highlight | WS | todo |
+| SIDE-08 | Group removed, dissolved, member colours change | Rebuilt, none | Gone at once, the rest closes up | WS | todo |
+| SIDE-09 | Group section appears / goes (first / last group) | `hidden`, in the layout | Arrives with its first group; leaves at once | WS | todo |
+| SIDE-10 | Group name field opens / closes | Rebuilt, focus moves in | Still: typing starts at once | WS | still |
+| SIDE-11 | Group "⋯" menu | Rebuilt, none | Arrives; closes at once | WS | todo |
+| SIDE-12 | "⋯" and trash buttons appear on hover / focus | `opacity`, no transition | Fade, fast | WS | todo |
+| SIDE-13 | Panel added: "터미널 연결 중…", then its rows; creation failed | Rebuilt, none | Placeholder arrives; its rows replace it in the same place; failure: gone at once | WS | todo |
+| SIDE-14 | Terminal row added, removed, moved to another panel, back from its own window | Rebuilt, none | Added arrives, moved slides, removed is gone at once | WS | todo |
+| SIDE-15 | Terminal state mark: working, waiting, to check, failed, none | Rebuilt; spinner starts over each time | Spinner keeps its beat; a new mark fades in | WS | todo |
+| SIDE-16 | Project's end mark: spinner, dot, count | Rebuilt | Same as SIDE-15; the number itself just changes | WS | todo |
+| SIDE-17 | Background-work and monitor badges appear / go / count | Rebuilt, none | Badge fades in; leaves at once; numbers just change | WS | todo |
+| SIDE-18 | "확인할 답" row: empty ↔ some | Stays, class; none | Colour, fast; the number just changes | WS | todo |
+| SIDE-19 | "3일간 안 쓴 세션 정리" row: empty, some, disabled | Stays, class; none | Colour, fast; the number just changes | WS | todo |
+| SIDE-20 | Project's "새 패널" / trash on hover | `visibility` after 350 ms | Keep the wait, also with reduced motion. No fade: a half-visible button is still a target | WS | done |
+| SIDE-21 | Sidebar hidden / shown (button, ⌘K) | Class, grid changes at once | The grid settles once (terminals resize once). Shown: sidebar fades in from the left. Hidden: at once | WS | todo |
+| SIDE-22 | "업데이트 있음" badge | `hidden` | Fades in once when it appears | WS | todo |
+| SIDE-23 | "새 그룹" and "새 패널" rows while dragging | Class on the root | Still: they are drop targets and must not move under the pointer | WS | still |
+| SIDE-24 | Counts, names, "↗" own-window mark, tooltips | Text | Still: text | WS | still |
+
+### Dragging
+
+| ID | Surface and change | Today | Motion, or why not | Owner | Status |
+|---|---|---|---|---|---|
+| DRAG-01 | Project being dragged dims; insertion line | Class / attribute, none | Source dims, fast. The line jumps: it must be where the drop will land | WS | todo |
+| DRAG-02 | Small copy of the pane follows the pointer; goes at the window edge; comes back | `transform` per pointer move | Fades in once; follows without easing; gone at once on drop | WS | todo |
+| DRAG-03 | Half of a pane marked as the drop place; whole screen "원래 자리로" | Attribute removed and set again on **every** pointer move | Fades in, fast. Needs the attribute to be written only when the target changes, or it would start over per move | WS | todo |
+| DRAG-04 | Sidebar drop places: panel (join), group, new group, new panel | Same | Colour, fast, with the same condition | WS | todo |
+| DRAG-05 | Dropped: the terminal is in its new place | Rebuilt | Covered by SIDE-04, SIDE-14, WS-05 | WS | todo |
+| DRAG-06 | Cancelled: Escape, window loses focus | At once | Still: cancelling is immediate | WS | still |
+| DRAG-07 | Divider dragged, moved by keyboard, grid turned | Follows the pointer; the terminal is fitted 80 ms after the last change | Still: direct manipulation, and rule 7 | WS | still |
+
+### Main area
+
+| ID | Surface and change | Today | Motion, or why not | Owner | Status |
+|---|---|---|---|---|---|
+| WS-01 | Empty screens: no terminal, none shown | Rebuilt by `renderLayout` | Fades in when the screen becomes empty, not on later renders | WS | todo |
+| WS-02 | "패널 생성 중…" | Pulse | Fades in once; pulse stays (status) | WS | todo |
+| WS-03 | Terminal added beside another (split) | None | New pane fades in from the side it was added; the others take their final size once | WS | todo |
+| WS-04 | Pane hidden, trashed, pulled out | None | Gone at once; the rest takes its final size once, then WS-05 | WS | todo |
+| WS-05 | Panes change place (drag, arrange, back from a window) | None | Slide to the new place at the final size. Not while composing text or holding a divider | WS | todo |
+| WS-06 | Another terminal, group or project shown | None | Panes that were not on screen fade in, fast; ready for typing at once | WS | todo |
+| WS-07 | "넓게 보기" and back | None | The wide pane: at once (rule 7). Back: the others fade in | WS | todo |
+| WS-08 | Selected pane: ring and header colour | Stays, class; none | Colour, fast | WS | todo |
+| WS-09 | Pane title, tokens, project name, header buttons shown / hidden | Text, `hidden` | Still: text, and buttons must not move under the pointer | WS | still |
+| WS-10 | Pane state mark | Written again when any header value changes, so the spinner starts over | Spinner keeps its beat; a new mark fades in | WS | todo |
+| WS-11 | "시작 중…" over a pane | Removed when connected | Still: it must uncover the terminal at once | WS | still |
+| WS-12 | Connection failed + "다시 연결" | Rebuilt, none | Fades in | WS | todo |
+| WS-13 | Shell connection lost / back | Footer text; panes are mounted again | Still: text; the panes keep their place | WS | still |
+| WS-14 | Footer: selected terminal and state | Rebuilt when changed | Spinner keeps its beat; text just changes | WS | todo |
+| WS-15 | Error banner: appears, other message, dismissed, resolved | `hidden`, in the layout above the terminals; the same failure is reported again every second | Fades in for a new message only. Leaves at once, so the terminals resize once | WS | todo |
+| WS-16 | "협업 연결 확인 필요" line | `hidden`, mostly gone again in the same refresh | Still: it is on screen too briefly | WS | still |
+| WS-17 | Terminal tab strip (`#wbTabs`) | Always `hidden` | Still: never shown | WS | still |
+| WS-18 | Path at the top: panel colour, names | Stays | Colour, fast; text just changes | WS | todo |
+| WS-19 | Light ↔ dark | The page and the terminals change at once, but every button fades its colours: for a moment button text is unreadable on the new background | No motion at all: buttons must change together with the page, so the colour fade is held off for that one change | WS | todo |
+| WS-20 | Divider hover / focus | None | Colour, fast | WS | todo |
+| WS-21 | "휴대폰에서 보는 중" label on a terminal | Attribute | Still: it lies on the terminal | WS | still |
+| WS-22 | Terminal text, cursor, IME text, scrollbar | Engine; the cursor blinks | Still: rule 7. Scrollbar colour is the engine's own | WS | still |
+| WS-23 | Startup, reload, window resize, narrow layouts | At once | Still: rule 4 | WS | still |
+
+### Dialogs, menus, popovers
+
+| ID | Surface and change | Today | Motion, or why not | Owner | Status |
+|---|---|---|---|---|---|
+| DLG-01 | "패널 분리 · 화면 배치" | Stays, `showModal` | `motion-pop`, backdrop fades | WS | todo |
+| DLG-02 | "프로젝트를 목록에서 삭제할까요?" | Same | Same | WS | todo |
+| DLG-03 | "3일 넘게 안 쓴 터미널…" | Same | Same | WS | todo |
+| DLG-04 | "휴지통을 비울까요?" and "인스턴스를 영구 삭제할까요?" (over the trash) | Same | Same | WS | todo |
+| DLG-05 | "확인할 답" list opens / closes | Stays, `dialog.show()` | `motion-pop`, no backdrop | WS | todo |
+| DLG-06 | Its items: loading → text, one answered, empty | Rebuilt about every second, no comparison | Write only when it differs; removed is gone at once and the rest closes up | WS | todo |
+| DLG-07 | Background-work popover opens / closes | Stays, `hidden` | `motion-pop` | WS | todo |
+| DLG-08 | Its rows: work added, ended, elapsed time | Rebuilt every second | Added arrives; time just changes | WS | todo |
+| DLG-09 | Panel colour picker | Stays, `hidden`; measured before it is placed | `motion-pop` | WS | todo |
+| DLG-10 | Panel colour changed | Pane stays, sidebar rebuilt | Pane border and header: colour, fast. Sidebar: at once | WS | todo |
+| DLG-11 | Native menus, select lists, colour well, folder dialog, tooltips | System | Still: drawn by the system | WS | still |
+
+### Settings and trash
+
+| ID | Surface and change | Today | Motion, or why not | Owner | Status |
+|---|---|---|---|---|---|
+| SET-01 | Settings open / close | Stays, `showModal` | `motion-pop`, backdrop fades | WS | todo |
+| SET-02 | Another section | `hidden`, in the layout | New section fades in; old one goes at once | WS | todo |
+| SET-03 | Current section, hovered section | Stays | Colour (from the shared button rule) | WS | done |
+| SET-04 | Theme choice | affectUI sliding pill, 160-220 ms | Keep the component's own motion | CHAT | done |
+| SET-05 | Switches: request notifications, open on the phone | Knob jumps | Knob slides, fast. The phone switch is rebuilt, so it plays from the change | WS | todo |
+| SET-06 | Font size and font preview; step buttons disabled | At once | Still: the size is what is being judged | WS | still |
+| SET-07 | "설정이 적용되었습니다." | Text | Fades in per change | WS | todo |
+| SET-08 | Update: status text, last check | Text | Still: text | WS | still |
+| SET-09 | Update: buttons, error, notes appear | `hidden` | Fade in once when they appear | WS | todo |
+| SET-10 | Update download progress | Native bar | Still: shows the real value | WS | still |
+| SET-11 | Phone page: state, address and QR, connected phones, notices | Rebuilt every 5 s, no comparison; an opened "SSH" part closes by itself | Write only when it differs (this also keeps "SSH" open); address part fades in when switched on | WS | todo |
+| SET-12 | "복사" → "복사됨" / "복사 못 함"; "알림 끄기" disabled | Text 1.5 s | Colour only; text just changes | WS | todo |
+| SET-13 | "SSH로 연결하기", "이번 버전의 변경 사항" opened | Native `<details>` | Content fades in (`M.details`) | WS | todo |
+| SET-14 | Notification status and hook problems | Text | Still: text | WS | still |
+| TRASH-01 | Trash opens / closes | Stays, `showModal` | `motion-pop`, backdrop fades | WS | todo |
+| TRASH-02 | One removed or restored, all removed | Rebuilt, no comparison | Gone at once, the rest closes up | WS | todo |
+| TRASH-03 | "복원 중…", not restorable, buttons disabled | Rebuilt | Still: text and disabled look, at once | WS | still |
+| TRASH-04 | Notice: progress, result, failure | Text | Fades in when it appears; "삭제 중 3/9" just changes | WS | todo |
+| TRASH-05 | "휴지통이 비어 있습니다." | Rebuilt | Fades in when the last one goes | WS | todo |
+| TRASH-06 | "보관된 글과 분석 보기" and the parts inside opened | Native `<details>` | Content fades in (`M.details`) | WS | todo |
+| BTN-01 | Every workspace button: hover | Colour, fast | Keep | WS | done |
+| BTN-02 | Pressed | None | Dialog, empty-screen and settings buttons sink slightly (`scale`, fast). Icon and row buttons: none | WS | todo |
+| BTN-03 | Disabled ↔ enabled | At once | Fade, fast, on buttons that stay in the page | WS | todo |
+| BTN-04 | Keyboard focus ring | At once | Still: rule 14 | WS | still |
+
+### Chat and results
+
+| ID | Surface and change | Today | Motion, or why not | Owner | Status |
+|---|---|---|---|---|---|
+| CHAT-01 | Terminal ↔ chat in a pane | Stays, `hidden` | Chat fades in over the terminal; back: at once. The terminal is not resized | CHAT | todo |
+| CHAT-02 | Top "터미널 / 채팅" switch: chosen, mixed, disabled | affectUI sliding pill, 160-220 ms | Keep the component's own motion | CHAT | done |
+| CHAT-03 | Pane's chat button appears, pressed | `hidden`, colour | Colour; appears at once (WS-09) | CHAT | done |
+| CHAT-04 | Conversation opened: loading, then the log | First paint | Still: rule 4 | CHAT | still |
+| CHAT-05 | Empty, no log found, read failed | Row replaces the log | Text fades in once | CHAT | todo |
+| CHAT-06 | New message, note, answer, event line, divider | The whole live turn is replaced on each change | `M.arrivals` with row ids; fade only, so the held place and the bottom stay | CHAT | todo |
+| CHAT-07 | Streamed text grows; note becomes answer | Replaced | Still: text | CHAT | still |
+| CHAT-08 | Tool row appears, joins a group, count grows | Replaced | New row fades in; a merge is not an arrival | CHAT | todo |
+| CHAT-09 | Tool / thinking / summary row opened, closed | Replaced; the chevron's `transition` never plays | Content fades in and the chevron turns, on the person's press only. No height or `translate` on the row: it is being held in place | CHAT | todo |
+| CHAT-10 | Tool detail loading, loaded, failed | Replaced | Detail fades in over the loading text | CHAT | todo |
+| CHAT-11 | Older rows: button, loading, failed, start of conversation | All rows replaced | Still: the reader's place must not move | CHAT | still |
+| CHAT-12 | Working line: appears, seconds, goes | Spinner; starts over each second | Fades in once; `M.keepBeat`; gone at once | CHAT | todo |
+| CHAT-13 | Background-work card | Slow pulse; starts over | Fades in once; `M.keepBeat` | CHAT | todo |
+| CHAT-14 | Sent message: queued, sending, sent, cancelling, failed, held elsewhere | Bubble replaced | Bubble arrives once on send; later states just change; a failed border colour fades in | CHAT | todo |
+| CHAT-15 | Sent bubble becomes the logged message | Replaced, no shared id | Still: it is the same message, so it must not arrive twice | CHAT | still |
+| CHAT-16 | Question / approval card: appears, another question, answered | Stays, `hidden`; content rebuilt | Card arrives when it opens or the question changes; leaves at once | CHAT | todo |
+| CHAT-17 | Choice picked, multi-select, buttons disabled | Rebuilt | Still: the choice is immediate | CHAT | still |
+| CHAT-18 | Slash menu opens, closes | Stays, `hidden`; rebuilt per key | `motion-pop` on the box; the rows and the highlighted row are still | CHAT | todo |
+| CHAT-19 | Model chip: name, hidden, disabled | Stays, colour | Keep colour. The model menu itself is a question card (CHAT-16) | CHAT | done |
+| CHAT-20 | Attachment added, thumbnail ready, removed | Rebuilt each time | Added arrives, the rest closes up (`M.update`, `data-chat-unattach`). Removed: gone at once (a test counts them) | CHAT | todo |
+| CHAT-21 | File dragged over the chat | Stays, `hidden` | `motion-fade` | CHAT | todo |
+| CHAT-22 | Composer: focus ring | Shadow, fast | Keep | CHAT | done |
+| CHAT-23 | Composer grows, suggestion, draft moves between views | At once | Still: it follows typing | CHAT | still |
+| CHAT-24 | Send, stop, "멈추고 보내기" buttons: shown, saving, disabled | Colour | Colour; saving dims, fast | CHAT | todo |
+| CHAT-25 | Copied | Colour | Keep; the mark fades | CHAT | todo |
+| CHAT-26 | Time and copy row on hover | Opacity, fast | Keep | CHAT | done |
+| CHAT-27 | Usage gauges | Bars rebuilt | Still: a poll, and the bars are new elements | CHAT | still |
+| CHAT-28 | Errors: too long, attachment limit, queue full | Shown in the banner | WS-15 in the main window. In a pulled-out window they reach only the console today | CHAT | done |
+| CHAT-29 | Jump to the latest message | There is no such button | Still: adding one would be a new feature | CHAT | still |
+| RES-01 | Archived answers and analysis (inside the trash) | Drawn once | Still: static. Its `<details>`: TRASH-06 | CHAT | still |
+
+### Notification popup
+
+The window is as large as the card and is closed by the main process at once,
+without telling the page. The card's height is measured with `scrollHeight` and
+`getBoundingClientRect`, and each new height moves the whole stack of popups.
+So: no `scale` above 1, nothing travelling down, no animated height.
+
+| ID | Surface and change | Today | Motion, or why not | Owner | Status |
+|---|---|---|---|---|---|
+| POP-01 | Card appears | 180 ms, once per window, on the loading state | Keep; make sure it is seen after the window shows | COMP | todo |
+| POP-02 | Loading → request | Rebuilt | Content fades in, fast | COMP | todo |
+| POP-03 | Same request, new content | Rebuilt | Still: not a new request | COMP | still |
+| POP-04 | Next / previous question | `hidden`, in the layout | New page fades in; old one goes at once (a test needs it) | COMP | todo |
+| POP-05 | Option picked, "기타" field | Native, `hidden` | Colour, fast; field fades in | COMP | todo |
+| POP-06 | Sending | Disabled, dimmed | Dims, fast | COMP | todo |
+| POP-07 | Failed, already answered, required answer missing | Text, written twice per failure | Fades in when the text is new | COMP | todo |
+| POP-08 | Answered, dismissed, expired, answered elsewhere: the card goes | Window closed at once | Still: the page is not told, and an exit needs a main-process change (and a window that ignores clicks meanwhile) | COMP | still |
+| POP-09 | Other popups move up or down | Native windows jump | Still: moved by the main process | COMP | still |
+| POP-10 | Buttons: hover, pressed, focus | None | Colour, fast | COMP | todo |
+| POP-11 | Page could not load, bridge missing | Text | Still: rare, text | COMP | still |
+
+### Tray popover
+
+One window is reused. The main process hides it first and tells the page after.
+
+| ID | Surface and change | Today | Motion, or why not | Owner | Status |
+|---|---|---|---|---|---|
+| TRAY-01 | Opens | Opacity 180 ms, position 240 ms | Keep. The height is measured while the card is scaled to .98, so it is reported about 2 % short: use `translate` only, or `offsetHeight` | COMP | todo |
+| TRAY-02 | Closes | Hidden at once | Still: hidden by the main process before the page knows | COMP | still |
+| TRAY-03 | Recent rows: new, gone, reordered, "외 N개" | Rebuilt on every refresh | `M.update` with `item.id` (not in the markup yet), scope per opening | COMP | todo |
+| TRAY-04 | Counts, summary, times, notes | Text | Still: text | COMP | still |
+| TRAY-05 | Recent section empty ↔ filled | `hidden`, in the layout | Fades in while the popover is open | COMP | todo |
+| TRAY-06 | Quit confirmation opens / closes | `hidden`, in the layout; the window follows its height | Fades in at its final height; closes at once | COMP | todo |
+| TRAY-07 | Live dot | Slow pulse, also with nothing running | Only while something runs (rule 9) | COMP | todo |
+| TRAY-08 | Rows and buttons: hover, pressed | Colour, `scale(.97)`, fast | Keep | COMP | done |
+| TRAY-09 | Language, theme | At once | Still: applied before it opens | COMP | still |
+
+### Pulled-out terminal window
+
+| ID | Surface and change | Today | Motion, or why not | Owner | Status |
+|---|---|---|---|---|---|
+| DET-01 | Window opens, is raised, closes, goes back | Native window | Still: the system's own window motion | COMP | still |
+| DET-02 | Picture of the terminal while tearing off, then the live terminal | Picture hidden after two frames | Still: a cross-fade would show two different texts | COMP | still |
+| DET-03 | Terminal gone, not running | Note, `hidden` | Fades in once | COMP | todo |
+| DET-04 | Title and panel colour | Text, colour | Colour, fast | COMP | todo |
+| DET-05 | Pin on / off, chat button, hover | None | Colour, fast. This page lacks the workspace's button rule | COMP | todo |
+| DET-06 | Header being dragged | Class | Still: direct manipulation | COMP | still |
+| DET-07 | Terminal ↔ chat, and the chat itself | Desktop chat code | As CHAT-01 to CHAT-27 | CHAT | todo |
+| DET-08 | Reconnecting, chat errors | Screen reader / console only | Still: nothing is drawn | COMP | still |
+
+### Phone
+
+Every change replaces whole lists, every 1.5 s (chat) or 3 s (list).
+
+| ID | Surface and change | Today | Motion, or why not | Owner | Status |
+|---|---|---|---|---|---|
+| PHONE-01 | List → chat, chat → list, opened from a notification | `hidden` swap | New screen fades in from the side it belongs to; old one goes at once; typing and Back work at once | COMP | todo |
+| PHONE-02 | First load of the list | Empty, then filled | Still: rule 4 | COMP | still |
+| PHONE-03 | Terminals, panels, projects: new, gone, other order | Rebuilt every 3 s | `M.update` with `data-surface` and new keys for panels / projects | COMP | todo |
+| PHONE-04 | Terminal state chip and mark | Rebuilt | A new state fades in; `M.keepBeat` | COMP | todo |
+| PHONE-05 | Summary bar | Stays, class | Colour, fast | COMP | todo |
+| PHONE-06 | Computer not ready, offline, back | Notice, `hidden` | Fades in for a new message | COMP | todo |
+| PHONE-07 | "+ 새 세션" choice opens, creating, failed | Rebuilt | Choice arrives; the rest slides | COMP | todo |
+| PHONE-08 | Computers bar: online, offline, unknown | Rebuilt every 30 s | Still: rarely changes, and a rebuild is not a change | COMP | still |
+| PHONE-09 | Install button and hint, notification button and refusals | `hidden`, text | Fade in once | COMP | todo |
+| PHONE-10 | Conversation opened: loading, session starting, empty, error | Rebuilt | Still for the log (rule 4); an error fades in | COMP | todo |
+| PHONE-11 | New message, tool row, working line, background card | Whole log replaced | `M.arrivals`; fade only; `M.keepBeat` | COMP | todo |
+| PHONE-12 | Tool row opened / closed | Whole log replaced | Content fades in on the person's tap | COMP | todo |
+| PHONE-13 | Older rows | Whole log replaced, place kept | Still: the reader's place must not move | COMP | still |
+| PHONE-14 | Sent message: queued, sending, sent, failed, becomes logged | Rebuilt | As CHAT-14 and CHAT-15 | COMP | todo |
+| PHONE-15 | Question box, stop confirmation | Stays, `hidden`; content rebuilt | Arrive when they open; leave at once | COMP | todo |
+| PHONE-16 | Answer picked, keys disabled | Rebuilt | Still: immediate | COMP | still |
+| PHONE-17 | AI off, upload progress, short messages (`#off`) | Text, `hidden` | Fades in when it appears | COMP | todo |
+| PHONE-18 | Attachments | Rebuilt per file and per thumbnail | As CHAT-20 (`data-unattach`) | COMP | todo |
+| PHONE-19 | Slash menu | Stays, `hidden` | `motion-pop` on the box | COMP | todo |
+| PHONE-20 | Buttons, rows: pressed | Colour swap | Colour, fast; no hover-only motion | COMP | todo |
+| PHONE-21 | Text box grows, on-screen keyboard, scrolling | At once | Still: follows the finger and the keyboard | COMP | still |
+| PHONE-22 | Model chip, header dot, stop button | Class, `hidden` | Colour, fast | COMP | todo |
+
+### Not a surface
+
+| ID | What | Why | Owner | Status |
+|---|---|---|---|---|
+| REC-01 | `brand-profile-recovery.html` | Empty page in a window that is never shown; its CSP allows no style | COMP | still |
+| OLD-01 | Styles without markup: `.wb-review*` column, `#wbReviewAuto`, `.wb-tabbar`, `.wb-panel-actions`, `.wb-panel-toggle`, `.wb-panel-frame`, `[data-placement="above"]` in the tray | Nothing creates them. Their lengths use the tokens, nothing else is done | WS | still |

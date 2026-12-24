@@ -512,7 +512,7 @@ label {
 
 @media (prefers-reduced-motion: no-preference) {
   .popup-card {
-    animation: popup-in 150ms ease-out;
+    animation: popup-in var(--motion-base) var(--motion-ease-out);
   }
 
   @keyframes popup-in {
