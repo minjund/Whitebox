@@ -68,7 +68,9 @@ app.whenReady().then(async () => {
   // A whole-run backstop only: every step has its own bounded wait. The full
   // run takes about 70s on a macOS Intel runner and up to 1.5x that on a slow
   // one, so a 90s backstop failed healthy runs.
-  const deadline = setTimeout(() => { console.error('Workspace E2E timed out'); app.exit(1); }, 300000);
+  // MOTION_SLOW_FRAME (tests/motion-slow-frame.js) makes every frame longer on purpose, and with it the run.
+  const slowFrame = require('./tests/motion-slow-frame');
+  const deadline = setTimeout(() => { console.error('Workspace E2E timed out'); app.exit(1); }, slowFrame ? 900000 : 300000);
   try {
     ipcMain.handle('app:bootstrap', event => { if (bootstrapPush) event.sender.send('app:update-state', bootstrapPush); return ({ update: bootstrapUpdate, versions: { app: '2.0.0' }, platform: { id: process.platform, localShell: process.platform === 'win32' ? 'powershell' : 'shell' }, workspaces, terminalWorkspace: { defaultCwd: profile } }); });
     ipcMain.handle('app:update-check', event => { updateCheckCalls++; if (updateCheckFailure) throw new Error(updateCheckFailure); event.sender.send('app:update-state', updateCheckResponse); return updateCheckResponse; });
@@ -201,6 +203,7 @@ app.whenReady().then(async () => {
     win = new BrowserWindow({ width: 1450, height: 900, show: false, webPreferences: { preload: path.join(root, 'preload.js'), contextIsolation: true, nodeIntegration: false, backgroundThrottling: false } });
     win.setContentSize(1450, 900);
     win.webContents.on('console-message', event => { if (event.level === 'error') errors.push(event.message); });
+    if (slowFrame) win.webContents.on('dom-ready', () => { win.webContents.executeJavaScript(`${slowFrame} true`).catch(error => errors.push(String(error))); });
     manager.on('data', payload => { if (!win.isDestroyed()) win.webContents.send('terminals:data', payload); });
     manager.on('state', payload => { if (startupPidRace.enabled && startupPidRace.hold && payload.session?.id === startupPidRace.id) return; if (!win.isDestroyed() && !(payload.change === 'removed' && payload.session?.id === suppressedRemovalId)) win.webContents.send('terminals:state', payload); });
     if (startupPidRace.enabled) win.webContents.on('dom-ready', () => {
@@ -736,6 +739,8 @@ app.whenReady().then(async () => {
       win.webContents.debugger.attach('1.3');
       const send = (method, params) => win.webContents.debugger.sendCommand(method, params);
       try {
+        // Rows may still slide to their places after the step before: a place is measured when they are there.
+        await evaluate(`(async () => { ${require('./tests/motion-page')} await rest(document.querySelector('#terminalWorkspace')); })()`);
         const points = await evaluate(`(() => {
           const rect = selector => { const r = document.querySelector(selector).getBoundingClientRect(); const border=selector.startsWith('[data-drag-panel='); return { x: r.left + (border ? 2 : r.width / 2), y: r.top + (border ? 2 : r.height / 2) }; };
           window.prePressDragSource = document.querySelector(${JSON.stringify(sourceSelector)});

@@ -6,12 +6,12 @@ module.exports = async function sidebarChecks({ run, watch, media, assert, win }
     const toggle = () => all('[data-toggle-project]')[0], look = () => ({ projects: playing('.wb-project').join(), panels: playing('.wb-panel-group').join(), rows: playing('.wb-instance-row').join(), chevron: playing('[data-toggle-project] .wb-icon')[0] });
     toggle().click(); seen.push(look()); await settled();
     toggle().click(); seen.push(look()); await settled(); seen.push(look());
-    const search = $('#wbProjectSearch'); search.value = 'other'; search.dispatchEvent(new Event('input', { bubbles: true })); await frame(); seen.push([all('.wb-project').length, look().projects]);
-    search.value = ''; search.dispatchEvent(new Event('input', { bubbles: true })); await frame(); seen.push([all('.wb-project').length, look().projects]);
+    const search = async text => { const played = await began('#wbSpaces *', async () => { $('#wbProjectSearch').value = text; $('#wbProjectSearch').dispatchEvent(new Event('input', { bubbles: true })); await frame(); }); seen.push([all('.wb-project').length, played]); };
+    await search('other'); await search('');
     return seen;`), [
     { projects: ',move', panels: '', rows: '', chevron: 'turn 90deg' },
     { projects: ',move', panels: 'enter', rows: '', chevron: 'turn -90deg' },
-    { projects: ',', panels: '', rows: '', chevron: '' }, [1, ''], [2, ',']], 'open, close, refresh, search');
+    { projects: ',', panels: '', rows: '', chevron: '' }, [1, 0], [2, 0]], 'open, close, refresh, search');
   // Closed again halfway: the chevron goes on from the angle it had, and nothing is left behind.
   const turned = await run(`const toggle = () => all('[data-toggle-project]')[0], angle = () => parseFloat(getComputedStyle(toggle().querySelector('.wb-icon')).rotate) || 0;
     const total = () => (toggle().getAttribute('aria-expanded') === 'true' ? 90 : 0) + angle();
@@ -37,8 +37,9 @@ module.exports = async function sidebarChecks({ run, watch, media, assert, win }
   update({ status: 'available', currentVersion: '2.0.0', latestVersion: '2.0.1' });
   assert.equal(await badge(), 'enter');
   await run('await settled();');
+  const again = await watch(`const said = $('#wbUpdateBadge').firstChild; return began('#wbUpdateBadge', () => until(() => $('#wbUpdateBadge').firstChild !== said, 'the badge is written again'));`);
   update({ status: 'available', currentVersion: '2.0.0', latestVersion: '2.0.1' });
-  assert.equal(await run(`await wait(60); return playing('#wbUpdateBadge').join();`), '');
+  assert.equal(await again(), 0);
 
   // Marks, badges, the group highlight and the cost: the same markup in a box of its own.
   const fixture = body => run(`const box = document.createElement('div'); box.style.cssText = 'position:fixed;left:0;top:0;width:260px'; document.querySelector('#terminalWorkspace').append(box);
@@ -72,7 +73,7 @@ module.exports = async function sidebarChecks({ run, watch, media, assert, win }
   assert(Object.values(cost).every(({ plain, motion }) => motion - plain < 30), JSON.stringify(cost));
 
   await media('reduce');
-  assert.deepEqual(await run(`const seen = [], toggle = () => all('[data-toggle-project]')[0]; for (let turn = 0; turn < 2; turn++) { toggle().click(); await frame(); seen.push(toggle().getAttribute('aria-expanded'), document.querySelector('#wbSpaces').getAnimations({ subtree: true }).length); }
+  assert.deepEqual(await run(`const seen = [], toggle = () => all('[data-toggle-project]')[0]; for (let turn = 0; turn < 2; turn++) { toggle().click(); seen.push(toggle().getAttribute('aria-expanded'), document.querySelector('#wbSpaces').getAnimations({ subtree: true }).length); await frame(); }
     const button = $('[data-action=toggle-sidebar]'); button.click(); button.click(); seen.push(playing('.wb-sidebar').join()); return seen;`), ['false', 0, 'true', 0, ''], 'reduced motion: the final state at once');
   await media('no-preference');
   console.log('PASS motion, sidebar: projects open, close and move, marks and badges arrive once, a refresh, the search and reduced motion stay still, the group highlight goes on after a rebuild');

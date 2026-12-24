@@ -28,6 +28,14 @@ module.exports = `${require('./motion-slow-frame')}
   const seek = (node, ms) => { const list = moving(node); for (const item of list) item.currentTime = ms; return list.length; };
   const rest = async node => { for (const end = performance.now() + 5000; performance.now() < end;) { if (!moving(node).length) return; await wait(16); } throw new Error('Never came to rest: ' + (node.id || node.className)); };
   const look = node => { const style = getComputedStyle(node); return style.display === 'none' ? 'gone' : Number(style.opacity) === 1 ? 'full' : 'part'; };
+  // What the helpers of motion.js begin on nodes of \`selector\` while \`action\` runs. For "nothing
+  // plays": looking afterwards would miss a motion that a slow computer has already finished.
+  const began = async (selector, action) => {
+    const own = Element.prototype.animate, nodes = [];
+    Element.prototype.animate = function(...args) { nodes.push(this); return own.apply(this, args); };
+    try { await action(); } finally { Element.prototype.animate = own; }
+    return nodes.filter(node => node.matches(selector)).length;
+  };
   // Halfway through what has just begun (60 ms is within the shortest motion); without a motion this is the final picture.
   const halfway = node => { seek(node, 60); return look(node); };
 `;

@@ -62,7 +62,7 @@ module.exports = async function motionChecks({ evaluate, win }) {
     assert(beat < 60, `270 spinners took ${beat} ms`);
     // <details>: opened by the person, not by a rebuild (the workspace watches its whole page).
     assert.deepEqual(await run(`box.innerHTML = '<details><summary>s</summary><p>text</p></details>'; const text = () => box.querySelector('p').getAnimations().length;
-      box.querySelector('summary').click(); await tick(); const opened = text(); box.innerHTML = '<details open><summary>s</summary><p>text</p></details>'; await frame(); return [opened, text()];`), [1, 0]);
+      box.querySelector('summary').click(); await tick(); return [text(), await began('p', async () => { box.innerHTML = '<details open><summary>s</summary><p>text</p></details>'; await frame(); })];`), [1, 0]);
     // A popover and a dialog that stay in the page: closing lets go of clicks and focus at once.
     const pop = body => run(`box.innerHTML = '<button data-under style="position:absolute;inset:0;height:80px"></button><div class="motion-pop" hidden style="position:absolute;inset:0;height:80px"></div><dialog class="motion-pop">d</dialog>';
       const [under, menu, dialog] = box.children, state = item => { const style = getComputedStyle(item); return [style.display === 'none' ? 'gone' : 'shown', Number(style.opacity) === 1 ? 'full' : 'part']; };

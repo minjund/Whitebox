@@ -11,13 +11,15 @@ module.exports = async function paneChecks({ run, watch, media, assert, win, man
   const panes = `const panes = () => Object.fromEntries(all('#wbCanvas .wb-pane').map((node, index) => [index, node.getAnimations().filter(item => item.playState === 'running' && !item.transitionProperty).map(kind).join('+')]));
     const settledPanes = () => until(() => !state().busy && all('#wbCanvas .wb-pane').length && !$('#wbCanvas .wb-pane-loading') && state().sessions.every(item => item.pid > 0), 'panes ready');`;
   const split = label => run(`${panes} const before = all('#wbCanvas .wb-pane').length; $('[data-action=split]') ? $('[data-action=split]').click() : document.dispatchEvent(new KeyboardEvent('keydown', { key: 'd', metaKey: true, bubbles: true, cancelable: true }));
-    await until(() => all('#wbCanvas .wb-pane').length === before + 1, 'split ${label}'); const moved = panes(); await settledPanes(); await wait(400);
+    await until(() => all('#wbCanvas .wb-pane').length === before + 1, 'split ${label}'); const moved = panes(); await settledPanes(); await settled();
     return { moved, typing: Boolean(document.activeElement.closest('.wb-pane.is-selected')), left: panes() };`);
+  // Every size that is to come has been sent: none in three frames, however long a frame takes.
+  const sizes = async () => { for (let count = -1; count !== resizes.length;) { count = resizes.length; await run('await wait(200); await frame(); await tick();'); } return resizes.splice(0); };
   try {
-    const first = await split('one'), withMotion = resizes.splice(0);
+    const first = await split('one'), withMotion = await sizes();
     assert.deepEqual([first.moved, first.typing, first.left], [{ 0: '', 1: 'enter' }, true, { 0: '', 1: '' }], JSON.stringify(first));
     await media('reduce');
-    const second = await split('two, still'), without = resizes.splice(0);
+    const second = await split('two, still'), without = await sizes();
     assert.deepEqual([second.moved, second.typing], [{ 0: '', 1: '', 2: '' }, true], JSON.stringify(second));
     await media('no-preference');
     // One final size per terminal that changed, as without motion.
@@ -81,7 +83,7 @@ module.exports = async function paneChecks({ run, watch, media, assert, win, man
     for (const name of quiet) ipcMain.removeHandler(name);
     assert.deepEqual(errors, [[false, true, 'enter'], [false, true, ''], 'yes', [false, true, 'enter'], [true, 0]], JSON.stringify(errors));
     // Moving a terminal to the trash: gone at once, the others only take their place.
-    const trashed = await run(`${panes} const id = all('#wbCanvas .wb-pane')[2].dataset.terminalId; await WhiteboxWorkspace.trashInstance(id); const now = all('#wbCanvas .wb-pane').length; await wait(400); return [now, panes()];`);
+    const trashed = await run(`${panes} const id = all('#wbCanvas .wb-pane')[2].dataset.terminalId; await WhiteboxWorkspace.trashInstance(id); const now = all('#wbCanvas .wb-pane').length; await settled(); return [now, panes()];`);
     assert.deepEqual(trashed, [2, { 0: '', 1: '' }], JSON.stringify(trashed));
 
     // Rules of the pane slide itself, in a canvas of its own.

@@ -7,7 +7,7 @@ module.exports = async function themeChecks({ run, media, assert, win, manager }
     const root = document.documentElement, choice = name => $('#wbSettingsTheme').querySelectorAll('[role=radio]')[['light', 'dark', 'system'].indexOf(name)];
     const hole = () => document.getAnimations().find(item => item.effect.pseudoElement === '::view-transition-old(root)');
     const over = () => until(() => !document.getAnimations().some(item => String(item.effect.pseudoElement).startsWith('::view-transition')) && !('motionSpread' in root.dataset) && root.dataset.theme === WhiteboxTheme.getTheme(), 'the spread is over');
-    const holding = async ms => { await until(hole, 'the circle'); const item = hole(); item.pause(); item.currentTime = ms; return item; };
+    const hold = ms => { window.themeHold = ms; }, holding = async ms => { hold(ms); const item = await until(hole, 'the circle'); delete window.themeHold; item.pause(); item.currentTime = ms; return item; };
     const middle = () => { const [, right, y, r] = hole().effect.getKeyframes()[1].clipPath.match(/Z ?M ?(-?[\\d.]+) (-?[\\d.]+) ?a ?([\\d.]+)/i).map(Number); return [Math.round(right + r), Math.round(y)]; };
     const point = node => { const rect = node.getBoundingClientRect(); return [Math.round(rect.x + rect.width / 2), Math.round(rect.y + rect.height / 2)]; };
     ${body}`);
@@ -15,6 +15,10 @@ module.exports = async function themeChecks({ run, media, assert, win, manager }
   const key = async (name, code) => { for (const type of ['rawKeyDown', 'keyUp']) await cdp.sendCommand('Input.dispatchKeyEvent', { type, key: name, code: name, windowsVirtualKeyCode: code }); };
   const sizes = () => JSON.stringify(manager.list().map(({ id, cols, rows }) => [id, cols, rows]));
 
+  // However slow the computer draws, the circle is there to be looked at: it stands still from its first
+  // moment (hold), and the guard that gives up the circle after a second is put off. The guard has its own check below.
+  await theme(`window.themeTimer = window.setTimeout; window.setTimeout = (call, ms, ...rest) => window.themeTimer.call(window, call, call.name === 'now' && ms === 1000 ? 60000 : ms, ...rest);
+    root.animate = function(...args) { const item = Element.prototype.animate.apply(this, args); if (window.themeHold !== undefined && args[1]?.pseudoElement === '::view-transition-old(root)') { item.pause(); item.currentTime = window.themeHold; } return item; };`);
   await theme(`window.themeErrors = []; window.addEventListener('unhandledrejection', window.themeWatch = event => { themeErrors.push(String(event.reason)); });
     WhiteboxTheme.setTheme('dark'); await over(); $('.wb-sidebar-bottom [data-action=settings]').click(); await rest($('#wbSettings'));`);
   try {
@@ -28,7 +32,7 @@ module.exports = async function themeChecks({ run, media, assert, win, manager }
     assert.deepEqual(step, ['light', 'light', 'light', 'light', '#ffffff', true, 0, false, true, true], JSON.stringify(step));
 
     // Pressed with the mouse: from that place. The page below the picture takes clicks, keys and Escape, also outside the circle.
-    const dark = await theme(`const [x, y] = point(choice('dark')); return [x + 9, y - 5];`); await press(dark); // not its middle
+    const dark = await theme(`const [x, y] = point(choice('dark')); hold(60); return [x + 9, y - 5];`); await press(dark); // not its middle
     const live = await theme(`await holding(60); const area = $('#wbSettings'), section = $('[data-settings-section=terminal]'), at = point(section); return { middle: middle(), theme: root.dataset.theme, hit: section.contains(document.elementFromPoint(...at)), at, checked: choice('dark').getAttribute('aria-checked') };`);
     assert(Math.abs(live.middle[0] - dark[0]) <= 1 && Math.abs(live.middle[1] - dark[1]) <= 1, `spreads from the press: ${JSON.stringify([live, dark])}`);
     assert.deepEqual([live.theme, live.hit, live.checked], ['dark', true, 'true']);
@@ -40,7 +44,7 @@ module.exports = async function themeChecks({ run, media, assert, win, manager }
     assert.equal(sizes(), before, 'no terminal is resized');
 
     // The keyboard: from the control that has the focus.
-    await theme(`$('.wb-sidebar-bottom [data-action=settings]').click(); await rest($('#wbSettings')); choice('dark').focus();`); await key('ArrowLeft', 37);
+    await theme(`$('.wb-sidebar-bottom [data-action=settings]').click(); await rest($('#wbSettings')); choice('dark').focus(); hold(60);`); await key('ArrowLeft', 37);
     const keyed = await theme(`await holding(60); const control = document.activeElement; const seen = [middle(), point(control), $('#wbSettingsTheme').contains(control), WhiteboxTheme.getTheme()]; hole().play(); await over(); return seen;`);
     assert.deepEqual([keyed[2], keyed[3]], [true, 'light']); assert(Math.abs(keyed[0][0] - keyed[1][0]) <= 1 && Math.abs(keyed[0][1] - keyed[1][1]) <= 1, JSON.stringify(keyed));
 
@@ -57,17 +61,22 @@ module.exports = async function themeChecks({ run, media, assert, win, manager }
       } finally { delete document.startViewTransition; }
       Object.defineProperty(document, 'hidden', { configurable: true, value: true }); try { WhiteboxTheme.setTheme('dark'); seen.push(root.dataset.theme); } finally { delete document.hidden; }
       return seen;`), ['light', 'dark', 'light', 'dark', 'light', 'dark']);
+    // A browser that never gets to draw the picture: the look is there after a second, and the next change works.
+    const late = await theme(`const start = performance.now(), timer = window.setTimeout; let end; window.setTimeout = window.themeTimer; const never = new Promise(() => {}), finished = new Promise(resolve => { end = resolve; });
+      document.startViewTransition = () => ({ updateCallbackDone: never, ready: never, finished, skipTransition: () => end() }); try { WhiteboxTheme.setTheme('light'); } finally { delete document.startViewTransition; window.setTimeout = timer; }
+      const first = root.dataset.theme; await until(() => root.dataset.theme === 'light', 'the look without a picture'); const after = performance.now() - start; await over(); WhiteboxTheme.setTheme('dark'); await over(); return [first, after, root.dataset.theme];`);
+    assert(late[0] === 'dark' && late[1] >= 990 && late[2] === 'dark', JSON.stringify(late));
     // The system changes its appearance: from the middle of the window. The same look by another choice plays nothing.
     await theme(`WhiteboxTheme.setTheme('system'); await over();`);
     const system = await run(`return WhiteboxTheme.getTheme();`), other = system === 'dark' ? 'light' : 'dark';
-    await cdp.sendCommand('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'no-preference' }, { name: 'prefers-color-scheme', value: other }] });
-    assert.deepEqual(await theme(`await until(() => root.dataset.theme === '${other}', 'follows the system'); await holding(60); const seen = [middle().join() === [Math.round(innerWidth / 2), Math.round(innerHeight / 2)].join(), WhiteboxTheme.getPreference()]; hole().play(); await over();
-      WhiteboxTheme.setTheme('${other}'); await frame(); seen.push(Boolean(hole()), WhiteboxTheme.getPreference()); return seen;`), [true, 'system', false, other]);
+    await theme('hold(60);'); await cdp.sendCommand('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'no-preference' }, { name: 'prefers-color-scheme', value: other }] });
+    assert.deepEqual(await theme(`await holding(60); await until(() => root.dataset.theme === '${other}', 'follows the system'); const seen = [middle().join() === [Math.round(innerWidth / 2), Math.round(innerHeight / 2)].join(), WhiteboxTheme.getPreference()]; hole().play(); await over();
+      let spreads = 0; const start = document.startViewTransition; document.startViewTransition = callback => { spreads++; return start.call(document, callback); }; try { WhiteboxTheme.setTheme('${other}'); await frame(); } finally { delete document.startViewTransition; } seen.push(spreads, WhiteboxTheme.getPreference()); return seen;`), [true, 'system', 0, other]);
     await media('reduce');
     assert.deepEqual(await theme(`const seen = []; for (const name of ['dark', 'light', 'dark']) { WhiteboxTheme.setTheme(name); seen.push(root.dataset.theme); } return seen;`), ['dark', 'light', 'dark'], 'reduced motion: at once');
     await media('no-preference');
     assert.deepEqual(await run(`await wait(0); return [themeErrors, document.documentElement.getAttribute('style')];`), [[], null]);
   } finally {
-    await run(`window.removeEventListener('unhandledrejection', window.themeWatch); if ($('#wbSettings').open) $('#wbSettings').close(); await rest($('#wbSettings'));`).catch(() => {});
+    await run(`window.removeEventListener('unhandledrejection', window.themeWatch); window.setTimeout = window.themeTimer; delete document.documentElement.animate; delete window.themeHold; if ($('#wbSettings').open) $('#wbSettings').close(); await rest($('#wbSettings'));`).catch(() => {});
   }
 };
