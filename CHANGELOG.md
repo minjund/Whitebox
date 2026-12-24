@@ -5,7 +5,18 @@ GitHub release notes remain the authoritative version history.
 
 ## Unreleased
 
-- In the light theme terminals are light too, in the main window and in their own windows. They used to stay black. Switching the theme recolors running terminals at once, text already printed included. Codex asks for the colors only when it starts, so Whitebox repaints the dark boxes of a running Codex itself.
+- Changes on screen are shown with short, calm motion (mostly 0.12-0.24 seconds) in the main window, the chat, Settings, pulled-out windows, the notification popup, the tray popover and the phone page: things arrive, slide to their new place and fade. Clicks, typing and closing never wait for it, a refresh does not play it again, and the system's reduced-motion setting turns it off.
+- Switching between light and dark changes the buttons together with the rest of the window. Before, their text could be unreadable for a moment.
+
+## 2.24.0 - 2026-12-25
+
+- Changing the language in Settings translates the window in place. Before, the window reloaded: Settings closed and the screen started over. Terminals, panes and their processes stay as they are (#241, by Mr-DooSun).
+- Drop-downs in Settings stay beside their labels in narrow windows and fit their longest choice; the Interface font choice was cut before (#241).
+- In the light theme terminals are light too, in the main window and in their own windows. They used to stay black. Switching the theme recolors running terminals at once, text already printed included. Codex asks for the colors only when it starts, so Whitebox repaints the dark boxes of a running Codex itself. A plain shell is drawn exactly as it writes, in both themes (#245, by Mr-DooSun).
+
+## 2.23.2 - 2026-12-24
+
+- In Settings → Remote, the opened "SSH로 연결하기 (고급)" section no longer folds by itself within about 5 seconds. The 5-second refresh now redraws only when something changed, and keeps the section open when it does (#243, by Mr-DooSun).
 
 ## 2.23.1 - 2026-12-23
 

@@ -213,6 +213,106 @@ app.whenReady().then(async () => {
     assert.deepEqual(stale.chosen.surface, [41, 41, 41], 'an app that knows the theme is light may still paint a dark surface');
     console.log('PASS: surfaces painted for the other theme follow a theme change when the app does not');
 
+    // A plain shell never asks for the colors: what it writes is drawn as is,
+    // low contrast included, in both themes and across theme changes.
+    const drawn = await evaluate(async () => {
+      const dark = { ...term.options.theme, background: '#0c0c0c', foreground: '#d0d0d0', brightBlack: '#3a3a40', blue: '#1c2f6b', white: '#e6e6ea' };
+      const light = { ...dark, background: '#ffffff', foreground: '#242923' };
+      const hex = value => [1, 3, 5].map(at => parseInt(value.slice(at, at + 2), 16));
+      // Colors handed to the canvas for one cell, and the cell as it was written.
+      const look = column => {
+        const cell = term.wasmTerm.getLine(0)[column], shown = term.adaptCell(cell);
+        const rgb = value => [[value.fg_r, value.fg_g, value.fg_b], [value.bg_r, value.bg_g, value.bg_b]];
+        return { same: shown === cell, written: rgb(cell), shown: rgb(shown) };
+      };
+      const fills = [];
+      const context = term.renderer.getCanvas().getContext('2d'), fillText = context.fillText;
+      context.fillText = function (text, ...rest) { fills.push([text, this.fillStyle]); return fillText.call(this, text, ...rest); };
+      const painted = () => { fills.length = 0; term.refresh(); return Object.fromEntries(fills.filter(([text]) => 'ABCDE'.includes(text))); };
+      // Bright black, blue, dim truecolor, text on a dark and on a light surface.
+      const shell = '\x1b[H\x1b[90mA\x1b[34mB\x1b[0;38;2;40;44;52mC\x1b[38;2;70;70;70;48;2;41;41;41mD\x1b[38;2;200;200;200;47mE\x1b[0m';
+      const codex = '\x1b[H\x1b[38;2;208;208;208;48;2;41;41;41mM  \x1b[0m\x1b[38;2;60;60;60mP\x1b[0m';
+      const view = () => [0, 1, 2, 3, 4].map(look);
+      const replay = async data => { term.suppressResponses = true; try { await write(data); } finally { term.suppressResponses = false; } };
+      try {
+        term.reset(); term.options.theme = dark;
+        await write(shell);
+        const plain = { cells: view(), text: painted(), expected: { A: dark.brightBlack, B: dark.blue, C: '#282c34', D: '#464646', E: '#c8c8c8' } };
+        term.options.theme = light;
+        const plainLight = view();
+        term.options.theme = dark;
+        const plainBack = { cells: view(), text: painted() };
+        term.reset(); await replay(shell);
+        const plainReplay = view();
+
+        // Codex in a rebuilt view: the replay holds its query, not the answer.
+        term.reset(); term.options.theme = light;
+        await replay('\x1b[?25l\x1b]11;?\x07' + codex);
+        const codexLight = look(1);
+        term.options.theme = dark;
+        const codexDark = [look(1), look(3)];
+        await replay('\x1b[H\x1b[38;2;30;30;30;48;2;240;240;240mL\x1b[0m');
+        const lightSurface = look(0);
+        await write('\x1b[?25h');
+        return { plain, plainLight, plainBack, plainReplay, codexLight, codexDark, lightSurface, blue: hex(dark.blue) };
+      } finally { delete context.fillText; term.reset(); }
+    });
+    assert.deepEqual(drawn.plain.text, drawn.plain.expected, 'dark theme: plain shell text reaches the canvas as written');
+    assert.deepEqual(drawn.plain.cells[1].shown[0], drawn.blue);
+    for (const [name, cells] of Object.entries({ dark: drawn.plain.cells, light: drawn.plainLight, 'dark again': drawn.plainBack.cells, replayed: drawn.plainReplay })) {
+      assert.deepEqual(cells.map(cell => cell.same), [true, true, true, true, true], `plain shell cells are untouched: ${name}`);
+    }
+    assert.deepEqual(drawn.plainBack.text, drawn.plain.expected, 'and still are after a switch to light and back');
+    console.log('PASS: a plain shell is drawn exactly as written: ANSI and truecolor, both themes, after a switch and a replay');
+    assert.deepEqual(drawn.codexLight.written[1], [41, 41, 41]);
+    assert.ok(drawn.codexLight.shown[1].every(value => value > 225), `a replayed Codex surface turns light: ${drawn.codexLight.shown[1]}`);
+    assert.deepEqual(drawn.codexDark.map(cell => cell.same), [true, true], 'in the dark theme a replayed app keeps its dark surface and dim text');
+    assert.ok(drawn.lightSurface.shown[1].every(value => value < 80), `a replayed light surface turns dark: ${drawn.lightSurface.shown[1]}`);
+
+    // A view rebuilt from a replay without the query still knows the answer.
+    const rebuilt = await evaluate(async () => {
+      const themed = background => ({ ...term.options.theme, background });
+      const session = { id: 'rebuilt', type: 'agent', provider: 'codex', replay: '' };
+      const first = await workbench.ensureSessionTerminal(session);
+      first.terminal.options.theme = themed('#0c0c0c');
+      await new Promise(resolve => first.terminal.write('\x1b]11;?\x07', resolve));
+      workbench.releaseTerminal('rebuilt');
+      const second = await workbench.ensureSessionTerminal({ ...session, replay: '\x1b[H\x1b[48;2;41;41;41m  \x1b[0m' });
+      second.terminal.options.theme = themed('#ffffff');
+      const { bg_r, bg_g, bg_b } = second.terminal.adaptCell(second.terminal.wasmTerm.getLine(0)[1]);
+      workbench.releaseTerminal('rebuilt'); writes.length = 0;
+      return { fresh: first !== second, surface: [bg_r, bg_g, bg_b] };
+    });
+    assert.equal(rebuilt.fresh, true);
+    assert.ok(rebuilt.surface.every(value => value > 225), `a rebuilt view adapts a stale surface: ${rebuilt.surface}`);
+    console.log('PASS: a replayed Codex keeps its adapted surfaces, with its color query in the replay or cut off');
+
+    // The hooks exist in the pinned engine. A later engine without them must
+    // cost only the adaptation, never the terminal.
+    const hooks = await evaluate(async () => {
+      const pinned = Object.getPrototypeOf(term.renderer);
+      const host = document.createElement('div'); host.style.cssText = 'height:200px;width:400px'; document.body.append(host);
+      const other = new WhiteboxTerminalEngine.Terminal({ cols: 20, rows: 4, theme: { background: '#ffffff', foreground: '#242923' } });
+      const open = other.backend.open.bind(other.backend);
+      other.backend.open = element => {
+        open(element);
+        const real = other.backend.renderer;
+        other.backend.renderer = new Proxy(real, { get: (target, key) => {
+          if (key === 'renderCellText' || key === 'renderCellBackground') return undefined;
+          const value = target[key];
+          return typeof value === 'function' ? value.bind(target) : value;
+        } });
+      };
+      try {
+        other.open(host);
+        await new Promise(resolve => other.write('OPEN', resolve));
+        return { pinned: [typeof pinned.renderCellBackground, typeof pinned.renderCellText], patched: Object.hasOwn(term.renderer, 'renderCellText'),
+          text: other.buffer.active.getLine(0).translateToString(true), canvas: Boolean(host.querySelector('canvas')) };
+      } finally { other.dispose(); host.remove(); }
+    });
+    assert.deepEqual(hooks, { pinned: ['function', 'function'], patched: true, text: 'OPEN', canvas: true });
+    console.log('PASS: the pinned renderer has the cell hooks, and a renderer without them still opens a terminal');
+
     // Claude Code's "auto" theme writes OSC 11 ? then DA1 in one chunk and
     // treats the DA1 reply as "no color answer". Without an answer it falls
     // back to an inherited COLORFGBG and can pick its light theme.

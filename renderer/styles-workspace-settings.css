@@ -27,7 +27,9 @@
 #terminalWorkspace #wbSettings .wb-setting-row strong{display:block;font-weight:500;font-size:13px}
 #terminalWorkspace #wbSettings .wb-setting-row p,#terminalWorkspace #wbSettings .wb-setting-row label>span{display:block;font-size:11px;color:var(--settings-muted);margin:5px 0 0}
 #terminalWorkspace #wbSettings select,#terminalWorkspace #wbSettings input{background:var(--settings-raised);color:var(--settings-ink);border:1px solid var(--settings-line);border-radius:6px;font:12px/1.6 inherit;min-height:34px;padding:7px 10px;max-width:100%;box-sizing:border-box}
-#terminalWorkspace #wbSettings select{width:190px}
+#terminalWorkspace #wbSettings select{width:auto;min-width:190px;max-width:min(300px,60%)}
+/* A drop-down stays beside its label: the label's text wraps instead of pushing the drop-down onto its own line. */
+@media(min-width:621px){#terminalWorkspace #wbSettings .wb-setting-row:has(>select){flex-wrap:nowrap}#terminalWorkspace #wbSettings .wb-setting-row:has(>select)>label{flex:1 1 0;min-width:0}#terminalWorkspace #wbSettings .wb-setting-row>select{flex:0 0 auto}}
 #terminalWorkspace #wbSettings .wb-setting-switch{display:flex;position:relative;align-items:center;flex:none;margin:0;padding:6px 0}
 #terminalWorkspace #wbSettings .wb-setting-switch input{transition:background-color var(--motion-fast) var(--motion-ease-out);appearance:none;-webkit-appearance:none;width:32px;height:20px;min-height:20px;border-radius:12px;border:0;padding:0;margin:0;background:var(--settings-line);cursor:pointer}
 #terminalWorkspace #wbSettings .wb-setting-switch input:checked{background:var(--settings-button)}
