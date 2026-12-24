@@ -5,8 +5,9 @@ GitHub release notes remain the authoritative version history.
 
 ## Unreleased
 
-- Changes on screen are shown with short, calm motion (mostly 0.12-0.24 seconds) in the main window, the chat, Settings, pulled-out windows, the notification popup, the tray popover and the phone page: things arrive, slide to their new place and fade. Clicks, typing and closing never wait for it, a refresh does not play it again, and the system's reduced-motion setting turns it off.
-- Switching between light and dark changes the buttons together with the rest of the window. Before, their text could be unreadable for a moment.
+- Changing between light and dark spreads from the button that was pressed, as a circle over the whole window, open Settings and terminals included; pulled-out windows follow. Clicks and typing go on meanwhile. Button text no longer becomes unreadable for a moment.
+- Changes on screen are shown with short, calm motion (mostly 0.12-0.24 seconds) in the main window, the chat, Settings, pulled-out windows, the notification popup, the tray popover and the phone page: things arrive, slide to their new place and fade when they go, the mark of the selected row travels, counts roll, sections open in height, and buttons sink when pressed. Clicks, typing and closing never wait for it, a refresh does not play it again, and the system's reduced-motion setting turns it off.
+- In the chat, reading further up stays where it is when a new message arrives below. Before, the text moved up by the height of that message.
 
 ## 2.24.0 - 2026-12-25
 
