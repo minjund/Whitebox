@@ -90,6 +90,10 @@ app.whenReady().then(async () => {
     manager.on('state', payload => { if (!win.isDestroyed()) win.webContents.send('terminals:state', payload); });
     const evaluate = code => win.webContents.executeJavaScript(code, true);
     stage('load renderer');
+    // A first run opens in chat mode with no shell; this check needs shells.
+    fs.writeFileSync(path.join(profile, 'blank.html'), '<!doctype html><title>profile</title>');
+    await win.loadFile(path.join(profile, 'blank.html'));
+    await evaluate(`localStorage.setItem('whitebox:workspace:v2', '{"viewMode":"terminal"}')`);
     await win.loadFile(path.join(root, 'renderer/index.html'));
     await waitFor(() => evaluate('Boolean(window.WhiteboxWorkspace)'), 'workspace ready');
     stage('create second terminal');

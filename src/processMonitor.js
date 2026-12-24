@@ -413,13 +413,34 @@ function pathlessSessionId(value) {
   return basename.replace(/\.jsonl$/i, '');
 }
 
+// Claude restarts itself (turning on Code Mode) by running its own program again
+// as its direct child with the same arguments, and only waits from then on: the
+// child is the AI. One an AI runs as a tool sits under a shell or has its own arguments.
+const argumentsOf = row => String(row.commandLine || '').trim().replace(/^(?:"[^"]*"|'[^']*'|\S+)\s*/u, '');
+function restartedAs(item, children) {
+  if (item.provider !== 'claude') return null;
+  return children.find(child => child.provider === 'claude' && Number(child.parentPid) === Number(item.pid)
+    && String(child.commandLine || '').trim() && argumentsOf(child) === argumentsOf(item)) || null;
+}
+// The restarted one runs under the program's own path (".../claude/versions/2.1.357"),
+// as Claude's helpers do too, so it counts as Claude only there.
+function markRestarted(rows) {
+  const byPid = new Map(rows.map(row => [Number(row.pid), row]));
+  for (const row of rows) {
+    if (row.provider || !/^["']?\S*[\\/]claude[\\/]versions[\\/]\d[\w.-]*["']?(?:\s|$)/u.test(String(row.commandLine || ''))) continue;
+    const parent = byPid.get(Number(row.parentPid));
+    if (parent?.provider === 'claude' && argumentsOf(parent) === argumentsOf(row)) row.provider = 'claude';
+  }
+  return rows;
+}
+
 function selectAgentProcesses(rows, options = {}) {
   const providerResolver = options.providerResolver || providerFromWindowsProcess;
   const environment = options.environment || 'windows';
   const rawByPid = new Map((rows || [])
     .map(item => [Number(item?.pid), item])
     .filter(([pid]) => Number.isSafeInteger(pid) && pid > 0));
-  const annotatedRows = rows.map(item => ({ ...item, provider: providerResolver(item) }));
+  const annotatedRows = markRestarted(rows.map(item => ({ ...item, provider: providerResolver(item) })));
   const candidates = annotatedRows.filter(item => item.provider && !utilityProcess(item));
   const byParent = new Map();
   for (const item of annotatedRows) {
@@ -431,6 +452,7 @@ function selectAgentProcesses(rows, options = {}) {
   // interactive AI that runs a one-shot `claude -p` or `codex exec` as a tool
   // is no launcher either: it stays the AI of its terminal.
   const hasProviderDescendant = item => {
+    if (restartedAs(item, byParent.get(item.pid) || [])) return true;
     if (executableName(item) !== 'node') return false;
     const mode = processInteractionMode(item, item.provider);
     const queue = [item.pid];
@@ -1232,6 +1254,8 @@ module.exports = {
   posixProcessRows,
   elapsedSeconds,
   selectAgentProcesses,
+  restartedAs,
+  markRestarted,
   processSessionExternalId,
   processInteractionMode,
   utilityProcess,

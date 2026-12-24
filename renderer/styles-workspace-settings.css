@@ -57,6 +57,7 @@
 #terminalWorkspace #wbSettings .wb-font-preview p{font:inherit;color:var(--settings-ink);margin:10px 0 0}
 #terminalWorkspace #wbSettings .wb-settings-provider{display:flex;align-items:center;gap:11px;padding:22px 0;border-bottom:1px solid var(--settings-line)}
 #terminalWorkspace #wbSettings .wb-settings-provider>span{width:33px;height:33px;display:grid;place-items:center;border:1px solid var(--settings-line);background:var(--settings-raised);border-radius:8px;font-size:17px}
+#terminalWorkspace #wbSettings .wb-settings-provider .wb-provider-logo{width:18px;height:18px}
 #terminalWorkspace #wbSettings .wb-settings-provider strong{font-weight:500;font-size:12px}
 #terminalWorkspace #wbSettings .wb-settings-provider p{margin:4px 0 0}
 #terminalWorkspace #wbSettings #wbJevSettings>label{display:block;margin:18px 0 8px}

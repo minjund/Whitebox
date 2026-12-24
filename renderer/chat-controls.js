@@ -1,0 +1,157 @@
+'use strict';
+// The quiet controls in a message box's row (model, reasoning, speed) with their
+// one menu, shared by the new-chat start screen (chat-start.js) and the chat
+// panes (terminal-chat.js): the buttons, the menu, and the words for levels and speeds.
+window.WhiteboxChatControls = function createChatControls({ t, esc }) {
+  const svg = (path, size = 16) => `<svg viewBox="0 0 24 24" width="${size}" height="${size}" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${path}</svg>`;
+  const ICONS = {
+    down: svg('<path d="M6 9l6 6 6-6"/>', 12), check: svg('<path d="M5 12.5l4.5 4.5L19 7.5"/>'),
+    model: svg('<path d="M12 3l8 4.5v9L12 21l-8-4.5v-9L12 3z"/><path d="M4 7.5l8 4.5 8-4.5M12 12v9"/>'),
+    effort: svg('<path d="M4 17a8 8 0 1 1 16 0"/><path d="M12 17l4-5"/>'),
+    speed: svg('<path d="M13 3L5 14h6l-1 7 8-11h-6l1-7z"/>'), code: svg('<path d="M8 8l-4 4 4 4M16 8l4 4-4 4"/>'),
+  };
+  // An icon (all that is left of it in a narrow box), its value, and an arrow when it opens a menu.
+  const html = (name, icon, menu = true) => `<button type="button" class="wb-chat-control" data-chat-control="${name}"${menu ? ' aria-haspopup="menu" aria-expanded="false"' : ' aria-pressed="false"'} hidden>${icon}<span></span>${menu ? ICONS.down : ''}</button>`;
+  // Claude has one fast mode, on or off; Codex lists its speeds.
+  const rowHtml = () => `${html('model', ICONS.model)}${html('effort', ICONS.effort)}${html('speed', ICONS.speed)}${html('fast', ICONS.speed, false)}`;
+
+  // ---- Words. Levels are translated; the products' own ways of working keep their names.
+  const EFFORTS = { low: '낮음', medium: '보통', high: '높음', xhigh: '더 높음', max: '최대' };
+  const WAYS = {
+    ultracode: ['Ultracode', '여러 에이전트로 나눠서 끝까지 처리해요\n사용량이 많이 들어요'],
+    ultra: ['Ultra', '작업을 나눠 동시에 처리해요\n사용량이 많이 들어요'],
+    persistent: ['Persistent', '오래 걸리는 작업을 계속해요'],
+  };
+  const COSTLY = ['ultracode', 'ultra'];
+  const own = (table, key) => Object.hasOwn(table, key) ? table[key] : null;
+  const effortName = value => own(WAYS, value)?.[0] || (own(EFFORTS, value) ? t(EFFORTS[value]) : value);
+  const speedNote = item => [item.times && t('{n}배 빠름').replace('{n}', item.times), item.runsOn && t('{model}로 실행돼요').replace('{model}', item.runsOn),
+    item.extraCost ? t('추가 요금이 들어요') : item.moreUsage && t('사용량이 더 들어요')].filter(Boolean).join(' · ');
+  const now = (name, value) => `${name} · ${value}`;
+  // What an answer from main says a model can do, without anything malformed.
+  const abilities = entry => ({
+    efforts: (Array.isArray(entry?.efforts) ? entry.efforts : []).filter(value => typeof value === 'string' && value),
+    defaultEffort: typeof entry?.defaultEffort === 'string' ? entry.defaultEffort : '',
+    speeds: (Array.isArray(entry?.speeds) ? entry.speeds : []).filter(item => item && typeof item.id === 'string' && item.id),
+  });
+  // The levels, the ways of working last. `explicit`: the default level is picked by its own
+  // name (a running chat); otherwise it is '', so a start sends nothing for it.
+  function effortRows({ efforts, defaultEffort }, { explicit = false } = {}) {
+    const ways = efforts.filter(value => own(WAYS, value));
+    return [
+      ...(explicit || efforts.includes(defaultEffort) ? [] : [{ id: '', name: t('기본') }]),
+      ...efforts.filter(value => !ways.includes(value)).map(value => value === defaultEffort ? { id: explicit ? value : '', name: effortName(value), tag: t('기본') } : { id: value, name: effortName(value) }),
+      ...ways.map((value, at) => ({ id: value, name: effortName(value), note: t(WAYS[value][1]), divided: !at }))];
+  }
+  const speedRows = speeds => [{ id: '', name: t('표준') }, ...speeds.map(item => ({ id: item.id, name: item.label || item.id, note: speedNote(item) }))];
+  // How the reasoning button looks with this level ('' = not known).
+  const effortLook = value => ({ text: value ? effortName(value) : t('추론 강도'), around: value && !own(WAYS, value) ? t('추론 {value}') : undefined,
+    title: value ? now(t('추론 강도'), effortName(value)) : t('추론 강도'), costly: COSTLY.includes(value) });
+
+  // ---- The controls inside `node`. `menus[name]()` gives { label, value, rows, note, pick };
+  // `press(name)` returns true for a press it handled itself. One menu serves them all: it
+  // sits in the top layer, so no pane cuts it, and is redrawn if its list arrives late.
+  let count = 0;
+  function attach({ node, input, menus, press = () => false }) {
+    const key = `wbChatMenu${++count}-${Math.random().toString(36).slice(2, 8)}`;
+    const menu = document.createElement('div');
+    Object.assign(menu, { className: 'wb-chat-menu', popover: 'manual', tabIndex: -1 });
+    menu.setAttribute('role', 'menu');
+    node.append(menu);
+    const button = name => node.querySelector(`[data-chat-control="${name}"]`);
+    const rowsOf = () => [...menu.querySelectorAll('[data-chat-row]')];
+    let opened = '', active = 0;
+    const outside = event => { if (!menu.contains(event.target) && !button(opened)?.contains(event.target)) close(); };
+    function close() {
+      if (!opened) return;
+      const held = menu.contains(document.activeElement);
+      button(opened)?.setAttribute('aria-expanded', 'false'); opened = '';
+      window.removeEventListener('pointerdown', outside, true); window.removeEventListener('resize', close);
+      if (menu.matches(':popover-open')) menu.hidePopover();
+      if (held) input.focus({ preventScroll: true });
+    }
+    function activate(index) {
+      const rows = rowsOf();
+      active = Math.max(0, Math.min(rows.length - 1, index));
+      rows.forEach((row, at) => row.classList.toggle('is-active', at === active));
+      menu.setAttribute('aria-activedescendant', rows[active]?.id || '');
+      rows[active]?.scrollIntoView({ block: 'nearest' });
+    }
+    // A long path loses its middle: the last folder is what tells it apart.
+    function pathHtml(path) {
+      const [, head, tail] = /^(.*?)([\\/][^\\/]*[\\/]?)?$/u.exec(path);
+      return `<small class="is-path" title="${esc(path)}"><span>${esc(head)}</span><span>${esc(tail || '')}</span></small>`;
+    }
+    // A row with `action` does something at once, so none starts out active: it takes a click on
+    // the row itself, or an arrow key and then Enter. Pressing its button twice does nothing.
+    function redraw() {
+      if (!opened) return;
+      const { label, value, rows, note } = menus[opened]();
+      const content = `${rows.map((row, at) => `${row.divided ? '<hr>' : ''}<div ${row.action ? 'role="menuitem"' : `role="menuitemradio" aria-checked="${row.id === value}"`} id="${key}-${at}" data-chat-row="${esc(row.id)}"><span><b>${esc(row.name)}</b>${row.tag ? ` <i>${esc(row.tag)}</i>` : ''}${row.path ? pathHtml(row.note) : row.note ? `<small>${esc(row.note)}</small>` : ''}</span>${row.action ? '' : ICONS.check}</div>`).join('')}${note ? `<p>${esc(note)}</p>` : ''}`;
+      menu.setAttribute('aria-label', label);
+      if (menu.dataset.html === content) return;
+      menu.innerHTML = content; menu.dataset.html = content;
+      active = -1; menu.removeAttribute('aria-activedescendant');
+      if (!rows.some(row => row.action)) activate(rows.findIndex(row => row.id === value));
+      place();
+    }
+    // Under its button when it fits there (the text above stays readable), else on the side with more room.
+    function place() {
+      const box = button(opened).getBoundingClientRect(), gap = 6, edge = 8;
+      Object.assign(menu.style, { left: '0px', top: '0px', maxHeight: 'none' });
+      const width = menu.offsetWidth, height = menu.offsetHeight, below = innerHeight - box.bottom - gap - edge, above = box.top - gap - edge;
+      const down = height <= below || below >= above, shown = Math.min(height, down ? below : above);
+      const left = opened === 'folder' ? box.left : box.right - width;
+      Object.assign(menu.style, { left: `${Math.max(edge, Math.min(left, innerWidth - width - edge))}px`, top: `${down ? box.bottom + gap : box.top - gap - shown}px`, maxHeight: `${shown}px` });
+    }
+    function open(name) {
+      close();
+      opened = name; menu.dataset.html = '';
+      button(name).setAttribute('aria-expanded', 'true');
+      window.addEventListener('pointerdown', outside, true); window.addEventListener('resize', close);
+      menu.showPopover(); redraw(); menu.focus({ preventScroll: true });
+    }
+    // Picked with the keyboard, the focus stays on the button for the next choice; with the mouse it goes back to the text.
+    function pickRow(row, byKey) {
+      const { pick } = menus[opened](), from = button(opened);
+      close(); (byKey ? from : input).focus(); pick(row.dataset.chatRow);
+    }
+    function pressed(name) {
+      if (button(name).getAttribute('aria-disabled') === 'true') return;
+      if (opened === name) close();
+      else if (!press(name)) open(name);
+    }
+    menu.addEventListener('keydown', event => {
+      const move = { ArrowDown: active + 1, ArrowUp: active - 1, Home: 0, End: Infinity }[event.key];
+      if (move !== undefined) activate(move);
+      else if (event.key === 'Enter' || event.key === ' ') { if (active >= 0) pickRow(rowsOf()[active], true); }
+      else if (event.key === 'Escape' || event.key === 'Tab') { const from = button(opened); close(); from.focus(); }
+      else return;
+      // Escape closes the menu only, not what is under it.
+      event.preventDefault(); event.stopPropagation();
+    });
+    menu.addEventListener('pointermove', event => { const at = rowsOf().indexOf(event.target.closest('[role=menuitemradio]')); if (at >= 0 && at !== active) activate(at); });
+    menu.addEventListener('click', event => { const row = event.target.closest('[data-chat-row]'); if (row) pickRow(row); });
+    node.addEventListener('click', event => { const name = event.target.closest('[data-chat-control]')?.dataset.chatControl; if (name) pressed(name); });
+    node.addEventListener('keydown', event => {
+      const name = event.target.closest?.('[data-chat-control][aria-haspopup]')?.dataset.chatControl;
+      if (name && (event.key === 'ArrowDown' || event.key === 'ArrowUp')) { event.preventDefault(); if (opened !== name) pressed(name); }
+    });
+    // `changed`: not the default, so in the normal text colour; `costly`: in the accent.
+    // `off`: why it cannot be pressed now (it stays readable and focusable); `waiting`: its change is on the way.
+    function draw(name, { shown = true, text, around = '{value}', title, changed = false, costly = false, off = '', waiting = false }) {
+      const target = button(name), label = [title || text, off].filter(Boolean).join(' · ');
+      target.hidden = !shown;
+      // The words around the value ("추론") go first when the box is narrow.
+      const content = around.split('{value}').map(part => part && `<i>${esc(part)}</i>`).join(esc(text)), words = target.querySelector('span');
+      if (words.dataset.html !== content) { words.innerHTML = content; words.dataset.html = content; }
+      if (target.title !== label) { target.title = label; target.setAttribute('aria-label', label); }
+      target.classList.toggle('is-changed', changed); target.classList.toggle('is-costly', costly); target.classList.toggle('is-waiting', waiting);
+      target.setAttribute('aria-disabled', String(Boolean(off))); target.setAttribute('aria-busy', String(waiting));
+      if (target.hasAttribute('aria-pressed')) target.setAttribute('aria-pressed', String(changed || costly));
+      if (opened === name && (off || !shown)) close();
+    }
+    return { draw, redraw, open, close };
+  }
+  return { ICONS, html, rowHtml, abilities, effortName, effortRows, effortLook, speedNote, speedRows, now, attach };
+};

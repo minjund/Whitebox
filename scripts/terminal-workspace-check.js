@@ -17,7 +17,8 @@ app.whenReady().then(async () => {
   let win;
   const manager = new TerminalManager({ storeFile: path.join(profile, 'terminals.json') });
   const activityReader = new (require('../src/terminalActivity').TerminalActivity)();
-  const chatFixture = process.argv.includes('--chat-only') ? require('./tests/terminal-chat-mode').createFixture({ manager, profile, root }) : null;
+  const startFixture = process.argv.includes('--chat-start-only') ? require('./tests/chat-start-screen').createFixture({ manager, profile }) : null;
+  const chatFixture = startFixture ? startFixture : process.argv.includes('--chat-only') ? require('./tests/terminal-chat-mode').createFixture({ manager, profile, root }) : null;
   const errors = [];
   const captured = new Map();
   const adapterDirectory = path.join(profile, 'panel-bin');
@@ -68,7 +69,7 @@ app.whenReady().then(async () => {
   // A whole-run backstop only: every step has its own bounded wait. The full
   // run takes about 70s on a macOS Intel runner and up to 1.5x that on a slow
   // one, so a 90s backstop failed healthy runs.
-  const deadline = setTimeout(() => { console.error('Workspace E2E timed out'); app.exit(1); }, 300000);
+  const deadline = setTimeout(() => { console.error('Workspace E2E timed out'); app.exit(1); }, startFixture ? 75000 : 300000);
   try {
     ipcMain.handle('app:bootstrap', event => { if (bootstrapPush) event.sender.send('app:update-state', bootstrapPush); return ({ update: bootstrapUpdate, versions: { app: '2.0.0' }, platform: { id: process.platform, localShell: process.platform === 'win32' ? 'powershell' : 'shell' }, workspaces, terminalWorkspace: { defaultCwd: profile } }); });
     ipcMain.handle('app:update-check', event => { updateCheckCalls++; if (updateCheckFailure) throw new Error(updateCheckFailure); event.sender.send('app:update-state', updateCheckResponse); return updateCheckResponse; });
@@ -266,8 +267,29 @@ app.whenReady().then(async () => {
     win.setContentSize(1450, 900);
     console.log('PASS responsive workspace without Understand · Review: the canvas reaches the right edge at 360/640/1000px and one sidebar settings entry');
     };
+    // A first run now opens in chat mode with no shell. These checks are about
+    // terminals, so their profile has terminal mode chosen before the first load.
+    if (!startFixture) {
+      const blank = path.join(profile, 'blank.html');
+      fs.writeFileSync(blank, '<!doctype html><title>profile</title>');
+      await win.loadFile(blank);
+      await evaluate(`localStorage.setItem('whitebox:workspace:v2', '{"viewMode":"terminal"}')`);
+    }
     await win.loadFile(path.join(root, 'renderer/index.html'));
     await waitFor('Boolean(window.WhiteboxWorkspace)', 'workspace bootstrap');
+    if (startFixture) {
+      // `seed` edits the saved profile between two loads, after the page's own last save.
+      const reload = async seed => {
+        await win.loadFile(path.join(root, 'renderer/brand-profile-recovery.html'));
+        if (seed) await evaluate(seed);
+        await win.loadFile(path.join(root, 'renderer/index.html'));
+        await waitFor('Boolean(window.WhiteboxWorkspace)', 'workspace after a reload');
+      };
+      await evaluate("WhiteboxI18n.setLocale('ko')");
+      await reload();
+      await require('./tests/chat-start-screen').run({ evaluate, waitFor, manager, win, fixture: startFixture, reload });
+      clearTimeout(deadline); await manager.dispose(); win.destroy(); app.exit(0); return;
+    }
     if (process.argv.includes('--startup-ready-only')) {
       await require('./tests/workspace-startup-ready')({ evaluate, waitFor, win, manager, readyCalls: () => rendererReadyCalls,
         holdReplay: id => { heldReplayId = id; }, releaseReplay: () => { heldReplayId = ''; releaseHeldReplay?.(); } });
@@ -283,7 +305,10 @@ app.whenReady().then(async () => {
     }
     if (process.argv.includes('--chat-only')) {
       await require('./tests/terminal-chat-mode').run({ evaluate, waitFor, manager, win, fixture: chatFixture });
-      clearTimeout(deadline); await manager.dispose(); win.destroy(); app.exit(0); return;
+      clearTimeout(deadline); await manager.dispose(); win.destroy();
+      // Chats that start without a terminal need a first-run profile: a second run of this file.
+      const started = require('node:child_process').spawn(process.execPath, [__filename, '--chat-start-only'], { stdio: 'inherit' });
+      app.exit(await new Promise(resolve => { started.once('error', () => resolve(1)); started.once('exit', code => resolve(code ?? 1)); })); return;
     }
     if (process.argv.includes('--groups-only')) {
       await require('./tests/workspace-groups')({ evaluate, waitFor, win, manager });
@@ -1837,7 +1862,7 @@ app.whenReady().then(async () => {
     app.exit(0);
   } catch (error) {
     console.error(error);
-    if (chatFixture) {
+    if (chatFixture && !startFixture) {
       console.error('Chat jobs:', [...chatFixture.controller.jobs.values()]);
       console.error('Chat UI:', await win.webContents.executeJavaScript(`JSON.stringify(Array.from(document.querySelectorAll('.wb-chat'), node => ({ hidden: node.hidden, log: node.querySelector('.wb-chat-log')?.textContent.slice(-600), notice: node.querySelector('.wb-chat-notice')?.textContent })))`).catch(error => String(error)));
     }

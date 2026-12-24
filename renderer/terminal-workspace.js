@@ -48,6 +48,11 @@
     window.WhiteboxReviewDecision.applyHistoryContent(task, contentHistory, id, creationId));
   let pinnedPanels = [];
   let projectQuery = '';
+  // The app's own mode (the top 터미널/채팅 switch): what a new start opens and
+  // how an AI terminal is shown until its own button says otherwise.
+  let viewMode = 'terminal', chatProvider = '', chatModels = {}, chatOptions = {};
+  // The start screen a person opened: where its new chat goes ({ ownerId, panelId, axis }).
+  let composing = null;
   let standalone = { id: 'standalone', standalone: true, name: t('독립 패널'), cwd: '.', tabs: [], activeTab: '', nextNumber: 1 };
   const owners = () => [...spaces, standalone];
   let collaborationJobs = [];
@@ -108,12 +113,12 @@
       <div class="wb-sidebar-bottom"><button type="button" id="wbStaleCleanup" class="wb-stale-row is-empty" data-action="clean-stale">${icon('trash')}<span>3일간 안 쓴 세션 정리</span><b id="wbStaleCount">0</b></button><button data-action="trash">${icon('trash')} <span>휴지통</span><small id="wbTrashCount">0</small></button><hr class="wb-sidebar-separator"/><button data-action="settings">${icon('settings')} <span>설정 · 단축키</span></button><div class="wb-version-row"><small id="wbVersion"></small><button id="wbUpdateBadge" data-action="update-settings" hidden></button></div></div>
     </aside>
     <main class="wb-main">
-      <header class="wb-topbar"><div class="wb-breadcrumbs"><button data-action="toggle-sidebar" aria-label="사이드바 접기">${icon('panel')}</button><span class="wb-breadcrumb-rule"></span><span id="wbBreadcrumbPanel" class="wb-crumb-panel" aria-hidden="true" hidden></span>${icon('folder')}<span id="wbBreadcrumbProject"></span><span class="wb-slash">/</span><strong id="wbBreadcrumbLeaf">작업 공간</strong></div><div class="wb-top-actions"><div class="wb-mode-switch" role="group" aria-label="작업 모드"><button data-workspace-mode="terminal" aria-pressed="true">터미널</button><button data-workspace-mode="chat" aria-pressed="false" disabled>채팅</button></div><button data-theme-toggle class="wb-theme-button"><span class="wb-theme-moon">${icon('moon')}</span><span class="wb-theme-sun">${icon('sun')}</span></button></div></header>
+      <header class="wb-topbar"><div class="wb-breadcrumbs"><button data-action="toggle-sidebar" aria-label="사이드바 접기">${icon('panel')}</button><span class="wb-breadcrumb-rule"></span><span id="wbBreadcrumbPanel" class="wb-crumb-panel" aria-hidden="true" hidden></span>${icon('folder')}<span id="wbBreadcrumbProject"></span><span class="wb-slash">/</span><strong id="wbBreadcrumbLeaf">작업 공간</strong></div><div class="wb-top-actions"><div class="wb-mode-switch" role="group" aria-label="작업 모드"><button data-workspace-mode="terminal" aria-pressed="true">터미널</button><button data-workspace-mode="chat" aria-pressed="false">채팅</button></div><button data-theme-toggle class="wb-theme-button"><span class="wb-theme-moon">${icon('moon')}</span><span class="wb-theme-sun">${icon('sun')}</span></button></div></header>
       <div id="wbTabs" role="tablist" aria-label="이 패널의 터미널" hidden></div>
       <div id="wbError" class="wb-error" role="alert" hidden></div>
       <div id="wbCollaborationStatus" class="wb-collaboration-status" aria-live="polite" hidden></div>
       <section id="wbCanvas" aria-label="터미널 작업 공간"></section>
-      <footer class="wb-status"><span id="wbConnection"><i></i>터미널 연결 중</span><span id="wbTerminalStatus"></span><span>⌘/Ctrl T 터미널 추가 <b>·</b> ⌘/Ctrl D 분할</span></footer>
+      <footer class="wb-status"><span id="wbConnection"><i></i>터미널 연결 중</span><span id="wbTerminalStatus"></span><span><span id="wbNewHint">⌘/Ctrl T 터미널 추가</span> <b>·</b> ⌘/Ctrl D 분할</span></footer>
     </main>
     <div id="wbParking" hidden></div>
     <dialog id="wbArrange"><form method="dialog"><header><h2>패널 분리 · 화면 배치</h2><button aria-label="닫기">${icon('close')}</button></header><p>패널을 분리해도 같은 화면에서 함께 봅니다. 다른 패널은 테두리 색으로 구분합니다.</p><label>함께 볼 패널<select id="wbMoveTarget"></select></label><label>배치<select id="wbMoveDirection"><option value="right">오른쪽에 배치</option><option value="down">아래에 배치</option><option value="left">왼쪽에 배치</option><option value="up">위에 배치</option></select></label><div class="wb-dialog-actions"><button type="button" data-action="detach-panel">패널 분리</button><button type="button" data-action="join-panel">같은 패널로 묶기</button><button value="cancel">취소</button><button type="button" data-action="move-terminal">분할 배치</button></div></form></dialog>
@@ -148,10 +153,10 @@
         <p class="wb-font-preview-label">미리보기</p><div id="wbFontPreview" class="wb-font-preview"><small>~/projects/whitebox</small><p>$ 안녕하세요. Hello, Whitebox.</p><p>$ <span aria-hidden="true">▏</span></p></div>
       </section>
       <section data-settings-page="connections" aria-labelledby="wbSettingsConnectionsTitle" hidden><div class="wb-settings-section-title"><h3 id="wbSettingsConnectionsTitle">연결</h3><p>AI 연결과 API 키를 관리합니다.</p></div>
-        <div class="wb-settings-provider"><span>C</span><div><strong>Codex · Claude</strong><p>이 컴퓨터에 설치된 CLI 사용</p></div></div>
+        <div class="wb-settings-provider"><span>${window.WhiteboxProviderLogo('claude')}</span><span>${window.WhiteboxProviderLogo('codex')}</span><div><strong>Codex · Claude</strong><p>이 컴퓨터에 설치된 CLI 사용</p></div></div>
       </section>
       <section data-settings-page="remote" aria-labelledby="wbSettingsRemoteTitle" hidden><div class="wb-settings-section-title"><h3 id="wbSettingsRemoteTitle">원격</h3><p>휴대폰에서 이 컴퓨터의 Claude·Codex 대화를 봅니다.</p></div><div id="wbRemote"></div></section>
-      <section data-settings-page="shortcuts" aria-labelledby="wbSettingsShortcutsTitle" hidden><div class="wb-settings-section-title"><h3 id="wbSettingsShortcutsTitle">단축키</h3><p>자주 사용하는 동작을 빠르게 실행합니다.</p></div><dl class="wb-settings-shortcuts"><dt>⌘/Ctrl T</dt><dd>새 터미널</dd><dt>⌘/Ctrl D</dt><dd>오른쪽 분할</dd><dt>⌘/Ctrl Shift D</dt><dd>아래 분할</dd><dt>⌘/Ctrl 1–9</dt><dd>터미널 탭 이동</dd><dt>⌘/Ctrl Shift [ / ]</dt><dd>분할 터미널 이동</dd></dl></section>
+      <section data-settings-page="shortcuts" aria-labelledby="wbSettingsShortcutsTitle" hidden><div class="wb-settings-section-title"><h3 id="wbSettingsShortcutsTitle">단축키</h3><p>자주 사용하는 동작을 빠르게 실행합니다.</p></div><dl class="wb-settings-shortcuts"><dt>⌘/Ctrl T</dt><dd id="wbNewShortcut">새 터미널</dd><dt>⌘/Ctrl D</dt><dd>오른쪽 분할</dd><dt>⌘/Ctrl Shift D</dt><dd>아래 분할</dd><dt>⌘/Ctrl 1–9</dt><dd>터미널 탭 이동</dd><dt>⌘/Ctrl Shift [ / ]</dt><dd>분할 터미널 이동</dd></dl></section>
       </div></div><footer class="wb-settings-footer"><span id="wbSettingsSaved" role="status" aria-live="polite"></span><span id="wbSettingsDone"><button value="close">완료</button></span></footer>
     </form></dialog>
     <dialog id="wbRemoveProject"><form method="dialog"><h2>프로젝트를 목록에서 삭제할까요?</h2><p id="wbRemoveDescription"></p><p>실제 프로젝트 폴더와 파일은 그대로 남습니다.</p><div class="wb-dialog-actions"><button value="cancel">취소</button><button value="remove" class="wb-danger">프로젝트 삭제</button></div></form></dialog>
@@ -169,6 +174,20 @@
     panes: () => panes, readTerminal: id => terminal.readTerminal(id), readInputBox: (id, provider) => terminal.readInputBox(id, provider),
     visibleIds: () => { try { return layout.ids(canvasLayout()); } catch { return []; } },
     save: () => save(), report: (message, id) => report(new Error(message), 'chat', id),
+    appMode: () => viewMode, setAppMode: value => { viewMode = value; renderModeWords(); },
+    modeChanged: (mode, shown) => {
+      // Nothing on screen can be a chat: a new one starts here. Terminal mode leaves that screen.
+      if (mode === 'chat' && !shown) { beginChat(); return true; }
+      if (mode === 'terminal' && (composing || !canvasLayout())) { composing = null; renderLayout(); return true; }
+      renderInstances(); return false;
+    },
+    startFailed: (id, draft, message) => {
+      if (id && outside.has(id)) return;
+      const shown = !id || activeId() === id || Boolean(composing);
+      chatStart.giveBack(draft, message);
+      if (shown) beginChat({ ownerId: panelOwner(panelFor(id)?.id)?.id || selectedSpace });
+      else if (message) report(new Error(`${message} ${t('쓴 글은 새 채팅 화면에 있어요.')}`), 'chat');
+    },
     // A refresh that starts now, so main's copy of each screen is newer than this call.
     freshSync: async () => { await syncCollaboration().catch(() => {}); await syncCollaboration().catch(() => {}); },
     focusTerminal: id => requestAnimationFrame(() => terminal.focusTerminal(id)),
@@ -176,6 +195,19 @@
     submitted: job => {
       submissions.set(job.targetId, { id: job.id, request: job.request, at: job.sentAt, stamps: { [job.provider]: job.stamp } });
       setTimeout(() => captureReviews(), 0);
+    },
+  });
+  const chatStart = window.WhiteboxChatStart({
+    api, t, esc, icon,
+    folders: () => [...spaces.map(item => ({ id: item.id, name: item.name, cwd: item.cwd })), { id: standalone.id, name: t('프로젝트 없음'), cwd: standalone.cwd }],
+    folderPicked: id => beginChat({ ownerId: id }),
+    addFolder: async () => { const found = await addProject(); if (found) beginChat({ ownerId: found.id }); return found?.id; },
+    // Escape goes back to what the start screen covers, if anything.
+    leave: () => { const before = composing; composing = null; if (!before) return; if (canvasLayout()) renderLayout(); else composing = before; },
+    savePicked: (provider, models, options) => { chatProvider = provider; chatModels = models; chatOptions = options; save(); },
+    start: draft => {
+      const owner = owners().find(item => item.id === draft.folder) || standalone, place = composing?.ownerId === owner.id ? composing : null;
+      return createTerminal(place?.axis || '', owner, place?.panelId || owner.activeTab, draft);
     },
   });
   // Every screen split is a named group (renderer/terminal-groups.js).
@@ -301,13 +333,14 @@
   });
   const space = () => owners().find(item => item.id === selectedSpace);
   const tab = () => space()?.tabs.find(item => item.id === space().activeTab);
-  const activeId = () => space()?.canvasHidden ? '' : space()?.activeSurface || tab()?.activePane || '';
+  const activeId = () => composing || space()?.canvasHidden ? '' : space()?.activeSurface || tab()?.activePane || '';
   const panelFor = id => owners().flatMap(owner => owner.tabs).find(panel => layout.ids(panel.layout).includes(id));
   // Each panel remembers its own screen arrangement. Explicit drag/arrange
   // operations may include other panels without changing logical membership.
   function canvasLayout(owner = space()) {
     // An intentionally empty canvas must not fall back to the panel roster.
-    if (!owner || owner.canvasHidden) return null;
+    // The start screen covers the canvas; the arrangement under it stays as it was.
+    if (!owner || owner.canvasHidden || composing && owner === space()) return null;
     const current = owner.tabs.find(panel => panel.id === owner.activeTab);
     if (!current || current.pending) return null;
     const available = new Set(owners().flatMap(item => item.tabs.flatMap(panel => layout.ids(panel.layout))));
@@ -324,6 +357,7 @@
     if (current && !current.pending) current.viewLayout = owner.viewLayout;
   }
   function activatePanel(owner, panel, id = panel.activePane) {
+    composing = null;
     rememberCanvas();
     if (owner !== space()) rememberCanvas(owner);
     selectedSpace = owner.id; owner.canvasHidden = false; owner.activeTab = panel.id; panel.collapsed = false;
@@ -445,7 +479,7 @@
       const tabs = owner.tabs.filter(panel => !panel.pending);
       return { ...owner, tabs, activeTab: tabs.some(panel => panel.id === owner.activeTab) ? owner.activeTab : tabs[0]?.id || '' };
     };
-    try { localStorage.setItem(KEY, JSON.stringify({ version: 2, chatModes: chat.serialize(), groups: groups.serialize(), spaces: spaces.map(storedOwner), standalone: storedOwner(standalone), trash, selectedSpace, pinnedPanels, fontSize, fontFamily, uiFont, handledCollaborations: [...handledCollaborations].slice(-200), outside: Object.fromEntries(outside), reviewHistory: [...reviewHistory.values()], terminalUsageHistory: [...terminalUsageHistory.values()], lastUsed: [...lastUsed.values()] })); }
+    try { localStorage.setItem(KEY, JSON.stringify({ version: 2, viewMode, chatProvider, chatModels, chatOptions, chatModes: chat.serialize(), chatStarts: chat.serializeStarts(), groups: groups.serialize(), spaces: spaces.map(storedOwner), standalone: storedOwner(standalone), trash, selectedSpace, pinnedPanels, fontSize, fontFamily, uiFont, handledCollaborations: [...handledCollaborations].slice(-200), outside: Object.fromEntries(outside), reviewHistory: [...reviewHistory.values()], terminalUsageHistory: [...terminalUsageHistory.values()], lastUsed: [...lastUsed.values()] })); }
     catch (error) { report(error); }
   }
   function savedReview(session) {
@@ -489,7 +523,7 @@
     const session = sessions.get(id);
     const review = reviews.get(id);
     const tasks = review?.result?.tasks || savedReview(session)?.result?.tasks || [];
-    return window.WhiteboxTerminalReviewTurns.terminalName(tasks, review?.preview) || review?.provider || session?.title || t('터미널');
+    return window.WhiteboxTerminalReviewTurns.terminalName(tasks, review?.preview) || chat.starting(id)?.title || review?.provider || session?.title || t('터미널');
   }
   function terminalState(id) {
     const session = sessions.get(id), pane = panes.get(id);
@@ -697,7 +731,7 @@
     // Top path: [panel colour] project / selected terminal.
     crumbPanel.hidden = !activePanel;
     if (activePanel) crumbPanel.style.setProperty('--wb-panel-color', panelColor(activePanel));
-    const leaf = active ? title(active) : t('작업 공간');
+    const leaf = active ? title(active) : chatStart.node.isConnected ? t('새 채팅') : t('작업 공간');
     if ($('#wbBreadcrumbLeaf').textContent !== leaf) $('#wbBreadcrumbLeaf').textContent = leaf;
     if (activeId()) {
       const markup = `${esc(title(activeId()))} ${stateBadge(terminalState(activeId()))}`;
@@ -762,10 +796,10 @@
   // initial (affectUI Avatar), a terminal shows which AI runs in it as a letter
   // chip, and its state sits at the end of the row.
   const PROVIDER_CHIPS = { claude: 'C', codex: 'X', gemini: 'G', grok: 'K', opencode: 'O' };
-  function providerOf(id) { return aiMembers.get(id)?.provider || reviews.get(id)?.provider || ''; }
+  function providerOf(id) { return aiMembers.get(id)?.provider || chat.starting(id)?.provider || reviews.get(id)?.provider || ''; }
   function providerChip(id) {
     const provider = providerOf(id), letter = PROVIDER_CHIPS[provider];
-    return letter ? `<span class="wb-terminal-icon wb-provider-chip" data-provider="${esc(provider)}" title="${esc(provider)}">${letter}</span>`
+    return letter ? `<span class="wb-terminal-icon wb-provider-chip" data-provider="${esc(provider)}" title="${esc(provider)}">${window.WhiteboxProviderLogo(provider) || letter}</span>`
       : `<span class="wb-terminal-icon wb-provider-chip" data-provider="shell">${icon('terminal')}</span>`;
   }
   function projectHue(item) {
@@ -926,18 +960,26 @@
     return owner.tabs.map((item, index) => {
       const ids = layout.ids(item.layout), visible = selectedSpace === owner.id && owner.activeTab === item.id;
       const name = panelName(item, index);
-      return msg`<section class="wb-panel-group ${visible ? 'active' : ''}" style="--wb-panel-color:${panelColor(item)}" data-drop-panel="${esc(item.id)}" data-drag-panel="${esc(item.id)}" role="group" aria-label="${esc(name)}" ${item.pending ? 'aria-busy="true"' : ''}><div class="wb-panel-head" data-panel-head="${esc(item.id)}" title="${esc(name)} · ${t('끌어서 옮기기')}"><button type="button" class="wb-panel-color-button" data-panel-color="${esc(item.id)}" title="${t('패널 색 바꾸기')}" aria-label="${esc(name)} ${t('패널 색 바꾸기')}" aria-haspopup="dialog"><i aria-hidden="true"></i></button><span class="wb-panel-name">${esc(name)}</span><span class="wb-panel-count">${ids.length}</span><button class="wb-panel-add" data-add-panel-terminal="${esc(item.id)}" aria-label="${esc(name)}에 터미널 추가" title="이 패널에 터미널 추가" ${busy ? 'disabled' : ''}>${icon('plus')}<span>${pendingCreation?.panelId === item.id ? t('생성 중…') : t('터미널')}</span></button></div><div class="wb-panel-members" id="wbMembers-${esc(item.id)}">${item.pending ? '<div class="wb-panel-pending" role="status">터미널 연결 중…</div>' : ''}${ids.map(id => {
+      return msg`<section class="wb-panel-group ${visible ? 'active' : ''}" style="--wb-panel-color:${panelColor(item)}" data-drop-panel="${esc(item.id)}" data-drag-panel="${esc(item.id)}" role="group" aria-label="${esc(name)}" ${item.pending ? 'aria-busy="true"' : ''}><div class="wb-panel-head" data-panel-head="${esc(item.id)}" title="${esc(name)} · ${t('끌어서 옮기기')}"><button type="button" class="wb-panel-color-button" data-panel-color="${esc(item.id)}" title="${t('패널 색 바꾸기')}" aria-label="${esc(name)} ${t('패널 색 바꾸기')}" aria-haspopup="dialog"><i aria-hidden="true"></i></button><span class="wb-panel-name">${esc(name)}</span><span class="wb-panel-count">${ids.length}</span><button class="wb-panel-add" data-add-panel-terminal="${esc(item.id)}" aria-label="${esc(name)}${t(viewMode === 'chat' ? '에 새 채팅 추가' : '에 터미널 추가')}" title="${t(viewMode === 'chat' ? '이 패널에 새 채팅 추가' : '이 패널에 터미널 추가')}" ${busy ? 'disabled' : ''}>${icon('plus')}<span>${pendingCreation?.panelId === item.id ? t('생성 중…') : t(viewMode === 'chat' ? '채팅' : '터미널')}</span></button></div><div class="wb-panel-members" id="wbMembers-${esc(item.id)}">${item.pending ? '<div class="wb-panel-pending" role="status">터미널 연결 중…</div>' : ''}${ids.map(id => {
         const value = terminalState(id);
         const background = backgroundBadge(id), counts = backgroundCounts(terminalBackground(id));
         return msg`<div class="wb-instance-row ${outside.has(id) ? 'is-outside' : ''} ${background ? 'has-background' : ''} ${counts.background > 9 || counts.monitors > 9 ? 'has-many-background' : ''} ${counts.monitors && counts.background ? 'has-two-badges' : ''}"><button class="wb-instance ${id === activeId() ? 'active' : ''}" data-instance="${esc(id)}" data-drag-terminal="${esc(id)}" draggable="false" aria-current="${id === activeId()}" title="${esc(title(id))} · ${esc(value.label)}${outside.has(id) ? ` · ${esc(t('별도 창에서 보는 중'))}` : ''}">${providerChip(id)}<span class="wb-instance-copy"><strong>${esc(title(id))}</strong>${stateBadge(value)}</span></button>${background}<button data-trash-terminal="${esc(id)}" class="wb-trash-instance" title="${t('휴지통으로 이동')}" aria-label="${esc(title(id))} ${t('휴지통으로 이동')}">${icon('trash')}</button></div>`;
       }).join('')}</div></section>`;
-    }).join('') + msg`<button class="wb-new-panel-drop" data-drop-owner="${esc(owner.id)}" data-new-panel="${esc(owner.id)}" ${busy ? 'disabled' : ''}>${icon('plus')}<span>새 패널</span><small>여기로 끌어 분리</small></button>`;
+    }).join('') + msg`<button class="wb-new-panel-drop" data-drop-owner="${esc(owner.id)}" data-new-panel="${esc(owner.id)}" ${busy ? 'disabled' : ''}>${icon('plus')}<span>${newLabel()}</span><small>여기로 끌어 분리</small></button>`;
+  }
+  const newLabel = () => t(viewMode === 'chat' ? '새 채팅' : '새 패널');
+  // Fixed words that name what a new start opens.
+  function renderModeWords() {
+    const chatting = viewMode === 'chat', independent = $('[data-action="new-independent"]');
+    independent.title = newLabel(); independent.setAttribute('aria-label', t(chatting ? '프로젝트 없이 새 채팅' : '독립 패널 만들기'));
+    $('#wbNewHint').textContent = t(chatting ? '⌘/Ctrl T 새 채팅' : '⌘/Ctrl T 터미널 추가');
+    $('#wbNewShortcut').textContent = t(chatting ? '새 채팅' : '새 터미널');
   }
   let lastProjectsMarkup = '', lastInstancesMarkup = '';
   function renderInstances() {
     if (draggingId || pointerDrag || projectDrag) return; // Keep pressed sources attached before the drag threshold too.
     const matchingProjects = spaces.filter(item => !projectQuery || [item.name, item.cwd, ...item.tabs.flatMap(panel => layout.ids(panel.layout).map(title))].some(value => String(value).toLocaleLowerCase().includes(projectQuery)));
-    const projectsMarkup = matchingProjects.map(item => msg`<section class="wb-project" data-project-id="${esc(item.id)}"><div class="wb-space-row"><button class="wb-project-toggle" data-toggle-project="${esc(item.id)}" aria-expanded="${!item.collapsed}" aria-label="${esc(item.name)} ${t('프로젝트 펼치기·접기')}">${icon('chevron')}</button><button class="wb-space ${item.id === selectedSpace ? 'active' : ''}" data-space="${esc(item.id)}" draggable="false" title="${esc(item.cwd)} · ${t('길게 눌러 끌어서 순서 변경 · Alt+↑/↓')}">${projectAvatar(item)}<span><strong>${esc(item.name)}</strong></span>${projectMeta(item)}</button><button type="button" class="wb-project-add" data-new-panel="${esc(item.id)}" title="${t('새 패널')}" aria-label="${esc(item.name)} ${t('새 패널')}" ${busy ? 'disabled' : ''}>${icon('plus')}<span>${t('새 패널')}</span></button><button class="wb-remove-project" data-remove-project="${esc(item.id)}" title="프로젝트 목록에서 삭제" aria-label="${esc(item.name)} 프로젝트 삭제">${icon('trash')}</button></div><div class="wb-project-terminals" data-project-terminals="${esc(item.id)}" ${item.collapsed ? 'hidden' : ''}>${instanceRows(item)}</div></section>`).join('');
+    const projectsMarkup = matchingProjects.map(item => msg`<section class="wb-project" data-project-id="${esc(item.id)}"><div class="wb-space-row"><button class="wb-project-toggle" data-toggle-project="${esc(item.id)}" aria-expanded="${!item.collapsed}" aria-label="${esc(item.name)} ${t('프로젝트 펼치기·접기')}">${icon('chevron')}</button><button class="wb-space ${item.id === selectedSpace ? 'active' : ''}" data-space="${esc(item.id)}" draggable="false" title="${esc(item.cwd)} · ${t('길게 눌러 끌어서 순서 변경 · Alt+↑/↓')}">${projectAvatar(item)}<span><strong>${esc(item.name)}</strong></span>${projectMeta(item)}</button><button type="button" class="wb-project-add" data-new-panel="${esc(item.id)}" title="${newLabel()}" aria-label="${esc(item.name)} ${newLabel()}" ${busy ? 'disabled' : ''}>${icon('plus')}<span>${newLabel()}</span></button><button class="wb-remove-project" data-remove-project="${esc(item.id)}" title="프로젝트 목록에서 삭제" aria-label="${esc(item.name)} 프로젝트 삭제">${icon('trash')}</button></div><div class="wb-project-terminals" data-project-terminals="${esc(item.id)}" ${item.collapsed ? 'hidden' : ''}>${instanceRows(item)}</div></section>`).join('');
     const independentMarkup = instanceRows(standalone) || t('<p class="wb-no-instances">프로젝트 없는 세션이 여기에 표시됩니다.</p>');
     if (projectsMarkup !== lastProjectsMarkup) { $('#wbSpaces').innerHTML = projectsMarkup; lastProjectsMarkup = projectsMarkup; }
     if (independentMarkup !== lastInstancesMarkup) { $('#wbInstances').innerHTML = independentMarkup; lastInstancesMarkup = independentMarkup; }
@@ -1149,6 +1191,7 @@
       : layout.reconcile(destinationView, [{ id }], new Set([...layout.ids(destinationView), id]));
     rememberCanvas(owner);
     owner.activeSurface = id;
+    composing = null;
     selectedSpace = owner.id; owner.canvasHidden = false; owner.collapsed = false;
     expanded = false; root.classList.remove('terminal-expanded');
     renderLayout();
@@ -1524,10 +1567,19 @@
     // element (cutting any IME composition). Keep typing in the active pane.
     const typing = document.activeElement;
     for (const pane of panes.values()) $('#wbParking').append(pane.node);
-    $('#wbCanvas').replaceChildren();
     const current = tab();
     const view = canvasLayout();
-    if (current?.pending) {
+    // The start screen stays in place across redraws: moving it would cut the typing in it.
+    const starting = Boolean(composing || pendingCreation?.launch) || viewMode === 'chat' && !view && !current?.pending;
+    const kept = starting && chatStart.node.parentElement === $('#wbCanvas');
+    for (const child of [...$('#wbCanvas').childNodes]) if (!kept || child !== chatStart.node) child.remove();
+    if (starting) {
+      if (!kept) $('#wbCanvas').append(chatStart.node);
+      chatStart.show(kept ? '' : composing?.ownerId || selectedSpace);
+      $('#wbTerminalStatus').textContent = '';
+      renderChatState();
+      if (focus || !kept && !groups.editing()) chatStart.focus();
+    } else if (current?.pending) {
       $('#wbCanvas').innerHTML = msg`<div class="wb-empty wb-creating" role="status" aria-live="polite" aria-busy="true"><span>${icon('terminal')}</span><h2>패널 생성 중…</h2><p>터미널을 연결하고 있어요.</p></div>`;
       $('#wbTerminalStatus').innerHTML = stateBadge({ state: 'starting', label: t('시작 중…') });
       renderChatState();
@@ -1550,10 +1602,33 @@
     // Publish moves immediately, even while review analysis is in flight.
     syncCollaboration().catch(error => report(error, 'collaboration'));
   }
-  async function createTerminal(axis = 'row', destination = space(), panelId = destination?.activeTab) {
-    if (busy) return;
+  // Opens the new-chat start screen; nothing runs until a message is sent.
+  let chatWaiting = 0;
+  function beginChat({ ownerId = selectedSpace, panelId = '', axis = '' } = {}) {
+    clearTimeout(chatWaiting);
+    // A terminal is still attaching (its start may just have been cancelled): right after it.
+    if (busy) { chatWaiting = setTimeout(() => beginChat({ ownerId, panelId, axis }), 60); return; }
+    const owner = owners().find(item => item.id === ownerId) || standalone;
+    if (!composing) rememberCanvas();
+    composing = { ownerId: owner.id, panelId, axis };
+    selectedSpace = owner.id; owner.collapsed = false;
+    expanded = false; root.classList.remove('terminal-expanded');
+    renderLayout(false);
+    chatStart.show(owner.id); chatStart.focus();
+  }
+  // Every "new" button and shortcut: a chat in chat mode, a terminal otherwise.
+  // A panel is split only by its own button and the split shortcut; ⌘T opens a chat of its own.
+  function openNew(axis = '', owner = space(), panelId = owner?.activeTab) {
+    if (viewMode !== 'chat') return createTerminal(axis, owner, panelId);
+    beginChat({ ownerId: owner?.id, panelId, axis: panelId ? axis : '' });
+  }
+  // `launch`: a new chat's first message (chat-start.js). Main then opens the
+  // terminal and starts the AI in it; a failure goes back to that screen.
+  async function createTerminal(axis = 'row', destination = space(), panelId = destination?.activeTab, launch = null) {
+    if (busy) { if (launch) throw new Error(t('다른 터미널을 여는 중이에요. 잠시 뒤 다시 보내 주세요.')); return; }
     if (!destination) destination = standalone;
-    if (panelId && !destination.tabs.some(item => item.id === panelId)) return;
+    if (panelId && !destination.tabs.some(item => item.id === panelId)) { if (!launch) return; panelId = ''; axis = ''; }
+    const composed = composing; composing = null;
     busy = true; $('#wbError').hidden = true;
     const owner = destination, previousTab = owner.tabs.find(item => item.id === panelId);
     // A group that already holds this panel's terminal takes the new terminal
@@ -1569,7 +1644,7 @@
     const previousActive = owner.activeTab, previousSpace = selectedSpace, previousView = owner.viewLayout, previousSurface = owner.activeSurface, previousPins = pinnedPanels, previousHidden = owner.canvasHidden;
     const splitting = axis && previousTab?.layout && layout.ids(previousTab.layout).includes(selected);
     const next = splitting ? previousTab : { id: uuid(), name: t('패널'), layout: null, activePane: '', pending: true };
-    pendingCreation = { panelId: next.id };
+    pendingCreation = { panelId: next.id, launch: Boolean(launch) };
     if (joining) renderNav();
     else {
       if (!splitting) { owner.tabs.push(next); pinnedPanels = []; }
@@ -1582,9 +1657,10 @@
     }
     let created = false;
     try {
-      const session = await api.terminalCreate({ type: bootstrap.platform.localShell, cwd: owner.cwd, cols: 100, rows: 30, creationId: `workspace:${uuid()}` });
+      const session = launch ? await openChat(launch, owner) : await api.terminalCreate({ type: bootstrap.platform.localShell, cwd: owner.cwd, cols: 100, rows: 30, creationId: `workspace:${uuid()}` });
       rememberSession(session);
-      created = true;
+      created = true; pendingCreation.launch = false;
+      if (launch) chat.bindStart(launch.id, session.id, session.creationId);
       next.layout = splitting ? layout.split(next.layout, selected, session.id, axis) : { id: session.id };
       next.activePane = session.id; delete next.pending;
       // Mount in the visible layout so engine/replay initialization does not
@@ -1608,6 +1684,7 @@
       refreshPaneChrome(); renderInstances();
       if (tab() === next || joining) activeFocus();
     } catch (error) {
+      if (!created) { pendingCreation.launch = false; if (launch) composing = composed || { ownerId: owner.id, panelId: '', axis: '' }; }
       if (!created && !splitting) {
         owner.tabs = owner.tabs.filter(item => item !== next);
         if (owner.activeTab === next.id) {
@@ -1615,10 +1692,24 @@
           if (selectedSpace === owner.id) selectedSpace = previousSpace;
         }
         renderLayout(false);
-      }
+      } else if (!created && launch) renderLayout(false);
+      if (launch && !created) throw error;
       report(error);
     }
     finally { pendingCreation = null; busy = false; renderNav(); }
+  }
+  async function openChat(launch, owner) {
+    launch.id = uuid();
+    // Remembered before the request: a reload in between finds it in main's jobs.
+    chat.beginStart({ id: launch.id, provider: launch.provider, choice: launch.choice, text: launch.message, draft: launch }); save(); flushSave();
+    // Only what was chosen is sent; the rest is the AI's own default.
+    const chosen = Object.fromEntries(Object.entries(launch.choice || {}).filter(([, value]) => value));
+    let result;
+    try { result = await api.terminalCollaboration({ operation: 'chat-start', id: launch.id, provider: launch.provider, ...chosen, cwd: owner.cwd, message: launch.message, cols: 100, rows: 30 }); }
+    catch (error) { chat.endStart(launch.id); throw error; }
+    if (result?.ok && result.terminal) return result.terminal;
+    chat.endStart(launch.id);
+    throw new Error(chat.startFailure(result?.code, result?.error, launch.provider));
   }
   function detachFromLayout(id, preserveDisplay = false) {
     for (const owner of owners()) {
@@ -1716,6 +1807,7 @@
     const regrouped = Boolean(record.groupId) && groups.rejoin(record.groupId, id);
     outside.delete(id);
     const owner = regrouped ? space() : owners().find(item => item.id === record.ownerId && (item.tabs.some(tab => tab.id === item.activeTab))) || panelOwner(panel.id);
+    composing = null;
     selectedSpace = owner.id; owner.canvasHidden = false; owner.collapsed = false;
     const current = canvasLayout(owner);
     const shown = layout.ids(current).filter(item => item !== id);
@@ -1798,7 +1890,7 @@
       if (!session) continue;
       api.terminalWindowState(id, {
         session, member: aiMembers.get(id) || null, groupId: panel?.id || '',
-        jobs: collaborationJobs.filter(job => job.operation === 'chat' && job.targetId === id),
+        jobs: collaborationJobs.filter(job => ['chat', 'chat-start'].includes(job.operation) && job.targetId === id),
         mode: chat.modeOf(id), title: title(id), color: panel ? panelColor(panel) : '',
       }).catch(() => {});
     }
@@ -1957,7 +2049,7 @@
       }
       const restored = { id: uuid(), name: item.name || t('패널'), layout: { id: session.id }, activePane: session.id };
       rememberCanvas(); rememberCanvas(owner);
-      owner.tabs.push(restored); owner.activeTab = restored.id; selectedSpace = owner.id; owner.canvasHidden = false; owner.viewLayout = restored.layout; owner.activeSurface = session.id;
+      composing = null; owner.tabs.push(restored); owner.activeTab = restored.id; selectedSpace = owner.id; owner.canvasHidden = false; owner.viewLayout = restored.layout; owner.activeSurface = session.id;
       trash = trash.filter(record => record !== item);
       $('#wbTrash').close();
       renderLayout();
@@ -2257,6 +2349,13 @@
       renderChatState();
     } finally { reviewBusy = false; }
   }
+  async function addProject() {
+    const result = await api.addWorkspaces();
+    if (result.canceled || !result.selected) return null;
+    let found = spaces.find(item => item.cwd === result.selected.path);
+    if (!found) { found = { id: uuid(), name: result.selected.name, cwd: result.selected.path, tabs: [], activeTab: '', nextNumber: 1 }; spaces.push(found); }
+    return found;
+  }
   async function act(action) {
     if (action === 'settings-font-smaller' || action === 'settings-font-larger') {
       $('#wbFont').value = fontSize + (action === 'settings-font-smaller' ? -1 : 1);
@@ -2266,9 +2365,9 @@
     if (action === 'dismiss-error') $('#wbError').hidden = true;
     if (action === 'toggle-sidebar') root.classList.toggle('sidebar-hidden');
 
-    if (action === 'new') return createTerminal();
-    if (action === 'new-independent') return createTerminal('', standalone);
-    if (action === 'new-panel') return createTerminal('');
+    if (action === 'new') return openNew(viewMode === 'chat' ? '' : 'row');
+    if (action === 'new-independent') return openNew('', standalone);
+    if (action === 'new-panel') return openNew();
     if (action === 'detach-panel') {
       const panel = panelFor(arrangingId);
       if (panel) moveTerminal(arrangingId, { ownerId: panelOwner(panel.id).id });
@@ -2286,14 +2385,12 @@
       else moveTerminal(arrangingId, { panelId: value, direction: $('#wbMoveDirection').value, chosen: true });
       $('#wbArrange').close();
     }
-    if (action === 'split' || action === 'split-down') return createTerminal(action === 'split' ? 'row' : 'column');
+    if (action === 'split' || action === 'split-down') return openNew(action === 'split' ? 'row' : 'column');
     if (action === 'workspace') {
-      const result = await api.addWorkspaces();
-      if (result.canceled || !result.selected) return;
-      let found = spaces.find(item => item.cwd === result.selected.path);
-      if (!found) { found = { id: uuid(), name: result.selected.name, cwd: result.selected.path, tabs: [], activeTab: '', nextNumber: 1 }; spaces.push(found); }
-      selectedSpace = found.id; renderLayout();
-      if (!found.tabs.length) await createTerminal();
+      const found = await addProject();
+      if (!found) return;
+      composing = null; selectedSpace = found.id; renderLayout();
+      if (!found.tabs.length) await openNew(viewMode === 'chat' ? '' : 'row');
     }
     if (action === 'expand') {
       expanded = !expanded; root.classList.toggle('terminal-expanded', expanded);
@@ -2335,7 +2432,7 @@
     if (button.dataset.panelColor) { if (colorPickerPanel === button.dataset.panelColor) closeColorPicker(); else openColorPicker(button.dataset.panelColor, button); return; }
     if (button.hasAttribute('data-close-background')) closeBackgroundPopover(true);
     if (button.dataset.action) act(button.dataset.action).catch(report);
-    if (button.dataset.space) { selectedSpace = button.dataset.space; space().collapsed = false; canvasLayout(); soloUngroupedSplit(space()); renderLayout(); acknowledgeCompletion(activeId()); }
+    if (button.dataset.space) { composing = null; selectedSpace = button.dataset.space; space().collapsed = false; canvasLayout(); soloUngroupedSplit(space()); renderLayout(); acknowledgeCompletion(activeId()); }
     if (button.dataset.paneTab) { acknowledgeCompletion(button.dataset.paneTab); selectPane(button.dataset.paneTab, true); }
     if (button.dataset.soloTerminal) { acknowledgeCompletion(button.dataset.soloTerminal); showTerminalAlone(button.dataset.soloTerminal); }
     if (button.dataset.toggleProject) {
@@ -2362,13 +2459,13 @@
         renderLayout(false); mounted.then(() => { if ($('#wbError').dataset.connection === 'true') $('#wbError').hidden = true; }).catch(report);
       }
     }
-    if (button.dataset.newPanel) createTerminal('', owners().find(item => item.id === button.dataset.newPanel)).catch(report);
+    if (button.dataset.newPanel) openNew('', owners().find(item => item.id === button.dataset.newPanel))?.catch(report);
     if (button.dataset.addPanelTerminal) {
       const owner = panelOwner(button.dataset.addPanelTerminal);
-      if (owner) createTerminal('row', owner, button.dataset.addPanelTerminal).catch(report);
+      if (owner) openNew('row', owner, button.dataset.addPanelTerminal)?.catch(report);
     }
     if (button.dataset.arrangeInstance) openArrange(button.dataset.arrangeInstance);
-    if (button.dataset.newProject) createTerminal('', spaces.find(item => item.id === button.dataset.newProject)).catch(report);
+    if (button.dataset.newProject) openNew('', spaces.find(item => item.id === button.dataset.newProject))?.catch(report);
     if (button.dataset.removeProject) removeProject(button.dataset.removeProject).catch(report);
     if (button.dataset.hideTerminal) hideInstance(button.dataset.hideTerminal);
     // The sidebar trash icon archives: the session stops and its output and
@@ -2557,7 +2654,14 @@
       const tabs = (Array.isArray(item.tabs) ? item.tabs : []).map(item => ({ ...item, layout: layout.restore(item.layout, available, seen) })).filter(item => item.layout);
       return { ...item, tabs, nextNumber: Math.max(1, Number(item.nextNumber) || tabs.length + 1), activeTab: tabs.some(tab => tab.id === item.activeTab) ? item.activeTab : tabs[0]?.id || '' };
     });
-    chat.restore(saved.chatModes);
+    // First run: chat. A workspace saved before this setting (or shells already
+    // running) keeps opening terminals until its owner picks chat.
+    viewMode = ['chat', 'terminal'].includes(saved.viewMode) ? saved.viewMode : Array.isArray(saved.spaces) || sessions.size ? 'terminal' : 'chat';
+    chatProvider = typeof saved.chatProvider === 'string' ? saved.chatProvider : '';
+    chatModels = saved.chatModels && typeof saved.chatModels === 'object' ? saved.chatModels : {};
+    chatOptions = saved.chatOptions && typeof saved.chatOptions === 'object' ? saved.chatOptions : {}; chatStart.setPicked(chatProvider, chatModels, chatOptions);
+    renderModeWords();
+    chat.restore(saved.chatModes); chat.restoreStarts(saved.chatStarts);
     groups.restore(saved.groups);
     const savedStandalone = saved.standalone || {};
     const independentTabs = (Array.isArray(savedStandalone.tabs) ? savedStandalone.tabs : []).map(item => ({ ...item, layout: layout.restore(item.layout, available, seen) })).filter(item => item.layout);
@@ -2617,7 +2721,7 @@
     await api.rendererReady();
     await Promise.all(layout.ids(canvasLayout()).map(id => ensurePane(sessions.get(id))));
     if (api.terminalWindowOpen) reopenOutside().catch(error => report(error, 'terminal-window'));
-    if (!Array.isArray(saved.spaces) && space() && !space().tabs.length && sessions.size === 0 && trash.length === 0) await createTerminal();
+    if (viewMode === 'terminal' && !Array.isArray(saved.spaces) && space() && !space().tabs.length && sessions.size === 0 && trash.length === 0) await createTerminal();
     // The main process forwards terminal state only after the ready signal,
     // so a PID published while startup panes were created was dropped. Every
     // later PID event is delivered; read the earlier ones once.
@@ -2634,7 +2738,7 @@
     }, 1000);
     setInterval(() => captureReviews(), 2500);
     setInterval(() => { if (reviews.get(activeId())?.state === 'reviewing' || reviews.get(activeId())?.retryAt > Date.now()) renderChatState(); }, 1000);
-    window.WhiteboxWorkspace = { createTerminal, selectPane, captureReviews, trashInstance, popOut, getState: () => ({ busy, spaces, standalone, trash, selectedSpace, pinnedPanels, activeId: activeId(), sessions: [...sessions.values()], outside: [...outside.keys()] }) };
+    window.WhiteboxWorkspace = { createTerminal, selectPane, captureReviews, trashInstance, popOut, getState: () => ({ busy, viewMode, spaces, standalone, trash, selectedSpace, pinnedPanels, activeId: activeId(), sessions: [...sessions.values()], outside: [...outside.keys()] }) };
     initialized = true;
     if ($('#wbError').dataset.scope === 'startup') $('#wbError').hidden = true;
     document.title = `Whitebox ${bootstrap.versions.app}`;

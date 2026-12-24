@@ -1,0 +1,216 @@
+'use strict';
+// The new-chat start screen: where a chat begins when no AI terminal is on
+// screen. It asks for the first message, which AI (Claude or Codex) with which
+// model and options, and which folder; the workspace then opens a terminal with that AI and shows it as a
+// chat in the same place (terminal-chat.js).
+window.WhiteboxChatStart = function createChatStart(context) {
+  const { api, t, esc, icon } = context;
+  const PROVIDERS = [['claude', 'Claude'], ['codex', 'Codex']];
+  const RECHECK_MS = 10000;
+  const kit = window.WhiteboxChatComposer({ api, t, esc }), parts = window.WhiteboxChatControls({ t, esc });
+  const { now } = parts;
+  let known = null, checkedAt = 0, checking = false, sending = false;
+  let picked = 'claude', folderKey = '';
+  let models = {}; // provider -> the model id chosen last; none = the AI's own default
+  let options = {}; // provider -> { effort, speed, codeMode } chosen last
+
+  const node = document.createElement('section');
+  node.className = 'wb-chat wb-chat-start';
+  node.setAttribute('aria-label', t('새 채팅'));
+  node.innerHTML = `<div class="wb-start-body"><h2>${esc(t('무엇을 할까요?'))}</h2>
+    <div class="wb-start-providers" role="radiogroup" aria-label="${esc(t('AI 고르기'))}">${PROVIDERS.map(([id, name]) => `<label data-start-provider="${id}"><input type="radio" name="wbStartProvider" value="${id}"><span>${window.WhiteboxProviderLogo(id)}${name}</span></label>`).join('')}</div>
+    <p class="wb-start-note" role="status" hidden></p>
+    <p class="wb-start-error" role="alert" hidden></p>
+    ${kit.html({ placeholder: t('첫 메시지를 써 주세요'), tools: parts.html('codeMode', parts.ICONS.code, false), actions: parts.rowHtml() })}
+    <p class="wb-start-cost" role="status" hidden></p>
+    ${parts.html('folder', icon('folder'))}</div>
+    <div class="wb-chat-log" role="log" aria-live="polite" hidden></div>`;
+  const $ = selector => node.querySelector(selector);
+  const body = $('.wb-start-body'), log = $('.wb-chat-log'), note = $('.wb-start-note'), error = $('.wb-start-error'), cost = $('.wb-start-cost');
+  const nameOf = id => PROVIDERS.find(item => item[0] === id)?.[1] || '';
+  const composer = kit.attach({ node, submit, report: showError });
+
+  function showError(message) { error.textContent = message || ''; error.hidden = !message; }
+  const missing = id => known?.[id]?.available === false;
+  // The last choice is kept even while that AI is missing; the other one is used meanwhile.
+  function current() { return missing(picked) ? PROVIDERS.map(item => item[0]).find(id => !missing(id)) || '' : picked; }
+
+  const modelsOf = id => (Array.isArray(known?.[id]?.models) ? known[id].models : []).filter(item => item && typeof item.id === 'string' && item.id);
+  // The model a start uses. A remembered one that the AI no longer offers is the default;
+  // with no list to compare with, it is still the person's choice.
+  function modelFor(id) {
+    const value = models[id] || '', list = modelsOf(id);
+    return list.length && !list.some(item => item.id === value) ? '' : value;
+  }
+  const modelName = (id, value) => value ? modelsOf(id).find(item => item.id === value)?.label || value : t('기본 모델');
+  // What that model can do: its reasoning levels and its speeds beside the standard one.
+  function abilities(id, model = modelFor(id)) {
+    const entry = (model ? modelsOf(id).find(item => item.id === model) : known?.[id]) || {};
+    return { ...parts.abilities(entry), codeMode: known?.[id]?.codeMode === true };
+  }
+  // Everything a start asks for beside the AI: only what this AI and model have now
+  // (main refuses anything else), so a remembered choice can wait without being sent.
+  function choiceFor(id) {
+    const model = modelFor(id), has = abilities(id, model), saved = options[id] || {};
+    return { model, effort: has.efforts.includes(saved.effort) && saved.effort !== has.defaultEffort ? saved.effort : '', speed: has.speeds.some(item => item.id === saved.speed) ? saved.speed : '', codeMode: Boolean(has.codeMode && saved.codeMode) };
+  }
+  function keep(id, { model, ...rest }) {
+    models = { ...models, [id]: model }; options = { ...options, [id]: rest };
+    context.savePicked(picked, models, options);
+  }
+  // A new model keeps only the level and speed it has itself; those left behind do not come back.
+  function change(name, value) {
+    const id = current();
+    if (name === 'model') { models = { ...models, [id]: value }; keep(id, choiceFor(id)); }
+    else keep(id, { ...choiceFor(id), [name]: value });
+    draw();
+  }
+  // Claude's Fast runs on some models only; its button goes to the first of those, as Claude's own /fast does.
+  function toggleFast() {
+    const id = current(), choice = choiceFor(id), own = abilities(id).speeds[0];
+    if (own) { change('speed', choice.speed ? '' : own.id); return; }
+    const model = modelsOf(id).find(item => abilities(id, item.id).speeds.length);
+    if (!model) return;
+    models = { ...models, [id]: model.id };
+    change('speed', abilities(id).speeds[0].id);
+  }
+
+  const MENUS = {
+    model() {
+      const id = current(), value = modelFor(id), list = modelsOf(id);
+      const rows = [{ id: '', name: t('기본 모델') }, ...list.map(item => ({ id: item.id, name: item.label || item.id }))];
+      if (value && !list.length) rows.push({ id: value, name: value });
+      return { label: t('모델'), value, rows, note: list.length ? '' : t(checking || !known ? '모델 목록을 불러오는 중…' : '모델 목록을 불러오지 못했어요.'), pick: next => change('model', next) };
+    },
+    effort() {
+      const id = current(), has = abilities(id);
+      return { label: t('추론 강도'), value: choiceFor(id).effort, pick: next => change('effort', next), rows: parts.effortRows(has) };
+    },
+    speed() {
+      const id = current();
+      return { label: t('속도'), value: choiceFor(id).speed, pick: next => change('speed', next), rows: parts.speedRows(abilities(id).speeds) };
+    },
+    folder() {
+      return { label: t('작업 폴더'), value: folderKey, pick: pickFolder,
+        rows: [...context.folders().map(item => ({ id: item.id, name: item.name, note: item.cwd, path: true })), { id: '+', name: t('다른 폴더 고르기…'), divided: true }] };
+    },
+  };
+  const controls = parts.attach({ node, input: composer.input, menus: MENUS, press(name) {
+    if (name === 'fast') toggleFast();
+    else if (name === 'codeMode') change('codeMode', !choiceFor(current()).codeMode);
+    else return false;
+    return true;
+  } });
+  node.addEventListener('scroll', controls.close);
+
+  function drawControls() {
+    const id = current(), choice = choiceFor(id), has = abilities(id), speed = has.speeds.find(item => item.id === choice.speed);
+    const model = modelName(id, choice.model), effort = choice.effort || has.defaultEffort;
+    controls.draw('model', { shown: Boolean(id), text: model, title: now(t('모델'), model), changed: Boolean(choice.model) });
+    controls.draw('effort', { ...parts.effortLook(effort), shown: has.efforts.length > 0, title: now(t('추론 강도'), effort ? parts.effortName(effort) : t('기본')), changed: Boolean(choice.effort) });
+    // Claude has one fast mode, on or off; Codex lists its speeds.
+    controls.draw('fast', { shown: id === 'claude' && modelsOf(id).some(item => abilities(id, item.id).speeds.length), text: 'Fast', title: now('Fast', t(speed ? '켜짐' : '꺼짐')), costly: Boolean(speed) });
+    controls.draw('speed', { shown: id !== 'claude' && has.speeds.length > 0, text: speed ? speed.label || speed.id : t('속도'), title: now(t('속도'), speed ? speed.label || speed.id : t('표준')), costly: Boolean(speed) });
+    controls.draw('codeMode', { shown: has.codeMode, text: t('코드 모드'), title: `${t('코드 모드')} (${t('실험 기능')}) · ${t('Claude가 코드를 써서 여러 작업을 한 번에 처리해요.')}`, changed: choice.codeMode });
+    // Money beside the plan is said on the screen itself, not only in a menu.
+    cost.hidden = !speed?.extraCost;
+    cost.textContent = cost.hidden ? '' : speed.runsOn ? t('Fast는 {model}로 실행되고, 요금제와 별도로 추가 사용량 요금이 들어요.').replace('{model}', speed.runsOn) : t('Fast는 요금제와 별도로 추가 사용량 요금이 들어요.');
+    controls.redraw();
+  }
+
+  function draw() {
+    const chosen = current();
+    for (const [id, name] of PROVIDERS) {
+      const label = $(`[data-start-provider="${id}"]`), input = label.querySelector('input');
+      input.disabled = missing(id) || sending; input.checked = id === chosen;
+      label.title = missing(id) ? reason(id, name) : name;
+    }
+    const lines = PROVIDERS.filter(([id]) => missing(id)).map(([id, name]) => reason(id, name));
+    note.hidden = !lines.length;
+    const html = `${lines.map(line => `<span>${esc(line)}</span>`).join('')}<button type="button" data-start-recheck${checking ? ' disabled' : ''}>${esc(t('다시 확인'))}</button>`;
+    if (note.dataset.html !== html) { note.innerHTML = html; note.dataset.html = html; }
+    $('.wb-chat-send').disabled = !chosen || sending;
+    drawControls();
+  }
+  function reason(id, name) {
+    return t(known[id].reason === 'hidden' ? '설정에서 {ai}를 숨겨 두었어요.' : '{ai}가 설치되어 있지 않아요.').replace('{ai}', name);
+  }
+  function drawFolders() {
+    const list = context.folders();
+    if (!list.some(item => item.id === folderKey)) folderKey = list[0]?.id || '';
+    const { name = '', cwd = '' } = list.find(item => item.id === folderKey) || {};
+    controls.draw('folder', { text: name, title: now(t('작업 폴더'), cwd || name) });
+  }
+  function pickFolder(id) {
+    if (id !== '+') { folderKey = id; context.folderPicked(id); drawFolders(); composer.input.focus(); return; }
+    Promise.resolve(context.addFolder()).then(found => { if (found) folderKey = found; drawFolders(); composer.input.focus(); }).catch(failure => showError(String(failure.message || failure)));
+  }
+  // Which AIs this computer can run (the login shell's PATH, read by main). An unanswered check never blocks a start:
+  // main says so itself when the AI is missing.
+  async function check(force = false) {
+    if (checking || !force && Date.now() - checkedAt < RECHECK_MS) return;
+    checking = true; draw();
+    try {
+      const result = await api.terminalCollaboration({ operation: 'chat-providers', ...(force ? { refresh: true } : {}) });
+      if (Array.isArray(result?.providers)) known = Object.fromEntries(result.providers.map(item => [item.id, item]));
+    } catch (failure) { console.warn('chat-start providers:', failure); }
+    checking = false; checkedAt = Date.now(); draw();
+  }
+
+  async function submit() {
+    const provider = current(), files = composer.files(), text = composer.text();
+    if (sending || !provider || !text && !files.length) return;
+    sending = true; showError(''); draw();
+    let message = text;
+    try {
+      if (files.length) message = [text, ...await composer.savedPaths()].filter(Boolean).join('\n');
+    } catch (failure) {
+      sending = false; draw(); showError(`${t('첨부한 파일을 저장하지 못했어요')}: ${failure.message || failure}`); return;
+    }
+    if (message.length > 60000) { sending = false; draw(); showError(t('메시지가 너무 길어요. 60000자 이하로 나눠 보내 주세요.')); return; }
+    // The person's words and files are kept until the AI has them.
+    const draft = { provider, choice: choiceFor(provider), message, text, files, folder: folderKey };
+    controls.close(); composer.clearText(); composer.clearFiles();
+    log.innerHTML = `<div class="wb-chat-column"><div class="wb-chat-msg is-user is-pending" data-state="starting"><div class="wb-chat-bubble">${esc(message).replace(/\n/gu, '<br>')}</div><div class="wb-chat-status">${esc(t('{ai} 준비 중…').replace('{ai}', nameOf(provider)))}</div></div></div>`;
+    body.hidden = true; log.hidden = false;
+    try { await context.start(draft); }
+    catch (failure) { giveBack(draft, String(failure.message || failure)); }
+    finally { sending = false; body.hidden = false; log.hidden = true; draw(); }
+  }
+  // A start that failed: the words and files come back, with the reason. So do its AI,
+  // model and options, unless another message is being written here already.
+  function giveBack(draft, message) {
+    if (draft.choice && !composer.text() && !composer.files().length) {
+      const { model = '', effort = '', speed = '', codeMode = false } = draft.choice, sent = { model, effort, speed, codeMode };
+      if (draft.provider !== current()) picked = draft.provider;
+      if (JSON.stringify(sent) !== JSON.stringify(choiceFor(draft.provider))) keep(draft.provider, sent);
+      else context.savePicked(picked, models, options);
+      draw();
+    }
+    composer.restoreText(draft.text); composer.restoreFiles(draft.files || []);
+    showError(message);
+  }
+
+  node.addEventListener('change', event => {
+    if (event.target.name === 'wbStartProvider') { picked = event.target.value; context.savePicked(picked, models, options); draw(); composer.input.focus(); }
+  });
+  node.addEventListener('keydown', event => { if (event.key === 'Escape' && !event.isComposing && !sending) context.leave(); });
+  node.addEventListener('click', event => { if (event.target.closest('[data-start-recheck]')) check(true); });
+  window.addEventListener('focus', () => { if (node.isConnected) check(); });
+
+  return {
+    node, giveBack, showError,
+    sending: () => sending,
+    pickedProvider: () => picked,
+    setPicked(value, saved, savedOptions) {
+      if (PROVIDERS.some(item => item[0] === value)) picked = value;
+      models = Object.fromEntries(PROVIDERS.map(([id]) => [id, saved?.[id]]).filter(([, model]) => typeof model === 'string' && model));
+      options = Object.fromEntries(PROVIDERS.map(([id]) => [id, savedOptions?.[id]]).filter(([, item]) => item && typeof item === 'object')
+        .map(([id, item]) => [id, { effort: typeof item.effort === 'string' ? item.effort : '', speed: typeof item.speed === 'string' ? item.speed : '', codeMode: item.codeMode === true }]));
+      draw();
+    },
+    // Drawn into the canvas; the typed text stays between showings.
+    show(folderId) { if (folderId) folderKey = folderId; drawFolders(); draw(); check(); },
+    focus() { requestAnimationFrame(() => { if (node.isConnected && !sending) composer.input.focus({ preventScroll: true }); }); },
+  };
+};

@@ -447,6 +447,20 @@ function registerNativeProcessTests(context) {
     ].join('\n'), now), { providerResolver: providerFromPosixProcess, environment: 'macos' });
     assert.deepStrictEqual(inner.map(item => item.pid), [801, 804]);
     assert.equal(exactProcess({ pid: 800, status: 'running' }, { available: true, processes: inner })?.pid, 801);
+    // Claude turning on Code Mode runs itself again under the first process, which only waits.
+    const restartedRows = posixProcessRows([
+      '900 1 01:00 zsh /bin/zsh -l',
+      '901 900 00:59 claude /Users/me/.local/bin/claude --model haiku --settings {"a": 1}',
+      '902 901 00:30 /Users/me/.loca /Users/me/.local/share/claude/versions/2.1.357 --model haiku --settings {"a": 1}',
+    ].join('\n'), now);
+    const restarted = selectAgentProcesses(restartedRows, { providerResolver: providerFromPosixProcess, environment: 'macos' });
+    assert.deepStrictEqual(restarted.map(item => item.pid), [902], 'the restarted Claude is the AI of its terminal');
+    assert.equal(exactProcess({ pid: 900, status: 'running' }, { available: true, processes: restarted })?.pid, 902);
+    const helper = restartedRows.map(row => row.pid === 902 ? { ...row, commandLine: '/Users/me/.local/bin/claude --model opus' } : row);
+    assert.deepStrictEqual(selectAgentProcesses(helper, { providerResolver: providerFromPosixProcess, environment: 'macos' }).map(item => item.pid), [901, 902],
+      'another Claude it started is not a restart');
+    const alone = restartedRows.map(row => row.pid === 902 ? { ...row, commandLine: row.commandLine.replace(' --model haiku', ' --bg-worker') } : row);
+    assert.deepStrictEqual(selectAgentProcesses(alone, { providerResolver: providerFromPosixProcess, environment: 'macos' }).map(item => item.pid), [901], 'nor is a helper of its own');
     const side = [{ pid: 701, ancestorPids: [700], provider: 'claude' }, { pid: 702, ancestorPids: [700], provider: 'codex' }];
     assert.equal(exactProcess({ pid: 700, status: 'running' }, { available: true, processes: side }), null, 'two AIs side by side stay ambiguous');
   });
