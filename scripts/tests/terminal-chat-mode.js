@@ -152,13 +152,14 @@ async function run({ evaluate, waitFor, manager, win, fixture }) {
   await waitFor(`WhiteboxTerminal.readTerminal(${lit(id)}).includes('SUMMARY_REPLY CHAT_NEXT')`, 'and is answered', 15000);
 
   // "Stop and send" (Ctrl/Cmd+Enter): one Escape ends the running turn, then the message goes in.
-  await type('CHAT_HOLD_AGAIN');
-  await waitFor(`WhiteboxTerminal.readTerminal(${lit(id)}).includes('› CHAT_HOLD_AGAIN')`, 'a long turn is running');
+  // The long hold (8 s, ended by the Escape), so a slow page still finds the turn running.
+  await type('CHAT_LONGHOLD_AGAIN');
+  await waitFor(`WhiteboxTerminal.readTerminal(${lit(id)}).includes('› CHAT_LONGHOLD_AGAIN')`, 'a long turn is running');
   await evaluate(`(() => { const input = document.querySelector(${q(`${pane} .wb-chat textarea`)}); input.focus(); input.value = 'CHAT_FORCE';
     input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', ctrlKey: true, bubbles: true, cancelable: true })); })()`);
   await waitFor(`WhiteboxTerminal.readTerminal(${lit(id)}).includes('SUMMARY_REPLY CHAT_FORCE')`, 'stop and send delivers the message', 15000);
   assert(manager.get(id, true).replay.includes('FIXTURE_INTERRUPTED'), 'the running turn was stopped first');
-  assert(!manager.get(id, true).replay.includes('SUMMARY_REPLY CHAT_HOLD_AGAIN'), 'the stopped turn never finished');
+  assert(!manager.get(id, true).replay.includes('SUMMARY_REPLY CHAT_LONGHOLD_AGAIN'), 'the stopped turn never finished');
 
   // "멈춤" sits where "멈추고 보내기" was: while the AI works it stops the turn and sends nothing.
   const stopButton = `document.querySelector(${q(`${pane} .wb-chat-stop`)})`;
@@ -260,6 +261,7 @@ async function run({ evaluate, waitFor, manager, win, fixture }) {
   await waitFor(`document.querySelector(${q(pane)}).classList.contains('is-chat')`, 'the pane button turns one pane into a chat');
   await win.reload();
   await waitFor('Boolean(window.WhiteboxWorkspace)', 'reload with a chat pane');
+  await evaluate(`${require('./motion-slow-frame')} true`); // MOTION_SLOW_FRAME holds for the new page too
   await waitFor(`document.querySelector(${q(pane)})?.classList.contains('is-chat')`, 'the chat view is kept for the same terminal after reload', 15000);
   // Switching to chat opens at the latest message, even after reading higher up.
   fixture.longHistory = true;

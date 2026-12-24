@@ -3,14 +3,21 @@
 // the real terminal-chat.js, chat-render.js, motion.js and styles over a
 // conversation this check controls. A list of what plays is read right after each
 // change, so "nothing" means nothing was started, not that it was over already.
+//
+// No check here may depend on how long a frame takes (try MOTION_SLOW_FRAME=250):
+// `done` lets the program finish a step without a frame or a timer passing, so what
+// began is read in the same step; a middle moment is set, not waited for; `rest` is
+// the end.
 const assert = require('node:assert/strict');
 
 module.exports = async function chatMotionChecks({ evaluate, win }) {
   const { debugger: cdp } = win.webContents, attached = cdp.isAttached();
   if (!attached) cdp.attach('1.3');
   const media = value => cdp.sendCommand('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value }] });
-  const run = body => evaluate(`(async () => {
+  const run = body => evaluate(`(async () => {${require('./motion-slow-frame')}
     const wait = ms => new Promise(resolve => setTimeout(resolve, ms)), frame = () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    // Everything this page's program does by itself after a change: its answers here are all at hand, so no time passes.
+    const done = async () => { for (let i = 0; i < 200; i++) await null; };
     const now = () => new Date().toISOString(), old = '2020-01-01T00:00:00.000Z';
     const say = (id, text, role = 'assistant', extra = {}) => ({ id, role, text, title: role === 'tool' ? 'Bash' : '', timestamp: now(), ...extra });
     const host = document.createElement('div');
@@ -37,17 +44,19 @@ module.exports = async function chatMotionChecks({ evaluate, win }) {
         const name = (node.className.baseVal ?? node.className).split(' ').filter(part => !['wb-chat-msg', 'is-ai', 'motion-pop'].includes(part)).join('.').replace(/wb-chat-?/gu, '') + (node.matches('.wb-chat, .wb-chat-badge-chevron, .wb-chat-stop, .wb-chat-footer') ? '' : ': ' + node.textContent.trim().slice(0, 14));
         return first.opacity === undefined && first.translate ? 'glide' : first.marginBottom ? (first.clipPath ? '+' : '-') : (first.translate ? '~' : '') + name; }))].sort();
     // Until everything has ended by itself: a busy computer shows the first frame late, so the length says nothing about the end.
+    const left = () => host.getAnimations({ subtree: true }).filter(item => item.playState === 'running' && item.effect.getTiming().iterations !== Infinity);
     const rest = async () => {
-      const left = () => host.getAnimations({ subtree: true }).filter(item => item.playState === 'running' && item.effect.getTiming().iterations !== Infinity);
       await frame();
-      for (const end = performance.now() + 10000; performance.now() < end; await wait(16)) if (!left().length) return;
+      for (const end = performance.now() + 10000; performance.now() < end; await wait(16)) if (!left().length && !pictures()) return;
       throw new Error('Never came to rest: ' + JSON.stringify({ visible: document.visibilityState, clock: document.timeline.currentTime, now: performance.now(), left: left().map(item => ({ on: item.effect.target.className, pending: item.pending, start: item.startTime, at: item.currentTime })) }));
     };
+    // On to the next step where the end is not what is looked at: everything is put at its end, which costs a frame and not a motion.
+    const settle = async () => { for (const item of left()) item.finish(); await new Promise(resolve => requestAnimationFrame(resolve)); };
     // Pictures of what has just gone (WhiteboxMotion.leave): over the page, never in it.
     const pictures = () => document.querySelectorAll('body > [aria-hidden=true][popover]').length;
-    const poll = async messages => { if (messages) Object.assign(state.result, { messages, liveFrom: messages[0]?.id || '', revision: 'r' + ++state.rev }); ticks[0](); await wait(0); await wait(0); return plays(); };
-    const press = () => $('[data-chat-terminal]').click(), settle = rest;
-    const open = async messages => { Object.assign(state.result, { messages, liveFrom: messages[0]?.id || '', revision: 'r' + ++state.rev }); press(); await wait(0); const first = plays(); await frame(); await poll(); await settle(); return first; };
+    const poll = async messages => { if (messages) Object.assign(state.result, { messages, liveFrom: messages[0]?.id || '', revision: 'r' + ++state.rev }); ticks[0](); await done(); return plays(); };
+    const press = () => $('[data-chat-terminal]').click();
+    const open = async messages => { Object.assign(state.result, { messages, liveFrom: messages[0]?.id || '', revision: 'r' + ++state.rev }); press(); await done(); const first = plays(); await frame(); await poll(); await settle(); return first; };
     const past = count => Array.from({ length: count }, (_, i) => say('p' + i, 'PAST ' + i + '\\n\\nline', i % 4 ? 'assistant' : 'user', { timestamp: old }));
     const bottom = () => Math.round(log().scrollHeight - log().clientHeight - log().scrollTop);
     const type = text => { const input = $('textarea'); input.value = text; input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })); };
@@ -59,7 +68,7 @@ module.exports = async function chatMotionChecks({ evaluate, win }) {
     // An old conversation: the chat comes over the terminal, its messages are just there. So are older ones loaded above.
     const opened = await run(`const seen = []; seen.push(await open(past(40)), log().textContent.includes('PAST 39'), bottom()); seen.push(await poll(), await poll(past(40)));
       state.result.older = 'page'; await poll(past(40)); state.older = { messages: [say('e1', 'EARLY', 'assistant', { timestamp: old })], older: null };
-      const at = bottom(); $('[data-chat-older]').click(); await wait(0); await wait(0); seen.push(log().textContent.includes('EARLY'), plays(), bottom() === at);
+      const at = bottom(); $('[data-chat-older]').click(); await done(); seen.push(log().textContent.includes('EARLY'), plays(), bottom() === at);
       seen.push(host.querySelector('.wb-chat-column').outerHTML.includes('style=')); return seen;`);
     assert.deepEqual(opened, [['', 'column: 대화 시작PAST 0lin'], true, 0, [], [], true, ['more: 대화 시작', 'turn: ClaudeEARLY오전 '], true, false]);
     // One new message plays once; its text growing, a redraw, a refresh and the end of the turn do not start it again.
@@ -81,13 +90,13 @@ module.exports = async function chatMotionChecks({ evaluate, win }) {
     const reader = await run(`const seen = [], tall = 'line\\n\\n'.repeat(14), away = () => { log().dispatchEvent(new WheelEvent('wheel')); log().dispatchEvent(new Event('scroll')); };
       const base = Array.from({ length: 14 }, (_, i) => [say('u' + i, 'ASK ' + i, 'user', { timestamp: old }), say('n' + i, 'NOTE ' + i, 'assistant', { timestamp: old }), say('t' + i, 'tool ' + i, 'tool', { timestamp: old }), say('a' + i, 'ANSWER ' + i + '\\n\\n' + 'text\\n\\n'.repeat(4), 'assistant', { timestamp: old })]).flat();
       const find = text => [...host.querySelectorAll('.wb-chat-msg, .wb-chat-work')].findLast(item => item.textContent.trim().startsWith(text)), y = text => find(text).getBoundingClientRect().top - log().getBoundingClientRect().top;
-      const go = async (text, top) => { log().dispatchEvent(new WheelEvent('wheel')); log().scrollTop += y(text) - top; away(); await frame(); await rest(); return y(text); };
+      const go = async (text, top) => { log().dispatchEvent(new WheelEvent('wheel')); log().scrollTop += y(text) - top; away(); await frame(); await settle(); return y(text); };
       const check = async (name, text, was, change) => { await change(); await frame(); const now = y(text); await rest(); seen.push([name, Math.abs(now - was) < 1 && Math.abs(y(text) - was) < 1 || [was, now, y(text)]]); };
       let rows = [...base]; await open(rows); state.result.older = 'page'; await poll(rows);
       await check('below', 'ANSWER 7', await go('ANSWER 7', 10), () => poll(rows = [...rows, say('b1', tall)]));
       await check('below, many', 'ANSWER 7', y('ANSWER 7'), async () => { for (let i = 0; i < 25; i++) await poll(rows = [...rows, say('m' + i, 'MANY ' + i)]); });
       state.older = { messages: [say('e1', 'EARLY ' + tall, 'assistant', { timestamp: old })], older: null };
-      await check('older above', 'ANSWER 7', y('ANSWER 7'), async () => { $('[data-chat-older]').click(); await wait(0); await wait(0); });
+      await check('older above', 'ANSWER 7', y('ANSWER 7'), async () => { $('[data-chat-older]').click(); await done(); });
       await check('older above and one below in one redraw', 'ANSWER 7', y('ANSWER 7'), () => { rows = [say('e0', 'EARLIER ' + tall, 'assistant', { timestamp: old }), say('e1', 'EARLY ' + tall, 'assistant', { timestamp: old }), ...rows, say('b9', tall)]; return poll(rows); });
       seen.push(['both are there', log().textContent.includes('EARLIER') && Boolean(rows.at(-1).id === 'b9')]);
       const grow = (id, text) => { rows = rows.map(row => row.id === id ? { ...row, text } : row); return poll(rows); };
@@ -99,7 +108,7 @@ module.exports = async function chatMotionChecks({ evaluate, win }) {
       await go('Bash' + 'tool 9', 2); await check('the row joins a group', 'ANSWER 9', y('ANSWER 9'), () => poll(rows = rows.map(row => row.id === 'n9' ? say('n9', 'more', 'tool', { timestamp: old }) : row)));
       state.detail = async () => ({ available: true, kind: 'tool', input: 'one', output: tall });
       await go('ANSWER 5', 40); await check('a tool row above is opened', 'ANSWER 5', y('ANSWER 5'), async () => { chat.render(); await poll(rows); });
-      await go('Bash' + 'tool 5', 60); toggle('tool:t5').click(); await wait(0); await wait(0); await rest(); await go('ANSWER 5', 30);
+      await go('Bash' + 'tool 5', 60); toggle('tool:t5').click(); await done(); await rest(); await go('ANSWER 5', 30);
       await check('under an opened row', 'ANSWER 5', y('ANSWER 5'), () => poll(rows = [...rows, say('b3', tall)]));
       const pane = $('.wb-pane'); await go('ANSWER 7', 12);
       await check('another width', 'ANSWER 7', y('ANSWER 7'), async () => { pane.style.width = '420px'; await frame(); });
@@ -111,7 +120,7 @@ module.exports = async function chatMotionChecks({ evaluate, win }) {
     assert.deepEqual(reader.filter(([, right]) => right !== true), []);
     assert.equal(reader.length, 19);
     // A sent message arrives once: sending, sent, held by the AI and logged are the same message. The same words sent again are a new one.
-    const sent = await run(`const rows = past(9), seen = []; await open(rows); type('HELLO'); seen.push(plays(), $('textarea').value); await wait(0); await wait(0); seen.push($('.is-pending').dataset.state, plays()); await settle();
+    const sent = await run(`const rows = past(9), seen = []; await open(rows); type('HELLO'); seen.push(plays(), $('textarea').value); await done(); seen.push($('.is-pending').dataset.state, plays()); await settle();
       seen.push(await poll()); state.result.working = true; state.result.waiting = [{ text: 'HELLO', timestamp: now() }]; await poll(rows); await settle();
       state.result.waiting = []; rows.push(say('h', 'HELLO', 'user')); seen.push(await poll(rows), Boolean($('.is-pending')));
       type('HELLO'); seen.push(plays()); await settle(); state.result.waiting = [{ text: 'FROM PHONE', timestamp: now() }]; seen.push(await poll(rows)); await settle();
@@ -129,10 +138,10 @@ module.exports = async function chatMotionChecks({ evaluate, win }) {
       rows.push(say('t2', 'two', 'tool')); seen.push(await poll(rows)); toggle('group:t1').click(); seen.push(plays()); await settle();
       rows.push(say('t3', 'three', 'tool')); seen.push(await poll(rows)); await settle();
       const row = () => toggle('tool:t1'), top = row().getBoundingClientRect().top; row().click(); seen.push(plays(), Math.abs(row().getBoundingClientRect().top - top) < 1); await settle();
-      answer(); await wait(0); await wait(0); seen.push(plays(), $('.is-output').textContent); await settle();
+      answer(); await done(); seen.push(plays(), $('.is-output').textContent); await settle();
       rows.push(say('z', 'LAST')); seen.push(await poll(rows)); await settle(); row().click(); seen.push(plays(), pictures(), host.querySelectorAll('.is-output').length);
       // Closed where there can be no picture (it is out of sight): its room is given back at once, no empty stretch.
-      await settle(); row().click(); await wait(0); await wait(0); await rest(); log().dispatchEvent(new WheelEvent('wheel')); log().style.maxHeight = '0px'; row().click(); seen.push(plays().filter(item => item === '-'), pictures()); return seen;`);
+      await settle(); row().click(); await done(); await rest(); log().dispatchEvent(new WheelEvent('wheel')); log().style.maxHeight = '0px'; row().click(); seen.push(plays().filter(item => item === '-'), pictures()); return seen;`);
     assert.deepEqual(tools, [[], ['+', 'badge-chevron', 'work: Bashone', 'work: Bashtwo'], ['~badge-label: 명령 3개 실행', '~work: Bashthree'], ['+', 'badge-chevron', 'detail-status: 전체 내용을 불러오는 중…', 'tool-detail: one'], true, ['+', 'detail-label: 결과', 'tool-detail.is-output: RESULT'], 'RESULT', ['~is-answer: LAST'], ['-', 'badge-chevron'], 1, 0, [], 0]);
     // A row that opens or closes stays where it was pressed, what is under it moves with the room it takes, and
     // the motion ends exactly at the finished layout; opened and closed in the middle it goes on from there.
@@ -140,8 +149,8 @@ module.exports = async function chatMotionChecks({ evaluate, win }) {
       const rows = [...past(9), say('u', 'ASK', 'user'), say('t1', 'one', 'tool', { more: true }), say('z', 'LAST'), ...past(12).map((row, i) => ({ ...row, id: 'q' + i }))], seen = []; await open(rows);
       const row = () => toggle('tool:t1'), under = () => [...host.querySelectorAll('.wb-chat-msg.is-ai')].find(item => item.textContent === 'LAST'), y = node => node.getBoundingClientRect().top;
       log().dispatchEvent(new WheelEvent('wheel')); log().scrollTop += y(row()) - y(log()) - 100; log().dispatchEvent(new Event('scroll')); await frame();
-      const seek = ms => { for (const item of host.querySelector('.wb-chat').getAnimations({ subtree: true })) if (item.playState === 'running' && item.effect.getTiming().iterations === 1) item.currentTime = ms; };
-      const at = async ms => { seek(ms); await new Promise(resolve => requestAnimationFrame(resolve)); seek(ms); return [Math.round(y(row()) * 10) / 10, y(under())]; };
+      // Held at that moment while a frame passes (the log puts itself right in one), then it goes on from there.
+      const at = async ms => { await done(); const held = host.querySelector('.wb-chat').getAnimations({ subtree: true }).filter(item => item.playState === 'running' && item.effect.getTiming().iterations === 1); for (const item of held) { item.pause(); item.currentTime = ms; } await frame(); const seen = [Math.round(y(row()) * 10) / 10, y(under())]; for (const item of held) { item.play(); item.currentTime = ms; } return seen; };
       const closed = [Math.round(y(row()) * 10) / 10, y(under())];
       row().click(); const early = await at(1), mid = await at(60), late = await at(175); await rest(); const end = [Math.round(y(row()) * 10) / 10, y(under())];
       seen.push([early, mid, late, end].every(item => item[0] === closed[0]), early[1] - closed[1] < 12, closed[1] < mid[1] && mid[1] < late[1], Math.abs(end[1] - late[1]) < 2);
@@ -153,11 +162,13 @@ module.exports = async function chatMotionChecks({ evaluate, win }) {
       const move = () => host.querySelector('.wb-chat').getAnimations({ subtree: true }).filter(item => item.playState === 'running' && String(item.effect.getKeyframes()[0].translate || '').startsWith('0px')), put = ms => { for (const item of move()) item.currentTime = ms; };
       const start = y(); rows.push(say('n1', 'ONE')); await poll(rows); put(0); seen.push(Math.abs(y() - start) < 1); put(50); const mid = y(); rows.push(say('n2', 'TWO')); await poll(rows); put(0); seen.push(mid < start, Math.abs(y() - mid) < 6);
       log().dispatchEvent(new WheelEvent('wheel')); seen.push(move().length, bottom());
+      // The lag is read in the step that adds a message, so slow frames can only make it smaller, never miss it.
       // Quickly one after another it never lags further behind than one glide, and ends at the latest message.
-      await wait(450); let most = 0; for (let i = 0; i < 12; i++) { const at = log().scrollTop; rows.push(say('q' + i, 'QUICK ' + i)); await poll(rows); for (const item of move()) most = Math.max(most, Math.abs(parseFloat(getComputedStyle(item.effect.target).translate.split(' ')[1]) || 0)); }
+      await wait(450); let most = 0; for (let i = 0; i < 12; i++) { const at = log().scrollTop; rows.push(say('q' + i, 'QUICK ' + i)); await poll(rows); for (const item of move()) most = Math.max(most, Math.abs(parseFloat(getComputedStyle(item.effect.target).translate.split(' ')[1]) || 0)); await wait(0); }
       seen.push(most > 0 && most <= 160, bottom()); await rest(); seen.push(move().length, bottom());
+      // The waits of 450 ms only outlast the 400 ms a hand still counts after it let go: longer is fine.
       // Not while the person holds the log or has text in it selected; the selection stays.
-      const more = async id => { rows.push(say(id, 'MORE ' + id)); await poll(rows); const count = move().length; await rest(); return count; };
+      const more = async id => { rows.push(say(id, 'MORE ' + id)); await poll(rows); const count = move().length; await settle(); return count; };
       log().dispatchEvent(new PointerEvent('pointerdown')); await wait(450); seen.push(await more('h1')); window.dispatchEvent(new PointerEvent('pointerup')); await wait(450); seen.push(await more('h2') > 0);
       // However the press ends: the window left, a drag taken over or dropped elsewhere, or no end seen at all.
       for (const end of [new Event('blur'), new PointerEvent('pointercancel'), new DragEvent('dragend'), new PointerEvent('pointermove', { buttons: 0 })]) { log().dispatchEvent(new PointerEvent('pointerdown')); await wait(450); window.dispatchEvent(new PointerEvent('pointermove', { buttons: 1 })); const held = await more('e' + rows.length); window.dispatchEvent(end); await wait(450); seen.push(held === 0 && await more('e' + rows.length) > 0); }
@@ -165,7 +176,7 @@ module.exports = async function chatMotionChecks({ evaluate, win }) {
     assert.deepEqual(glides, [true, true, true, 0, 0, true, 0, 0, 0, 0, true, true, true, true, true, 0, true]);
     // The question card: once per question, gone at once; picking an answer is only a pick.
     const asks = await run(`await open(past(9)); const seen = [], q = (key, text) => ({ provider: 'claude', sessionId: 's1', key, questions: [{ question: text, multiSelect: true, options: [{ label: 'A' }, { label: 'B' }] }] });
-      const ask = async list => { state.questions = list; ticks[0](); await wait(0); await wait(0); return plays(); };
+      const ask = async list => { state.questions = list; ticks[0](); await done(); return plays(); };
       seen.push(await ask([q('k1', 'FIRST?')])); await settle(); const pick = $('[data-chat-hook]'); pick.click(); seen.push(plays(), $('[data-chat-hook]').getAttribute('aria-pressed'), pick === $('[data-chat-hook]'), $('[data-chat-hook-send]').disabled);
       // The same words asked again are another question: nothing of the first is kept, no pick, no focus, no element.
       const words = [q('k2', 'SECOND?')]; $('[data-chat-hook]').focus(); const first = $('[data-chat-hook]');
@@ -175,9 +186,9 @@ module.exports = async function chatMotionChecks({ evaluate, win }) {
     assert.deepEqual(asks, [['glide', '~notice: AI가 묻고 있어요터미널로'], [], 'true', true, false, ['q-foot: 답 보내기', 'q-head: AI가 묻고 있어요터미널로', 'q: SECOND?AB'], false, false, 'k3', 'false', false, true, 'false', ['glide'], true, true, 'none']);
     // The "/" list, the files and the drop mark.
     const composer = await run(`await open(past(9)); const seen = [], input = $('textarea'), box = $('.wb-chat-slash'), slide = () => box.getAnimations().length;
-      const write = async text => { input.focus(); input.value = text; input.setSelectionRange(text.length, text.length); input.dispatchEvent(new Event('input', { bubbles: true })); await wait(0); await wait(0); };
-      await write('/c'); await frame(); seen.push(box.hidden, slide() > 0); await settle(); await write('/co'); await frame(); seen.push(slide(), box.querySelectorAll('button').length); const tall = box.offsetHeight;
-      await write('hi'); await frame(); seen.push(box.hidden, box.offsetHeight === tall, getComputedStyle(box).pointerEvents, input.value); await rest(); seen.push(getComputedStyle(box).display);
+      const write = async text => { input.focus(); input.value = text; input.setSelectionRange(text.length, text.length); input.dispatchEvent(new Event('input', { bubbles: true })); await done(); };
+      await write('/c'); seen.push(box.hidden, slide() > 0); await settle(); await write('/co'); seen.push(slide(), box.querySelectorAll('button').length); const tall = box.offsetHeight;
+      await write('hi'); seen.push(box.hidden, box.offsetHeight === tall, getComputedStyle(box).pointerEvents, input.value); await rest(); seen.push(getComputedStyle(box).display);
       await write('/c'); const second = box.querySelectorAll('button')[1]; input.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true })); seen.push(second === box.querySelectorAll('button')[1] && second.getAttribute('aria-selected'));
       const mark = () => box.getAnimations({ subtree: true }).filter(item => item.id === 'travel').length, arrow = key => input.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
       seen.push(mark()); /* back where the eye still sees it: nothing to travel */ for (let i = 0; i < 9; i++) arrow('ArrowDown'); seen.push(mark(), box.querySelector('[aria-selected=true]').dataset.slash); await rest(); await write('/com'); seen.push(mark()); await write('hi'); await rest();
@@ -196,9 +207,9 @@ module.exports = async function chatMotionChecks({ evaluate, win }) {
     assert.deepEqual(empty, [true, [], ['empty: 아직 대화가 없어요. 아래'], [], ['~is-user: FIRS']]);
     // Light and dark spread over a chat that goes on: a message arrives and is typed meanwhile, and the colours are right after it.
     const theme = await run(`const rows = past(40), seen = [], root = document.documentElement, first = WhiteboxTheme.getTheme(), other = first === 'light' ? 'dark' : 'light'; await open(rows); const ink = () => getComputedStyle($('.wb-chat')).backgroundColor, was = ink();
-      WhiteboxTheme.setTheme(other); for (const end = performance.now() + 5000; root.dataset.theme !== other && performance.now() < end;) await wait(5); rows.push(say('th', 'DURING')); seen.push(await poll(rows), bottom()); type('WHILE'); seen.push($('.is-pending') !== null, $('textarea').value);
-      for (const end = performance.now() + 5000; root.dataset.motionSpread !== undefined && performance.now() < end;) await wait(10); await rest(); seen.push(root.dataset.theme === other, ink() !== was, bottom());
-      WhiteboxTheme.setTheme(first); for (const end = performance.now() + 5000; (root.dataset.theme !== first || root.dataset.motionSpread !== undefined) && performance.now() < end;) await wait(10); seen.push(ink() === was, bottom()); return seen;`);
+      WhiteboxTheme.setTheme(other); for (const end = performance.now() + 10000; root.dataset.theme !== other && performance.now() < end;) await wait(5); rows.push(say('th', 'DURING')); seen.push(await poll(rows), bottom()); type('WHILE'); seen.push($('.is-pending') !== null, $('textarea').value);
+      for (const end = performance.now() + 10000; root.dataset.motionSpread !== undefined && performance.now() < end;) await wait(10); await rest(); seen.push(root.dataset.theme === other, ink() !== was, bottom());
+      WhiteboxTheme.setTheme(first); for (const end = performance.now() + 10000; (root.dataset.theme !== first || root.dataset.motionSpread !== undefined) && performance.now() < end;) await wait(10); seen.push(ink() === was, bottom()); return seen;`);
     assert.deepEqual(theme, [['glide', 'is-answer: DURING'], 0, true, '', true, true, 0, true, 0]);
     // Reduced motion: the same steps, nothing moves.
     await media('reduce');

@@ -6,7 +6,8 @@
 // may guess the time: what began is read in the same step as the action, `seek`
 // puts it at a moment, `rest` waits until it has really ended by itself, and
 // `until` answers in the step that changed the page, before the next frame.
-module.exports = `
+// MOTION_SLOW_FRAME slows the page's frames down (motion-slow-frame.js).
+module.exports = `${require('./motion-slow-frame')}
   const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
   const tick = () => new Promise(resolve => requestAnimationFrame(resolve));
   const frame = () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
