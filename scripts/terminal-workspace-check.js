@@ -1039,7 +1039,7 @@ app.whenReady().then(async () => {
       const identities = manager.list().map(({ id, pid, creationId }) => ({ id, pid, creationId }));
       for (const theme of ['dark', 'light']) {
         await evaluate(`WhiteboxTheme.setTheme(${JSON.stringify(theme)})`);
-        assert.equal(await evaluate('WhiteboxTerminalEngine.workspaceTheme().background'), theme === 'dark' ? '#0c0c0c' : '#ffffff', 'terminals follow the theme');
+        await waitFor(`WhiteboxTerminalEngine.workspaceTheme().background === '${theme === 'dark' ? '#0c0c0c' : '#ffffff'}' && !('motionSpread' in document.documentElement.dataset)`, 'terminals follow the theme, and its spread is over');
         const tabBackground = theme === 'dark' ? 'rgb(8, 8, 8)' : 'rgb(250, 251, 249)';
         await waitFor(`getComputedStyle(document.querySelector('.wb-main')).backgroundColor === ${JSON.stringify(tabBackground)}`, 'theme transitions settle before screenshot');
         fs.writeFileSync(path.join(screenshots, `desktop-${theme}.png`), (await win.webContents.capturePage()).toPNG());
