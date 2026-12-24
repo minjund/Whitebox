@@ -3,6 +3,10 @@
 Notable user-facing changes are documented here. Release tags and generated
 GitHub release notes remain the authoritative version history.
 
+## Unreleased
+
+- Settings › Connections shows the 5-hour and weekly limits, and when each starts over, for every Claude profile on this computer and for Codex. Profiles (`~/.claude`, `~/.claude-<name>`) are found by themselves, new ones too; a folder with no Claude login is not listed. Claude's login lasts only hours and Whitebox never renews it, so a profile left unused shows its last values with their age, or says it could not be read. The chat's usage gauge now shows the profile that terminal runs on, and no account limits when that is unknown; it used to show the default profile's.
+
 ## 2.23.2 - 2026-12-24
 
 - In Settings → Remote, the opened "SSH로 연결하기 (고급)" section no longer folds by itself within about 5 seconds. The 5-second refresh now redraws only when something changed, and keeps the section open when it does (#243, by Mr-DooSun).
