@@ -98,7 +98,13 @@ async function popup(BrowserWindow, preload) {
   await send(request({ title: '확인 요청', revision: 2 }));
   assert.deepEqual(await played(), [], 'a new revision that reads the same does not fade');
   await send(request({ title: '확인 요청 2' }));
-  assert.deepEqual(await played(), ['popup-header', 'popup-content'], 'new words for the request do');
+  assert.deepEqual(await played(), ['popupTitle'], 'only the words that changed');
+  await run("document.querySelector('.question-next').click()");
+  await played();
+  await send(request({ title: '확인 요청 3' }));
+  assert.deepEqual(await played(), ['popupTitle'], 'going back to the first page is not new words');
+  await send(request({ title: '확인 요청 2' }));
+  await played();
   await run("document.querySelector('input[data-other=true]').click()");
   await run("document.querySelector('input[data-other=true]').dispatchEvent(new Event('change'))");
   assert.deepEqual(await played(), ['popup-other-wrap'], 'the other field fades in once');
@@ -186,12 +192,12 @@ function computer() {
   const types = { html: 'text/html; charset=utf-8', js: 'text/javascript; charset=utf-8', css: 'text/css; charset=utf-8' };
   const at = new Date(Date.now() - 600000).toISOString();
   const message = (id, role, text) => ({ id, role, text, timestamp: at });
-  const state = { panels: [], down: false, sendWait: 0, detailWait: 0, send: { ok: true, job: { midTurn: true } }, upload: true, chat: { available: true, messages: [], revision: '1', state: 'idle', providerPid: 7, creationId: 'c', provider: 'claude' } };
+  const state = { panels: [], down: false, chatDown: false, sendWait: 0, detailWait: 0, send: { ok: true, job: { midTurn: true } }, upload: true, chat: { available: true, messages: [], revision: '1', state: 'idle', providerPid: 7, creationId: 'c', provider: 'claude' } };
   const server = http.createServer((request, response) => {
     const url = new URL(request.url, 'http://x');
     const json = value => { response.writeHead(200, { 'content-type': 'application/json' }); response.end(JSON.stringify(value)); };
     if (url.pathname === '/api/list') { if (!state.down) return json({ panels: state.panels }); response.writeHead(500); return response.end(); }
-    if (url.pathname === '/api/chat') return json(state.chat);
+    if (url.pathname === '/api/chat') { if (!state.chatDown) return json(state.chat); response.writeHead(500); return response.end(); }
     if (url.pathname === '/api/chat/older') return json({ messages: [message('old-u', 'user', '더 예전 요청'), message('old-a', 'assistant', '더 예전 답')], older: null });
     if (url.pathname === '/api/chat/send') return void setTimeout(() => json(state.send), state.sendWait);
     if (url.pathname === '/api/chat/detail') return void setTimeout(() => json({ available: true, input: 'ls -la', output: 'total 0' }), state.detailWait);
@@ -287,8 +293,22 @@ async function phoneChatExtras(page, state) {
   assert.deepEqual(await played(), ['stopConfirm'], 'the stop question fades in');
   await run("document.querySelector('[data-stop=no]').click()");
   assert.deepEqual([await hidden('#stopConfirm'), await played()], [true, []], 'and closes at once');
+  // The header dot beats on through redraws, and stops without the computer or the work.
+  const beat = () => run("(() => { const item = document.querySelector('#chatState').getAnimations().find(animation => animation.animationName === 'phone-pulse'); return item ? { startTime: item.startTime } : null; })()");
+  await page.until("document.querySelector('#chatState').getAnimations()[0]?.startTime > 0", 'beating');
+  const first = await beat();
+  Object.assign(state.chat, { revision: '405', messages: [...state.chat.messages, { id: 'beat', role: 'assistant', text: '박동', timestamp: new Date().toISOString() }] });
+  await page.until("document.querySelector('#log').textContent.includes('박동')", 'redrawn');
+  assert.deepEqual(await beat(), first, 'a redraw does not start the beat over');
+  state.chatDown = true;
+  await page.until("document.querySelector('#chatState').classList.contains('is-lost')", 'lost');
+  assert.equal(await beat(), null, 'no beat without the computer');
+  state.chatDown = false;
+  await page.until("!document.querySelector('#chatState').classList.contains('is-lost')", 'back');
+  assert(await beat());
   Object.assign(state.chat, { state: 'idle', working: false, revision: '41' });
   await page.until("document.querySelector('#stop').hidden", 'idle');
+  assert.equal(await beat(), null, 'the work ended: the dot is still');
 
   // No file left over: a send with one uploads it before the message goes.
   await run("for (let button; (button = document.querySelector('[data-unattach]'));) button.click()");

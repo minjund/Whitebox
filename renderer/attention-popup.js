@@ -48,6 +48,10 @@
       .some(input => !input.disabled && input.offsetParent !== null);
   }
 
+  // The pieces of a request that can change one by one, each named by its words.
+  const PARTS = '.popup-eyebrow, .popup-title, .popup-request-context, .popup-body, .popup-detail, .popup-command, .popup-question legend, .question-description, .popup-option, .popup-button';
+  const partsOf = () => [...card.querySelectorAll(PARTS)].map(node => ({ node, words: `${node.classList[0] || node.tagName}\n${node.textContent}` }));
+
   function scheduleMeasure(expectedLifecycle = lifecycle) {
     if (measureFrame) cancelAnimationFrame(measureFrame);
     measureFrame = requestAnimationFrame(() => {
@@ -417,9 +421,9 @@
     if (!request || !request.id) return;
     const revision = JSON.stringify(request);
     if (current && revision === currentRevision) return;
-    // The request taking the loading text's place fades in, and so do new words
-    // for it; a new revision that reads the same does not.
-    const before = current ? card.textContent : null;
+    // The request taking the loading text's place fades in whole. A new revision
+    // of it fades only what reads differently: the rest is being looked at.
+    const before = current ? new Set(partsOf().map(part => part.words)) : null;
     currentRevision = revision;
     lifecycle += 1;
     current = request;
@@ -448,7 +452,8 @@
     error.setAttribute('aria-atomic', 'true');
     content.append(error);
     card.append(content);
-    if (card.textContent !== before) for (const part of card.children) fadeIn(part);
+    if (!before) for (const part of card.children) fadeIn(part);
+    else for (const { node, words } of partsOf()) if (!before.has(words) && node.getClientRects().length) fadeIn(node);
     scheduleMeasure(lifecycle);
   }
 

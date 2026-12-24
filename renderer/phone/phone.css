@@ -161,6 +161,6 @@ html { overflow-x: hidden; }
 /* Off and on again softly, not by a jump. */
 #terminalWorkspace .wb-chat-composer { transition: opacity var(--motion-fast) var(--motion-ease-out); }
 /* The header dot beats while the AI works: a status, it stops with the work. */
-.dot.working { animation: phone-pulse var(--motion-pulse-slow) ease-in-out infinite; }
+.dot.working:not(.is-lost) { animation: phone-pulse var(--motion-pulse-slow) ease-in-out infinite; }
 @keyframes phone-pulse { 50% { opacity: .45; } }
 @media (prefers-reduced-motion: reduce) { .dot.working { animation: none; } }

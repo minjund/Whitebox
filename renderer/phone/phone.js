@@ -446,6 +446,7 @@ function showList() {
 }
 
 // --- Chat
+let unreachable = false;
 let current = null, view = null, pollTimer = 0, polling = false, flushing = false, queue = [], lastHtml = '', pinned = true;
 // Looks in a row that found no AI before the chat says it is off.
 const OFF_AFTER = 3;
@@ -464,7 +465,7 @@ const same = (a, b) => render.sameMessage(a, b);
 function openChat(target) {
   clearInterval(listTimer); clearInterval(computersTimer);
   current = target; view = null; queue = []; lastHtml = ''; pinned = true; misses = 0;
-  chatVisit += 1; asked = '';
+  chatVisit += 1; asked = ''; unreachable = false;
   drawn = { arrived: M?.arrivals(), moving: new Map(), place: null, ready: false, pending: new Map(), working: false, background: false, error: '' };
   drawFiles();
   $('#list').hidden = true;
@@ -490,6 +491,7 @@ async function poll() {
     const query = new URLSearchParams({ surface_id: target.id, revision: view?.revision || '', from: render.history.from(held) });
     const result = await api(`/api/chat?${query}`);
     if (current !== target) return;
+    unreachable = false;
     const running = !result.available && result.reason === 'log' && result.providerPid > 0;
     const starting = !result.available && !running && target.startedAt && Date.now() - target.startedAt < 90000;
     if (running) {
@@ -527,6 +529,7 @@ async function poll() {
     queue = queue.filter(item => !(item.state === 'sent' && item.model && (view.state === 'waiting' || Date.now() - item.sentAt > 10000)));
     queue = queue.filter(item => !(item.state === 'sent' && (shownInChat(item) || Date.now() - item.sentAt > (item.job?.midTurn ? 900000 : 120000) && !(view.waiting || []).some(row => same(row.text, item.text))) || delivered(item)));
   } catch (error) {
+    if (current === target) unreachable = true;
     if (current === target) view = { ...(view || { messages: [] }), error: view?.messages?.length ? '' : String(error.message || error) };
   } finally {
     polling = false;
@@ -709,7 +712,9 @@ function draw() {
     try { moveLog(log, keep); } catch {}
   }
   const state = view?.off ? { kind: 'idle' } : stateOf({ state: view?.working ? 'working' : view?.state });
-  $('#chatState').className = `dot ${state.kind}`;
+  // Writing the same names again does not restart the beat. Without the computer
+  // nobody knows the AI still works, so the dot stops beating.
+  $('#chatState').className = `dot ${state.kind}${unreachable ? ' is-lost' : ''}`;
   const question = $('#question');
   const held = view && !view.off ? view.held : null;
   const asks = Boolean(view && !view.off && (held || view.state === 'waiting' && view.question));
