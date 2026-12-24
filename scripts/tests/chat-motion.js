@@ -67,10 +67,10 @@ module.exports = async function chatMotionChecks({ evaluate, win }) {
     await media('no-preference');
     // An old conversation: the chat comes over the terminal, its messages are just there. So are older ones loaded above.
     const opened = await run(`const seen = []; seen.push(await open(past(40)), log().textContent.includes('PAST 39'), bottom()); seen.push(await poll(), await poll(past(40)));
-      state.result.older = 'page'; await poll(past(40)); state.older = { messages: [say('e1', 'EARLY', 'assistant', { timestamp: old })], older: null };
+      state.result.older = 'page'; await poll(past(40)); state.older = { messages: [say('e1', 'EARLY MESSAGE', 'assistant', { timestamp: old })], older: null };
       const at = bottom(); $('[data-chat-older]').click(); await done(); seen.push(log().textContent.includes('EARLY'), plays(), bottom() === at);
       seen.push(host.querySelector('.wb-chat-column').outerHTML.includes('style=')); return seen;`);
-    assert.deepEqual(opened, [['', 'column: 대화 시작PAST 0lin'], true, 0, [], [], true, ['more: 대화 시작', 'turn: ClaudeEARLY오전 '], true, false]);
+    assert.deepEqual(opened, [['', 'column: 대화 시작PAST 0lin'], true, 0, [], [], true, ['more: 대화 시작', 'turn: ClaudeEARLY ME'], true, false]);
     // One new message plays once; its text growing, a redraw, a refresh and the end of the turn do not start it again.
     const streamed = await run(`const rows = [...past(9), say('u', 'ASK', 'user')], seen = []; await open(rows); state.result.working = true;
       seen.push(await poll([...rows, say('a', 'ANSW')]));

@@ -20,6 +20,8 @@ const PRELOAD = `
   if (location.protocol === 'http:') {
     const ready = new Promise(resolve => { window.__worker = () => resolve({ pushManager: { getSubscription: async () => null } }); });
     Object.defineProperty(navigator.serviceWorker, 'ready', { get: () => ready });
+    // The checks read Korean texts, whatever the language of the computer.
+    Object.defineProperty(navigator, 'language', { get: () => 'ko-KR' });
     Notification.requestPermission = async () => 'denied';
   }
   window.__decide = { ok: true };
