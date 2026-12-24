@@ -83,17 +83,17 @@ body {
   background: var(--panel);
   box-shadow: var(--shadow-pop);
   opacity: 0;
-  transform: translateY(-4px) scale(.98);
+  translate: 0 -4px;
 }
 
 .card.shown {
   opacity: 1;
-  transform: none;
-  transition: opacity var(--motion-base) var(--motion-ease-out), transform var(--motion-slow) var(--motion-ease-out);
+  translate: 0 0;
+  transition: opacity var(--motion-base) var(--motion-ease-out), translate var(--motion-slow) var(--motion-ease-out);
 }
 
-:root[data-placement="above"] .card { transform: translateY(4px) scale(.98); }
-:root[data-placement="above"] .card.shown { transform: none; }
+:root[data-placement="above"] .card { translate: 0 4px; }
+:root[data-placement="above"] .card.shown { translate: 0 0; }
 
 .head {
   display: flex;
@@ -142,6 +142,10 @@ body {
   inset: 0;
   border-radius: 50%;
   background: var(--live);
+}
+
+/* The dot beats only while something is running. */
+.dot.is-running::after {
   animation: ping var(--motion-pulse-slow) var(--motion-ease-out) infinite;
 }
 
@@ -350,5 +354,5 @@ body {
   .card.shown,
   .row,
   .btn { transition: none; }
-  .dot::after { animation: none; }
+  .dot.is-running::after { animation: none; }
 }
