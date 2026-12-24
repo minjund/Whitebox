@@ -10,8 +10,8 @@
   const t = text => window.WhiteboxWorkspaceI18n.t(text);
   const esc = value => window.WhiteboxRendererUtils.esc(value);
   // The saved login can no longer renew itself: only this state asks for a
-  // sign-in. It is marked beside the name, unlike an idle profile's quiet line,
-  // and has the button that opens its sign-in terminal.
+  // sign-in. It is said once, in the risk color, on one line with the button that
+  // opens its sign-in terminal; an idle profile's line stays quiet.
   const LOGIN_EXPIRED = '로그인 기한이 지났어요';
   const reasonText = reason => t(REASON_TEXT[reason]
     || (String(reason || '').startsWith('http-') ? REASON_TEXT['request-failed'] : '사용량을 읽지 못했어요'));
@@ -37,59 +37,75 @@
         : { kind: index ? 'weekly' : 'short', label, percent: null, title: t('값 없음'), missing: t('값 없음') })}</div>`;
     }).join('');
   }
-  const nameCell = (name, detail, mark = '') => `<div class="wb-usage-title"><strong title="${esc(name)}">${esc(name)}</strong>${mark ? `<em class="wb-usage-mark">${esc(mark)}</em>` : ''}</div>${detail ? `<span title="${esc(detail)}">${esc(detail)}</span>` : ''}`;
+  const nameCell = (name, detail) => `<strong title="${esc(name)}">${esc(name)}</strong>${detail ? `<span title="${esc(detail)}">${esc(detail)}</span>` : ''}`;
   const status = text => `<p class="wb-usage-status">${esc(text)}</p>`;
+  const row = (key, name, body, { state = '', action = '', failure = '' } = {}) => ({ key, expired: Boolean(state), parts: [name, body, state, action, failure] });
 
-  // A row is its name, its values or status, the sign-in button and why that
-  // failed: each is drawn on its own, so a refresh leaves the button (and the
-  // keyboard focus on it) in place.
+  // A row is its name, its values or status, the sign-in line (state and button)
+  // and why that failed: each is drawn on its own, so a refresh leaves the button
+  // (and the keyboard focus on it) in place.
   function claudeRow(profile) {
     const name = profile.name || t('기본 프로필'), id = String(profile.id);
     const expired = profile.reason === 'login-required';
     names.set(id, name);
-    const why = () => (expired ? t(LOGIN_EXPIRED) : reasonText(profile.reason));
-    let body;
-    if (!profile.available) body = status(!expired && profile.loading ? t('읽는 중…') : why());
-    else {
+    const age = profile.stale ? window.WhiteboxUsage.ageText(t, profile.updatedAt) : '';
+    let body = '';
+    if (!profile.available) {
+      if (!expired) body = status(profile.loading ? t('읽는 중…') : reasonText(profile.reason));
+    } else {
       // Saved values are shown while the first read still runs: that is not a failure.
-      const note = profile.stale ? [window.WhiteboxUsage.ageText(t, profile.updatedAt), profile.loading && !expired ? t('읽는 중…') : why()].filter(Boolean).join(' · ') : '';
+      const note = profile.stale && !expired ? [age, profile.loading ? t('읽는 중…') : reasonText(profile.reason)].filter(Boolean).join(' · ') : '';
       body = cells(profile) + (note ? `<p class="wb-usage-note">${esc(note)}</p>` : '');
     }
-    const button = expired ? `<button type="button" data-sign-in="${esc(id)}" aria-label="${esc(t('{name} 프로필 로그인').replace('{name}', () => name))}">${esc(t('로그인'))}</button>` : '';
-    const failure = expired && failures.get(id) ? `<p role="alert">${esc(failures.get(id))}</p>` : '';
-    return { key: id, parts: [nameCell(name, profile.folder, expired ? t('재로그인 필요') : ''), body, button, failure] };
+    return row(id, nameCell(name, profile.folder), body, expired ? {
+      state: `<p class="wb-usage-state" title="${esc(t(LOGIN_EXPIRED))}"><i aria-hidden="true"></i><span><b class="wb-usage-expired">${esc(t('재로그인 필요'))}</b>${age ? ` · ${esc(age)}` : ''}</span></p>`,
+      action: `<button type="button" data-sign-in="${esc(id)}" aria-label="${esc(t('{name} 프로필 로그인').replace('{name}', () => name))}">${esc(t('로그인'))}</button>`,
+      failure: failures.get(id) ? `<p role="alert">${esc(failures.get(id))}</p>` : '',
+    } : {});
   }
   function codexRow(codex) {
     if (!codex?.available) {
-      return { key: 'codex', parts: [nameCell('Codex'), status(t(codex?.reason === 'usage-not-observed'
-        ? '아직 기록된 사용량이 없어요. Codex를 한 번 쓰면 보여요' : '사용량을 읽지 못했어요')), '', ''] };
+      return row('codex', nameCell('Codex'), status(t(codex?.reason === 'usage-not-observed'
+        ? '아직 기록된 사용량이 없어요. Codex를 한 번 쓰면 보여요' : '사용량을 읽지 못했어요')));
     }
     // Codex has no live read: the values are the ones its log last recorded.
     const recorded = Date.now() - Date.parse(codex.updatedAt) >= 5 * 60_000 ? window.WhiteboxUsage.ageText(t, codex.updatedAt) : '';
-    return { key: 'codex', parts: [nameCell('Codex', recorded), cells(codex), '', ''] };
+    return row('codex', nameCell('Codex', recorded), cells(codex));
   }
 
   // Only what changed is drawn again, so a refresh moves nothing else and keeps
   // the reader's scroll, selection and focus. Gone rows leave first: the rows
   // after them then need not move.
-  const PARTS = ['wb-usage-name', 'wb-usage-body', 'wb-usage-action', 'wb-usage-failure'];
+  const element = (tag, className, children = []) => {
+    const node = Object.assign(document.createElement(tag), { className });
+    node.append(...children);
+    return node;
+  };
+  function newRow(key) {
+    const [name, body, state, action, failure] = ['name', 'body', 'note-line', 'action', 'failure'].map(part => element('div', `wb-usage-${part}`));
+    const line = element('div', 'wb-usage-line', [state, action]);
+    const node = element('li', 'wb-usage-row', [name, body, line, failure]);
+    node.dataset.key = key;
+    node.usageParts = [name, body, state, action, failure];
+    return node;
+  }
   function patch(list, rows) {
-    const keys = new Set(rows.map(row => row.key));
+    const keys = new Set(rows.map(item => item.key));
     for (const node of [...list.children]) if (!keys.has(node.dataset.key)) node.remove();
     const old = new Map([...list.children].map(node => [node.dataset.key, node]));
-    rows.forEach((row, index) => {
-      let node = old.get(row.key);
-      if (!node) {
-        node = document.createElement('li'); node.className = 'wb-usage-row'; node.dataset.key = row.key;
-        node.append(...PARTS.map(name => Object.assign(document.createElement('div'), { className: name })));
-      }
-      row.parts.forEach((html, part) => {
-        const child = node.children[part];
+    rows.forEach((item, index) => {
+      const node = old.get(item.key) || newRow(item.key);
+      item.parts.forEach((html, part) => {
+        const child = node.usageParts[part];
         if (child.usageHtml !== html) { child.innerHTML = html; child.usageHtml = html; }
         child.hidden = !html;
       });
+      node.usageParts[2].parentElement.hidden = !item.expired;
+      node.toggleAttribute('data-expired', item.expired);
       // Not the disabled attribute: that would drop the focus of the pressed button.
-      node.querySelector('[data-sign-in]')?.setAttribute('aria-disabled', String(Boolean(opening)));
+      const button = node.querySelector('[data-sign-in]');
+      button?.setAttribute('aria-disabled', String(Boolean(opening)));
+      button?.toggleAttribute('data-opening', opening === button.dataset.signIn);
       if (list.children[index] !== node) list.insertBefore(node, list.children[index] || null);
     });
   }

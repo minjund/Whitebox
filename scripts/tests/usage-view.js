@@ -164,18 +164,19 @@ async function run({ evaluate, waitFor, win, manager, fixture, setUsage, usageCa
   await evaluate("WhiteboxI18n.setLocale('ko'); WhiteboxTheme.setTheme('dark')");
   console.log('PASS 연결 usage: one and twelve profiles, loading/none/failed/unreadable/expired/old/Codex-unrecorded states, no missing value as 0%, stable rows, late profiles, reads stop when closed, ko/en/zh, light/dark, narrow');
 
-  // A profile that must sign in again is marked by words beside its name, with
-  // or without old values; an idle profile is not.
+  // A profile that must sign in again says so once, in words, on the line of its
+  // button, with or without old values; an idle profile does not.
   setUsage(reloginProfiles());
   await reload();
   await openConnections();
   await waitFor(`${group('claude')}.querySelectorAll('.wb-usage-row').length === 5`, 'the sign-in states are listed');
   const expired = Object.fromEntries((await rows()).map(row => [row.name, row]));
-  const marked = () => evaluate(`[...document.querySelectorAll('#wbUsage .wb-usage-row')].filter(row => row.querySelector('.wb-usage-mark')).map(row => row.querySelector('strong').textContent + ':' + row.querySelector('.wb-usage-mark').textContent).join()`);
+  const marked = () => evaluate(`[...document.querySelectorAll('#wbUsage .wb-usage-row')].filter(row => row.querySelector('.wb-usage-expired')).map(row => row.querySelector('strong').textContent + ':' + row.querySelector('.wb-usage-expired').textContent).join()`);
   assert.equal(await marked(), 'pb1:재로그인 필요,pb4:재로그인 필요');
   assert.deepEqual(expired.pb1.values, ['72%', '48%'], 'old values stay');
-  assert.match(expired.pb1.text, /5시간 전 값 · 로그인 기한이 지났어요/u);
-  assert.match(expired.pb4.text, /로그인 기한이 지났어요/u);
+  assert.match(expired.pb1.text, /재로그인 필요 · 5시간 전 값/u);
+  assert.match(expired.pb4.text, /재로그인 필요/u);
+  for (const name of ['pb1', 'pb4']) assert.equal(expired[name].text.split('재로그인 필요').length, 2, 'the state is said once');
   assert.deepEqual(expired.pb4.values, []);
   for (const name of ['pb1', 'pb4']) assert.doesNotMatch(expired[name].text, /한동안|login-required/u);
   for (const name of ['pb5', 'pb7']) {
@@ -184,23 +185,39 @@ async function run({ evaluate, waitFor, win, manager, fixture, setUsage, usageCa
   }
   const buttons = () => evaluate(`[...document.querySelectorAll('#wbUsage button')].map(button => button.closest('.wb-usage-row').querySelector('strong').textContent + ':' + button.textContent + ':' + button.getAttribute('aria-label') + ':' + button.type).join()`);
   assert.equal(await buttons(), 'pb1:로그인:pb1 프로필 로그인:button,pb4:로그인:pb4 프로필 로그인:button', 'a button on the sign-in rows only');
+  // One line per sign-in row: the button beside the state, at the right edge;
+  // without values the row is as tall as an idle one; red text stays readable.
+  async function checkSignInLines(label, width) {
+    const found = JSON.parse(await evaluate(`JSON.stringify((() => {
+      const rows = [...document.querySelectorAll('#wbUsage [data-usage=claude] .wb-usage-row')];
+      const box = node => node.getBoundingClientRect();
+      const named = name => rows.find(row => row.querySelector('strong').textContent === name);
+      const light = color => { const [r, g, b] = color.match(/[\\d.]+/g).slice(0, 3).map(v => v / 255).map(v => v <= .03928 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4); return .2126 * r + .7152 * g + .0722 * b; };
+      const text = light(getComputedStyle(document.querySelector('#wbUsage .wb-usage-expired')).color), back = light(getComputedStyle(document.querySelector('#wbSettings')).backgroundColor);
+      return { contrast: (Math.max(text, back) + .05) / (Math.min(text, back) + .05), heights: [box(named('pb4')).height, box(named('pb5')).height],
+        lines: rows.filter(row => row.querySelector('[data-sign-in]')).map(row => { const state = box(row.querySelector('.wb-usage-state')), button = box(row.querySelector('[data-sign-in]'));
+          return { centre: Math.abs((state.top + state.bottom) / 2 - (button.top + button.bottom) / 2), beside: state.right <= button.left, edge: Math.abs(box(row).right - button.right), height: button.height }; }) };
+    })())`));
+    assert(found.contrast >= 4.5, `${label}: contrast ${found.contrast}`);
+    for (const line of found.lines) assert(line.centre <= 2 && line.beside && line.edge <= 1 && Math.round(line.height) === 26, `${label}: ${JSON.stringify(line)}`);
+    if (width > 700) assert(Math.abs(found.heights[0] - found.heights[1]) <= 1, `${label}: row heights ${found.heights}`);
+  }
+  await checkSignInLines('ko dark', 1450);
   const foot = `${group('claude')}.querySelector('.wb-usage-foot')`;
   assert.match(await evaluate(`${foot}.textContent`), /^한동안 안 쓴 프로필/u);
-  await capture('relogin-ko-dark');
   await closeSettings();
-  for (const [locale, theme, width, name, mark] of [['ko', 'light', 1200, 'relogin-ko-light', '재로그인 필요'], ['en', 'dark', 1200, 'relogin-en-dark', 'Sign in again'], ['zh-CN', 'light', 1200, 'relogin-zh-light', '需要重新登录'], ['ko', 'light', 360, 'relogin-ko-360', '재로그인 필요'], ['en', 'dark', 360, 'relogin-en-360', 'Sign in again']]) {
+  for (const [locale, theme, width, name, mark] of [['ko', 'light', 1200, 'login-design-ko-light', '재로그인 필요'], ['en', 'dark', 1200, 'en-dark', 'Sign in again'], ['zh-CN', 'light', 1200, 'login-design-zh-light', '需要重新登录'], ['ko', 'light', 360, 'ko-360', '재로그인 필요'], ['en', 'dark', 360, 'login-design-en-360', 'Sign in again']]) {
     win.setContentSize(width, 800);
     await evaluate(`WhiteboxI18n.setLocale('${locale}'); WhiteboxTheme.setTheme('${theme}')`);
     await reload();
     await openConnections();
     await waitFor(`${group('claude')}.querySelectorAll('.wb-usage-row').length === 5`, `${name} lists the profiles`);
     assert.equal(await marked(), `pb1:${mark},pb4:${mark}`);
-    assert.equal(await evaluate(`(() => { const content = document.querySelector('#wbSettingsContent'); return content.scrollWidth <= content.clientWidth + 1 && [...content.querySelectorAll('.wb-usage-mark, .wb-usage-action button')].every(node => node.getBoundingClientRect().right <= content.getBoundingClientRect().right); })()`), true, `${name} fits`);
+    assert.equal(await evaluate(`(() => { const content = document.querySelector('#wbSettingsContent'); return content.scrollWidth <= content.clientWidth + 1 && [...content.querySelectorAll('.wb-usage-state, .wb-usage-action button')].every(node => node.getBoundingClientRect().right <= content.getBoundingClientRect().right); })()`), true, `${name} fits`);
     if (locale !== 'ko') assert.doesNotMatch(await evaluate('document.querySelector("#wbUsage").textContent'), /\p{Script=Hangul}/u, `${locale} is fully translated`);
     assert.equal(await evaluate(`[...document.querySelectorAll('#wbUsage button')].map(button => button.textContent).join()`), `${{ ko: '로그인,로그인', en: 'Sign in,Sign in', 'zh-CN': '登录,登录' }[locale]}`);
     await capture(name);
-    const button = { 'relogin-ko-dark': '', 'relogin-ko-light': 'login-button-ko-light', 'relogin-en-360': 'login-button-en-360' }[name];
-    if (button) await capture(button);
+    await checkSignInLines(name, width);
     await closeSettings();
   }
   win.setContentSize(1450, 900);
@@ -262,7 +279,7 @@ async function run({ evaluate, waitFor, win, manager, fixture, setUsage, usageCa
   await reload();
   await openConnections();
   await waitFor(`${group('claude')}.querySelectorAll('.wb-usage-row').length === 5`, 'the sign-in rows');
-  await capture('login-button-ko-dark');
+  await capture('login-design-ko-dark');
   const pb4 = `document.querySelector('#wbUsage [data-sign-in="id-pb4"]')`;
   const count = () => manager.list().length;
   const terminals = count();
@@ -272,6 +289,7 @@ async function run({ evaluate, waitFor, win, manager, fixture, setUsage, usageCa
   await evaluate(`${press}; ${pb4}.click()`);
   await waitFor(`document.querySelector('#wbUsage [role=alert]')`, 'the reason is shown');
   assert.equal(await evaluate(`document.querySelector('#wbUsage [role=alert]').textContent`), '이 프로필은 지금 로그인할 필요가 없어요.', 'without the IPC prefix');
+  await capture('login-design-failure');
   assert.equal(signIn.calls.length, 1, 'a double click is one call');
   assert.equal(await evaluate('document.querySelector("#wbSettings").open'), true, 'Settings stays open');
   assert.equal(count(), terminals);
@@ -281,6 +299,9 @@ async function run({ evaluate, waitFor, win, manager, fixture, setUsage, usageCa
   signIn.fail = ''; signIn.hold = true;
   await evaluate(press);
   await waitFor(`${pb4}.getAttribute('aria-disabled') === 'true'`, 'disabled while opening');
+  // The colors ease over 0.15 s, so wait for them.
+  await waitFor(`${pb4}.hasAttribute('data-opening') && !document.querySelector('#wbUsage [data-sign-in="id-pb1"]').hasAttribute('data-opening') && getComputedStyle(${pb4}).backgroundColor === 'rgba(0, 0, 0, 0)'`, 'the pressed button looks opening, not resting');
+  await capture('login-design-opening');
   await evaluate(`${pb4}.click()`);
   await pause(1500);
   assert.equal(await evaluate(`document.activeElement === ${pb4}`), true, 'the focus stays on the button');
@@ -322,18 +343,18 @@ async function run({ evaluate, waitFor, win, manager, fixture, setUsage, usageCa
   setUsage(answer([profile(''), profile('pb4')]));
   asked = usageCalls();
   await openConnections();
-  await waitFor('!document.querySelector("#wbUsage .wb-usage-mark")', 'and on reopening the page');
+  await waitFor('!document.querySelector("#wbUsage .wb-usage-expired")', 'and on reopening the page');
   await closeSettings();
   // Closed and opened again at once: the dialog's late "close" event must not
   // stop the reopened page.
   setUsage(reloginProfiles()); await reload(); await openConnections();
-  await waitFor('document.querySelector("#wbUsage .wb-usage-mark")', 'a sign-in row again');
+  await waitFor('document.querySelector("#wbUsage .wb-usage-expired")', 'a sign-in row again');
   await pause(300);
   await evaluate('document.querySelector("#wbSettings").close(); document.querySelector("[data-action=settings]").click(); document.querySelector("[data-settings-section=connections]").click()');
   await pause(800);
   setUsage(answer([profile(''), profile('pb4')]));
   await evaluate("window.dispatchEvent(new Event('focus'))");
-  await waitFor('!document.querySelector("#wbUsage .wb-usage-mark")', 'reopened at once, the page still follows');
+  await waitFor('!document.querySelector("#wbUsage .wb-usage-expired")', 'reopened at once, the page still follows');
   asked = usageCalls();
   await closeSettings();
   await openConnections();
