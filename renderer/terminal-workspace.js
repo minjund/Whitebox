@@ -801,7 +801,7 @@
     const ids = item.tabs.flatMap(panel => layout.ids(panel.layout)).filter(id => !trashed(id));
     const states = ids.map(id => terminalState(id).state);
     const working = states.filter(state => state === 'working').length, review = states.filter(state => state === 'needs-review').length;
-    return `<span class="wb-space-meta">${working ? `<i class="wb-meta-spin" title="${esc(t('작업 중'))}"></i>` : ''}${review ? `<i class="wb-meta-dot" title="${esc(t('확인 필요'))}"></i>${review}` : working ? '' : ids.length}</span>`;
+    return `<span class="wb-space-meta">${working ? `<i class="wb-meta-spin" title="${esc(t('작업 중'))}"></i>` : ''}${review ? `<i class="wb-meta-dot" title="${esc(t('확인 필요'))}"></i><span class="wb-meta-count">${review}</span>` : working ? '' : `<span class="wb-meta-count">${ids.length}</span>`}</span>`;
   }
   function reviewQueue() {
     return owners().flatMap(owner => owner.tabs.flatMap(panel => layout.ids(panel.layout))).filter(id => !trashed(id) && terminalState(id).state === 'needs-review');
@@ -840,7 +840,7 @@
     const button = $('#wbStaleCleanup');
     if (!button) return;
     const count = staleTerminals().length;
-    $('#wbStaleCount').textContent = String(count);
+    motion.text($('#wbStaleCount'), count);
     button.classList.toggle('is-empty', !count);
     button.disabled = busy || !count;
     button.title = count ? t('3일 넘게 안 쓴 터미널을 휴지통으로 옮겨요') : t('3일 넘게 안 쓴 터미널이 없어요');
@@ -860,7 +860,7 @@
   function renderInboxNow() {
     const queue = reviewQueue(), button = $('#wbReviewInbox');
     if (!button) return;
-    $('#wbInboxCount').textContent = String(queue.length);
+    motion.text($('#wbInboxCount'), queue.length);
     button.classList.toggle('is-empty', !queue.length);
     button.title = queue.length ? t('확인할 답이 있는 터미널 목록') : t('확인할 답이 없어요');
     if ($('#wbReviewList')?.open) drawReviewList();
@@ -961,9 +961,12 @@
     // Results follow typing in the search at once; only changes to the work itself are shown moving.
     const quiet = Boolean(projectQuery) || projectQuery !== drawnQuery;
     drawnQuery = projectQuery;
-    if (projectsMarkup !== lastProjectsMarkup) motion.sidebar($('#wbSpaces'), { quiet }, () => { $('#wbSpaces').innerHTML = projectsMarkup; lastProjectsMarkup = projectsMarkup; });
-    if (independentMarkup !== lastInstancesMarkup) motion.sidebar($('#wbInstances'), {}, () => { $('#wbInstances').innerHTML = independentMarkup; lastInstancesMarkup = independentMarkup; });
-    $('#wbProjectCount').textContent = spaces.length ? String(spaces.length) : '';
+    const closes = id => spaces.find(item => item.id === id)?.collapsed === true;
+    if (projectsMarkup !== lastProjectsMarkup || independentMarkup !== lastInstancesMarkup) motion.selection($('.wb-sidebar-scroll'), { quiet }, () => {
+      if (projectsMarkup !== lastProjectsMarkup) motion.sidebar($('#wbSpaces'), { quiet, closes }, () => { $('#wbSpaces').innerHTML = projectsMarkup; lastProjectsMarkup = projectsMarkup; });
+      if (independentMarkup !== lastInstancesMarkup) motion.sidebar($('#wbInstances'), {}, () => { $('#wbInstances').innerHTML = independentMarkup; lastInstancesMarkup = independentMarkup; });
+    });
+    motion.text($('#wbProjectCount'), spaces.length || '');
     renderInbox();
     renderBackgroundPopover();
   }
@@ -1885,7 +1888,7 @@
   }
   let lastTrashMarkup = '';
   function renderTrash(force = false) {
-    $('#wbTrashCount').textContent = String(trash.length);
+    motion.text($('#wbTrashCount'), trash.length);
     $('[data-action="trash-empty"]').disabled = busy || trash.length === 0;
     // The list (every archived terminal with its kept answers) is built only
     // while the trash is open; opening it builds it (force).
@@ -2295,7 +2298,7 @@
       return;
     }
     if (action === 'dismiss-error') $('#wbError').hidden = true;
-    if (action === 'toggle-sidebar') { root.classList.toggle('sidebar-hidden'); motion.sidebarShown(); }
+    if (action === 'toggle-sidebar') { motion.sidebarHides(); root.classList.toggle('sidebar-hidden'); motion.sidebarShown(); }
 
     if (action === 'new') return createTerminal();
     if (action === 'new-independent') return createTerminal('', standalone);

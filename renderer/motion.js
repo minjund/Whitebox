@@ -80,7 +80,7 @@
   // The node itself goes at once. Its picture is drawn in a layer over the page,
   // inside a shadow root: no selector, id, text or accessibility tree finds it, no
   // list, scroll area or layout counts it, and nothing on it can be pressed.
-  const MOST = 200; // elements in one picture; a bigger thing just goes
+  const MOST = 300; // elements in one picture; a bigger thing just goes
   const generated = text => { const quoted = /^"((?:[^"\\]|\\.)*)"/u.exec(text); return quoted ? quoted[1].replace(/\\(.)/gu, '$1') : ''; };
   // The styles that make up a still picture. Copying every computed style costs about 1.6 ms for each element, these 0.1.
   const sides = (name, end = '') => ['top', 'right', 'bottom', 'left'].map(side => `${name}${side}${end}`);
@@ -105,7 +105,8 @@
   }
   function copyOf(node, rect) {
     const from = [node, ...node.querySelectorAll('*')];
-    if (from.length > MOST) return null;
+    // Never a terminal: its canvas is large, and what it shows is not for a picture.
+    if (from.length > MOST || from.some(item => ['CANVAS', 'VIDEO', 'IFRAME'].includes(item.tagName))) return null;
     learnPlain();
     const copy = node.cloneNode(true), to = [copy, ...copy.querySelectorAll('*')];
     const looks = from.map(item => {
@@ -115,8 +116,8 @@
     const STILL = ';animation:none;transition:none;pointer-events:none;view-transition-name:none';
     to.forEach((item, index) => {
       const old = from[index], { css, extra } = looks[index];
-      if (['IFRAME', 'SCRIPT', 'STYLE', 'LINK'].includes(old.tagName)) { item.remove(); return; }
-      if (['IMG', 'CANVAS', 'VIDEO'].includes(old.tagName)) { // its source may be gone in a moment
+      if (['SCRIPT', 'STYLE', 'LINK'].includes(old.tagName)) { item.remove(); return; }
+      if (old.tagName === 'IMG') { // its source may be gone in a moment
         const still = document.createElement('canvas'); still.width = Math.max(1, old.offsetWidth * devicePixelRatio); still.height = Math.max(1, old.offsetHeight * devicePixelRatio);
         try { still.getContext('2d').drawImage(old, 0, 0, still.width, still.height); } catch { /* not loaded: an empty box */ }
         still.style.cssText = css + STILL; if (item === copy) to[0] = still; else item.replaceWith(still);
@@ -143,7 +144,7 @@
     }
     return box;
   }
-  function fade(parts, place, { to = 'none', duration = 'fast' }, over = null) {
+  function fade(parts, place, { to = 'none', duration = 'fast', easing = 'out', frames = null }, over = null) {
     const seen = view(place), copies = [];
     for (const { node, rect } of parts) {
       const x = (Math.max(rect.left, seen.left) + Math.min(rect.right, seen.right)) / 2, y = (Math.max(rect.top, seen.top) + Math.min(rect.bottom, seen.bottom)) / 2;
@@ -160,12 +161,15 @@
     layer.attachShadow({ mode: 'open' }).append(...copies);
     document.body.append(layer);
     if (layer.showPopover) { layer.popover = 'manual'; layer.showPopover(); } // over an open dialog too
-    const animation = play(layer, [{ opacity: 1, translate: '0px 0px' }, { opacity: 0, translate: `${x * distance()}px ${y * distance()}px` }], { duration, easing: 'out' });
+    const animation = frames ? copies.map(copy => play(copy, frames, { duration, easing }))[0]
+      : play(layer, [{ opacity: 1, translate: '0px 0px' }, { opacity: 0, translate: `${x * distance()}px ${y * distance()}px` }], { duration, easing });
     if (animation) { const gone = () => layer.remove(); animation.finished.then(gone, gone); } else layer.remove();
     return animation;
   }
   // Call it just before the node (or several from one place) is hidden, removed or
   // written again without it. Returns the Animation of the picture, or null.
+  //   to      where it goes while it fades: above, below, left, right, none
+  //   frames  keyframes for the picture itself, instead of fading
   function leave(nodes, options = {}) {
     if (off()) return null;
     try {
@@ -240,7 +244,7 @@
   //   from   where a new item comes from: above, below, left, right, none,
   //          or node => one of these
   //   move   false: items that changed place jump
-  //   leave  true: what is gone leaves a fading picture
+  //   leave  true, or node => boolean: what is gone leaves a fading picture
   //   values selector of counts and short status words in the items: one whose
   //          text is another one than before changes visibly
   //   quiet  true: this change is not to be shown (typing in a search field, a drag)
@@ -258,7 +262,7 @@
     } catch { was = null; }
     const result = write();
     try { settle(container, { items, key, scope, from, move }, state, before, was); } catch { /* the page is already right */ }
-    try { if (was && (texts || leaving)) differences(container, { items, key, values }, before, was, texts, parents); } catch { /* the page is already right */ }
+    try { if (was && (texts || leaving)) differences(container, { items, key, values, leaving }, before, was, texts, parents); } catch { /* the page is already right */ }
     return result;
   }
   // Texts of the counts by item and place in it. A count inside a nested item belongs to that item.
@@ -270,16 +274,16 @@
     }
     return found;
   }
-  function differences(container, { items, key, values }, before, was, texts, parents) {
+  function differences(container, { items, key, values, leaving }, before, was, texts, parents) {
     const after = shown(container, items, key);
     if (texts) for (const [id, { item }] of words(after, values)) value(item, texts.get(id)?.text);
-    if (!parents.size) return;
+    if (!parents.size || !container.getClientRects().length) return;
     const gone = [...before].filter(([id]) => !after.has(id)), left = new Set(gone.map(([, node]) => node));
     const parts = [];
     for (const [id, node] of gone) {
       let inside = false;
       for (let up = parents.get(node); up && up !== container; up = parents.get(up)) inside ||= left.has(up);
-      if (inside || parts.length >= 12) continue;
+      if (inside || parts.length >= 12 || typeof leaving === 'function' && !leaving(node)) continue;
       // Its look depends on where it stood: put back for a moment, out of the flow, and taken away again.
       let top = node; while (top.parentNode?.nodeType === 1) top = top.parentNode;
       const place = parents.get(top);
@@ -290,7 +294,8 @@
     if (!parts.length) return;
     try {
       for (const { node, rect, top, place } of parts) {
-        if (top === node) top.style.cssText += `;position:absolute;box-sizing:border-box;width:${rect.width}px;height:${rect.height}px`;
+        const size = top === node ? rect : { width: place.clientWidth };
+        top.style.cssText += `;position:absolute;box-sizing:border-box;width:${size.width}px;${size.height ? `height:${size.height}px` : ''}`;
         place.append(top);
       }
       fade(parts, container, {}, container);

@@ -17,7 +17,7 @@ window.WhiteboxWorkspaceMotion = function createWorkspaceMotion({ root, ready })
     if (node.matches('.wb-terminal-state')) return MARKS.has(node.dataset.state) ? `state:${terminalOf(node)}:${node.dataset.state}` : '';
     if (node.matches('.wb-background-badge')) return `badge:${terminalOf(node)}:${node.dataset.backgroundKind}`;
     // The end of a project row: only a spinner or a dot is news, a number just changes.
-    const marks = [...node.children].map(mark => mark.className).join(' ');
+    const marks = [...node.children].filter(mark => mark.tagName === 'I').map(mark => mark.className).join(' ');
     return marks && `meta:${node.closest('[data-project-id]')?.dataset.projectId}:${marks}`;
   }
   const ITEMS = '[data-project-id], .wb-panel-group, .wb-instance-row, .wb-terminal-state, .wb-background-badge, .wb-space-meta';
@@ -25,30 +25,69 @@ window.WhiteboxWorkspaceMotion = function createWorkspaceMotion({ root, ready })
   const chevrons = new Map(); // project id -> its turning chevron
   // project id -> its rows being uncovered: in step with the projects below, which slide down over them.
   const opening = new Map();
-  const UNCOVER = [{ clipPath: 'inset(-10px -20px 100% -20px)' }, { clipPath: 'inset(-10px -20px 0% -20px)' }];
-  function sidebar(container, { quiet = false } = {}, write) {
+  const COVERED = 'inset(-10px -20px 100% -20px)', OPEN = 'inset(-10px -20px 0% -20px)', STEP = { duration: 'slow', easing: 'move' };
+  // project id -> the picture of its rows being covered again, the same way back
+  const closing = new Map();
+  const clipOf = animation => (animation?.playState === 'running' ? getComputedStyle(animation.effect.target).clipPath : '');
+  const COUNTS = '.wb-panel-count, .wb-meta-count, .wb-background-badge span';
+  // `closes`: project id => it will be closed after this write.
+  function sidebar(container, { quiet = false, closes = () => false } = {}, write) {
     const toggles = () => container.querySelectorAll('[data-toggle-project]');
     const before = new Map();
     for (const button of toggles()) {
-      const id = button.dataset.toggleProject, turning = chevrons.get(id)?.playState === 'running';
-      before.set(id, { open: button.getAttribute('aria-expanded') === 'true',
+      const id = button.dataset.toggleProject, open = button.getAttribute('aria-expanded') === 'true', turning = chevrons.get(id)?.playState === 'running';
+      const rows = open && !quiet && ready() && closes(id) && button.closest('.wb-project').querySelector('.wb-project-terminals');
+      if (rows) closing.set(id, M.leave(rows, { ...STEP, frames: [{ clipPath: clipOf(opening.get(id)) || OPEN }, { clipPath: COVERED }] }));
+      before.set(id, { open, frames: opening.get(id)?.effect.getKeyframes().map(({ clipPath }) => ({ clipPath })),
         uncovered: opening.get(id)?.playState === 'running' ? opening.get(id).currentTime : null,
         turned: turning ? parseFloat(getComputedStyle(button.querySelector('.wb-icon')).rotate) || 0 : 0 });
     }
     chevrons.clear(); opening.clear();
-    redraw(container, 'sidebar', { items: ITEMS, key: sidebarKey, from: small, quiet }, write);
+    redraw(container, 'sidebar', { items: ITEMS, key: sidebarKey, from: small, quiet, values: COUNTS,
+      leave: node => !closes(node.closest('[data-project-id]')?.dataset.projectId) }, write);
     if (quiet || !ready()) return;
     for (const button of toggles()) {
       const id = button.dataset.toggleProject, was = before.get(id), open = button.getAttribute('aria-expanded') === 'true';
       if (!was) continue;
       if (open && (!was.open || was.uncovered !== null)) {
-        const uncover = M.play(button.closest('.wb-project').querySelector('.wb-project-terminals'), UNCOVER, { duration: 'slow', easing: 'move' });
+        const from = clipOf(closing.get(id)) || COVERED; closing.get(id)?.cancel(); closing.delete(id);
+        const uncover = M.play(button.closest('.wb-project').querySelector('.wb-project-terminals'), was.open && was.frames || [{ clipPath: from }, { clipPath: OPEN }], STEP);
         if (uncover) { opening.set(id, uncover); if (was.open) uncover.currentTime = was.uncovered; }
       }
       // The angle the eye saw last, measured from where the chevron now rests.
-      const from = (was.open ? 90 : 0) + was.turned - (open ? 90 : 0);
-      const animation = from && M.play(button.querySelector('.wb-icon'), [{ rotate: `${from}deg` }, { rotate: '0deg' }]);
+      const angle = (was.open ? 90 : 0) + was.turned - (open ? 90 : 0);
+      const animation = angle && M.play(button.querySelector('.wb-icon'), [{ rotate: `${angle}deg` }, { rotate: '0deg' }]);
       if (animation) chevrons.set(id, animation);
+    }
+  }
+  // The lists show which terminal and group is selected. The class is there at
+  // once; the light behind the terminal's row comes from the row before, those of
+  // its project and panel come up in place.
+  // Parts that stay in the page around a list that grows or shrinks move along
+  // with it, in step with its own rows. `from` is the part that keeps its place.
+  const along = new Map(); // node -> Animation
+  function moveAlong(nodes, from, still, write) {
+    const place = node => node.getBoundingClientRect().top - (from ? from.getBoundingClientRect().top : 0);
+    const was = still ? null : nodes.map(node => (node.getClientRects().length ? place(node) : null));
+    write();
+    if (!was) return;
+    for (const node of nodes) { along.get(node)?.cancel(); along.delete(node); }
+    const moved = nodes.map((node, index) => (was[index] === null || !node.getClientRects().length ? 0 : was[index] - place(node)));
+    nodes.forEach((node, index) => {
+      const animation = Math.abs(moved[index]) >= 1 && M.play(node, [{ translate: `0px ${moved[index]}px` }, { translate: '0px 0px' }], STEP);
+      if (animation) along.set(node, animation);
+    });
+  }
+  const selected = new Map(); // selector -> id of the last selected one
+  function selection(container, { quiet = false } = {}, write) {
+    const still = quiet || !ready();
+    const [first, ...others] = [...container.children].slice([...container.children].findIndex(node => node.id === 'wbSpaces'));
+    moveAlong(others, first, still, () => M.travel(container, { selected: '.wb-instance.active', scope: 'sidebar', quiet: still }, write));
+    for (const [selector, id] of [['.wb-space-row:has(.wb-space.active)', node => node.querySelector('.wb-space').dataset.space], ['.wb-panel-group.active > .wb-panel-head', node => node.dataset.panelHead]]) {
+      const node = container.querySelector(selector), now = node && id(node), was = selected.get(selector);
+      if (!node) continue; // filtered out for now
+      selected.set(selector, now);
+      if (was && was !== now && !still) M.play(node, [{ backgroundColor: 'transparent' }, {}]);
     }
   }
   function groupKey(node) {
@@ -58,8 +97,13 @@ window.WhiteboxWorkspaceMotion = function createWorkspaceMotion({ root, ready })
   }
   // `bornAt`: group id -> when its highlight began. The highlight is a class in
   // the markup, so a redraw meanwhile would start it over: put it back in time.
-  function groups(section, bornAt, write) {
-    redraw(section, 'groups', { items: '[data-group-row], .wb-group-menu, .wb-side-heading', key: groupKey }, write);
+  // `none`: no group is left, and the whole section goes.
+  function groups(section, bornAt, { none = false } = {}, write) {
+    if (none && ready()) M.leave(section);
+    // Below it, the projects make room.
+    moveAlong([root.querySelector('.wb-sidebar-scroll')], null, !ready(), () => M.travel(section, { selected: '.wb-group-row.active', scope: 'groups', quiet: !ready() }, () => {
+      redraw(section, 'groups', { items: '[data-group-row], .wb-group-menu, .wb-side-heading', key: groupKey, leave: true, values: '.wb-side-heading small, .wb-group-copy small' }, write);
+    }));
     for (const row of section.querySelectorAll('.wb-group-row.is-born')) {
       const passed = Date.now() - bornAt(row.dataset.groupRow);
       for (const animation of row.getAnimations({ subtree: true })) {
@@ -70,6 +114,8 @@ window.WhiteboxWorkspaceMotion = function createWorkspaceMotion({ root, ready })
   }
   // The columns take their size at once; the sidebar itself comes in from its side.
   let sidebarWas = true;
+  // Just before the button hides it: a picture goes to that side. "넓게 보기" hides it too, there everything changes at once.
+  function sidebarHides() { if (sidebarWas && ready()) M.leave(root.querySelector('.wb-sidebar'), { to: 'left' }); }
   function sidebarShown() {
     const shown = !root.classList.contains('sidebar-hidden') && !root.classList.contains('terminal-expanded');
     if (shown && !sidebarWas && ready()) M.enter(root.querySelector('.wb-sidebar'), { from: 'left' });
@@ -158,9 +204,17 @@ window.WhiteboxWorkspaceMotion = function createWorkspaceMotion({ root, ready })
   // ---- Something that stays in the page and takes space in it ----
   function appear(node, shown, options = { from: 'none' }) {
     const arrives = shown && node.hidden;
+    if (!shown && !node.hidden && ready()) M.leave(node);
     node.hidden = !shown;
     if (arrives && ready()) M.enter(node, options);
   }
+  // A count or a short status word.
+  function text(node, value) {
+    const before = node.textContent, now = String(value);
+    if (before === now) return;
+    node.textContent = now;
+    if (ready() && !node.hidden) M.value(node, before);
+  }
 
-  return { sidebar, groups, sidebarShown, panes, mark, list, appear };
+  return { sidebar, groups, sidebarShown, panes, mark, list, appear, selection, text, sidebarHides };
 };

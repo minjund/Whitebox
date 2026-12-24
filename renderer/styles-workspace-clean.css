@@ -4,7 +4,10 @@
 [data-theme=dark] #terminalWorkspace{--clean-bg:#161b17;--clean-surface:#1c221d;--clean-side:#181e19;--clean-text:#e1e7df;--clean-muted:#84917f;--clean-secondary:#a2ae9b;--clean-line:#303a2e;--clean-wash:#273125;--clean-accent:#aac69b;--clean-focus:#30412d}
 #terminalWorkspace .wb-main{--wb-bg:var(--clean-bg);--wb-panel:var(--clean-surface);--wb-side:var(--clean-side);--wb-line:var(--clean-line);--wb-text:var(--clean-text);--wb-muted:var(--clean-muted);--wb-accent:var(--clean-accent);background:var(--clean-bg)}
 #terminalWorkspace button{min-width:0;letter-spacing:0;transition:var(--motion-colors),opacity var(--motion-fast) var(--motion-ease-out),scale var(--motion-fast) var(--motion-ease-out)}
-@media(prefers-reduced-motion:no-preference){#terminalWorkspace :is(.wb-dialog-actions,#wbClose form,.wb-empty,.wb-update-actions,.wb-trash-actions,.wb-font-stepper,#wbSettingsDone,#wbRemote) button:active:not(:disabled){scale:.97}}
+/* Pressed (BTN-02): every button of the workspace sinks a little, rows and other wide ones less. The chat has its own. */
+#terminalWorkspace button:active:not(:disabled,.wb-chat *){scale:var(--motion-press)}
+#terminalWorkspace :is(.wb-sidebar,.wb-settings-nav,.wb-review-popup,.wb-group-menu) button:active:not(:disabled){scale:var(--motion-press-wide)}
+#terminalWorkspace :is(.wb-side-heading,.wb-panel-head,.wb-space-row>:is(.wb-project-toggle,.wb-project-add,.wb-remove-project),.wb-instance-row>.wb-trash-instance) button:active:not(:disabled),#terminalWorkspace .wb-sidebar :is(.wb-project-toggle,.wb-project-add,.wb-remove-project,.wb-trash-instance,.wb-background-badge,.wb-group-more):active:not(:disabled){scale:var(--motion-press)}
 #terminalWorkspace button:hover{background:var(--clean-wash)}
 #terminalWorkspace button:focus-visible,#terminalWorkspace [tabindex]:focus-visible,#terminalWorkspace input:focus-visible{outline:2px solid var(--clean-accent);outline-offset:2px}
 #terminalWorkspace .wb-sidebar{background:var(--clean-side);border-color:var(--clean-line);min-height:0}

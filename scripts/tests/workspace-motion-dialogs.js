@@ -44,14 +44,14 @@ module.exports = async function dialogChecks({ run, media, assert, win }) {
     const draw = (ids, scope, opened = true) => { motion.list(box, { items: 'li', key: node => node.dataset.id, scope, opened }, () => { box.innerHTML = ids.map(id => '<li data-id="' + id + '">' + id + '</li>').join(''); }); return [...box.children].map(node => node.getAnimations().map(kind).join()).join(); };
     try { return [draw(['a'], 1, false), draw(['a', 'b'], 1), draw(['x', 'y'], 2)]; } finally { box.remove(); }`), ['', ',enter', ','], 'opening and another terminal are first pictures');
 
-  // Pressed: a dialog button sinks a little, a row button does not.
+  // Pressed: a button sinks a little, a wide row less.
   const press = async selector => {
     const at = await run(`const box = $('${selector}').getBoundingClientRect(); return { x: Math.round(box.x + box.width / 2), y: Math.round(box.y + box.height / 2) };`), cdp = win.webContents.debugger;
     const send = (type, held) => cdp.sendCommand('Input.dispatchMouseEvent', { type, ...at, button: held || type === 'mouseReleased' ? 'left' : 'none', buttons: held ? 1 : 0, clickCount: type === 'mouseMoved' ? 0 : 1 });
     await send('mouseMoved'); await send('mousePressed', true); const scale = await run(`await until(() => $('${selector}').matches(':active'), 'pressed'); await rest($('${selector}')); return getComputedStyle($('${selector}')).scale;`); await send('mouseReleased'); return scale;
   };
   await run(`$('.wb-sidebar-bottom [data-action=settings]').click(); await rest($('#wbSettings'));`);
-  assert.deepEqual([await press('#wbSettingsDone button'), await press('.wb-project .wb-space')], ['0.97', 'none']);
+  assert.deepEqual([await press('#wbSettingsDone button'), await press('.wb-project .wb-space')], ['0.97', '0.985']);
   await media('reduce');
   assert.deepEqual(await run(`const seen = [], dialog = $('#wbSettings'); $('.wb-sidebar-bottom [data-action=settings]').click(); seen.push(look(dialog)); $('[data-settings-section=remote]').click(); await until(() => $('#wbRemoteEnabled'), 'phone page'); $('#wbRemoteEnabled').click(); await until(() => !$('.wb-remote-address'), 'phone page off');
     seen.push(dialog.getAnimations({ subtree: true }).length, getComputedStyle($('#wbRemoteEnabled + span')).translate); dialog.close(); seen.push(look(dialog)); return seen;`), ['full', 0, '0px', 'gone'], 'reduced');
