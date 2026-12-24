@@ -50,7 +50,9 @@ module.exports = async function groupChecks({ evaluate, waitFor, win, manager })
   //    another screen and a reload, and dropping it again makes no second one.
   const display = selector => evaluate(`getComputedStyle(document.querySelector(${lit(selector)})).display`);
   assert.equal(await display('#wbGroups'), 'none', 'no group section without a drag');
-  const at = selector => evaluate(`(() => { const r = document.querySelector(${lit(selector)}).getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
+  // A press lands on what is seen there: measure once nothing in the sidebar slides any more.
+  const still = () => waitFor(`!document.querySelector('.wb-sidebar').getAnimations({ subtree: true }).some(item => item.playState === 'running' && item.effect.getTiming().iterations !== Infinity)`, 'sidebar at rest');
+  const at = async selector => await still() || evaluate(`(() => { const r = document.querySelector(${lit(selector)}).getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
   const start = await at(`[data-instance=${JSON.stringify(second)}]`);
   win.webContents.debugger.attach('1.3');
   try {
@@ -183,6 +185,7 @@ module.exports = async function groupChecks({ evaluate, waitFor, win, manager })
   const selectedBefore = await activeId();
   const centre = selector => evaluate(`(() => { const r = document.querySelector(${lit(selector)}).getBoundingClientRect(); return { x: r.left + 6, y: r.top + 4 }; })()`);
   // The panel's name line is its drag handle.
+  await still();
   const from = await evaluate(`(() => { const r = document.querySelector('[data-drag-panel=' + ${lit(JSON.stringify(thirdPanel))} + '] .wb-panel-name').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
   const to = await evaluate(`(() => { const r = document.querySelector('#wbGroups [data-group-row]').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
   win.webContents.debugger.attach('1.3');

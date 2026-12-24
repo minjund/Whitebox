@@ -50,7 +50,7 @@ module.exports = async function dialogChecks({ run, media, assert, win }) {
   const press = async selector => {
     const at = await run(`const box = $('${selector}').getBoundingClientRect(); return { x: Math.round(box.x + box.width / 2), y: Math.round(box.y + box.height / 2) };`), cdp = win.webContents.debugger;
     const send = (type, held) => cdp.sendCommand('Input.dispatchMouseEvent', { type, ...at, button: held || type === 'mouseReleased' ? 'left' : 'none', buttons: held ? 1 : 0, clickCount: type === 'mouseMoved' ? 0 : 1 });
-    await send('mouseMoved'); await send('mousePressed', true); const scale = await run(`await wait(160); return getComputedStyle($('${selector}')).scale;`); await send('mouseReleased'); return scale;
+    await send('mouseMoved'); await send('mousePressed', true); const scale = await run(`await wait(60); await until(() => !$('${selector}').getAnimations().length, 'pressed'); return getComputedStyle($('${selector}')).scale;`); await send('mouseReleased'); return scale;
   };
   await run(`$('.wb-sidebar-bottom [data-action=settings]').click(); await wait(260);`);
   assert.deepEqual([await press('#wbSettingsDone button'), await press('.wb-project .wb-space')], ['0.97', 'none']);
