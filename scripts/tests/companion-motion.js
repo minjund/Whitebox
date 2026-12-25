@@ -415,7 +415,9 @@ async function phoneChatExtras(page, state) {
   await played();
 
   // Upload progress and a short error use the same line: it fades in when it appears.
-  const attach = names => run(`(() => { const data = new DataTransfer(); for (const name of ${JSON.stringify(names)}) data.items.add(new File(['x'], name)); const pick = document.querySelector('#filePick'); pick.files = data.files; pick.dispatchEvent(new Event('change')); })()`);
+  // The characters that can end a script or a line are escaped, as in terminal-chat-mode.js.
+  const lit = value => JSON.stringify(value).replace(/[<>/\u2028\u2029]/g, character => `\\u${character.charCodeAt(0).toString(16).padStart(4, '0')}`);
+  const attach = names => run(`(() => { const data = new DataTransfer(); for (const name of ${lit(names)}) data.items.add(new File(['x'], name)); const pick = document.querySelector('#filePick'); pick.files = data.files; pick.dispatchEvent(new Event('change')); })()`);
   await attach(['three.txt', 'four.txt']);
   await page.rest();
   await played();
