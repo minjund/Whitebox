@@ -48,6 +48,7 @@ require('./tests/terminal-memory-release').registerTerminalMemoryReleaseTests(co
 require('./tests/performance-regressions').registerPerformanceRegressionTests(context);
 require('./tests/packaged-update-driver').registerPackagedUpdateDriverTests(context);
 require('./tests/windows-update-shards').registerWindowsUpdateShardTests(context);
+require('./tests/ci-retries').registerCiRetryTests(context);
 
 registerCoreUpdateWorkspaceTests(context);
 registerAttentionNotifierTests(context);
