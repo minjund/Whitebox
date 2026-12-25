@@ -29,7 +29,7 @@
 #terminalWorkspace .wb-pane.is-separate-panel{border-color:color-mix(in srgb,var(--wb-panel-color) 65%,#303830)}
 .wb-panel-heading-row{grid-template-columns:16px minmax(0,1fr) 24px}#terminalWorkspace .wb-panel-add{width:24px;min-width:24px;max-width:24px;height:24px;min-height:24px}
 @media(hover:hover){.wb-instance-row>.wb-trash-instance{opacity:0}.wb-instance-row:hover>.wb-trash-instance,.wb-instance-row:focus-within>.wb-trash-instance{opacity:1}}
-.wb-error{display:flex;align-items:flex-start;gap:8px;justify-content:space-between}.wb-error>span{min-width:0;word-break:keep-all;overflow-wrap:anywhere}#terminalWorkspace .wb-error>button{display:flex;align-items:center;justify-content:center;flex:0 0 22px;width:22px;min-width:22px;height:22px;min-height:22px;padding:3px;color:var(--clean-muted)}.wb-error .wb-icon{width:13px;height:13px}
+.wb-error{display:flex;align-items:flex-start;gap:8px;justify-content:space-between}.wb-error>span{min-width:0;overflow-wrap:anywhere}#terminalWorkspace .wb-error>button{display:flex;align-items:center;justify-content:center;flex:0 0 22px;width:22px;min-width:22px;height:22px;min-height:22px;padding:3px;color:var(--clean-muted)}.wb-error .wb-icon{width:13px;height:13px}
 
 /* Approved anonymous panel boxes: creation controls live in the sidebar. */
 #terminalWorkspace .wb-project-terminals{margin:12px 0 2px 4px;padding:0;border:0}
