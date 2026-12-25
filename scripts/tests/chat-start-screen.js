@@ -149,7 +149,7 @@ async function run({ evaluate, waitFor, manager, win, fixture, reload }) {
   const top = () => evaluate(`document.querySelector('${start} h2').getBoundingClientRect().top + ':' + document.querySelector('${start} form').getBoundingClientRect().top`);
   const still = await top();
   await press('fast');
-  assert.deepEqual([(await controls()).model, await costly('fast'), await evaluate(`${control('fast')}.getAttribute('aria-pressed')`)], ['Opus', true, 'true'], 'Fast switches to Opus');
+  assert.deepEqual([(await controls()).model, await costly('fast'), await evaluate(`${control('fast')}.getAttribute('aria-pressed')`)], ['Opus 5.5', true, 'true'], 'Fast names the model it runs on');
   assert.match(await evaluate(`document.querySelector('${start} .wb-start-cost').innerText`), /Opus 5\.5로 실행되고.*추가 사용량 요금/u);
   assert.equal(await top(), still, 'the cost line moves nothing above it');
   await press('fast');
@@ -158,6 +158,15 @@ async function run({ evaluate, waitFor, manager, win, fixture, reload }) {
   assert.deepEqual([await costly('fast'), 'effort' in await controls()], [false, false], 'Haiku has neither');
   await choose('model', 'opus');
   assert.equal(await costly('fast'), false, 'Fast does not come back by itself');
+  // The AI's own default goes by its name, once, at its place in the list.
+  const keepOpus = await saved();
+  fixture.setProviders([{ ...READY[0], defaultModel: { id: 'opus', label: 'Opus 5.6' }, speeds: [FAST] }, { ...READY[1], defaultModel: { id: '', label: 'GPT Z' } }]);
+  await reload(); await pick('claude'); await shown('model', 'Opus 5.6');
+  assert.deepEqual(await rows('model'), [['sonnet', 'Sonnet'], ['', 'Opus 5.6 기본'], ['haiku', 'Haiku']]);
+  await press('fast'); assert.deepEqual([(await controls()).model, await costly('fast')], ['Opus 5.5', true], 'Fast from the default'); await press('fast');
+  await pick('codex'); assert.deepEqual((await rows('model'))[0], ['', 'GPT Z 기본'], 'one outside the list comes first');
+  fixture.setProviders(READY);
+  await reload(`localStorage.setItem('whitebox:workspace:v2', ${json(JSON.stringify(keepOpus))})`); await pick('claude'); await shown('model', 'Opus');
   await choose('effort', 'ultracode'); await press('codeMode');
   await pick('codex');
   await settle(50);

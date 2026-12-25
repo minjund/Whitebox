@@ -57,6 +57,7 @@
   ["기본 모델", "Default model", "默认模型"],
   ["모델 목록을 불러오는 중…", "Loading models…", "正在加载模型…"],
   ["모델 목록을 불러오지 못했어요.", "Could not load the models.", "无法加载模型列表。"],
+  ["이 대화에만 적용돼요. 바꾸면 새 모델이 지금까지의 대화를 다시 읽어요.", "Only for this chat. The new model reads the conversation so far again.", "仅应用于此对话。更换后，新模型会重新读取之前的对话。"],
   ["모델 바꾸기 · 지금 {model}", "Change model · now {model}", "更换模型 · 当前 {model}"],
   ["작업이 끝나면 바꿀 수 있어요", "You can change this when the work is done", "工作结束后可以更改"],
   ["질문에 답하고 나면 바꿀 수 있어요", "You can change this after answering the question", "回答问题后可以更改"],

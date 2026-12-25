@@ -201,27 +201,32 @@ providers, the waiting screens, each failure, restarts, cancels and duplicates
 with a fake terminal host.
 
 
-## Effort and speed of a running chat
+## Model, effort and speed of a running chat
 
-`src/chatSettings.js` reads and changes the reasoning effort, speed and Ultracode
+`src/chatSettings.js` reads and changes the model, reasoning effort, speed and Ultracode
 of a chat that is already running, through `terminalCollaboration`:
 
-- `chat-settings` types nothing. It answers `efforts`, `defaultEffort` and
+- `chat-settings` types nothing. It answers `models` (`{ id, label }`), `model`
+  (`''` when the one in use is not in that list) and `modelName`, `efforts`, `defaultEffort` and
   `speeds` for the model the chat uses now, and `effort`, `ultracode`, `speed`.
   The AI's screen comes first (Claude's input box border and footer, Codex's
   status row), then the later of the session log and the last confirmed change.
   What cannot be read is `''` (effort) or `null` (speed), and `known` is false
   while the input box or status row is not on the screen.
-- `chat-setting` `{ id, name: 'effort' | 'speed', value }` answers once the
+- `chat-setting` `{ id, name: 'model' | 'effort' | 'speed', value }` answers once the
   terminal itself confirmed the change. The same `id` never types twice. Codes:
   `INVALID_REQUEST`, `SESSION_CHANGED`, `SCREEN`, `BUSY`, `QUESTION`, `DRAFT`,
   `UNSUPPORTED`, `REFUSED` (with the AI's own words), `NOT_CONFIRMED`,
   `MENU_OPEN` (a menu or typed text could not be taken back) and `FAILED`.
 
-| | Effort | Speed |
-| --- | --- | --- |
-| Claude | `/effort`, arrows, `s` (this session only); `/effort ultracode` and `/effort ultracode off` | `/fast on`, `/fast off` |
-| Codex | `/model`, the current model, the level, `s` (this session only) | the speed's own command, a toggle |
+| | Model | Effort | Speed |
+| --- | --- | --- | --- |
+| Claude | `/model`, arrows, `s` (this session only); yes to reading the conversation again | `/effort`, arrows, `s` (this session only); `/effort ultracode` and `/effort ultracode off` | `/fast on`, `/fast off` |
+| Codex | `/model`, the model, the level in use or the model's own, `s` | `/model`, the current model, the level, `s` (this session only) | the speed's own command, a toggle |
+
+The model names come from the AIs themselves: Claude Code answers an SDK
+`initialize` request with its list and default (`src/chatModels.js`; no message is
+sent), Codex keeps its list in `models_cache.json`.
 
 Neither AI has a session-only speed: Claude writes `fastMode` to `settings.json`
 and Codex `service_tier` to `config.toml`, so each speed carries `saved: true`.

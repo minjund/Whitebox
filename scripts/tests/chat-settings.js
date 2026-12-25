@@ -14,6 +14,8 @@ const { TerminalConversation } = require('../../src/terminalConversation');
 const { parseClaude } = require('../../src/agentMonitor');
 const { isNonTaskRequest } = require('../../src/terminalReviewTurns');
 
+// As Claude's own /model menu lists them (2.1.357): row, model.
+const CLAUDE_MODELS = [['Default (recommended)', 'Opus 5.6'], ['Opus', 'Opus 5.6'], ['Fable', 'Fable 5.2'], ['Sonnet', 'Sonnet 5.6'], ['Haiku', 'Haiku 5.5']];
 const LEVELS = ['low', 'medium', 'high', 'xhigh', 'max'];
 const line = (left, right, cols) => left + ' '.repeat(Math.max(1, cols - left.length - right.length)) + right;
 
@@ -47,7 +49,8 @@ class Claude extends Screen {
   }
   enter(text) {
     if (!text) return;
-    if (!this.listed || !/^\/(?:effort|fast)\b/u.test(text)) { this.messages.push(text); return; }
+    if (!this.listed || !/^\/(?:effort|fast|model)\b/u.test(text)) { this.messages.push(text); return; }
+    if (text === '/model') { this.menu = 'model'; this.mark = this.row ?? 0; return; }
     if (text === '/effort') { this.menu = 'slider'; this.mark = LEVELS.indexOf(this.effort); return; }
     if (text === '/effort ultracode') { this.ultracode = true; return this.answer(text, `Ultracode on (this session only): dynamic workflows on every task. Effort stays ${this.effort}.`); }
     if (text === '/effort ultracode off') { this.ultracode = false; return this.answer(text, `Ultracode off. Effort stays ${this.effort}.`); }
@@ -58,11 +61,30 @@ class Claude extends Screen {
   }
   menuKey(key) {
     if (this.stuck) return;
+    if (this.menu === 'model' || this.menu === 'switch') return this.modelKey(key);
     if (key === '\x1b[C') this.mark = Math.min(4, this.mark + 1);
     else if (key === '\x1b[D') this.mark = Math.max(0, this.mark - 1);
     else if (key === '\x1b') { this.menu = ''; this.answer('/effort', 'Cancelled'); }
     else if (key === 's' && this.session) { this.menu = ''; this.effort = this.shownEffort = LEVELS[this.mark]; this.answer('/effort', `Set effort level to ${this.effort} (this session only): Comprehensive implementation with extensive testing`); }
     else { this.menu = ''; this.savedDefault = `${key}:${LEVELS[this.mark]}`; }
+  }
+  modelKey(key) {
+    const [, picked] = CLAUDE_MODELS[this.mark], asking = this.menu === 'switch';
+    const set = () => { this.menu = ''; this.row = this.mark; this.model = picked; this.answer('/model', this.keeps || `Set model to ${picked} for this session only`); };
+    if (asking) { if (key === '\r') set(); else { this.menu = ''; this.answer('/model', `Kept model as ${this.model}`); } }
+    else if (key === '\x1b[A') this.mark = (this.mark + 4) % 5;
+    else if (key === '\x1b[B') this.mark = (this.mark + 1) % 5;
+    else if (key === '\x1b') { this.menu = ''; this.answer('/model', `Kept model as ${this.model}`); }
+    else if (key === 's' && this.session) { if (this.cached && picked !== this.model) this.menu = 'switch'; else set(); }
+    else { this.menu = ''; this.savedDefault = `${key}:${picked}`; }
+  }
+  modelMenu() {
+    const rule = '▔'.repeat(this.cols), narrow = this.cols < 80;
+    if (this.menu === 'switch') return [rule, '  Switch model?', '  Your next response will be slower and use more tokens', '', `  ❯ 1. Yes, switch to ${CLAUDE_MODELS[this.mark][1]}`, '    2. No, go back', '', '  enter to confirm · esc to cancel'];
+    const foot = [...(narrow ? [] : ['↑/↓ to navigate']), ...(this.session ? ['s to use this session only'] : []), 'enter to save', 'esc to'].join(' · ');
+    return [rule, '  Select model', '  Your pick is the default for new sessions. For other', '  models, use --model.', '',
+      ...CLAUDE_MODELS.map(([row, model], at) => `  ${at === this.mark ? '❯' : ' '} ${at + 1}. ${(row + (at === (this.row ?? 0) ? ' ✔' : '')).padEnd(25)}  ${model}${narrow ? '' : ' · What it is for'}`),
+      '', `  ◐ ${this.effort[0].toUpperCase()}${this.effort.slice(1)} effort (default) ←/→ to adjust`, '', '  Use /fast to turn on fast mode (Opus 5.5).', '', ...(narrow ? [`  ${foot}`, '  cancel'] : [`  ${foot} cancel`])];
   }
   slider() {
     const foot = this.session ? ['  ←/→ to adjust · s to use this session only · enter to save · esc to cancel'] : ['  ←/→ to adjust · enter to confirm · esc to cancel'];
@@ -74,9 +96,9 @@ class Claude extends Screen {
   rows() {
     const label = [this.ultracode && 'ultracode', this.fast && '↯ /fast'].filter(Boolean).join(' · ');
     const head = [' ▐▛███▛█   Claude Code v2.1.357', `▝▜██████▀  ${this.model}${this.shownEffort ? ` with ${this.shownEffort} effort` : ''} · Claude Team`, ' ▝▝   ▝▝   ~/work', '', ...this.log];
-    if (this.menu) return [...head, ...this.slider()];
+    if (this.menu) return [...head, ...(this.menu === 'slider' ? this.slider() : this.modelMenu())];
     if (this.question) return [...head, '─'.repeat(this.cols), ' Do you want to proceed?', ' ❯ 1. Yes', '   2. No', '', ' Esc to cancel · Tab to amend'];
-    const name = /^\/(effort|fast)$/u.exec(this.box)?.[1];
+    const name = /^\/(effort|fast|model)$/u.exec(this.box)?.[1];
     const list = name && this.listed ? [`  ❯ /${name}                         Set it`, '    /code-review                     Review the current diff'] : [];
     return [...head, ...(this.working ? ['✢ Nucleating… (12s · ↓ 1.0k tokens)', ''] : []), ...(this.below ? [] : list),
       // An empty box holds a faint suggestion under the cursor's own cell.
@@ -100,6 +122,11 @@ class Codex extends Screen {
     const plain = ['low', 'medium', 'high', 'xhigh', ...(this.model === 'GPT-6.3-Astra' ? ['persistent'] : [])];
     return [...plain.map(level => `${NAMES[level]}${level === 'low' ? ' (default)' : ''}${level === this.effort ? ' (current)' : ''}`), `More reasoning…${plain.includes(this.effort) ? '' : ' (current)'}`];
   }
+  // Codex shows `window` rows of a long list, scrolled to the marked one.
+  part(rows) {
+    const from = Math.max(0, this.mark + 1 - (this.window || rows.length));
+    return rows.map((row, index) => [row, index]).slice(from, from + (this.window || rows.length));
+  }
   menuKey(key) {
     if (this.stuck) return;
     const rows = this.list(), label = rows[this.mark].replace(/ \(.*/u, ''), level = Object.keys(NAMES).find(id => NAMES[id] === label);
@@ -116,7 +143,7 @@ class Codex extends Screen {
     if (this.menu) {
       const title = { model: 'Select Model and Effort', level: `Select Reasoning Level for ${this.model}`, advanced: 'Advanced Reasoning' }[this.menu], rows = this.list();
       const opens = this.menu === 'model' || rows[this.mark].startsWith('More');
-      return [...head, `  ${title}`, ...(this.menu === 'advanced' ? ['  ⚠ Consumes usage limits faster'] : []), '', ...rows.map((row, index) => `${index === this.mark ? '›' : ' '} ${index + 1}. ${row.padEnd(26)}  What it is for`), '', opens ? '  enter select · esc back' : '  enter default · s session · esc back'];
+      return [...head, `  ${title}`, ...(this.menu === 'advanced' ? ['  ⚠ Consumes usage limits faster'] : []), '', ...this.part(rows).map(([row, index]) => `${index === this.mark ? '›' : ' '} ${index < 9 ? `${index + 1}. ` : '    '}${row.padEnd(26)}  What it is for`), '', opens ? '  enter select · esc back' : '  enter default · s session · esc back'];
     }
     const glyph = this.effort === 'ultra' ? '»' : '›', name = /^\/(model|fast)$/u.exec(this.box)?.[1];
     return [...head, ...(name && this.listed ? [`› /${name}  what it does`] : []), rule, `${glyph} ${this.box || 'Ask Codex to do anything'}`, rule,
@@ -130,6 +157,8 @@ const OPTIONS = {
   claude: { efforts: LEVELS, defaultEffort: 'medium', speeds: [], models: { opus: { efforts: LEVELS, defaultEffort: 'medium', speeds: [] }, sonnet: { efforts: LEVELS, defaultEffort: '', speeds: [] } } },
   codex: { ...levels([]), models: { 'gpt-6.3-astra': levels(['low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'persistent']), 'gpt-6.1-terra': levels(['low', 'medium', 'high', 'xhigh', 'max', 'ultra']) } },
 };
+const NAMED = CLAUDE_MODELS.map(([row, label], at) => ({ id: at ? row.toLowerCase() : 'default', label, row, efforts: LEVELS }));
+const CODEX_MODELS = ['GPT-6.3-Astra', 'GPT-6.2-Sol', 'GPT-6.1 Terra'].map(label => ({ id: label.toLowerCase().replace(/ /gu, '-'), label }));
 const CLAUDE = { darwin: '/bin/claude', win32: 'C:\\Users\\me\\.local\\bin\\claude.exe' };
 function world(directory, ai, { log = '', native = {}, platform = 'darwin', claude = CLAUDE[platform] } = {}) {
   const session = { id: 'terminal:1', creationId: 'workspace:one', pid: 100, status: 'running', cols: ai.cols, rows: 40, title: 'zsh' };
@@ -149,7 +178,7 @@ function world(directory, ai, { log = '', native = {}, platform = 'darwin', clau
   w.app = new TerminalCollaboration({ directory, manager: () => manager, enableControl: false, now: w.now,
     activity: { observe: async (members, frames) => { await w.refresh; w.seen = frames.get(session.id)?.text; return new Map(); } }, completion: { observe: async () => w.native },
     monitor: { scan: () => ({ available: true, processes: w.processes }) },
-    chatProviders: new ChatProviders({ platform, options: async () => OPTIONS, models: async () => ({}), env: {}, resolve: () => claude, probe: () => ({ claude, codex: 'C:\\npm\\codex.cmd' }), version: async () => '2.1.357 (Claude Code)' }) });
+    chatProviders: new ChatProviders({ platform, options: async () => OPTIONS, models: async () => ({ codex: CODEX_MODELS }), claudeList: async () => NAMED, env: {}, resolve: () => claude, probe: () => ({ claude, codex: 'C:\\npm\\codex.cmd' }), version: async () => '2.1.357 (Claude Code)' }) });
   w.app.settings.clock = () => w.time;
   w.app.settings.pause = async (ms = 120) => { w.time += ms; await new Promise(setImmediate); };
   w.sync = () => w.app.sync({ groups: [{ id: 'panel', cwd: '/', members: [live(false)] }], frames: [{ id: session.id, creationId: session.creationId, outputSequence: ai.sequence, inputDraft: '', text: w.drawn() }] });
@@ -169,10 +198,47 @@ function registerChatSettingsTests({ test }) {
   });
   const open = async (directory, ai, options) => { const w = world(directory, ai, options); await w.sync(); return w; };
 
+  // Without the model lists that come with every answer.
+  const only = ({ model, modelName, models, speeds, ...rest }) => rest, changed = ({ efforts, defaultEffort, ...rest }) => only(rest);
+
+  for (const cols of [120, 60]) scenario(`Claude's model is changed for this chat only (${cols} columns)`, async directory => {
+    const w = await open(directory, new Claude({ cols }));
+    const result = await w.set('model', 'sonnet');
+    assert.deepEqual([result.ok, result.model, result.modelName, result.error], [true, 'sonnet', 'Sonnet 5.6', '']);
+    assert.deepEqual(w.ai.keys, ['/model', '\r', '\x1b[B', '\x1b[B', '\x1b[B', 's']); assert.equal(w.ai.model, 'Sonnet 5.6'); w.clean();
+    const { length } = w.ai.keys; assert.equal((await w.set('model', 'sonnet')).ok, true); assert.equal(w.ai.keys.length, length, 'the model in use types nothing');
+    // Back up the list; the conversation so far has to be read again, which the person knew.
+    w.ai.cached = true; const back = await w.set('model', 'fable');
+    assert.deepEqual([back.ok, back.modelName, w.ai.model], [true, 'Fable 5.2', 'Fable 5.2']); assert.deepEqual(w.ai.keys.slice(length), ['/model', '\r', '\x1b[A', 's', '\r']); w.clean();
+    // What the person reported: with the model changed, Ultracode still goes on.
+    assert.deepEqual([(await w.set('effort', 'ultracode')).ultracode, (await w.read()).modelName], [true, 'Fable 5.2']); w.clean();
+  });
+  scenario('a model menu that is not the expected one changes nothing', async directory => {
+    const saves = await open(directory, new Claude({ session: false }));
+    assert.equal((await saves.set('model', 'haiku')).code, 'UNSUPPORTED'); assert.equal(saves.ai.model, 'Opus 5.6'); saves.clean();
+    const kept = await open(directory, new Claude({ keeps: 'Kept model as Opus 5.6' })), refused = await kept.set('model', 'haiku');
+    assert.equal(refused.code, 'REFUSED'); assert.match(refused.error, /Kept model/u); kept.clean();
+    for (const value of ['default', 'other', '', 'Sonnet 5.6']) assert.equal((await kept.set('model', value)).code, 'INVALID_REQUEST', value);
+    const asked = await open(directory, new Claude({ menu: 'model', mark: 0 }));
+    assert.equal((await asked.set('effort', 'high')).code, 'QUESTION', 'one the person opened is theirs to answer'); assert.deepEqual(asked.ai.keys, []);
+  });
+  scenario('Codex\'s model is changed with the level in use, or the new model\'s own', async directory => {
+    const w = await open(directory, new Codex({ effort: 'high' }));
+    const result = await w.set('model', 'gpt-6.1-terra');
+    assert.deepEqual([result.ok, result.model, result.effort, w.ai.model, w.ai.effort], [true, 'gpt-6.1-terra', 'high', 'GPT-6.1 Terra', 'high']); w.clean();
+    const other = await open(directory, new Codex({ effort: 'persistent' }));
+    const plain = await other.set('model', 'gpt-6.1-terra');
+    assert.deepEqual([plain.ok, plain.effort, other.ai.model, other.ai.effort], [true, 'low', 'GPT-6.1 Terra', 'low']); other.clean();
+    const ultra = await open(directory, new Codex({ effort: 'ultra' }));
+    assert.deepEqual([(await ultra.set('model', 'gpt-6.1-terra')).ok, ultra.ai.model, ultra.ai.effort], [true, 'GPT-6.1 Terra', 'ultra']); ultra.clean();
+    // Nothing is known of this one's levels, so Enter could save it as the default.
+    assert.equal((await ultra.set('model', 'gpt-6.2-sol')).code, 'UNSUPPORTED'); ultra.clean();
+  });
   scenario('reading types nothing and never guesses', async directory => {
     const w = await open(directory, new Claude({ model: 'Sonnet 5.6' }));
     const first = await w.read();
-    assert.deepEqual({ ...first, speeds: undefined }, { ok: true, efforts: [...LEVELS, 'ultracode'], defaultEffort: '', speeds: undefined, effort: '', ultracode: false, speed: '', known: true });
+    assert.deepEqual([first.model, first.modelName, first.models.map(item => item.label)], ['sonnet', 'Sonnet 5.6', ['Opus 5.6', 'Fable 5.2', 'Sonnet 5.6', 'Haiku 5.5']]);
+    assert.deepEqual(only(first), { ok: true, efforts: [...LEVELS, 'ultracode'], defaultEffort: '', effort: '', ultracode: false, speed: '', known: true });
     assert.deepEqual(first.speeds, [{ id: 'fast', label: 'Fast', times: '', extraCost: true, runsOn: 'Opus 5.5', saved: true }], 'Fast can be turned on from every model');
     Object.assign(w.ai, { model: 'Opus 5.6', shownEffort: 'high', ultracode: true, fast: true }); w.ai.sequence++;
     const second = await w.read();
@@ -196,7 +262,7 @@ function registerChatSettingsTests({ test }) {
     const row = (at, value) => JSON.stringify({ timestamp: new Date(at).toISOString(), ...value });
     fs.writeFileSync(file, [row(1000, { type: 'assistant', effort: 'high', message: { role: 'assistant', model: 'claude-opus-5-6', content: [{ type: 'text', text: 'Set effort level to low' }] } }),
       row(2000, { type: 'assistant', isSidechain: true, effort: 'low', message: { role: 'assistant', model: 'claude-haiku-5-5', content: [] } })].join('\n') + '\n');
-    assert.deepEqual(await logged('claude', file), { effort: 'high', model: 'Opus 5.6', at: 1000 });
+    assert.deepEqual(await logged('claude', file), { effort: 'high', model: 'Opus 5.6', at: 1000, modelAt: 1000 });
     fs.appendFileSync(file, row(3000, { type: 'user', message: { role: 'user', content: '<local-command-stdout>Set effort level to \x1b[1mmax\x1b[22m (this session only): …</local-command-stdout>' } }) + '\n');
     assert.equal((await logged('claude', file)).effort, 'max');
     // Right after a change the log is still behind: the old value must not come back.
@@ -212,7 +278,7 @@ function registerChatSettingsTests({ test }) {
   for (const [cols, below] of [[120, false], [40, false], [120, true]]) scenario(`Claude's effort is set for this session only (${cols} columns, its command list ${below ? 'below' : 'above'} the box)`, async directory => {
     const w = await open(directory, new Claude({ cols, below })), id = randomUUID();
     const [first, again] = await Promise.all([w.set('effort', 'xhigh', id), w.set('effort', 'xhigh', id)]);
-    assert.deepEqual(first, { ok: true, code: '', error: '', effort: 'xhigh', ultracode: false, speed: '' }); assert.deepEqual(again, first);
+    assert.deepEqual(changed(first), { ok: true, code: '', error: '', effort: 'xhigh', ultracode: false, speed: '' }); assert.deepEqual(again, first);
     assert.deepEqual(w.ai.keys, ['/effort', '\r', '\x1b[C', '\x1b[C', 's'], 'one key per look; never Enter in the slider');
     assert.equal(w.ai.effort, 'xhigh'); w.clean();
     assert.equal((await w.set('effort', 'xhigh', id)).ok, true); assert.equal(w.ai.keys.length, 5, 'the same request later types nothing');
@@ -232,7 +298,7 @@ function registerChatSettingsTests({ test }) {
   for (const platform of ['darwin', 'win32']) scenario(`Ultracode goes on by itself and off with a plain level (${platform})`, async directory => {
     const w = await open(directory, new Claude({ effort: 'high', footer: true, below: true }), { platform });
     assert.equal((await w.read()).efforts.at(-1), 'ultracode');
-    assert.deepEqual(await w.set('effort', 'ultracode'), { ok: true, code: '', error: '', effort: 'high', ultracode: true, speed: '' });
+    assert.deepEqual(changed(await w.set('effort', 'ultracode')), { ok: true, code: '', error: '', effort: 'high', ultracode: true, speed: '' });
     assert.deepEqual(w.ai.keys, ['/effort', ' ultracode', '\r']);
     const off = await w.set('effort', 'high');
     assert.deepEqual([off.ok, off.effort, off.ultracode], [true, 'high', false]);
@@ -266,6 +332,15 @@ function registerChatSettingsTests({ test }) {
     assert.equal((await w.set('effort', 'low')).ok, true, 'and back, from the "»" box too'); assert.equal(w.ai.effort, 'low'); w.clean();
   });
 
+  scenario('a long Codex list is scrolled to the model, also past its numbered rows', async directory => {
+    const models = ['GPT-6.3-Astra', ...Array.from({ length: 9 }, (_, at) => `GPT-X${at}`), 'GPT-6.1 Terra', 'GPT-Y'];
+    for (const cols of [120, 60]) {
+      const w = await open(directory, new Codex({ models, window: 8, cols }));
+      assert.deepEqual([(await w.set('model', 'gpt-6.1-terra')).ok, w.ai.model, w.ai.effort], [true, 'GPT-6.1 Terra', 'low']); w.clean();
+      assert.deepEqual([(await w.set('effort', 'high')).ok, w.ai.model, w.ai.effort], [true, 'GPT-6.1 Terra', 'high'], 'and its level from there'); w.clean();
+      assert.deepEqual([(await w.set('model', 'gpt-6.3-astra')).ok, w.ai.model], [true, 'GPT-6.3-Astra']); w.clean();
+    }
+  });
   scenario('a Codex model further down its list is never changed', async directory => {
     const w = await open(directory, new Codex({ model: 'GPT-6.1 Terra' }));
     assert.equal((await w.set('effort', 'medium')).ok, true);
@@ -306,7 +381,7 @@ function registerChatSettingsTests({ test }) {
     const menu = await open(directory, new Codex({ menu: 'model', mark: 0 }));
     assert.equal((await menu.set('effort', 'high')).code, 'QUESTION'); assert.deepEqual(menu.ai.keys, []);
     const w = await open(directory, new Claude());
-    for (const [name, value] of [['effort', 'turbo'], ['effort', ''], ['speed', 'priority'], ['model', 'opus'], ['effort', undefined]]) assert.equal((await w.set(name, value)).code, 'INVALID_REQUEST');
+    for (const [name, value] of [['effort', 'turbo'], ['effort', ''], ['speed', 'priority'], ['model', 'gpt'], ['folder', 'opus'], ['effort', undefined]]) assert.equal((await w.set(name, value)).code, 'INVALID_REQUEST');
     assert.equal((await w.app.chatSetting({ id: 'x', name: 'effort', value: 'high', ...w.target })).code, 'INVALID_REQUEST');
     assert.equal((await w.app.chatSetting({ id: randomUUID(), name: 'effort', value: 'high', ...w.target, targetCreationId: 'other' })).code, 'SESSION_CHANGED');
     assert.deepEqual(w.ai.keys, []);

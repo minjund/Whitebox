@@ -11,6 +11,7 @@ const { ChatProviders, loginShellCommands } = require('../../src/chatProviders')
 const { spawnSync } = require('child_process');
 const { startupBlock, commandMissing, launchCommand, codeModeState } = require('../../src/chatStart');
 const { claudeOptions, codexOptions, hasCodeMode } = require('../../src/chatOptions');
+const { modelsFrom } = require('../../src/chatModels');
 const { providerArgs, FAST_SETTINGS } = require('../../bin/panel-provider');
 const { inputReady } = require('../../src/terminalReviewTurns');
 const { claudeDetail } = require('../../src/terminalConversation');
@@ -348,6 +349,32 @@ function registerChatStartTests({ test }) {
     assert.equal(inputReady(SCREENS.codexUltra.replace('Ask Codex to do anything', 'half typed'), 'codex'), false);
   });
 
+  test('new chat: models go by the names Claude gives them, and the default is named', async () => {
+    const said = [{ value: 'default', resolvedModel: 'claude-opus-5-6', displayName: 'Default (recommended)', description: 'Use the default model (currently Opus 5.6) · $4/$20 per Mtok', supportedEffortLevels: ['low', 'medium', 'high', 'xhigh', 'max'] },
+      { value: 'opus', displayName: 'Opus', description: 'Opus 5.6 · For complex work', supportedEffortLevels: ['low', 'medium', 'high', 'xhigh', 'max'] },
+      { value: 'haiku', displayName: 'Haiku', description: 'Haiku 5.5 · Fastest', supportsEffort: false }, { value: 'x; rm', displayName: 'X' }, { value: 'next[1m]', displayName: 'Next', description: 'soon' }, null];
+    const named = modelsFrom(said);
+    assert.deepEqual(named.map(item => [item.id, item.label, item.row]), [['default', 'Opus 5.6', 'Default (recommended)'], ['opus', 'Opus 5.6', 'Opus'], ['haiku', 'Haiku 5.5', 'Haiku'], ['next[1m]', 'Next', 'Next']]);
+    assert.deepEqual(modelsFrom('x'), []);
+    let asked = 0, answer = named, time = 0;
+    const claude = { efforts: ['low', 'medium'], defaultEffort: 'medium', speeds: [], models: { opus: { efforts: ['low', 'medium'], defaultEffort: 'medium', speeds: [{ id: 'fast' }] } } };
+    const make = (configured, extra) => new ChatProviders({ platform: 'darwin', env: { PATH: '/app' }, now: () => time, resolve: id => `/app/${id}`, version: async () => '2.1.357', claudeList: async () => { asked++; return answer; },
+      models: async () => ({ claude: [{ id: 'opus', label: 'Opus' }, { id: 'sonnet', label: 'Sonnet' }], codex: [{ id: 'gpt-a', label: 'GPT-A' }] }), options: async () => ({ claude: { ...claude, configured }, codex: { efforts: [], configured: 'gpt-a', models: {} } }), ...extra });
+    const providers = make(''), [first, codex] = await providers.list(); await providers.list();
+    assert.equal(asked, 1, 'asked once');
+    assert.deepEqual(first.models.map(item => [item.id, item.label, item.efforts.at(-1)]), [['opus', 'Opus 5.6', 'ultracode'], ['haiku', 'Haiku 5.5', undefined], ['next[1m]', 'Next', undefined]]);
+    assert.deepEqual([first.defaultModel, first.speeds, first.defaultEffort], [{ id: 'opus', label: 'Opus 5.6' }, [{ id: 'fast' }], 'medium'], 'the default can do what its model can');
+    assert.deepEqual(codex.defaultModel, { id: 'gpt-a', label: 'GPT-A' });
+    for (const [configured, expected] of [['haiku', { id: 'haiku', label: 'Haiku 5.5' }], ['claude-opus-5-5[1m]', { id: '', label: 'Opus 5.5' }], ['claude-opus-5-6', { id: 'opus', label: 'Opus 5.6' }]]) assert.deepEqual((await make(configured).list())[0].defaultModel, expected, configured);
+    const running = await providers.running('claude', 'Haiku 5.5');
+    assert.deepEqual([running.model, running.modelName, running.efforts, running.models.length], ['haiku', 'Haiku 5.5', [], 3]);
+    assert.deepEqual([(await providers.running('claude', 'Opus 5.5')).model, (await providers.running('claude', 'Opus 5.5')).modelName], ['', 'Opus 5.5'], 'a model outside the list keeps its name');
+    // No answer: the plain names, and it is asked again after a minute.
+    answer = []; asked = 0; const silent = make('');
+    assert.deepEqual([(await silent.list())[0].models.map(item => item.label), (await silent.list())[0].defaultModel], [['Opus', 'Sonnet'], { id: '', label: '' }]); assert.equal(asked, 1);
+    time += 61_000; answer = named; assert.equal((await silent.list())[0].models[0].label, 'Opus 5.6'); assert.equal(asked, 2);
+  });
+
   scenario('levels and speeds come from the AIs\' own files, which stay as they are', async directory => {
     const file = (name, text) => fs.writeFileSync(path.join(directory, name), text);
     const model = (slug, levels, usual, tiers, visibility = 'list') => ({ slug, visibility, default_reasoning_level: usual, supported_reasoning_levels: levels.map(effort => ({ effort })), service_tiers: tiers });
@@ -362,7 +389,9 @@ function registerChatStartTests({ test }) {
     assert.deepEqual([own.efforts, own.defaultEffort, own.speeds.map(item => item.id)], [['low', 'high', 'ultra'], 'high', ['priority', 'ultrafast']]);
     file('config.toml', ''); file('models_cache.json', JSON.stringify({ models: [model('a', ['low'], 'low', [fast, ultra]), model('b', ['low'], 'low', [slower])] }));
     assert.deepEqual((await codexOptions(directory)).speeds, [{ ...shown, times: '' }], 'only what all of them have, without a factor they do not share'); assert.equal(own.models.a.defaultEffort, 'high');
-    assert.deepEqual(await codexOptions(path.join(directory, 'none')), { efforts: [], defaultEffort: '', speeds: [], models: {} });
+    assert.deepEqual(await codexOptions(path.join(directory, 'none')), { efforts: [], defaultEffort: '', speeds: [], configured: '', models: {} });
+    file('models_cache.json', JSON.stringify({ models: [{ ...model('b', ['low'], 'low', []), priority: 2 }, { ...model('a', ['low', 'high'], 'high', [fast]), priority: 1 }, { ...model('c', ['max'], 'max', [], 'hide'), priority: 0 }] }));
+    const listed = await codexOptions(directory); assert.deepEqual([listed.configured, listed.defaultEffort, listed.efforts], ['a', 'high', ['low', 'high']], 'with none saved Codex starts with the first of its list');
     const claude = await claudeOptions(directory, {});
     assert.deepEqual([claude.efforts, claude.defaultEffort, claude.speeds], [['low', 'medium', 'high', 'xhigh', 'max'], 'medium', []]);
     assert.deepEqual(Object.entries(claude.models).filter(([, value]) => value.speeds.length).map(([id, value]) => [id, value.speeds]), [['opus', [{ id: 'fast', label: 'Fast', times: '', extraCost: true, runsOn: 'Opus 5.5' }]]]);

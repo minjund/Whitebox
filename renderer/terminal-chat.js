@@ -277,7 +277,7 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
       } });
     if (kept.length) composer.restoreFiles(kept);
     composers.set(id, composer);
-    controls.set(id, parts.attach({ node, input, menus: settingMenus(id), press: name => pressSetting(id, name) }));
+    controls.set(id, parts.attach({ node, input, menus: settingMenus(id), press: name => pressSetting(id, name), refused: () => { settingsOf(id).asked = true; renderPane(id); } }));
     node.querySelector('.wb-chat-stop').addEventListener('click', () => stop(id));
     node.addEventListener('click', event => {
       const link = event.target.closest('a[data-chat-link]');
@@ -522,6 +522,8 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
     return conversation ? hookQuestions.find(item => item.provider === m.provider && item.sessionId === conversation) || null : null;
   }
   function terminalQuestion(id) {
+    // A menu main has open for a change made here is no question to anyone.
+    if (settings.get(id)?.changing) return null;
     const prompt = window.WhiteboxTerminalPrompts?.detectChatPrompt?.(context.readTerminal(id) || '') || null;
     // A finished sign-in is answered by the app itself (Enter), not shown.
     return prompt?.kind === 'continue' ? null : prompt;
@@ -892,10 +894,9 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
     renderPane(id); flush(id);
   }
 
-  // The model, reasoning and speed of this conversation. The model is the one its own log
-  // names; pressing it sends "/model" to the terminal, so the AI's own model menu comes up
-  // as the choice card above the composer: the real list, not one Whitebox keeps. The other
-  // two are read and changed by main, and show a new value only once main has confirmed it.
+  // The model, reasoning and speed of this conversation, read and changed by main (which works
+  // the AI's own menus): a new value shows only once main has confirmed it. The models are the
+  // ones the AI itself lists; until they are read, the name in its log is shown.
   // None of them while the AI works or waits on a question, or while a message from here is
   // still on its way.
   function settingsOff(id) {
@@ -907,19 +908,20 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
   // Kept for one AI process: another one in the same terminal has its own.
   function settingsOf(id) {
     const key = `${session(id)?.creationId}:${member(id)?.providerPid}:${member(id)?.provider}`;
-    if (settings.get(id)?.key !== key) settings.set(id, { key, readFor: null, turns: 0, free: false, reading: 0, looks: 0, value: null, changing: null, refused: null });
+    if (settings.get(id)?.key !== key) settings.set(id, { key, readFor: null, turns: 0, free: false, reading: 0, looks: 0, value: null, changing: null, refused: null, asked: false });
     return settings.get(id);
   }
   const settingTarget = id => ({ groupId: context.groupId(id), targetId: id, targetCreationId: session(id).creationId, targetProviderPid: member(id).providerPid, targetProvider: member(id).provider });
   // `known: false`: the AI's status row is not on its screen now (Codex names its model only
   // there, so main has no lists either), and what was shown stays.
   // A fresh chat that names no level yet runs at the default one.
-  function keepSettings(state, result) {
+  function keepSettings(id, state, result) {
     const text = value => typeof value === 'string' ? value : null, before = state.value;
     if (result.known === false && before?.efforts.length) return;
+    const models = Array.isArray(result.models) ? result.models.filter(item => item && typeof item.id === 'string' && item.id) : before?.models || [], named = typeof result.model === 'string';
     state.value = { ...(Array.isArray(result.efforts) || !before ? parts.abilities(result) : { efforts: before.efforts, defaultEffort: before.defaultEffort, speeds: before.speeds }),
       effort: result.ultracode === true ? 'ultracode' : text(result.effort) || (result.known === true && text(result.defaultEffort) || before?.effort || ''),
-      speed: text(result.speed) };
+      speed: text(result.speed), models, model: named ? result.model : before?.model || '', modelName: named ? models.find(item => item.id === result.model)?.label || text(result.modelName) || '' : before?.modelName || '', logged: views.get(id)?.model || '' };
   }
   async function readSettings(id, state) {
     const turn = ++state.reading;
@@ -927,7 +929,7 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
       const result = await api.terminalCollaboration({ operation: 'chat-settings', ...settingTarget(id) });
       // A change that began meanwhile, or a newer read, knows better.
       if (settings.get(id) !== state || turn !== state.reading || state.changing || !result?.ok) return;
-      keepSettings(state, result); renderPane(id);
+      keepSettings(id, state, result); renderPane(id);
       // Its status row is back in a moment (an animation, a redraw): a few more looks, not one at each refresh.
       if (result.known !== false) state.looks = 0;
       else if (state.looks < 4) { state.looks += 1; setTimeout(() => { if (settings.get(id) === state && turn === state.reading && isChat(id)) readSettings(id, state); }, 1500); }
@@ -937,7 +939,7 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
   function staleSettings(id) { const state = settings.get(id); if (state) state.readFor = null; }
   async function changeSetting(id, name, value) {
     const state = settingsOf(id);
-    if (!supported(id) || settingsOff(id) || value === (name === 'effort' ? state.value?.effort : state.value?.speed)) return;
+    if (!supported(id) || settingsOff(id) || value === state.value?.[name]) return;
     menus.get(id)?.close();
     const change = { name, value, failed: false };
     state.changing = change; state.refused = null; state.reading += 1; renderPane(id);
@@ -951,7 +953,7 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
     // same change made after all lets it go.
     const queue = queues.get(id) || [];
     if (result?.ok === true) {
-      keepSettings(state, result);
+      keepSettings(id, state, result);
       for (const item of queue) if (item.state === 'held' && item.change.name === name && item.change.value === value) Object.assign(item, { state: 'queued', reason: '' });
     } else {
       change.failed = true; state.refused = result || {};
@@ -973,8 +975,10 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
   }
   const plainName = value => String(value || '').toLowerCase().replace(/[^a-z0-9]/gu, '');
   function settingMenus(id) {
-    const value = () => settings.get(id)?.value || { ...parts.abilities(), effort: '', speed: null };
+    const value = () => settings.get(id)?.value || { ...parts.abilities(), effort: '', speed: null, models: [], model: '' };
     return {
+      model: () => ({ label: t('모델'), value: value().model, rows: value().models.map(item => ({ id: item.id, name: item.label || item.id })),
+        note: t(value().models.length ? '이 대화에만 적용돼요. 바꾸면 새 모델이 지금까지의 대화를 다시 읽어요.' : '모델 목록을 불러오지 못했어요.'), pick: next => changeSetting(id, 'model', next) }),
       effort: () => ({ label: t('추론 강도'), value: value().effort, rows: parts.effortRows(value(), { explicit: true }), pick: next => changeSetting(id, 'effort', next) }),
       speed: () => ({ label: t('속도'), value: value().speed, rows: parts.speedRows(value().speeds), note: t('새로 여는 Codex 대화에도 적용돼요.'), pick: next => changeSetting(id, 'speed', next) }),
       // Claude's Fast costs money beside the plan and is saved in its own settings, so turning it on is asked first.
@@ -985,9 +989,8 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
       },
     };
   }
-  // The model sends "/model", Fast turns off at once; the rest open their menu.
+  // Fast turns off at once; the rest open their menu.
   function pressSetting(id, name) {
-    if (name === 'model') { pickModel(id); return true; }
     if (name === 'fast' && settings.get(id)?.value?.speed) { changeSetting(id, 'speed', ''); return true; }
     return false;
   }
@@ -995,36 +998,28 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
     const row = controls.get(id), shown = supported(id), line = node.querySelector('.wb-chat-setting-error');
     if (!row) return;
     if (!shown) { for (const name of ['model', 'effort', 'speed', 'fast']) row.draw(name, { shown: false, text: '' }); line.hidden = true; return; }
-    const state = settingsOf(id), off = settingsOff(id), model = views.get(id)?.model || '';
+    const state = settingsOf(id), off = settingsOff(id), logged = views.get(id)?.model || '';
     // Read when first shown, when the chat is free again (a turn, a question or a change is over) and when the model changes.
     if (!off && !state.free) state.turns += 1;
     state.free = !off;
-    const due = `${state.turns}:${model}`;
+    const due = `${state.turns}:${logged}`,
+      // The log names a new one (changed in the terminal) before main has read the screen again.
+      model = state.value?.modelName && state.value.logged === logged ? state.value.modelName : logged.split(' · ')[0];
+    // Why a pressed control does nothing now, until it can be used again.
+    if (!off || state.changing) state.asked = false;
     if (state.readFor !== due && !state.changing) { state.readFor = due; readSettings(id, state); }
     const { efforts, defaultEffort, speeds, effort, speed } = state.value || { ...parts.abilities(), effort: '', speed: null };
     const claude = member(id).provider === 'claude', fast = speeds.find(item => item.id === speed), speedName = fast ? fast.label || fast.id : speed;
     const waiting = name => state.changing?.name === name;
-    row.draw('model', { text: model || t('모델'), title: model ? t('모델 바꾸기 · 지금 {model}').replace('{model}', model) : t('모델'), off });
+    row.draw('model', { text: model || t('모델'), title: model ? t('모델 바꾸기 · 지금 {model}').replace('{model}', model) : t('모델'), off, waiting: waiting('model') });
     row.draw('effort', { ...parts.effortLook(effort), shown: efforts.length > 0, changed: Boolean(effort && defaultEffort && effort !== defaultEffort), off, waiting: waiting('effort') });
     row.draw('fast', { shown: claude && Boolean(speeds.length || speed), text: 'Fast', title: ['Fast', speed !== null && t(speed ? '켜짐' : '꺼짐'), speed && fast?.extraCost && t('추가 요금이 들어요')].filter(Boolean).join(' · '), costly: Boolean(speed), off, waiting: waiting('speed') });
     row.draw('speed', { shown: !claude && speeds.length > 0, text: speed ? speedName : t('속도'), title: speed === null ? t('속도') : parts.now(t('속도'), speed ? speedName : t('표준')), costly: Boolean(speed), off, waiting: waiting('speed') });
     row.redraw();
-    const refused = state.refused ? settingFailure(state.refused) : '';
-    if (line.textContent !== refused) line.textContent = refused;
-    line.hidden = !refused;
+    const said = state.asked ? off : state.refused ? settingFailure(state.refused) : '';
+    if (line.textContent !== said) line.textContent = said;
+    line.classList.toggle('is-hint', state.asked); line.hidden = !said;
   }
-  function pickModel(id) {
-    if (!supported(id) || settingsOff(id)) return;
-    const m = member(id), s = session(id), queue = queues.get(id) || [];
-    menus.get(id)?.close();
-    settingsOf(id).refused = null;
-    queue.push({ id: crypto.randomUUID(), text: '/model', state: 'queued', reason: '', at: Date.now(), interrupt: false, model: true,
-      targetCreationId: s.creationId, targetProviderPid: m.providerPid, targetProvider: m.provider });
-    queues.set(id, queue);
-    renderPane(id);
-    flush(id);
-  }
-
   async function flush(id) {
     const queue = queues.get(id) || [];
     const item = queue.find(entry => entry.state === 'queued');
@@ -1080,8 +1075,6 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
       const queue = queues.get(id);
       // A mid-turn message shows up when the AI takes it in, which can take a long tool run.
       if (queue) queues.set(id, queue.filter(item => !gone(item, views.get(id), users)));
-      // The model button's "/model" has done its part once the AI's menu is up (Codex does not log it).
-      if (queues.get(id)) queues.set(id, queues.get(id).filter(item => !(item.model && item.state === 'sent' && (terminalQuestion(id) || Date.now() - item.sentAt > 10000))));
     } catch (error) {
       views.set(id, { ...(views.get(id) || { messages: [] }), error: String(error.message || error) });
     } finally {

@@ -1,0 +1,50 @@
+'use strict';
+// The models Claude Code offers this account, by the names its own /model menu
+// shows ("Opus 5.6"), and which one it recommends. Claude answers an SDK
+// "initialize" request with them: no message is sent, no hook or MCP server is
+// started and no session is kept.
+const os = require('os');
+const { spawn } = require('child_process');
+const { claudeModelLabel } = require('./terminalConversation');
+
+const TIMEOUT_MS = 8_000, MAX_OUTPUT = 1024 * 1024;
+const ARGS = ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--no-session-persistence', '--strict-mcp-config', '--settings', '{"disableAllHooks":true}'];
+const ID = /^[a-zA-Z0-9][a-zA-Z0-9._:/[\]-]{0,127}$/u;
+const words = value => typeof value === 'string' ? value.replace(/[\x00-\x1f\x7f]/gu, ' ').trim().slice(0, 80) : '';
+
+// [{ id, label, row, efforts }]: `row` is the row's name in the /model menu.
+// The entry `default` is the one Claude uses when nothing else is chosen.
+function modelsFrom(list) {
+  return (Array.isArray(list) ? list : []).slice(0, 30).filter(item => ID.test(item?.value || '') && words(item.displayName)).map(item => {
+    const row = words(item.displayName), name = words(words(item.description).split(' · ')[0]);
+    return { id: item.value, label: /^[A-Z][a-z]+ \d/u.test(name) ? name : claudeModelLabel(words(item.resolvedModel)) || row, row,
+      ...(Array.isArray(item.supportedEffortLevels) ? { efforts: item.supportedEffortLevels.filter(level => typeof level === 'string' && /^[a-z]{1,16}$/u.test(level)) } : item.supportsEffort === false ? { efforts: [] } : {}) };
+  });
+}
+
+// [] when Claude did not answer.
+function claudeModels(file, env = process.env, { timeoutMs = TIMEOUT_MS, run = spawn } = {}) {
+  return new Promise(resolve => {
+    let child, output = '', settled = false;
+    const finish = value => { if (settled) return; settled = true; clearTimeout(timer); try { child?.kill('SIGKILL'); } catch { /* Already gone. */ } resolve(value); };
+    const timer = setTimeout(() => finish([]), timeoutMs);
+    try { child = run(file, ARGS, { cwd: os.tmpdir(), env, stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true }); } catch { finish([]); return; }
+    child.once('error', () => finish([]));
+    child.once('close', () => finish([]));
+    child.stdin.on('error', () => {});
+    child.stdout.setEncoding('utf8');
+    child.stdout.on('data', chunk => {
+      output += chunk;
+      if (output.length > MAX_OUTPUT) { finish([]); return; }
+      const lines = output.split('\n'); output = lines.pop();
+      for (const line of lines) {
+        if (!line.includes('"control_response"')) continue;
+        try { finish(modelsFrom(JSON.parse(line).response?.response?.models)); } catch { finish([]); }
+        return;
+      }
+    });
+    child.stdin.write(`${JSON.stringify({ type: 'control_request', request_id: 'whitebox-models', request: { subtype: 'initialize' } })}\n`);
+  });
+}
+
+module.exports = { claudeModels, modelsFrom };

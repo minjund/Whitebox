@@ -43,9 +43,14 @@ window.WhiteboxChatStart = function createChatStart(context) {
   // with no list to compare with, it is still the person's choice.
   function modelFor(id) {
     const value = models[id] || '', list = modelsOf(id);
-    return list.length && !list.some(item => item.id === value) ? '' : value;
+    return list.length && (value === usual(id).id || !list.some(item => item.id === value)) ? '' : value;
   }
-  const modelName = (id, value) => value ? modelsOf(id).find(item => item.id === value)?.label || value : t('기본 모델');
+  // The AI's own default: its name, and its row in the list ('' when it is not one of them).
+  function usual(id) {
+    const { id: row, label } = known?.[id]?.defaultModel || {};
+    return { id: typeof row === 'string' ? row : '', label: typeof label === 'string' ? label : '' };
+  }
+  const modelName = (id, value) => value ? modelsOf(id).find(item => item.id === value)?.label || value : usual(id).label || t('기본 모델');
   // What that model can do: its reasoning levels and its speeds beside the standard one.
   function abilities(id, model = modelFor(id)) {
     const entry = (model ? modelsOf(id).find(item => item.id === model) : known?.[id]) || {};
@@ -81,7 +86,9 @@ window.WhiteboxChatStart = function createChatStart(context) {
   const MENUS = {
     model() {
       const id = current(), value = modelFor(id), list = modelsOf(id);
-      const rows = [{ id: '', name: t('기본 모델') }, ...list.map(item => ({ id: item.id, name: item.label || item.id }))];
+      const own = usual(id), first = { id: '', name: own.label || t('기본 모델'), ...(own.label ? { tag: t('기본') } : {}) };
+      // The default stands at its own place in the list, once.
+      const rows = [...(list.some(item => item.id === own.id) ? [] : [first]), ...list.map(item => item.id === own.id ? first : { id: item.id, name: item.label || item.id })];
       if (value && !list.length) rows.push({ id: value, name: value });
       return { label: t('모델'), value, rows, note: list.length ? '' : t(checking || !known ? '모델 목록을 불러오는 중…' : '모델 목록을 불러오지 못했어요.'), pick: next => change('model', next) };
     },
@@ -108,7 +115,8 @@ window.WhiteboxChatStart = function createChatStart(context) {
 
   function drawControls() {
     const id = current(), choice = choiceFor(id), has = abilities(id), speed = has.speeds.find(item => item.id === choice.speed);
-    const model = modelName(id, choice.model), effort = choice.effort || has.defaultEffort;
+    // Fast runs on a model of its own, whatever was picked.
+    const model = speed?.runsOn || modelName(id, choice.model), effort = choice.effort || has.defaultEffort;
     controls.draw('model', { shown: Boolean(id), text: model, title: now(t('모델'), model), changed: Boolean(choice.model) });
     controls.draw('effort', { ...parts.effortLook(effort), shown: has.efforts.length > 0, title: now(t('추론 강도'), effort ? parts.effortName(effort) : t('기본')), changed: Boolean(choice.effort) });
     // Claude has one fast mode, on or off; Codex lists its speeds.

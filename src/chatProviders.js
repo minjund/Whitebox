@@ -7,9 +7,11 @@
 const { spawn } = require('child_process');
 const { PROVIDERS } = require('./providerRegistry');
 const { CLAUDE_FAST_SPEED, NONE, ULTRACODE, chatStartOptions, cliVersion, hasCodeMode, hasUltracode } = require('./chatOptions');
+const { claudeModels } = require('./chatModels');
+const { claudeModelLabel } = require('./terminalConversation');
 
 const CHAT_START_PROVIDERS = ['claude', 'codex'];
-const CACHE_MS = 60_000;
+const CACHE_MS = 60_000, MODELS_MS = 10 * 60_000;
 const SHELL_TIMEOUT_MS = 8_000;
 const MARK = id => `__whitebox_${id}__`;
 
@@ -48,9 +50,9 @@ class ChatProviders {
   constructor({ isVisible = () => true, platform = process.platform, env = process.env, now = Date.now,
     resolve = require('../bin/panel-provider').resolveProvider, probe = () => require('./agentRunner').probeProviders(),
     shell = () => require('./terminalManager').resolvePosixShell(), shellCommands = loginShellCommands,
-    models = () => require('./terminalReviewSettings').reviewModelCatalog(), options = chatStartOptions, version = cliVersion } = {}) {
-    Object.assign(this, { models, options, version, isVisible, platform, env, now, resolve, probe, shell, shellCommands });
-    this.cached = null; this.checking = null; this.claude = null;
+    models = () => require('./terminalReviewSettings').reviewModelCatalog(), options = chatStartOptions, version = cliVersion, claudeList = claudeModels } = {}) {
+    Object.assign(this, { models, options, version, claudeList, isVisible, platform, env, now, resolve, probe, shell, shellCommands });
+    this.cached = null; this.checking = null; this.claude = null; this.named = null;
   }
   async check() {
     if (this.platform === 'win32') {
@@ -85,39 +87,74 @@ class ChatProviders {
   async modelLists() {
     try { return await this.models() || {}; } catch { return {}; }
   }
-  // '' when it cannot be told. On Windows only Claude's own .exe is asked; Code
-  // Mode needs that build anyway.
-  async claudeVersion() {
+  // The Claude that can be asked something, with its environment. On Windows only
+  // its own .exe is asked; Code Mode needs that build anyway.
+  askable() {
     const claude = this.claude;
-    if (!claude?.file || this.platform === 'win32' && !/\.exe$/iu.test(claude.file)) return '';
-    claude.version ??= Promise.resolve(this.version(claude.file, claude.PATH ? { ...this.env, PATH: claude.PATH } : this.env)).catch(() => '');
+    return !claude?.file || this.platform === 'win32' && !/\.exe$/iu.test(claude.file) ? null : { claude, env: claude.PATH ? { ...this.env, PATH: claude.PATH } : this.env };
+  }
+  // '' when it cannot be told.
+  async claudeVersion() {
+    const { claude, env } = this.askable() || {};
+    if (!claude) return '';
+    claude.version ??= Promise.resolve(this.version(claude.file, env)).catch(() => '');
     return claude.version;
+  }
+  // Claude's own list, asked again now and then: an update brings new models. []
+  // when it did not answer; that is not kept as long.
+  async claudeNamed() {
+    const { claude, env } = this.askable() || {};
+    if (!claude) return [];
+    if (this.named?.file !== claude.file || this.now() >= this.named.until) {
+      const named = { file: claude.file, until: this.now() + MODELS_MS };
+      named.list = Promise.resolve().then(() => this.claudeList(claude.file, env)).catch(() => []).then(list => { if (!list.length) named.until = this.now() + CACHE_MS; return list; });
+      this.named = named;
+    }
+    return this.named.list;
+  }
+  // The model a chat runs with when none is picked: { id, label }, `id` '' when
+  // it is not one of the listed ones, `label` '' when it is not known.
+  defaultModel(id, configured, models, recommended) {
+    const wanted = String(configured || ''), same = item => item.id.toLowerCase() === wanted.toLowerCase();
+    if (id === 'codex') { const found = models.find(same); return { id: found?.id || '', label: found?.label || wanted }; }
+    const label = !wanted || wanted === 'default' ? recommended?.label || '' : models.find(same)?.label || claudeModelLabel(wanted.replace(/\[1m\]$/iu, '')) || '';
+    const found = wanted && models.find(same) || label && models.find(item => item.label === label);
+    return { id: found?.id || '', label };
   }
   async list({ refresh = false } = {}) {
     const [states, models, options] = await Promise.all([this.states(refresh === true), this.modelLists(), Promise.resolve().then(() => this.options()).catch(() => ({}))]);
-    const version = await this.claudeVersion(), codeMode = hasCodeMode(version), ultracode = hasUltracode(version);
+    const [version, named] = await Promise.all([this.claudeVersion(), this.claudeNamed()]), codeMode = hasCodeMode(version), ultracode = hasUltracode(version);
     const choices = (id, value) => {
       const listed = entry(value);
       return id === 'claude' && ultracode && listed.efforts.includes('xhigh') ? { ...listed, efforts: [...listed.efforts, ULTRACODE] } : listed;
     };
     return CHAT_START_PROVIDERS.map(id => {
       const reason = this.isVisible(id) ? states[id] : 'hidden';
-      return { id, label: PROVIDERS[id].label, available: reason === 'ready' || reason === 'unknown', reason, ...choices(id, options[id]), codeMode: id === 'claude' && codeMode,
-        models: (models[id] || []).map(model => ({ ...model, ...choices(id, options[id]?.models?.[model.id]) })) };
+      const offered = id === 'claude' && named.length ? named.filter(item => item.id !== 'default') : models[id] || [];
+      // What Claude says of a model's levels is newer than the list kept here.
+      const list = offered.map(({ efforts, ...model }) => {
+        const known = options[id]?.models?.[model.id] || (efforts ? { ...options[id], speeds: [] } : undefined);
+        return { ...model, ...choices(id, efforts ? { ...known, efforts, defaultEffort: efforts.includes(known.defaultEffort) ? known.defaultEffort : '' } : known) };
+      });
+      const usual = this.defaultModel(id, options[id]?.configured, list, named.find(item => item.id === 'default')), own = list.find(item => item.id === usual.id);
+      return { id, label: PROVIDERS[id].label, available: reason === 'ready' || reason === 'unknown', reason,
+        ...(own ? { efforts: own.efforts, defaultEffort: own.defaultEffort, speeds: own.speeds } : choices(id, options[id])), codeMode: id === 'claude' && codeMode, defaultModel: usual, models: list };
     });
   }
   // The same lists for the model a running chat uses now, by the name its AI
   // shows ("Opus 5.6", "GPT-6.1 Terra"). A speed changed in a running chat is
   // saved for new sessions by both AIs.
   async running(id, model) {
-    const options = (await Promise.resolve().then(() => this.options()).catch(() => ({})))[id], name = String(model || '').toLowerCase();
-    const saved = value => ({ ...value, speeds: value.speeds.map(speed => ({ ...speed, saved: true })) });
-    if (id === 'codex') return saved(entry(options?.models?.[name.replace(/\s+/gu, '-')]));
-    await this.states();
+    const [all, listed] = await Promise.all([Promise.resolve().then(() => this.options()).catch(() => ({})), this.list()]);
+    const options = all[id], name = String(model || '').toLowerCase(), slug = name.replace(/\s+/gu, '-'), { models } = listed.find(item => item.id === id);
+    const now = models.find(item => [item.label.toLowerCase(), item.id.toLowerCase()].some(value => value === name || value === slug));
+    const saved = value => ({ ...value, model: now?.id || '', modelName: now?.label || String(model || ''), models, speeds: value.speeds.map(speed => ({ ...speed, saved: true })) });
+    if (id === 'codex') return saved(entry(options?.models?.[slug]));
     const family = Object.keys(options?.models || {}).find(key => name.includes(key));
-    const listed = entry(family ? options.models[family] : { ...options, defaultEffort: '' });
-    if (listed.efforts.includes('xhigh') && hasUltracode(await this.claudeVersion())) listed.efforts = [...listed.efforts, ULTRACODE];
-    return saved({ ...listed, speeds: [CLAUDE_FAST_SPEED] });
+    const known = entry(family ? options.models[family] : { ...options, defaultEffort: '' });
+    if (now) Object.assign(known, { efforts: now.efforts, defaultEffort: now.defaultEffort });
+    else if (known.efforts.includes('xhigh') && hasUltracode(await this.claudeVersion())) known.efforts = [...known.efforts, ULTRACODE];
+    return saved({ ...known, speeds: [CLAUDE_FAST_SPEED] });
   }
   // Whether the provider, or the picked model, lists what was asked for.
   async accepts(id, { model = '', effort = '', speed = '', codeMode = false }) {

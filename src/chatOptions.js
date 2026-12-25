@@ -40,7 +40,7 @@ async function claudeOptions(home = process.env.CLAUDE_CONFIG_DIR || path.join(o
   const picked = String(settings.model || '').replace(/\[1m\]$/iu, '');
   const models = Object.fromEntries(usual.map(id => [id, entry(true, id)]));
   if (models.opus) models.opus.speeds = [CLAUDE_FAST_SPEED];
-  return { ...entry(!picked || usual.includes(picked), usual.includes(picked) ? picked : ''), models };
+  return { ...entry(!picked || usual.includes(picked), usual.includes(picked) ? picked : ''), models, configured: String(env.ANTHROPIC_MODEL || settings.model || '') };
 }
 
 // The speeds a Codex model lists beyond the standard one, as it lists them. An
@@ -80,12 +80,14 @@ async function codexOptions(home = process.env.CODEX_HOME || path.join(os.homedi
       speeds: codexSpeeds(item.service_tiers) };
   }
   const strip = ({ visible, ...entry }) => entry;
-  // The model Codex picks by itself is not known here: offer what all of them take.
+  // With no model saved, Codex starts with the first one of its own list. Where
+  // that cannot be told, offer what all of them take.
+  const first = (Array.isArray(cache.models) ? cache.models : []).filter(item => models[item?.slug]?.visible && Number.isFinite(item.priority)).sort((a, b) => a.priority - b.priority)[0]?.slug || '';
   const every = Object.values(models).filter(item => item.visible);
   const shared = every.length ? { efforts: every[0].efforts.filter(value => every.every(item => item.efforts.includes(value))),
     defaultEffort: '', speeds: sharedSpeeds(every.map(item => item.speeds)) } : NONE;
-  const own = config('profile') ? null : models[config('model')];
-  return { ...(own ? strip(own) : shared), models: Object.fromEntries(Object.entries(models).map(([id, entry]) => [id, strip(entry)])) };
+  const configured = config('profile') ? '' : config('model') || first, own = models[configured];
+  return { ...(own ? strip(own) : shared), configured, models: Object.fromEntries(Object.entries(models).map(([id, entry]) => [id, strip(entry)])) };
 }
 
 async function chatStartOptions() {

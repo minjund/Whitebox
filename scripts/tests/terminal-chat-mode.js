@@ -38,17 +38,20 @@ function createFixture({ manager, profile, root }) {
   const chosen = new Map(), settingCalls = [];
   let settingReads = 0, settingFailure = null, settingHold = null, unread = null, model = '';
   const settingsOf = id => { if (!chosen.has(id)) chosen.set(id, { effort: 'medium', ultracode: false, speed: '' }); return chosen.get(id); };
+  const MODELS = { claude: [{ id: 'opus', label: 'Opus 5.6' }, { id: 'sonnet', label: 'Sonnet 5.6' }], codex: [{ id: 'gpt-fixture', label: 'gpt-fixture' }, { id: 'gpt-other', label: 'gpt-other' }] };
+  const modelNow = provider => ({ models: MODELS[provider], model: MODELS[provider].find(item => item.label === model)?.id || '', modelName: model });
   async function setting(payload) {
     const provider = providers.get(payload.targetId), now = settingsOf(payload.targetId);
     assert.equal(payload.targetProviderPid, processes.get(payload.targetId), 'the exact AI process');
-    if (payload.operation === 'chat-settings') { settingReads += 1; return { ok: true, known: true, efforts: LEVELS[provider], defaultEffort: 'medium', speeds: SPEEDS[provider], ...now, ...unread }; }
+    if (payload.operation === 'chat-settings') { settingReads += 1; return { ok: true, known: true, efforts: LEVELS[provider], defaultEffort: 'medium', speeds: SPEEDS[provider], ...modelNow(provider), ...now, ...unread }; }
     settingCalls.push([payload.name, payload.value]);
     if (settingHold) await settingHold;
     if (settingFailure) { const failed = settingFailure; settingFailure = null; if (failed.throws) throw new Error('fixture: no answer'); return { ok: false, ...failed, ...now }; }
-    if (payload.name === 'speed') now.speed = payload.value;
+    if (payload.name === 'model') { model = MODELS[provider].find(item => item.id === payload.value).label; bump += 1; }
+    else if (payload.name === 'speed') now.speed = payload.value;
     else if (payload.value === 'ultracode') now.ultracode = true;
     else Object.assign(now, { effort: payload.value, ultracode: false });
-    return { ok: true, ...now };
+    return { ok: true, ...modelNow(provider), ...now };
   }
   return {
     controller, processes, settingCalls,
@@ -365,7 +368,14 @@ async function run({ evaluate, waitFor, manager, win, fixture }) {
   assert.match(await evaluate(`document.querySelector(${q(`${pane} [data-chat-attach]`)}).title`), /끌어 놓거나|Drop or paste/u, 'the drop hint is the attach button\'s tooltip');
   await press('effort');
   assert.deepEqual((await menuRows()).map(row => [row[0], row[2]]), [['low', 'false'], ['medium', 'true'], ['high', 'false'], ['ultra', 'false'], ['persistent', 'false']], 'every level by its own name, the default too');
-  await menuKey('Escape'); await press('speed');
+  // The model has a menu of its own; nothing is sent to the terminal for it to open.
+  await menuKey('Escape'); await press('model');
+  assert.deepEqual(await menuRows(), [['gpt-fixture', 'gpt-fixture', 'true'], ['gpt-other', 'gpt-other', 'false'], ['note', '이 대화에만 적용돼요. 바꾸면 새 모델이 지금까지의 대화를 다시 읽어요.', null]]);
+  await menuKey('Escape'); await choose('model', 'gpt-other'); await reading('model', 'gpt-other');
+  await choose('model', 'gpt-fixture'); await reading('model', 'gpt-fixture');
+  assert.deepEqual(fixture.settingCalls.splice(0), [['model', 'gpt-other'], ['model', 'gpt-fixture']]);
+  assert(!manager.get(id, true).replay.includes('/model'), 'and no command shows up as a message');
+  await press('speed');
   assert.deepEqual(await menuRows(), [['', '표준', 'true'], ['priority', 'Fast | 2배 빠름 · 사용량이 더 들어요', 'false'], ['note', '새로 여는 Codex 대화에도 적용돼요.', null]]);
   await menuKey('Escape');
   const quiet = fixture.settingReads;
@@ -440,11 +450,13 @@ async function run({ evaluate, waitFor, manager, win, fixture }) {
   // While the AI works they are readable but cannot be pressed.
   await type('CHAT_HOLD_SETTING');
   await waitFor(`${control('effort')}.title.includes('작업이 끝나면')`, 'the tooltip says why', 8000);
-  await press('effort'); assert.equal(await menuRows(), null, 'a press does nothing while the AI works');
+  await press('effort'); assert.equal(await menuRows(), null, 'a press opens nothing while the AI works');
+  await waitFor(`!${failure}.hidden && ${failure}.classList.contains('is-hint') && ${failure}.textContent.includes('작업이 끝나면')`, 'but says why');
   // Changed in the terminal meanwhile: read when the turn is over.
   fixture.setSettings(id, { effort: 'low' });
   await waitFor(`WhiteboxTerminal.readTerminal(${lit(id)}).includes('SUMMARY_REPLY CHAT_HOLD_SETTING')`, 'the turn ends');
   await reading('effort', '추론 낮음');
+  assert.equal(await evaluate(`${failure}.hidden`), true, 'until it can be changed again');
   assert.deepEqual(fixture.settingCalls.splice(0), [['effort', 'high'], ['effort', 'ultra'], ['effort', 'ultra'], ['effort', 'ultra'], ['effort', 'ultra'], ['effort', 'low'], ['effort', 'ultra'], ['speed', 'priority']]);
   // The status row off the screen for a moment: what was shown stays, and it is read again soon.
   fixture.unreadable(true);
@@ -481,7 +493,9 @@ async function run({ evaluate, waitFor, manager, win, fixture }) {
   await press('fast'); await evaluate(`${settingMenu}.querySelector('[data-chat-row]').dispatchEvent(new PointerEvent('pointermove', { bubbles: true }))`); await menuKey('Enter');
   assert.equal(fixture.settingCalls.length, 0, 'nor does pointing at the row and Enter');
   await menuKey('ArrowDown'); await menuKey('Enter');
+  const knob = () => evaluate(`getComputedStyle(${control('fast')}.querySelector('.wb-chat-switch'), '::before').transform`), offKnob = await knob();
   await waitFor(`${control('fast')}.classList.contains('is-costly') && ${control('fast')}.getAttribute('aria-disabled') === 'false'`, 'Fast is on');
+  await settled(); assert.notEqual(await knob(), offKnob, 'its switch stands on the other side'); assert.equal(await evaluate(`${control('fast')}.getAttribute('aria-pressed')`), 'true');
   assert.equal(await evaluate(`document.activeElement === ${control('fast')}`), true, 'picked by keyboard, the focus stays on the button');
   await press('fast'); await waitFor(`!${control('fast')}.classList.contains('is-costly') && ${control('fast')}.getAttribute('aria-disabled') === 'false'`, 'off');
   await choose('fast', 'fast'); await waitFor(`${control('fast')}.classList.contains('is-costly') && ${control('fast')}.getAttribute('aria-disabled') === 'false'`, 'on by a click on the row');

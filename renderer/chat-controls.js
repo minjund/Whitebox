@@ -10,8 +10,9 @@ window.WhiteboxChatControls = function createChatControls({ t, esc }) {
     effort: svg('<path d="M4 17a8 8 0 1 1 16 0"/><path d="M12 17l4-5"/>'),
     speed: svg('<path d="M13 3L5 14h6l-1 7 8-11h-6l1-7z"/>'), code: svg('<path d="M8 8l-4 4 4 4M16 8l4 4-4 4"/>'),
   };
-  // An icon (all that is left of it in a narrow box), its value, and an arrow when it opens a menu.
-  const html = (name, icon, menu = true) => `<button type="button" class="wb-chat-control" data-chat-control="${name}"${menu ? ' aria-haspopup="menu" aria-expanded="false"' : ' aria-pressed="false"'} hidden>${icon}<span></span>${menu ? ICONS.down : ''}</button>`;
+  // An icon (all that is left of it in a narrow box), its value, and an arrow when it opens a
+  // menu or a switch when it is only on or off.
+  const html = (name, icon, menu = true) => `<button type="button" class="wb-chat-control" data-chat-control="${name}"${menu ? ' aria-haspopup="menu" aria-expanded="false"' : ' aria-pressed="false"'} hidden>${icon}<span></span>${menu ? ICONS.down : '<b class="wb-chat-switch" aria-hidden="true"></b>'}</button>`;
   // Claude has one fast mode, on or off; Codex lists its speeds.
   const rowHtml = () => `${html('model', ICONS.model)}${html('effort', ICONS.effort)}${html('speed', ICONS.speed)}${html('fast', ICONS.speed, false)}`;
 
@@ -49,10 +50,11 @@ window.WhiteboxChatControls = function createChatControls({ t, esc }) {
     title: value ? now(t('추론 강도'), effortName(value)) : t('추론 강도'), costly: COSTLY.includes(value) });
 
   // ---- The controls inside `node`. `menus[name]()` gives { label, value, rows, note, pick };
-  // `press(name)` returns true for a press it handled itself. One menu serves them all: it
+  // `press(name)` returns true for a press it handled itself; `refused(name)` hears of one that
+  // does nothing now (see `off` below). One menu serves them all: it
   // sits in the top layer, so no pane cuts it, and is redrawn if its list arrives late.
   let count = 0;
-  function attach({ node, input, menus, press = () => false }) {
+  function attach({ node, input, menus, press = () => false, refused = () => {} }) {
     const key = `wbChatMenu${++count}-${Math.random().toString(36).slice(2, 8)}`;
     const menu = document.createElement('div');
     Object.assign(menu, { className: 'wb-chat-menu', popover: 'manual', tabIndex: -1 });
@@ -127,7 +129,7 @@ window.WhiteboxChatControls = function createChatControls({ t, esc }) {
       close(); (byKey ? from : input).focus(); pick(row.dataset.chatRow);
     }
     function pressed(name) {
-      if (button(name).getAttribute('aria-disabled') === 'true') return;
+      if (button(name).getAttribute('aria-disabled') === 'true') { refused(name); return; }
       if (opened === name) close();
       else if (!press(name)) open(name);
     }

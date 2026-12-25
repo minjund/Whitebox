@@ -440,7 +440,14 @@
 @media (prefers-reduced-motion:reduce) { #terminalWorkspace .wb-chat-control.is-waiting::after { animation-duration:4s; } }
 #terminalWorkspace .wb-chat-setting-error { margin:0 16px 6px; color:var(--wb-summary-risk); font-size:12px; line-height:1.5; word-break:keep-all; overflow-wrap:anywhere; }
 #terminalWorkspace .wb-chat-setting-error[hidden] { display:none; }
-#terminalWorkspace .wb-chat-control[data-chat-control=codeMode][aria-pressed=true] { background:var(--chat-s2); }
+#terminalWorkspace .wb-chat-setting-error.is-hint { color:var(--chat-muted); }
+/* On or off, told by the switch and not by the colour alone. */
+#terminalWorkspace .wb-chat-switch { flex:none; box-sizing:border-box; width:26px; height:15px; margin-left:2px; padding:2px; border-radius:8px; background:color-mix(in srgb, var(--chat-muted) 45%, transparent); transition:background-color 160ms ease; }
+#terminalWorkspace .wb-chat-switch::before { content:""; display:block; width:11px; height:11px; border-radius:50%; background:#fff; transition:transform 160ms ease; }
+#terminalWorkspace .wb-chat-control[aria-pressed=true] .wb-chat-switch { background:#4f8f72; }
+#terminalWorkspace .wb-chat-control.is-costly[aria-pressed=true] .wb-chat-switch { background:#b7791f; }
+#terminalWorkspace .wb-chat-control[aria-pressed=true] .wb-chat-switch::before { transform:translateX(11px); }
+@media (prefers-reduced-motion:reduce) { #terminalWorkspace .wb-chat-switch, #terminalWorkspace .wb-chat-switch::before { transition:none; } }
 #terminalWorkspace .wb-chat-control[data-chat-control=folder] { max-width:100%; margin-top:-8px; }
 #terminalWorkspace .wb-chat-control .wb-icon { flex:none; width:14px; height:14px; }
 #terminalWorkspace .wb-chat-control i { font-style:normal; white-space:pre; }
@@ -456,7 +463,8 @@
   #terminalWorkspace .is-rich .wb-chat-stop span { display:none; }
 }
 @container wb-chat-box (max-width:400px) {
-  #terminalWorkspace .wb-chat-control > span, #terminalWorkspace .wb-chat-control[aria-haspopup] > svg:last-child { display:none; }
+  #terminalWorkspace .wb-chat-control > span, #terminalWorkspace .wb-chat-control[aria-haspopup] > svg:last-child, #terminalWorkspace .wb-chat-switch { display:none; }
+  #terminalWorkspace .wb-chat-control[aria-pressed=true] { background:color-mix(in srgb, currentColor 16%, transparent); }
   #terminalWorkspace .wb-chat-control[data-chat-control] > svg:first-child { display:block; }
   #terminalWorkspace .wb-chat-control[data-chat-control] { flex:none; justify-content:center; width:30px; padding:0; }
 }

@@ -1,5 +1,5 @@
 'use strict';
-// The reasoning effort, speed and Ultracode of a chat that is already running:
+// The model, reasoning effort, speed and Ultracode of a chat that is already running:
 // read from the AI's own screen and log, and changed through the AI's own
 // commands, for this conversation only where the AI has such a choice.
 //
@@ -109,10 +109,25 @@ function codexMenuOf(lines) {
   if (!/\besc back\b/u.test(words)) return null;
   const rows = [];
   for (const line of rest) {
-    const row = /^\s*([›»❯])?\s*\d{1,2}\.\s+(\S.*?)(?:\s{2,}.*)?$/u.exec(line);
+    // From the tenth on a row has no number, only its place.
+    const row = /^\s*([›»❯])?\s*\d{1,2}\.\s+(\S.*?)(?:\s{2,}.*)?$/u.exec(line) || title.startsWith('Select Model') && /^([›»❯])?\s{5,6}(?<=^.{6})(\S.*?)(?:\s{2,}.*)?$/u.exec(line);
     if (row) rows.push({ marked: Boolean(row[1]), current: row[2].includes('(current)'), label: row[2].replace(/\s*\((?:current|default)\)/gu, '').trim() });
   }
   return { kind: title.startsWith('Select Model') ? 'model' : title.startsWith('Advanced') ? 'advanced' : 'level', model, rows, session: /\bs session\b/u.test(words), opens: /\benter select\b/u.test(words) };
+}
+// Claude's /model menu, and the question it asks when the conversation so far
+// has to be read again by the new model.
+function claudeModelMenuOf(lines) {
+  const tail = lines.slice(-44), at = tail.findLastIndex(line => /^\s*(?:Select model|Switch model\?)\s*$/u.test(line));
+  if (at < 0) return null;
+  const rest = tail.slice(at + 1), words = flat(rest), rows = [];
+  if (!/\besc to cancel\b/u.test(words)) return null;
+  for (const line of rest) {
+    const row = /^\s*(❯)?\s*\d{1,2}\.\s+(\S.*?)(\s+✔)?(?:\s{2,}\S.*)?$/u.exec(line);
+    if (row) rows.push({ marked: Boolean(row[1]), current: Boolean(row[3]), label: row[2] });
+  }
+  const effort = /\b(low|medium|high|xhigh|max) effort\b/iu.exec(words)?.[1].toLowerCase() || '';
+  return { kind: /Switch/u.test(tail[at]) ? 'switch' : 'model', rows, effort, session: /\bs to use this session only\b/u.test(words) };
 }
 // A menu of the settings commands. `kind` "other" is one this file does not
 // know how to use, only how to close.
@@ -123,8 +138,8 @@ function menuOf({ provider, lines }) {
     const last = lines.slice(-14);
     return /\besc (?:to go )?back\b/iu.test(flat(last.slice(-3))) && /reasoning|model/iu.test(flat(last)) ? { kind: 'other' } : null;
   }
-  const slider = sliderOf(lines);
-  if (slider) return slider;
+  const known = sliderOf(lines) || claudeModelMenuOf(lines);
+  if (known) return known;
   const last = lines.slice(-14), foot = flat(last.slice(-3));
   return /\besc to (?:cancel|close|go back)\b/iu.test(foot) && /fast mode|usage credits|ultracode|effort level/iu.test(flat(last)) ? { kind: 'other' } : null;
 }
@@ -158,17 +173,17 @@ function codexState(view) {
 }
 // What the command just run answered under its echo ("⎿ …").
 function claudeAnswer(view) {
-  const echo = view.lines.findLastIndex((line, row) => row < view.prompt && /^❯ \/(?:effort|fast)\b/u.test(line));
+  const echo = view.lines.findLastIndex((line, row) => row < view.prompt && /^❯ \/(?:effort|fast|model)\b/u.test(line));
   if (echo < 0 || !/^\s*⎿/u.test(view.lines[echo + 1] || '')) return '';
   const rows = [view.lines[echo + 1].replace(/^\s*⎿\s*/u, '')];
   for (let row = echo + 2; row < view.prompt && /^ {5}\S/u.test(view.lines[row]); row++) rows.push(view.lines[row]);
   return flat(rows);
 }
-const echoes = view => view.lines.slice(0, Math.max(0, view.prompt)).filter(line => /^❯ \/(?:effort|fast)\b/u.test(line)).length;
+const echoes = view => view.lines.slice(0, Math.max(0, view.prompt)).filter(line => /^❯ \/(?:effort|fast|model)\b/u.test(line)).length;
 
 // The last effort and model the session log names, and when.
 async function logged(provider, file) {
-  const result = { effort: '', model: '', at: 0 };
+  const result = { effort: '', model: '', at: 0, modelAt: 0 };
   let text = '';
   try {
     const handle = await fs.open(file, 'r');
@@ -184,6 +199,7 @@ async function logged(provider, file) {
     let row; try { row = JSON.parse(line); } catch { continue; }
     if (row.isSidechain) continue;
     let effort = '';
+    const named = result.model;
     if (provider === 'codex') { result.model ||= String(row.payload?.model || ''); effort = String(row.payload?.effort || ''); }
     else {
       result.model ||= lineModel('claude', line);
@@ -191,6 +207,7 @@ async function logged(provider, file) {
       if (row.type === 'assistant') effort = typeof row.effort === 'string' ? row.effort : '';
       else if (said && said.startsWith('<local-command-stdout>')) effort = saidEffort(said.replace(/\x1b\[[0-9;]*m/gu, ''));
     }
+    if (!named && result.model) result.modelAt = Date.parse(row.timestamp) || 0;
     if (!result.effort && effort) Object.assign(result, { effort, at: Date.parse(row.timestamp) || 0 });
   }
   return result;
@@ -247,7 +264,7 @@ class ChatSettings {
   // Everything known about the chat now. Nothing is typed.
   async state(run) {
     const view = await this.look(run), native = await this.collaboration.completion.observe(run.child).catch(() => ({}));
-    const log = native?.source?.file ? await logged(run.provider, native.source.file) : { effort: '', model: '', at: 0 };
+    const log = native?.source?.file ? await logged(run.provider, native.source.file) : { effort: '', model: '', at: 0, modelAt: 0 };
     const mine = this.confirmed.get(run.key) || {};
     const remembered = mine.effort && mine.at >= log.at ? mine.effort : log.effort;
     const onScreen = run.provider === 'claude' ? claudeState(view) : codexState(view);
@@ -255,7 +272,9 @@ class ChatSettings {
       this.models.delete(run.key); this.models.set(run.key, onScreen.model);
       if (this.models.size > MAX_RECEIPTS) this.models.delete(this.models.keys().next().value);
     }
-    const lists = await this.providers.running(run.provider, onScreen.model || this.models.get(run.key) || log.model);
+    // Claude names its model in the banner it drew at the start only; its log is newer.
+    const name = run.provider === 'claude' ? mine.model && mine.modelAt >= log.modelAt ? mine.model : log.model || onScreen.model : onScreen.model || this.models.get(run.key) || log.model;
+    const lists = await this.providers.running(run.provider, name);
     const justSet = mine.effort && mine.at >= log.at && this.collaboration.now() - mine.at < LAG_MS ? mine.effort : '';
     let speed = null;
     if (run.provider === 'claude') speed = onScreen.speed;
@@ -267,7 +286,7 @@ class ChatSettings {
     return { view, native, lists, effort: justSet || onScreen.effort || remembered || onScreen.header || '', ultracode: onScreen.ultracode === true, speed, known: onScreen.found };
   }
   async read(payload) {
-    const none = { ok: false, efforts: [], defaultEffort: '', speeds: [], effort: '', ultracode: false, speed: null, known: false };
+    const none = { ok: false, model: '', modelName: '', models: [], efforts: [], defaultEffort: '', speeds: [], effort: '', ultracode: false, speed: null, known: false };
     try {
       await this.changing.get(payload?.targetId);
       const { lists, effort, ultracode, speed, known } = await this.state(await this.resolve(payload));
@@ -279,7 +298,7 @@ class ChatSettings {
   set(payload) {
     const { id, name, value } = payload || {};
     const refuse = code => Promise.resolve({ effort: '', ultracode: false, speed: null, ...failure(new Stop(code)) });
-    if (!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/u.test(id || '') || !['effort', 'speed'].includes(name) || typeof value !== 'string' || name === 'effort' && !value) return refuse('INVALID_REQUEST');
+    if (!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/u.test(id || '') || !['model', 'effort', 'speed'].includes(name) || typeof value !== 'string' || name !== 'speed' && !value) return refuse('INVALID_REQUEST');
     const request = JSON.stringify([name, value, payload.groupId, payload.targetId, payload.targetCreationId, payload.targetProviderPid, payload.targetProvider]);
     const known = this.receipts.get(id);
     if (known) return known.request === request ? known.result : refuse('INVALID_REQUEST');
@@ -306,9 +325,9 @@ class ChatSettings {
         // A status row that stays away is the person's own status line: the log
         // may still name the model.
         if (!view.idle || !state.known && !last) throw Object.assign(new Stop(view.box.found ? 'BUSY' : 'SCREEN'), { unsettled: true });
-        const list = name === 'effort' ? state.lists.efforts : ['', ...state.lists.speeds.map(item => item.id)];
+        const list = name === 'model' ? state.lists.models.map(item => item.id) : name === 'effort' ? state.lists.efforts : ['', ...state.lists.speeds.map(item => item.id)];
         // Codex names its model on the screen only; without it there is no list.
-        if (!list.includes(value)) throw new Stop(state.lists.efforts.length ? 'INVALID_REQUEST' : 'SCREEN');
+        if (!list.includes(value)) throw new Stop((name === 'model' ? list : state.lists.efforts).length ? 'INVALID_REQUEST' : 'SCREEN');
         if (!collaboration.manager().rawWriteDeliverySupported?.()) throw new Stop('UNSUPPORTED');
         run = Object.assign(target, { receipt: id, keys: 0, typed: '', until: this.clock() + TOTAL_MS, state });
         this.changing.set(run.id, new Promise(resolve => { release = resolve; }));
@@ -321,7 +340,8 @@ class ChatSettings {
           await this.pause(POLL_MS * 2);
         }
       }
-      if (name === 'speed') await this.setSpeed(run, value);
+      if (name === 'model') await (run.provider === 'claude' ? this.setClaudeModel(run, value) : this.setCodexModel(run, value));
+      else if (name === 'speed') await this.setSpeed(run, value);
       else if (run.provider === 'claude') await this.setClaudeEffort(run, value);
       else await this.setCodexEffort(run, value);
     } catch (error) { failed = error; }
@@ -331,12 +351,13 @@ class ChatSettings {
       state = await this.state(run).catch(() => ({ effort: '', ultracode: false, speed: null }));
       if (run.view) this.settled.set(run.id, { creationId: run.creationId, sequence: run.view.sequence });
     } finally { this.changing.delete(run.id); release(); }
-    const now = { effort: state.effort, ultracode: state.ultracode, speed: state.speed };
+    const { model, modelName, models, efforts, defaultEffort, speeds } = state.lists || {};
+    const now = { ...(state.lists ? { model, modelName, models, efforts, defaultEffort, speeds } : {}), effort: state.effort, ultracode: state.ultracode, speed: state.speed };
     if (failed) return { ...now, ...failure(failed) };
-    if (name === 'speed') now.speed = value; else if (value === ULTRACODE) now.ultracode = true; else Object.assign(now, { effort: value, ultracode: false });
+    if (name === 'model') now.model = value; else if (name === 'speed') now.speed = value; else if (value === ULTRACODE) now.ultracode = true; else Object.assign(now, { effort: value, ultracode: false });
     return { ok: true, code: '', error: '', ...now };
   }
-  remember(run, value) { this.confirmed.set(run.key, { ...this.confirmed.get(run.key), ...value, ...(value.effort ? { at: this.collaboration.now() } : {}) }); }
+  remember(run, value) { this.confirmed.set(run.key, { ...this.confirmed.get(run.key), ...value, ...(value.effort ? { at: this.collaboration.now() } : {}), ...(value.model ? { modelAt: this.collaboration.now() } : {}) }); }
 
   // Keys go in only while the screen is still the one that was looked at.
   async press(run, keys, view, guarded = true) {
@@ -429,6 +450,31 @@ class ChatSettings {
     await this.when(run, now => now.idle && echoes(now) > run.echoes && said.test(claudeAnswer(now)), { code: 'NOT_CONFIRMED' });
     this.remember(run, { effort: value });
   }
+  // Picked for this conversation only. The question about reading the conversation
+  // again is answered with yes: the person chose the model knowing it.
+  async setClaudeModel(run, value) {
+    const { models, model } = run.state.lists, { label, row = label } = models.find(item => item.id === value);
+    if (model === value) return;
+    await this.command(run, 'model');
+    const menu = view => view.menu?.kind === 'model' && view.menu.session ? view.menu : null, marked = view => view.menu.rows.find(item => item.marked)?.label;
+    await this.when(run, view => menu(view)?.rows.some(item => item.marked), { code: 'UNSUPPORTED' });
+    await this.mark(run, menu, row);
+    const { menu: { effort } } = await this.when(run, view => menu(view) && marked(view) === row, { keys: 's' });
+    const said = /^Set model to (.+?) for this session only/u;
+    const done = view => view.idle && echoes(view) > run.echoes && claudeAnswer(view);
+    const asked = view => view.menu?.kind === 'switch' && marked(view) === `Yes, switch to ${label}`;
+    if (asked(await this.when(run, view => done(view) || asked(view), { ms: 8000, code: 'NOT_CONFIRMED' }))) await this.when(run, asked, { keys: '\r' });
+    const answer = claudeAnswer(await this.when(run, done, { ms: 8000, code: 'NOT_CONFIRMED' }));
+    if (!said.test(answer)) throw new Stop('REFUSED', answer);
+    this.remember(run, { model: label, ...(effort ? { effort } : {}) });
+  }
+  // Codex asks for the level with the model: the one in use where the new model
+  // has it, else the model's own default.
+  async setCodexModel(run, value) {
+    const { lists, effort, known } = run.state, target = lists.models.find(item => item.id === value);
+    if (lists.model === value && known) return;
+    await this.setCodexEffort(run, target.efforts.includes(effort) ? effort : target.defaultEffort || target.efforts[0], target);
+  }
   async setSpeed(run, value) {
     const { speed, lists } = run.state;
     // Codex's command toggles, so a state that cannot be read is not touched.
@@ -446,18 +492,18 @@ class ChatSettings {
     }, { ms: 8000, code: 'NOT_CONFIRMED' });
     this.remember(run, { speed: value });
   }
-  async setCodexEffort(run, value) {
-    if (run.state.effort === value && run.state.known) return;
+  async setCodexEffort(run, value, target = null) {
+    if (!target && run.state.effort === value && run.state.known) return;
     // With a single level Enter on the model would save it as the default.
-    if (run.state.lists.efforts.length < 2 || !CODEX_LEVELS[value]) throw new Stop('UNSUPPORTED');
+    if ((target || run.state.lists).efforts.length < 2 || !CODEX_LEVELS[value]) throw new Stop('UNSUPPORTED');
     const said = /Model changed to (\S+) (\S+) for this session only/gu, before = count(flat(run.state.view.lines), said);
     await this.command(run, 'model');
     const marked = menu => menu.rows.find(row => row.marked);
-    const model = view => view.menu?.kind === 'model' && view.menu.opens && view.menu.rows.some(row => row.current) ? view.menu : null;
+    const model = view => view.menu?.kind === 'model' && view.menu.opens && (target || view.menu.rows.some(row => row.current)) ? view.menu : null;
     const first = await this.when(run, view => model(view) && marked(view.menu), { code: 'UNSUPPORTED' });
-    const own = first.menu.rows.find(row => row.current).label;
-    await this.mark(run, model, own);
-    await this.when(run, view => { const row = model(view) && marked(view.menu); return row && row.current && row.label === own; }, { keys: '\r' });
+    const own = target?.label || first.menu.rows.find(row => row.current).label;
+    await this.mark(run, model, own, true);
+    await this.when(run, view => { const row = model(view) && marked(view.menu); return row && (target || row.current) && row.label === own; }, { keys: '\r' });
     const level = view => view.menu?.kind === 'level' && view.menu.model === own ? view.menu : null;
     const shown = await this.when(run, view => level(view) && marked(view.menu));
     let menu = level, label = CODEX_LEVELS[value];
@@ -475,19 +521,22 @@ class ChatSettings {
     await this.when(run, view => {
       if (!view.idle) return false;
       const all = [...flat(view.lines).matchAll(said)];
-      return codexState(view).effort === value || all.length > before && all.at(-1)[2] === value;
+      const now = codexState(view);
+      return now.effort === value && (!target || now.model === own) || all.length > before && all.at(-1)[2] === value;
     }, { ms: 6000, code: 'NOT_CONFIRMED' });
+    if (target) { this.models.delete(run.key); this.models.set(run.key, own); }
     this.remember(run, { effort: value });
   }
-  // Moves the mark of an open menu onto a row, one arrow per look.
-  async mark(run, menu, label) {
+  // Moves the mark of an open menu onto a row, one arrow per look. `more`: a long
+  // list shows a part of itself, so a row not seen yet may be further down.
+  async mark(run, menu, label, more = false) {
     for (let step = 0; step < 24; step++) {
       const view = await this.when(run, now => menu(now)?.rows.some(row => row.marked));
       const rows = menu(view).rows, from = rows.findIndex(row => row.marked), to = rows.findIndex(row => row.label === label);
-      if (to < 0) throw new Stop('REFUSED');
+      if (to < 0 && !more) throw new Stop('REFUSED');
       if (from === to) return;
       const was = rows[from].label;
-      await this.when(run, now => menu(now)?.rows.find(row => row.marked)?.label === was, { keys: to > from ? DOWN : UP });
+      await this.when(run, now => menu(now)?.rows.find(row => row.marked)?.label === was, { keys: to < 0 || to > from ? DOWN : UP });
       await this.when(run, now => { const row = menu(now)?.rows.find(item => item.marked); return row && row.label !== was; }, { ms: 2000 });
     }
     throw new Stop('REFUSED');
