@@ -3,6 +3,9 @@
 (() => {
   const bridge = window.attentionPopup;
   const card = document.getElementById('popupCard');
+  const motion = window.WhiteboxMotion;
+  // Fades what has just appeared; opacity only, so the measured height is not touched.
+  const fadeIn = node => motion?.enter(node, { from: 'none', duration: 'fast' });
   let current = null;
   let currentRevision = '';
   let lifecycle = 0;
@@ -45,6 +48,10 @@
       .some(input => !input.disabled && input.offsetParent !== null);
   }
 
+  // The pieces of a request that can change one by one, each named by its words.
+  const PARTS = '.popup-eyebrow, .popup-title, .popup-request-context, .popup-body, .popup-detail, .popup-command, .popup-question legend, .question-description, .popup-option, .popup-button';
+  const partsOf = () => [...card.querySelectorAll(PARTS)].map(node => ({ node, words: `${node.classList[0] || node.tagName}\n${node.textContent}` }));
+
   function scheduleMeasure(expectedLifecycle = lifecycle) {
     if (measureFrame) cancelAnimationFrame(measureFrame);
     measureFrame = requestAnimationFrame(() => {
@@ -60,7 +67,10 @@
   function showFailure(error) {
     const message = error && error.message || localeText('failed');
     const target = card.querySelector('.popup-error');
-    if (target) target.textContent = message;
+    // One failure is reported twice (the call and the main process): only new words fade in.
+    if (!target || target.textContent === message) return;
+    target.textContent = message;
+    fadeIn(target);
   }
 
   function setBusy(next) {
@@ -241,9 +251,19 @@
     if (option.description) optionCopy.append(element('span', 'option-description', option.description));
     wrapper.append(input, optionCopy);
     input.addEventListener('change', () => {
+      // One choice only: its highlight travels there from the one before (MOTION.md POP-05).
+      if (!question.multiple) {
+        const list = wrapper.parentElement;
+        const mark = () => { for (const item of list.children) item.classList.toggle('is-picked', item.querySelector('input').checked); };
+        if (motion?.travel) motion.travel(list, { selected: '.popup-option.is-picked' }, mark);
+        else mark();
+      }
       if (otherWrap) {
         const selectedOther = [...wrapper.parentElement.querySelectorAll('input[data-other="true"]')].some(item => item.checked);
+        const appeared = selectedOther && otherWrap.hidden;
+        if (!selectedOther && !otherWrap.hidden) motion?.leave?.(otherWrap);
         otherWrap.hidden = !selectedOther;
+        if (appeared) fadeIn(otherWrap);
         if (selectedOther) {
           requestAnimationFrame(() => {
             const otherInput = otherWrap.querySelector('input');
@@ -364,8 +384,15 @@
     }
     function showPage(index) {
       if (busy) return;
+      const before = page, sendable = !submit.hidden;
       page = Math.max(0, Math.min(fields.length - 1, index));
       refreshPager();
+      if (page !== before) {
+        // The next question comes from the right, an earlier one from the left.
+        motion?.enter(fields[page], { from: page > before ? 'right' : 'left' });
+        fadeIn(progress);
+        if (!sendable && !submit.hidden) fadeIn(submit);
+      }
       const error = card.querySelector('.popup-error');
       if (error) error.textContent = '';
       card.scrollTop = 0;
@@ -402,6 +429,9 @@
     if (!request || !request.id) return;
     const revision = JSON.stringify(request);
     if (current && revision === currentRevision) return;
+    // The request taking the loading text's place fades in whole. A new revision
+    // of it fades only what reads differently: the rest is being looked at.
+    const before = current ? new Set(partsOf().map(part => part.words)) : null;
     currentRevision = revision;
     lifecycle += 1;
     current = request;
@@ -430,6 +460,8 @@
     error.setAttribute('aria-atomic', 'true');
     content.append(error);
     card.append(content);
+    if (!before) for (const part of card.children) fadeIn(part);
+    else for (const { node, words } of partsOf()) if (!before.has(words) && node.getClientRects().length) fadeIn(node);
     scheduleMeasure(lifecycle);
   }
 

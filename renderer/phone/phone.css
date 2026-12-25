@@ -147,3 +147,30 @@ button { font: inherit; color: inherit; }
 #terminalWorkspace #compose:has(#force:not([hidden])) .attach { order: 1; margin-right: auto; }
 #terminalWorkspace #compose:has(#force:not([hidden])) .wb-chat-force,
 #terminalWorkspace #compose:has(#force:not([hidden])) .wb-chat-send { order: 2; }
+
+/* Motion (docs/MOTION.md, PHONE rows). The list and the log are written again
+   on every change, so what arrives there is played by phone.js; only what stays
+   in the page has a transition here. */
+/* A screen coming in from the side must not make the page scroll sideways. */
+html { overflow-x: hidden; }
+/* Pressed shows at once and fades back. The id also outranks the colour
+   transitions /chat.css gives the chat's buttons. */
+:where(button, .computer) { transition: var(--motion-colors), opacity var(--motion-fast) var(--motion-ease-out), scale var(--motion-fast) var(--motion-ease-out); }
+/* Everything that can be pressed sinks a little, a wide row less. */
+:where(button, .computer):active:not(:disabled) { scale: var(--motion-press); }
+:where(.row, .new-pick button, .held-send, .choices button):active:not(:disabled) { scale: var(--motion-press-wide); }
+#terminalWorkspace button:active, .computer:active { transition: none; }
+.summary, .dot { transition: var(--motion-colors), box-shadow var(--motion-fast) var(--motion-ease-out); }
+/* Off and on again softly, not by a jump. */
+#terminalWorkspace .wb-chat-composer { transition: opacity var(--motion-fast) var(--motion-ease-out); }
+/* The header dot beats while the AI works: a status, it stops with the work. */
+.dot.working:not(.is-lost) { animation: phone-pulse var(--motion-pulse-slow) ease-in-out infinite; }
+@keyframes phone-pulse { 50% { opacity: .45; } }
+@media (prefers-reduced-motion: reduce) { .dot.working { animation: none; } }
+/* One answer of a question draws its pick under the text, so it can travel from
+   the one before (M.travel); the other rows' own colour lies under that. */
+.question .held .choices { isolation: isolate; }
+.question .held .choices button { position: relative; }
+.question .held .choices button:not(:active, :disabled) { background: transparent; }
+.question .held .choices button:not(:active, :disabled)::after { content: ''; position: absolute; inset: 0; z-index: -2; border-radius: inherit; background: var(--panel); }
+.question .held .choices button[aria-pressed="true"]:not(:active, :disabled)::before { content: ''; position: absolute; inset: 0; z-index: -1; border-radius: inherit; background: color-mix(in srgb, var(--accent) 22%, var(--panel)); }

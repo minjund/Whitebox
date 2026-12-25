@@ -42,4 +42,5 @@ for (const [name, command] of Object.entries(pkg.scripts)) {
     assert(fs.existsSync(path.join(root, 'scripts', match[1])), `npm ${name} references a retired script`);
   }
 }
+require('./tests/motion-tokens');
 console.log(`PASS workspace entry point: ${scripts.length} scripts, ${visited.size} resolved assets, CSP, accessibility, dependency order and npm commands`);

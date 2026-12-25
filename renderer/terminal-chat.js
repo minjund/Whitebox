@@ -20,6 +20,17 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
   const watchers = new Map();       // id -> ResizeObserver keeping the log's place
   const placed = new Map();         // id -> the element the pane was last laid out in
   const attachments = new Map();    // id -> files picked, pasted or dropped, not sent yet
+  // What motion goes by (showChanges); nothing else reads these.
+  const drawnTurns = new Map();     // id -> the turns of the last drawn log
+  const readAt = new Map();         // id -> when its conversation was last read
+  const shownAt = new WeakMap();    // chat node -> when its log was last shown (again)
+  const stages = new WeakMap();     // chat node -> what its last picture held
+  const pressed = new WeakMap();    // chat node -> key of the row just opened or closed
+  const asked = new WeakMap();      // chat node -> { show, name } of the question last drawn
+  const handsOn = new WeakMap();    // chat node -> when its log was last scrolled or pressed (Infinity: held down)
+  const copied = new WeakMap();     // chat node -> { index, text } of the copy button just pressed
+  const greeted = new WeakSet();    // messages typed here that have been drawn once
+  const entering = new Set();       // ids the person just turned into a chat
   const MAX_FILES = 10, MAX_FILE_BYTES = 20 * 1024 * 1024;
   const CHAT_ICONS = {
     plus: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>',
@@ -53,7 +64,7 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
   const chatRender = window.WhiteboxChatRender({ t, esc,
     loadDetail: (id, rowId) => api.terminalConversationDetail({ id, creationId: session(id)?.creationId || '', rowId }),
     onDetail: id => renderPane(id) });
-  const { markdown, toggle, copies, workLabel, toolDetail, turnHtml, turnsOf, slashMenu } = chatRender;
+  const { markdown, toggle, copies, workLabel, toolDetail, turnHtml, turnsOf, stepsOf, slashMenu } = chatRender;
   const commands = new Map();       // id -> { at, providerPid, promise } of the "/" list
   const menus = new Map();          // id -> slash menu of the pane's composer
   const SENDER = { claude: 'Claude', codex: 'Codex' };
@@ -82,6 +93,7 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
       copies.set(id, []);
       const busy = working(id), sender = SENDER[member(id)?.provider] || '';
       const turns = turnsOf(view.messages);
+      drawnTurns.set(id, turns);
       turns.forEach((turn, index) => parts.push(turnHtml(id, turn, busy && index === turns.length - 1, sender)));
     }
     for (const row of waitingElsewhere(id, view)) parts.push(`<div class="wb-chat-msg is-user is-pending" data-state="waiting"><div class="wb-chat-bubble">${chatRender.userTextHtml(row.text)}</div><div class="wb-chat-status">${esc(t('작업 중에 넣었어요 · AI가 틈이 나면 읽어요'))}</div></div>`);
@@ -201,6 +213,15 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
 
   // The button's word, not the state "멈춤" (Stopped) the shared table already has.
   const stopLabel = () => ({ en: 'Stop', 'zh-CN': '停止' })[window.WhiteboxI18n?.getLocale?.()] || '멈춤';
+  // The stop button's word is not in the shared table ('멈춤' there means stopped).
+  if (typeof window.addEventListener === 'function') window.addEventListener('whitebox:locale-changed', () => {
+    for (const node of nodes.values()) {
+      const button = node.querySelector('.wb-chat-stop');
+      if (!button) continue;
+      button.setAttribute('aria-label', stopLabel());
+      button.querySelector('span').textContent = stopLabel();
+    }
+  });
   function chatNode(id) {
     let node = nodes.get(id);
     if (node?.isConnected) return node;
@@ -212,10 +233,13 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
     // The composer follows affectUI's free parts: a 14px card with a 1px ring, a Text Area
     // (13.5px / 20px, growing with the text) and 32px icon buttons. Files and images ride
     // above the text; they reach the AI as file paths it can open.
-    node.innerHTML = `<div class="wb-chat-log" role="log" aria-live="polite" tabindex="0"></div><div class="wb-chat-notice" hidden></div><div class="wb-chat-usage" hidden></div><form class="wb-chat-composer is-rich"><div class="wb-chat-slash" role="listbox" aria-label="${esc(t('명령과 스킬'))}" hidden></div><div class="wb-chat-files" hidden></div><textarea rows="1" aria-label="${esc(t('AI에게 보낼 메시지'))}" placeholder="${esc(t('AI에게 보낼 메시지'))}"></textarea><div class="wb-chat-bar"><button type="button" class="wb-chat-tool" data-chat-attach title="${esc(t('파일·이미지 첨부'))}" aria-label="${esc(t('파일·이미지 첨부'))}">${CHAT_ICONS.plus}</button><button type="button" class="wb-chat-model" data-chat-model hidden><span class="wb-chat-model-name"></span>${CHAT_ICONS.down}</button><span class="wb-chat-hint">${esc(t('이미지는 끌어 놓거나 붙여 넣어도 돼요'))}</span><span class="wb-chat-spacer"></span><button type="button" class="wb-chat-stop" title="${esc(t('지금 하던 작업을 멈춰요'))}" aria-label="${esc(stopLabel())}" hidden>${CHAT_ICONS.stop}<span>${esc(stopLabel())}</span></button><button type="submit" class="wb-chat-send" title="${esc(t('보내기'))} (Enter)">${CHAT_ICONS.up}<span class="wb-chat-sr">${esc(t('보내기'))}</span></button></div><input type="file" multiple hidden data-chat-file-input></form><div class="wb-chat-drop" hidden>${esc(t('여기에 놓으면 첨부돼요'))}</div>`;
+    window.WhiteboxWorkspaceI18n.mount(node)`<div class="wb-chat-log" role="log" aria-live="polite" tabindex="0"></div><div class="wb-chat-notice" hidden></div><div class="wb-chat-usage" hidden></div><form class="wb-chat-composer is-rich"><div class="wb-chat-slash motion-pop" role="listbox" aria-label="명령과 스킬" hidden></div><div class="wb-chat-files" hidden></div><textarea rows="1" aria-label="AI에게 보낼 메시지" placeholder="AI에게 보낼 메시지"></textarea><div class="wb-chat-bar"><button type="button" class="wb-chat-tool" data-chat-attach title="파일·이미지 첨부" aria-label="파일·이미지 첨부">${CHAT_ICONS.plus}</button><button type="button" class="wb-chat-model" data-chat-model hidden><span class="wb-chat-model-name"></span>${CHAT_ICONS.down}</button><span class="wb-chat-hint">이미지는 끌어 놓거나 붙여 넣어도 돼요</span><span class="wb-chat-spacer"></span><button type="button" class="wb-chat-stop" title="지금 하던 작업을 멈춰요" aria-label="${esc(stopLabel())}" hidden>${CHAT_ICONS.stop}<span>${esc(stopLabel())}</span></button><button type="submit" class="wb-chat-send" title="보내기 (Enter)">${CHAT_ICONS.up}<span class="wb-chat-sr">보내기</span></button></div><input type="file" multiple hidden data-chat-file-input></form><div class="wb-chat-drop motion-fade" hidden>여기에 놓으면 첨부돼요</div>`;
     pane.node.querySelector('.wb-terminal-mount').after(node);
+    drawFileRows(node.querySelector('.wb-chat-files'), ''); // so that the first file is an arrival
     const input = node.querySelector('textarea');
-    const menu = slashMenu({ input, box: node.querySelector('.wb-chat-slash'), load: () => slashCommands(id) });
+    const slashBox = node.querySelector('.wb-chat-slash');
+    const menu = slashMenu({ input, box: slashBox, load: () => slashCommands(id),
+      paint: (write, rows) => { const M = window.WhiteboxMotion; if (M) M.travel(slashBox, { selected: '[aria-selected=true]', scope: rows }, write); else write(); } });
     menus.set(id, menu);
     input.addEventListener('keydown', event => {
       // A recalled "/command" would open the command list; ↑/↓ keep going through what was sent.
@@ -263,13 +287,18 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
         // The pressed row stays where it is on screen while it opens or closes.
         const log = node.querySelector('.wb-chat-log');
         anchors.set(node, { key: button.dataset.chatToggle, top: button.getBoundingClientRect().top - log.getBoundingClientRect().top, at: Date.now() });
+        pressed.set(node, button.dataset.chatToggle);
         toggle(id, button.dataset.chatToggle); renderPane(id); return;
       }
       if (button.dataset.chatOlder !== undefined) { loadOlder(id); return; }
       if (button.dataset.chatModel !== undefined) { pickModel(id); return; }
       if (button.dataset.chatCopy !== undefined) {
         const text = copies.get(id)?.[Number(button.dataset.chatCopy)];
-        if (typeof text === 'string') Promise.resolve(api.writeClipboard ? api.writeClipboard(text) : navigator.clipboard?.writeText(text)).then(() => { button.dataset.copied = 'true'; setTimeout(() => delete button.dataset.copied, 1200); }).catch(() => {});
+        if (typeof text === 'string') Promise.resolve(api.writeClipboard ? api.writeClipboard(text) : navigator.clipboard?.writeText(text)).then(() => {
+          const mark = { index: button.dataset.chatCopy, text };
+          copied.set(node, mark); markCopied(id, node);
+          setTimeout(() => { if (copied.get(node) !== mark) return; copied.delete(node); for (const item of node.querySelectorAll('[data-copied]')) delete item.dataset.copied; }, 1200);
+        }).catch(() => {});
         return;
       }
       if (button.dataset.chatTerminalView !== undefined) { setMode(id, 'terminal'); context.save(); render(); context.focusTerminal(id); }
@@ -297,6 +326,7 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
       // Cancelling a waiting message puts it back in the composer to edit or send later.
       if (button.dataset.chatDiscard) {
         const item = (queues.get(id) || []).find(entry => entry.id === button.dataset.chatDiscard);
+        leaveBubble(id, item);
         queues.set(id, (queues.get(id) || []).filter(entry => entry.id !== button.dataset.chatDiscard));
         if (item?.text) restoreDraft(node.querySelector('.wb-chat-composer textarea'), item.text);
         renderPane(id);
@@ -305,7 +335,7 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
     node.addEventListener('keydown', event => {
       if (event.key === 'Enter' && !event.isComposing && event.target.matches?.('[data-chat-code-input]')) { event.preventDefault(); sendCode(id, event.target); }
     });
-    // Where the reader is: at the latest message (pinned) or a distance from the bottom.
+    // Where the reader is: at the latest message (pinned) or at the rows on screen (held).
     // Only the reader's own scrolling moves it. A hidden or parked log reads as
     // scrolled to the top, and a resize or re-wrap moves scrollTop without the
     // reader; those are put back from the kept place instead.
@@ -315,8 +345,10 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
     // reset must not be read as the reader's scroll.
     let touchedAt = 0, touchedShow = '';
     // The reader's own scroll or press ends a held row's place (a new press sets its own).
-    const touched = () => { touchedAt = performance.now(); touchedShow = node.dataset.show || ''; anchors.delete(node); };
+    const touched = () => { endLayoutMotion(node); handsOn.set(node, performance.now()); touchedAt = performance.now(); touchedShow = node.dataset.show || ''; anchors.delete(node); };
     for (const type of ['wheel', 'touchmove', 'pointerdown', 'keydown']) log.addEventListener(type, touched, { passive: true });
+    // Held down (dragging the scroll bar, selecting): the hand is on the log until it lets go.
+    log.addEventListener('pointerdown', () => { handsOn.set(node, Infinity); });
     log.addEventListener('scroll', () => {
       // A scroll while hidden is the lost position, never the reader.
       if (!log.clientHeight) { touchedAt = 0; return; }
@@ -324,6 +356,7 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
       const fromBottom = log.scrollHeight - log.clientHeight - log.scrollTop;
       node.dataset.pinned = String(fromBottom < 48);
       node.dataset.fromBottom = String(Math.max(0, fromBottom));
+      if (fromBottom < 48) held.delete(node); else holdRows(node);
       // Near the top: the earlier rows come in above, and the view stays where it is.
       if (log.scrollTop < 160 && views.get(id)?.history?.older) loadOlder(id);
     }, { passive: true });
@@ -344,8 +377,70 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
   const drawnRows = new WeakMap();  // row element -> the HTML it was drawn from
   const anchors = new WeakMap();    // chat node -> { key, top, at } of the row just opened or closed
   const ANCHOR_MS = 4000;
-  function newShow(node) { node.dataset.show = String(Number(node.dataset.show || 0) + 1); }
-  function keepPlace(node) {
+  function newShow(node) { node.dataset.show = String(Number(node.dataset.show || 0) + 1); shownAt.set(node, performance.now()); }
+  // Where a reader higher up is: the rows on screen and how far each is from the top of
+  // the log. The first one still there keeps its distance, so nothing that comes or
+  // changes under it, or above it, moves the text being read. (A distance from the
+  // bottom alone moved it up by the height of every new message.)
+  const held = new WeakMap();       // chat node -> { width, rows: [{ key, top, height }] }
+  function rowElements(node) {
+    const id = [...nodes].find(([, item]) => item === node)?.[0], view = views.get(id), list = [];
+    const children = [...node.querySelector('.wb-chat-log').firstElementChild?.children || []];
+    const boxes = children.filter(item => item.matches('.wb-chat-turn, .wb-chat-divider'));
+    (view && !view.error ? drawnTurns.get(id) || [] : []).forEach((turn, index) => {
+      const box = boxes[index];
+      if (!box) return;
+      // Its rows are looked up only for the turns asked about.
+      list.push({ box, rows: () => {
+        if (turn.divider) return [[turn.divider.id, box]];
+        const own = turn.user ? [[turn.user.id, box.firstElementChild]] : [], steps = box.querySelector(':scope > .wb-chat-ai > .wb-chat-ai-bubble')?.children;
+        stepsOf(turn.rows).forEach((step, at) => {
+          const item = steps?.[at], rail = step.length > 1 ? item?.querySelector(':scope > .wb-chat-rail') : null;
+          own.push([step[0].id, item]);
+          if (rail) step.forEach((row, inner) => { if (inner) own.push([row.id, rail.children[inner]]); });
+        });
+        return own.filter(([, item]) => item);
+      }, has: key => turn.divider?.id === key || turn.user?.id === key || turn.rows.some(row => row.id === key) });
+    });
+    const waiting = children.filter(item => item.classList.contains('is-pending'));
+    const mine = queues.get(id) || [];
+    mine.forEach((item, index) => { const box = waiting[waiting.length - mine.length + index]; if (box) list.push({ box, rows: () => [[item, box]], has: key => key === item }); });
+    return list;
+  }
+  function holdRows(node, keep = null) {
+    const log = node.querySelector('.wb-chat-log'), area = log.getBoundingClientRect(), rows = [];
+    let after = 0;
+    for (const turn of rowElements(node)) {
+      if (turn.box.getBoundingClientRect().bottom <= area.top) continue;
+      for (const [key, item] of turn.rows()) {
+        const rect = item.getBoundingClientRect();
+        // Those on screen (a sliver of one is not what is being read), and a few under it in case none of them stays.
+        if (rect.bottom <= area.top + 12 || rect.top >= area.bottom && ++after > 3) continue;
+        rows.push({ key, top: rect.top - area.top, height: rect.height });
+      }
+      if (after > 3) break;
+    }
+    // The place asked for, not the pixel the browser rounded it to: it would drift.
+    const same = keep && rows.find(row => row.key === keep.key);
+    if (same) same.top = keep.top;
+    if (rows.length) held.set(node, { width: log.clientWidth, rows });
+  }
+  function holdPlace(node, log) {
+    const place = held.get(node), now = place ? rowElements(node) : [], area = log.getBoundingClientRect();
+    for (const row of place?.rows || []) {
+      const item = now.find(turn => turn.has(row.key))?.rows().find(([key]) => key === row.key)?.[1];
+      if (!item) continue;
+      const rect = item.getBoundingClientRect();
+      // Wrapped to another width, a long row is held at the same part of it.
+      const top = row.top < 0 && place.width !== log.clientWidth && row.height ? row.top * rect.height / row.height : row.top;
+      const moved = rect.top - area.top - top;
+      if (Math.abs(moved) >= .5) log.scrollTop += moved;
+      return row;
+    }
+    return null;
+  }
+  // `drawn`: the rows were written again, so the ones to hold are looked up again.
+  function keepPlace(node, drawn = false) {
     const log = node.querySelector('.wb-chat-log');
     if (!log?.clientHeight) return;
     // A row just opened or closed (an earlier-conversation summary, a tool row
@@ -361,67 +456,52 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
         const fromBottom = log.scrollHeight - log.clientHeight - log.scrollTop;
         node.dataset.pinned = String(fromBottom < 48);
         node.dataset.fromBottom = String(Math.max(0, fromBottom));
+        if (node.dataset.pinned === 'false') holdRows(node);
         return;
       }
     }
+    if (node.dataset.pinned === 'false') {
+      const row = holdPlace(node, log);
+      if (row) { if (drawn && held.get(node).width === log.clientWidth) holdRows(node, row); return; }
+    }
+    // At the latest message, or a conversation with none of those rows.
     const end = log.scrollHeight - log.clientHeight;
     const top = node.dataset.pinned !== 'false' ? end : Math.max(0, end - Number(node.dataset.fromBottom || 0));
     if (Math.abs(log.scrollTop - top) >= 1) log.scrollTop = top;
   }
 
   // Usage above the composer: this conversation's context (from its own log) and the
-  // account's 5-hour and weekly limits (Claude: the account's usage, read at most once
-  // a minute; Codex: the limits its own log last recorded).
-  let account = null, accountAt = 0, accountLoading = false;
-  function refreshAccount() {
-    if (accountLoading || Date.now() - accountAt < 60000 || typeof api.providerUsage !== 'function') return;
-    accountLoading = true;
-    Promise.resolve(api.providerUsage()).then(result => { account = result || null; }).catch(() => {})
-      .finally(() => { accountLoading = false; accountAt = Date.now(); for (const id of nodes.keys()) renderUsage(id); });
+  // account's 5-hour and weekly limits (Claude: the usage of the profile this
+  // terminal runs on; Codex: the limits its own log last recorded). The read and
+  // the gauges are the ones Settings › 연결 uses (renderer/usage-gauges.js).
+  const usage = window.WhiteboxUsage;
+  usage.subscribe(() => { for (const id of nodes.keys()) renderUsage(id); });
+  function limitsOf(m) {
+    if (m?.provider === 'codex') return m.activity?.limits || usage.data()?.providers?.codex || null;
+    return m?.provider === 'claude' ? usage.claudeProfile(m.activity?.claudeProfileId) : null;
   }
-  function resetText(at) {
-    const left = Date.parse(at) - Date.now();
-    if (!Number.isFinite(left) || left <= 0) return '';
-    const minutes = Math.ceil(left / 60000), hours = Math.floor(minutes / 60), days = Math.floor(hours / 24);
-    if (days >= 1) return t('{days}일 뒤 초기화').replace('{days}', String(days));
-    if (hours >= 1) return t('{hours}시간 {minutes}분 뒤 초기화').replace('{hours}', String(hours)).replace('{minutes}', String(minutes % 60));
-    return t('{minutes}분 뒤 초기화').replace('{minutes}', String(minutes));
-  }
-  // One gauge per measure: its share used, amber from 70%, red from 90%.
+  const profileName = (m, limits) => (m?.provider === 'claude' && limits ? limits.name || t('기본 프로필') : '');
   function usageGauges(id) {
     const m = member(id), activity = m?.activity || {};
     const gauges = [];
     // A new or just-compacted conversation has no size until its next reply: the gauge waits with "–".
-    if (activity.context && Number.isFinite(Number(activity.context.percent))) gauges.push({ label: t('컨텍스트'), percent: Number(activity.context.percent), title: `${t('컨텍스트')} ${Math.round(Number(activity.context.percent))}%` });
+    if (activity.context && Number.isFinite(Number(activity.context.percent))) gauges.push({ label: t('컨텍스트'), percent: Math.max(0, Math.min(100, Math.round(Number(activity.context.percent)))), title: `${t('컨텍스트')} ${Math.round(Number(activity.context.percent))}%` });
     else if (m && PROVIDERS.includes(m.provider)) gauges.push({ label: t('컨텍스트'), percent: null, title: t('다음 답이 오면 컨텍스트 크기를 보여 줘요') });
-    const limits = m?.provider === 'codex' ? activity.limits || account?.providers?.codex : m?.provider === 'claude' ? account?.providers?.claude : null;
+    const limits = limitsOf(m), name = profileName(m, limits);
     if (limits && limits.available !== false) {
-      // Values that could not be refreshed (the account endpoint was busy) stay, with their age.
-      const age = limits.stale && Date.parse(limits.updatedAt) ? Math.max(1, Math.round((Date.now() - Date.parse(limits.updatedAt)) / 60000)) : 0;
-      const note = age ? ` · ${t('{minutes}분 전 값').replace('{minutes}', String(age))}` : '';
-      for (const [label, value] of [['5시간', limits.shortWindow], ['주간', limits.weekly]]) {
-        if (!value || !Number.isFinite(Number(value.usedPercent))) continue;
-        const passed = value.resetsAt && Date.parse(value.resetsAt) <= Date.now();
-        // When the limit starts over is shown beside its percent, not only on hover.
-        gauges.push({ label: t(label), percent: passed ? 0 : Number(value.usedPercent), title: limitText(label, value) + note, stale: Boolean(age), reset: passed ? '' : resetText(value.resetsAt), kind: label === '5시간' ? 'short' : 'weekly' });
-      }
+      // Values that could not be refreshed stay, with their age. When the limit
+      // starts over is shown beside its percent, not only on hover.
+      for (const gauge of usage.limitGauges(t, limits)) if (gauge) gauges.push(name ? { ...gauge, title: `${gauge.title} · ${name}` } : gauge);
     }
-    return gauges.map(gauge => ({ ...gauge, percent: gauge.percent === null ? null : Math.max(0, Math.min(100, Math.round(gauge.percent))) }));
-  }
-  function limitText(label, value) {
-    if (!value || !Number.isFinite(Number(value.usedPercent))) return '';
-    // A window whose reset time has passed starts over.
-    const passed = value.resetsAt && Date.parse(value.resetsAt) <= Date.now();
-    const reset = passed ? '' : resetText(value.resetsAt);
-    return `${t(label)} ${passed ? 0 : Math.round(Number(value.usedPercent))}%${reset ? ` (${reset})` : ''}`;
+    return gauges;
   }
   function usageText(id) {
     const m = member(id), activity = m?.activity || {};
     const parts = [];
     if (activity.context && Number.isFinite(Number(activity.context.percent))) parts.push(`${t('컨텍스트')} ${Math.round(Number(activity.context.percent))}%`);
-    const limits = m?.provider === 'codex' ? activity.limits || account?.providers?.codex : m?.provider === 'claude' ? account?.providers?.claude : null;
+    const limits = limitsOf(m);
     if (limits && limits.available !== false) {
-      const short = limitText('5시간', limits.shortWindow), weekly = limitText('주간', limits.weekly);
+      const short = usage.limitText(t, '5시간', limits.shortWindow, limits.stale), weekly = usage.limitText(t, '주간', limits.weekly, limits.stale);
       if (short) parts.push(short);
       if (weekly) parts.push(weekly);
     }
@@ -432,11 +512,18 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
     if (!line || node.hidden) return;
     const text = usageText(id), gauges = usageGauges(id);
     line.hidden = !gauges.length;
-    const html = gauges.map(gauge => `<span class="wb-gauge" data-level="${gauge.percent === null ? 'none' : gauge.percent >= 90 ? 'high' : gauge.percent >= 70 ? 'warn' : 'ok'}"${gauge.stale ? ' data-stale="true"' : ''} title="${esc(gauge.title)}"><span class="wb-gauge-label">${esc(gauge.label)}</span><span class="wb-gauge-bar" aria-hidden="true"><i style="width:${gauge.percent || 0}%"></i></span><b>${gauge.percent === null ? '–' : `${gauge.percent}%`}</b>${gauge.reset ? `<span class="wb-gauge-reset" data-reset="${gauge.kind}">${esc(gauge.reset)}</span>` : ''}</span>`).join('');
-    if (line.dataset.html !== html) { line.innerHTML = html; line.dataset.html = html; }
+    const html = gauges.map(gauge => usage.gaugeHtml(esc, gauge)).join('');
+    if (line.dataset.html !== html) {
+      const old = [...line.querySelectorAll('.wb-gauge')].map(gauge => gauge.querySelector('b').textContent);
+      writeBox(line, html);
+      const now = line.querySelectorAll('.wb-gauge b');
+      // Only a percentage rolls to the next one; a missing value is written at once.
+      if (now.length === old.length) now.forEach((item, index) => { if (/^\d+%$/u.test(old[index]) && /^\d+%$/u.test(item.textContent)) window.WhiteboxMotion?.value(item, old[index]); });
+      line.dataset.html = html; }
     line.dataset.text = text;
     line.setAttribute('role', 'group');
-    line.setAttribute('aria-label', `${t('이 대화가 쓰는 컨텍스트와 계정의 사용 한도')}: ${text}`);
+    const m = member(id), name = profileName(m, limitsOf(m));
+    line.setAttribute('aria-label', `${t('이 대화가 쓰는 컨텍스트와 계정의 사용 한도')}${name ? ` (${name})` : ''}: ${text}`);
   }
 
   // Only the rows whose HTML changed are put back. While the AI works the log
@@ -463,20 +550,323 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
     const node = nodes.get(id);
     if (!node || node.hidden) return;
     const log = node.querySelector('.wb-chat-log'), html = logHtml(id);
+    const from = node.dataset.pinned !== 'false' && !anchors.has(node) && log.clientHeight ? log.scrollTop : null, heights = openHeights(node), gliding = stages.get(node)?.moving.get('glide')?.at('translate') || 0;
+    let pictured = true;
     if (node.dataset.html !== html) {
       if (!node.dataset.html) node.dataset.pinned = 'true';
-      // Rows added above keep the reader's place: the kept distance from the bottom.
       const watcher = watchers.get(id), old = log.firstElementChild;
+      const gone = partings(node, html);
       const column = patchLog(log, html); node.dataset.html = html;
+      if (gone.has('row')) pictured = gone.get('row');
+      markCopied(id, node);
       // The content's own height (fonts, opened rows, re-wrap) keeps the place too.
       if (column !== old) { if (old) watcher?.unobserve(old); watcher?.observe(column); }
-      keepPlace(node);
+      keepPlace(node, true);
     }
-    node.querySelector('.wb-chat-stop').hidden = !working(id);
+    const stopButton = node.querySelector('.wb-chat-stop'), busy = working(id), stopShown = busy && stopButton.hidden;
+    if (!busy && !stopButton.hidden && stages.get(node)?.show === showOf(id, node)) window.WhiteboxMotion?.leave(stopButton);
+    stopButton.hidden = !busy;
     renderModel(id, node);
     suggest(id);
-    renderQuestion(id, node);
-    refreshAccount(); renderUsage(id);
+    const card = renderQuestion(id, node);
+    usage.refresh(api); renderUsage(id);
+    if (card) keepPlace(node);
+    // Everything above is the finished picture; this only shows what changed in it.
+    try { showChanges(id, node, { stopShown, card, heights, shift: from === null ? 0 : log.scrollTop - from, gliding, pictured }); } catch { /* the page is already right */ }
+  }
+  // A redraw in the moment after a copy keeps its mark.
+  function markCopied(id, node) {
+    const mark = copied.get(node);
+    if (mark && copies.get(id)?.[Number(mark.index)] === mark.text) node.querySelector(`[data-chat-copy="${mark.index}"]`)?.setAttribute('data-copied', 'true');
+  }
+  // Writes markup into a box that keeps its elements when only words or attributes
+  // changed, so colours and bars go from one state to the next and the keyboard
+  // focus stays on what was pressed. Another shape is written as a whole.
+  function writeBox(box, html) {
+    const next = document.createElement('div');
+    next.innerHTML = html;
+    const alike = (a, b) => a.nodeType === b.nodeType && a.nodeName === b.nodeName && a.childNodes.length === b.childNodes.length && [...a.childNodes].every((item, index) => alike(item, b.childNodes[index]));
+    if (!box.childNodes.length || !alike(box, next)) { box.innerHTML = html; return; }
+    const take = (a, b) => {
+      if (a.nodeType !== 1) { if (a.nodeValue !== b.nodeValue) a.nodeValue = b.nodeValue; return; }
+      for (const { name } of [...a.attributes]) if (!b.hasAttribute(name)) a.removeAttribute(name);
+      for (const { name, value } of b.attributes) if (a.getAttribute(name) !== value) a.setAttribute(name, value);
+      a.childNodes.forEach((item, index) => take(item, b.childNodes[index]));
+    };
+    box.childNodes.forEach((item, index) => take(item, next.childNodes[index]));
+  }
+
+  // ---- Motion (docs/MOTION.md, CHAT rows) ----
+  // The log is written again on every change, so what is new is read from the
+  // conversation, never from its elements. The log gets its final layout and scroll
+  // place first; a move plays on top of it. The column clips what travels past its
+  // end (styles-terminal-chat.css), so no move makes the log longer.
+  const showOf = (id, node) => `${session(id)?.creationId || ''} ${node.dataset.show || ''}`;
+  // What the next drawing no longer has leaves a picture: taken before it is written.
+  // Says for the row being closed whether there is one.
+  function partings(node, html) {
+    const M = window.WhiteboxMotion, stage = stages.get(node), log = node.querySelector('.wb-chat-log'), key = pressed.get(node), gone = new Map();
+    if (!M || !stage) return gone;
+    const child = name => [...log.firstElementChild?.children || []].find(item => item.classList.contains(name));
+    for (const name of ['wb-chat-working', 'wb-chat-background']) if (stage.marks.has(name) && !html.includes(`class="${name}"`)) M.leave(child(name));
+    if (stage.notice && !stage.loading && !html.includes('class="wb-chat-empty"')) M.leave(child('wb-chat-empty'));
+    const head = key && [...log.querySelectorAll('[data-chat-toggle]')].find(item => item.dataset.chatToggle === key);
+    if (head?.getAttribute('aria-expanded') === 'true') gone.set('row', Boolean(M.leave(pieces([...head.parentElement.children].filter(item => item !== head), log.getBoundingClientRect()))));
+    return gone;
+  }
+  // The parts of something big that are on screen: one picture holds 200 elements at most.
+  function pieces(list, area) {
+    return list.flatMap(item => {
+      const rect = item.getBoundingClientRect();
+      if (rect.bottom <= area.top || rect.top >= area.bottom) return [];
+      return item.childElementCount && item.querySelectorAll('*').length > 150 ? pieces([...item.children], area) : [item];
+    });
+  }
+  function leaveBubble(id, item) {
+    const at = (queues.get(id) || []).indexOf(item), node = nodes.get(id), waiting = [...node?.querySelector('.wb-chat-log').firstElementChild?.children || []].filter(box => box.classList.contains('is-pending'));
+    if (at >= 0) window.WhiteboxMotion?.leave(waiting[waiting.length - queues.get(id).length + at]);
+  }
+  const GLIDE = 160; // the longest way the conversation is seen moving up
+  function showChanges(id, node, { stopShown, card, heights, shift, gliding, pictured }) {
+    const M = window.WhiteboxMotion, log = node.querySelector('.wb-chat-log'), column = log.firstElementChild;
+    if (!M || !column) return;
+    const view = views.get(id), show = showOf(id, node);
+    let stage = stages.get(node);
+    // Another showing of the log is another picture: nothing in it has just happened.
+    const same = stage?.show === show;
+    if (!same) {
+      for (const entry of stage?.moving.values() || []) entry.stop();
+      stage = { show, arrivals: M.arrivals(), moving: new Map(), known: false, seenAt: 0, empty: false, notice: '', held: [], words: new Map(), marks: new Set(), details: new Map(), ids: new Set(), feet: new Set(), jobs: new Set(), states: new Map() };
+      stages.set(node, stage);
+    }
+    if (stopShown && same) M.enter(node.querySelector('.wb-chat-stop'), { from: 'none' });
+    const redrawn = stage.column !== column || stage.html !== node.dataset.html;
+    Object.assign(stage, { column, html: node.dataset.html });
+    // What was read before this showing is the past, and so is the first read after it.
+    const current = Boolean(view?.revision && !view.error && readAt.get(id) > shownAt.get(node)), before = stage.known;
+    if (same && !redrawn && before === current && !card) return;
+
+    const turns = view && !view.error ? drawnTurns.get(id) || [] : [];
+    const waiting = waitingElsewhere(id, view).map(row => ({ key: `${row.timestamp}\n${row.text}`, text: row.text }));
+    const sent = (queues.get(id) || []).map(item => ({ key: item, text: item.text })), pending = [...waiting, ...sent];
+    const place = placeRows(column, turns, pending.map(item => item.key));
+    // A row written again while it fades goes on from where it was.
+    for (const [name, entry] of stage.moving) if (!entry.goOn(place)) stage.moving.delete(name);
+    const start = (name, find, play = item => M.enter(item, { from: 'none' }), together = false) => { stage.moving.get(name)?.stop(); const entry = motionOf(find, play, together); if (entry.start(place)) stage.moving.set(name, entry); };
+    // Something new at the end: at the bottom of a full log the conversation glides up
+    // to make room and the new row fades in with it; in a short one the row rises.
+    let news = false;
+    const slides = same && Math.abs(shift) >= 1;
+    const arrive = (name, find) => { news = true; start(name, find, item => M.enter(item, { from: slides ? 'none' : 'below' })); };
+
+    // A message keeps its text while it goes from this chat's list to the AI's own
+    // list and into the conversation: it has arrived once.
+    const users = turns.filter(turn => turn.user).map(turn => ({ key: turn.user.id, text: turn.user.text }));
+    const held = [...pending, ...users], keys = new Set(held.map(item => item.key));
+    const left = stage.held.filter(item => !keys.has(item.key)), had = new Set(stage.held.map(item => item.key));
+    const moved = text => { const at = left.findIndex(item => chatRender.sameMessage(item.text, text)); if (at >= 0) left.splice(at, 1); return at >= 0; };
+    for (const { key, text } of waiting) if (before && !had.has(key) && !moved(text)) arrive(key, where => [where.pending(key)]);
+    for (const { key } of sent) {
+      if (same && !greeted.has(key)) arrive(key, where => [where.pending(key)]);
+      greeted.add(key);
+    }
+    // A bubble that stops waiting (it failed, or the conversation shows it) becomes solid.
+    const solid = item => M.play(item, [{ opacity: .75 }, { opacity: 1 }]);
+    const states = new Map((queues.get(id) || []).map(item => [item, item.state]));
+    for (const [item, state] of states) if (state === 'failed' && stage.states.has(item) && stage.states.get(item) !== 'failed') start(`solid:${item.id}`, where => [where.pending(item)?.firstElementChild], solid);
+    stage.states = states;
+    stage.held = held;
+
+    // Rows of the conversation.
+    if (current) {
+      const rows = turns.flatMap(turn => turn.divider ? [turn.divider] : [...turn.user ? [turn.user] : [], ...turn.rows]);
+      const arrived = new Set(stage.arrivals(show, rows.map(row => row.id)));
+      // An old conversation just resumed also puts its rows at the end: they are the past.
+      for (const row of rows) {
+        const at = Date.parse(row.timestamp);
+        if (at < stage.seenAt - 60000 || stage.empty && !at) arrived.delete(row.id);
+      }
+      Object.assign(stage, { seenAt: Date.now(), empty: !rows.length });
+      for (const turn of turns) {
+        const top = turn.divider || turn.user;
+        if (top && arrived.has(top.id)) {
+          if (turn.user && moved(turn.user.text)) start(`row:${top.id}`, where => [where.row(top.id)?.querySelector('.wb-chat-bubble')], solid);
+          else arrive(`row:${top.id}`, where => [where.row(top.id)]);
+        }
+        // The AI's bubble comes with its first row; a tool that joins a closed row is no arrival.
+        if (turn.rows.length && arrived.has(turn.rows[0].id)) { arrive(`row:${turn.rows[0].id}`, where => [where.row(turn.rows[0].id)]); continue; }
+        for (const step of stepsOf(turn.rows)) {
+          const fresh = step.filter(row => arrived.has(row.id));
+          for (const row of fresh[0] === step[0] ? fresh.slice(0, 1) : fresh) arrive(`row:${row.id}`, where => [where.row(row.id)]);
+        }
+      }
+      // Earlier rows read back come in above a reader who stays where they were.
+      const ids = rows.map(row => row.id), known = ids.findIndex(row => stage.ids.has(row)), above = new Set(before && known > 0 ? ids.slice(0, known) : []);
+      if (above.size) start('older', where => [where.child('wb-chat-more'), ...turns.flatMap((turn, index) => {
+        const own = [turn.divider || turn.user, ...turn.rows].filter(Boolean);
+        return own.every(row => above.has(row.id)) ? [where.turn(index)] : own.filter(row => above.has(row.id)).map(row => where.row(row.id)).filter(item => !item?.matches('.wb-chat-ai'));
+      })]);
+      // The end of a turn puts the copy button and the time under an answer already there.
+      const feet = new Set(turns.flatMap((turn, index) => turn.rows.length && place.foot(index) ? [turn.rows[0].id] : []));
+      if (before) turns.forEach((turn, index) => { const first = turn.rows[0]?.id; if (feet.has(first) && !stage.feet.has(first) && stage.ids.has(first)) start(`foot:${first}`, where => [where.foot(index)]); });
+      Object.assign(stage, { ids: new Set(ids), feet });
+    }
+    stage.known = current;
+
+    // The lines under it, and the words that stand in for a log.
+    const marks = new Set(['wb-chat-working', 'wb-chat-background'].filter(name => place.child(name)));
+    for (const name of marks) if (before && !stage.marks.has(name)) arrive(name, where => [where.child(name)]);
+    // One more thing running in the background: its line in the card.
+    const jobs = (member(id)?.activity?.background?.items || []).map(item => `${item?.kind} ${item?.label} ${item?.startedAt}`);
+    if (before && stage.marks.has('wb-chat-background')) jobs.forEach((name, index) => { if (!stage.jobs.has(name)) start(`job:${name}`, where => [where.child('wb-chat-background')?.querySelectorAll('li')[index]]); });
+    stage.jobs = new Set(jobs);
+    stage.marks = marks;
+    const notice = place.child('wb-chat-empty')?.textContent || '';
+    if (same && notice && notice !== stage.notice) start('notice', where => [where.child('wb-chat-empty')]);
+    // The log in place of "loading": one picture, not its rows.
+    if (same && !notice && stage.loading) start('log', () => [column]);
+    Object.assign(stage, { notice, loading: !view });
+
+    // Counts and short status words that are other ones now. Never the seconds.
+    const words = new Map();
+    for (const row of column.querySelectorAll('[data-chat-toggle^="group:"]')) words.set(row.dataset.chatToggle, { text: row.querySelector('.wb-chat-badge-label').textContent, find: where => where.toggle(row.dataset.chatToggle)?.querySelector('.wb-chat-badge-label') });
+    for (const { key: item } of pending) { const status = place.pending(item)?.querySelector('.wb-chat-status'); if (status) words.set(item, { text: status.textContent, find: where => where.pending(item)?.querySelector('.wb-chat-status') }); }
+    const doing = place.child('wb-chat-working')?.querySelector('.wb-chat-working-doing');
+    if (doing) words.set('doing', { text: doing.textContent, find: where => where.child('wb-chat-working')?.querySelector('.wb-chat-working-doing') });
+    if (before) for (const [name, { text, find }] of words) {
+      const old = stage.words.get(name)?.text;
+      // Not in a bubble that is itself just arriving.
+      if (old && old !== text && !stage.moving.has(name)) start(`word:${typeof name === 'string' ? name : name.id}`, where => [find(where)], item => M.value(item, old));
+    }
+    stage.words = words;
+
+    // A row the person opened or closed, and the result that came in while it was open.
+    // The row itself is held in place (keepPlace), so only what is under it moves.
+    const key = pressed.get(node);
+    pressed.delete(node);
+    if (key) {
+      const open = place.toggle(key)?.getAttribute('aria-expanded') === 'true', was = heights.get(key) || 0;
+      stage.moving.get(`grow:${key}`)?.stop(); stage.moving.delete(`grow:${key}`);
+      // Without a picture of what closes there is nothing to see in its room: it is given back at once.
+      if (!open && !pictured) { stage.moving.get(`size:${key}`)?.stop(); stage.moving.delete(`size:${key}`); }
+      if (open || pictured) start(`size:${key}`, where => [where.toggle(key)?.parentElement], item => room(M, item, was));
+      if (open) start(`open:${key}`, where => where.body(key).flatMap(item => (item.matches('.wb-chat-rail') ? [...item.children] : [item])), items => M.stagger(items, { from: 'none' }), true);
+      else { stage.moving.get(`open:${key}`)?.stop(); stage.moving.delete(`open:${key}`); }
+      start(`turn:${key}`, where => [where.toggle(key)?.querySelector('.wb-chat-badge-chevron')], item => M.play(item, [{ rotate: open ? '-90deg' : '90deg' }, { rotate: '0deg' }], { duration: 'fast' }));
+    }
+    const details = new Map();
+    for (const row of column.querySelectorAll('[data-chat-toggle^="tool:"][aria-expanded=true]')) {
+      const name = row.dataset.chatToggle;
+      details.set(name, chatRender.details.get(`${id}\n${name.slice(5)}`)?.state || '');
+    }
+    for (const [name, state] of details) {
+      if (state !== 'done' || stage.details.get(name) !== 'loading' || stage.moving.has(`open:${name}`)) continue;
+      const was = heights.get(name) || 0;
+      start(`grow:${name}`, where => [where.toggle(name)?.parentElement], item => room(M, item, was));
+      start(`result:${name}`, where => where.body(name).filter(item => !item.matches('.wb-chat-tool-detail:not(.is-output)')));
+    }
+    stage.details = details;
+    // Not under a hand on the log, nor while text in it is selected or being selected.
+    const chosen = window.getSelection?.(), busyHand = performance.now() - (handsOn.get(node) || -1000) < 400 || chosen && !chosen.isCollapsed && log.contains(chosen.anchorNode);
+    if (slides && (news || card) && !busyHand) glide(M, stage, log, shift + gliding);
+    M.keepBeat(column);
+  }
+  // The room the rows that open take now, before a redraw: also in the middle of opening.
+  function openHeights(node) {
+    const key = pressed.get(node), rows = new Map(), moving = stages.get(node)?.moving;
+    for (const row of node.querySelectorAll('.wb-chat-log [data-chat-toggle]')) {
+      const name = row.dataset.chatToggle;
+      if (name !== key && row.getAttribute('aria-expanded') !== 'true') continue;
+      rows.set(name, row.parentElement.offsetHeight + (moving?.get(`size:${name}`)?.at('marginBottom') || moving?.get(`grow:${name}`)?.at('marginBottom') || 0));
+    }
+    return rows;
+  }
+  // The room a row takes goes from `was` to what it has now. A margin does it, because
+  // together with the margins around it it ends exactly at the finished layout (M.height
+  // would jump at its end by the margin that a closed box keeps inside), and says midway
+  // how much is still to come.
+  function room(M, item, was) {
+    const by = item.offsetHeight - was, end = parseFloat(getComputedStyle(item).marginBottom) || 0;
+    if (Math.abs(by) < 1) return null;
+    const margin = [{ marginBottom: `${end - by}px` }, { marginBottom: `${end}px` }];
+    return M.play(item, by > 0 ? [{ ...margin[0], clipPath: `inset(0 0 ${by}px 0)` }, { ...margin[1], clipPath: 'inset(0 0 0px 0)' }] : margin);
+  }
+  // The rows on screen come from where they were before the log scrolled on.
+  function glide(M, stage, log, shift) {
+    const by = Math.max(-GLIDE, Math.min(GLIDE, shift));
+    stage.moving.get('glide')?.stop();
+    const entry = motionOf(() => {
+      const top = log.getBoundingClientRect().top - Math.abs(by), rows = [];
+      for (let row = log.firstElementChild?.lastElementChild; row; row = row.previousElementSibling) { rows.push(row); if (row.getBoundingClientRect().top < top) break; }
+      return rows;
+    }, item => M.play(item, [{ translate: `0px ${by}px` }, { translate: '0px 0px' }]));
+    if (entry.start()) stage.moving.set('glide', entry);
+  }
+  // The person scrolls, presses or uses the keys: what changes the log's layout or
+  // carries it along is over at once, so nothing moves under their hand.
+  function endLayoutMotion(node) {
+    const stage = stages.get(node);
+    if (!stage?.moving.size) return;
+    let ended = false;
+    for (const [name, entry] of stage.moving) if (/^(?:glide$|size:|grow:)/u.test(name)) { entry.stop(); stage.moving.delete(name); ended = true; }
+    if (ended) keepPlace(node);
+  }
+  // Elements to move, found again after each redraw. `start` and `goOn` say whether anything moves.
+  function motionOf(find, play, together = false) {
+    let running = [];
+    const begin = (place, at = 0) => {
+      const items = find(place).filter(item => item?.getClientRects().length), list = together ? play(items) : items.map(play);
+      running = items.map((item, index) => ({ item, animation: list[index] })).filter(entry => entry.animation);
+      if (at) for (const { animation } of running) animation.currentTime = at;
+      return running.length > 0;
+    };
+    return {
+      start: begin,
+      stop() { for (const { animation } of running) animation.cancel(); },
+      // How far `name` (a length) of the first of them still is from its end.
+      at(name) {
+        const { item, animation } = running[0] || {};
+        if (animation?.playState !== 'running' || !item.isConnected) return 0;
+        const value = text => parseFloat(String(text).split(' ').at(-1)) || 0;
+        return value(getComputedStyle(item)[name]) - value(animation.effect.getKeyframes().at(-1)[name]);
+      },
+      goOn(place) {
+        const going = running.filter(entry => entry.animation.playState === 'running');
+        if (!going.length || going.every(entry => entry.item.isConnected)) return going.length > 0;
+        const at = going[0].animation.currentTime;
+        this.stop();
+        return begin(place, at);
+      },
+    };
+  }
+  // Which element of the log shows what, without marks in its markup.
+  function placeRows(column, turns, pending) {
+    let rows = null;
+    const child = name => [...column.children].find(item => item.classList.contains(name)) || null;
+    const toggleRow = key => [...column.querySelectorAll('[data-chat-toggle]')].find(item => item.dataset.chatToggle === key) || null;
+    let list = null;
+    const boxes = () => list ||= [...column.children].filter(item => item.matches('.wb-chat-turn, .wb-chat-divider'));
+    function find() {
+      rows = new Map();
+      turns.forEach((turn, index) => {
+        const box = boxes()[index];
+        if (turn.divider) { rows.set(turn.divider.id, box); return; }
+        if (turn.user) rows.set(turn.user.id, box?.firstElementChild);
+        const ai = box?.querySelector(':scope > .wb-chat-ai'), bubble = ai?.querySelector(':scope > .wb-chat-ai-bubble');
+        stepsOf(turn.rows).forEach((step, at) => {
+          const item = bubble?.children[at], rail = step.length > 1 ? item?.querySelector(':scope > .wb-chat-rail') : null;
+          step.forEach((row, inner) => rows.set(row.id, inner ? rail?.children[inner] : at ? item : ai));
+        });
+      });
+    }
+    return {
+      child, toggle: toggleRow,
+      turn: index => boxes()[index] || null,
+      foot: index => boxes()[index]?.querySelector(':scope > .wb-chat-ai > .wb-chat-ai-bubble > .wb-chat-footer') || null,
+      row(id) { if (!rows) find(); return rows.get(id) || null; },
+      pending: key => [...column.children].filter(item => item.classList.contains('is-pending'))[pending.indexOf(key)] || null,
+      body: key => { const head = toggleRow(key); return head ? [...head.parentElement.children].filter(item => item !== head) : []; },
+    };
   }
 
   // The AI's question, shown above the composer and answered here: one Whitebox's
@@ -510,8 +900,18 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
     // What the terminal shows wins: a held question is answered there once its hook let go.
     const box = node.querySelector('.wb-chat-notice'), shown = terminalQuestion(id), held = shown ? null : heldQuestion(id);
     const unread = !held && !shown && member(id)?.activity?.state === 'waiting';
-    box.hidden = !held && !shown && !unread;
-    if (box.hidden) { delete box.dataset.html; return; }
+    const wasHidden = box.hidden, hides = !held && !shown && !unread, before = asked.get(node), M = window.WhiteboxMotion;
+    if (hides && !wasHidden && before?.show === (node.dataset.show || '')) M?.leave(box);
+    box.hidden = hides;
+    // Which question it is: a pick, a tick box or a moving screen does not make it another one.
+    const show = node.dataset.show || '', last = asked.get(node), flatText = value => flat(value).slice(0, 2000);
+    const name = held ? flatText(held.questions.map(question => question.question).join(' '))
+      : shown ? flatText(shown.question || shown.title || shown.kind) + (shown.kind === 'choice' ? '' : `\n${flatText(shown.detail)}`) : unread ? 'screen' : '';
+    // In place only while it is exactly this question with these answers: a press begun on
+    // one question must never end on another, and neither may its focus.
+    const exact = held ? `held ${held.key}` : shown ? JSON.stringify([shown.kind, shown.title, shown.question, shown.detail, shown.url, shown.choices.map(choice => [choice.id, choice.label])]) : '';
+    asked.set(node, { show, name, exact });
+    if (box.hidden) { delete box.dataset.html; return !wasHidden && last?.show === show; }
     const view = `<button type="button" class="wb-chat-q-terminal" data-chat-terminal-view>${esc(t('터미널로 보기'))}</button>`;
     let html;
     if (unread) {
@@ -528,7 +928,11 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
       const code = shown.kind === 'code' ? `<div class="wb-chat-q">${shown.url ? `<button type="button" class="wb-chat-q-submit" data-chat-signin="${esc(shown.url)}">${esc(t('로그인 페이지 열기'))}</button>` : ''}<p>${esc(t('로그인 페이지가 코드를 주면 여기에 붙여 넣어 주세요.'))}</p><div class="wb-chat-q-code"><input type="password" autocomplete="off" spellcheck="false" aria-label="${esc(t('로그인 코드'))}" data-chat-code-input><button type="button" data-chat-code-send>${esc(t('코드 보내기'))}</button></div></div>` : '';
       html = `<div class="wb-chat-q-head"><b>${esc(titleText ? t(titleText) : shown.kind === 'choice' ? t('AI가 묻고 있어요') : t(shown.title || 'AI가 묻고 있어요'))}</b>${view}</div><div class="wb-chat-q">${shown.title && shown.kind === 'choice' ? `<span class="wb-chat-q-chip">${esc(shown.title)}</span>` : ''}${shown.question ? `<p>${esc(shown.kind === 'codex-edit-approval' ? t(shown.question) : shown.question)}</p>` : ''}${shown.kind === 'choice' && shown.detail ? `<pre class="wb-chat-q-screen">${esc(shown.detail)}</pre>` : ''}${shown.kind === 'choice' ? '' : shown.detail ? `<small class="wb-chat-q-detail">${esc(shown.detail)}</small>` : ''}<div class="wb-chat-q-options">${choices.map(choice => `<button type="button" data-chat-choice="${esc(choice.id)}" data-chat-fingerprint="${esc(shown.fingerprint)}"${typeof choice.checked === 'boolean' ? ` aria-pressed="${choice.checked}"` : ''}${choice.next ? ' class="is-next"' : ''}><span>${esc(choice.next ? t('다음 질문으로') : shown.kind === 'codex-edit-approval' ? t(choice.label) : choice.label)}</span>${choice.description && choice.description !== choice.label ? `<small>${esc(choice.description)}</small>` : ''}</button>`).join('')}</div></div>${code}`;
     }
-    if (box.dataset.html !== html) { box.innerHTML = html; box.dataset.html = html; }
+    if (box.dataset.html !== html) { if (exact && last?.exact === exact) writeBox(box, html); else { if (!wasHidden && last?.show === show && last.name !== name) M?.leave(box.children); box.innerHTML = html; } box.dataset.html = html; }
+    if (last?.show !== show || last.name === name) return false;
+    if (!last.name) M?.enter(box, { from: 'below' });
+    else for (const part of box.children) M?.enter(part, { from: 'none' });
+    return true;
   }
   async function answerChoice(id, fingerprint, choiceId) {
     const m = member(id), s = session(id);
@@ -638,6 +1042,7 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
       for (const other of mine.filter(entry => entry !== item)) { await pause(150); await write(`\x1b[200~${other.text}\x1b[201~\r`); }
       await api.terminalCollaboration({ operation: 'chat-cancel', groupId: context.groupId(id), targetId: id, jobId: item.id,
         targetCreationId: s.creationId, targetProviderPid: m.providerPid, targetProvider: m.provider }).catch(() => null);
+      leaveBubble(id, item);
       queues.set(id, (queues.get(id) || []).filter(entry => entry !== item));
       restoreDraft(node?.querySelector('.wb-chat-composer textarea'), item.text);
     } catch (error) {
@@ -721,14 +1126,23 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
     drawFiles(id);
   }
   const fileSize = bytes => bytes >= 1024 * 1024 ? `${(bytes / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`;
+  function drawFileRows(box, html) {
+    const write = () => { box.innerHTML = html; }, M = window.WhiteboxMotion;
+    if (!M) { write(); return; }
+    M.update(box, { items: '.wb-chat-file', key: item => item.querySelector('[data-chat-unattach]').dataset.chatUnattach, from: 'none', leave: true }, write);
+  }
   function drawFiles(id) {
     const box = nodes.get(id)?.querySelector('.wb-chat-files');
     if (!box) return;
     const list = attachments.get(id) || [];
-    box.hidden = !list.length;
-    box.innerHTML = list.map(item => item.image
+    if (list.length) box.hidden = false;
+    const pictures = list.filter(item => item.url && !item.seen);
+    drawFileRows(box, list.map(item => item.image
       ? `<div class="wb-chat-file is-image" title="${esc(item.name)}">${item.url ? `<img src="${esc(item.url)}" alt="${esc(item.name)}">` : ''}<button type="button" data-chat-unattach="${esc(item.key)}" aria-label="${esc(item.name)} ${esc(t('첨부 빼기'))}">×</button></div>`
-      : `<div class="wb-chat-file" title="${esc(item.name)}"><i>${esc((item.name.split('.').pop() || 'FILE').slice(0, 4).toUpperCase())}</i><span><b>${esc(item.name)}</b><small>${esc(fileSize(item.size))}</small></span><button type="button" data-chat-unattach="${esc(item.key)}" aria-label="${esc(item.name)} ${esc(t('첨부 빼기'))}">×</button></div>`).join('');
+      : `<div class="wb-chat-file" title="${esc(item.name)}"><i>${esc((item.name.split('.').pop() || 'FILE').slice(0, 4).toUpperCase())}</i><span><b>${esc(item.name)}</b><small>${esc(fileSize(item.size))}</small></span><button type="button" data-chat-unattach="${esc(item.key)}" aria-label="${esc(item.name)} ${esc(t('첨부 빼기'))}">×</button></div>`).join(''));
+    box.hidden = !list.length;
+    // A preview made a moment after its file takes the empty place.
+    for (const item of pictures) { item.seen = true; window.WhiteboxMotion?.enter(box.querySelector(`[data-chat-unattach="${item.key}"]`)?.parentElement.querySelector('img'), { from: 'none' }); }
   }
   // Each file is written next to the app's data and its path goes into the message:
   // Claude and Codex open a path given in a request (an image as an image).
@@ -830,7 +1244,7 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
     const label = name || t('모델');
     const title = busy ? t('작업이 끝나면 모델을 바꿀 수 있어요') : name ? t('모델 바꾸기 · 지금 {model}').replace('{model}', name) : t('모델 바꾸기');
     const text = chip.querySelector('.wb-chat-model-name');
-    if (text.textContent !== label) text.textContent = label;
+    if (text.textContent !== label) { const old = text.textContent; text.textContent = label; if (old && old !== t('모델')) window.WhiteboxMotion?.value(text, old); }
     if (chip.title !== title) { chip.title = title; chip.setAttribute('aria-label', title); }
     chip.disabled = busy;
   }
@@ -893,6 +1307,7 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
         const history = chatRender.history.live(current, result);
         views.set(id, { creationId: s.creationId, revision: result.revision, history, messages: chatRender.history.messages(history), working: result.working, waiting: result.waiting || [], model: typeof result.model === 'string' ? result.model : '', error: '' });
       }
+      if (result?.available) readAt.set(id, performance.now());
       // A typed message leaves the queue once the transcript shows it.
       const users = (views.get(id).messages || []).filter(message => message.role === 'user');
       const queue = queues.get(id);
@@ -949,7 +1364,7 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
   // The switch turns every Claude/Codex terminal on screen at once.
   function switchAll(value) {
     const switched = context.visibleIds().filter(id => supported(id) && isChat(id) !== (value === 'chat'));
-    for (const id of switched) { if (value === 'terminal') carryDraft(id, 'terminal'); setMode(id, value); }
+    for (const id of switched) { if (value === 'terminal') carryDraft(id, 'terminal'); setMode(id, value); if (value === 'chat') entering.add(id); }
     context.save(); render();
     if (value === 'chat') for (const id of switched) carryDraft(id, 'chat');
     const id = context.activeId();
@@ -973,17 +1388,23 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
         if (!node) continue;
         // Switching to chat opens at the latest message. A hidden log also
         // loses its scroll position, so a log the user left at the bottom stays there.
-        if (node.hidden || node.dataset.shown !== 'true') { node.dataset.pinned = 'true'; newShow(node); }
+        const opens = node.hidden || node.dataset.shown !== 'true', moved = !opens && placed.get(id) !== pane.node.parentElement;
+        if (opens) { node.dataset.pinned = 'true'; newShow(node); }
         // Laid out again (a panel switch parks every pane and puts it back): a new showing too.
-        else if (placed.get(id) !== pane.node.parentElement) newShow(node);
+        else if (moved) newShow(node);
         placed.set(id, pane.node.parentElement);
         node.hidden = false; node.dataset.shown = 'true';
         node.style.top = `${pane.node.querySelector(':scope > header')?.offsetHeight || 40}px`;
         if (!views.has(id)) load(id);
         renderPane(id);
         keepPlace(node); requestAnimationFrame(() => keepPlace(node));
+        // The person switched this terminal to chat: it comes over the terminal. A chat shown
+        // for any other reason (a start, another panel) is just there.
+        if (opens && entering.has(id)) window.WhiteboxMotion?.enter(node, { from: 'none' });
+        if (moved) window.WhiteboxMotion?.keepBeat(node);
       } else if (nodes.get(id)) { if (!nodes.get(id).hidden) newShow(nodes.get(id)); nodes.get(id).hidden = true; delete nodes.get(id).dataset.shown; }
     }
+    entering.clear();
     renderMode();
   }
 
@@ -992,7 +1413,8 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
     if (toggle) {
       const id = toggle.dataset.chatTerminal, next = isChat(id) ? 'terminal' : 'chat';
       if (next === 'terminal') carryDraft(id, 'terminal');
-      setMode(id, next); context.save(); render();
+      setMode(id, next); if (next === 'chat') entering.add(id);
+      context.save(); render();
       if (next === 'chat') carryDraft(id, 'chat');
       if (next === 'chat') focus(id); else context.focusTerminal(id);
     }
@@ -1012,7 +1434,14 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
   // Back from a locked screen or another app: every shown log returns to the reader's place.
   const keepAll = () => requestAnimationFrame(() => { for (const node of nodes.values()) if (!node.hidden) keepPlace(node); });
   if (typeof document !== 'undefined') document.addEventListener('visibilitychange', () => { if (!document.hidden) keepAll(); });
-  if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') window.addEventListener('focus', keepAll);
+  if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+    window.addEventListener('focus', keepAll);
+    // However a press ends: let go outside the window, taken over by a drag or a menu, or the window left.
+    const letGo = () => { for (const node of nodes.values()) if (handsOn.get(node) === Infinity) handsOn.set(node, performance.now()); };
+    for (const type of ['pointerup', 'pointercancel', 'dragend', 'drop', 'blur']) window.addEventListener(type, letGo, true);
+    // None of those came (the end was seen by another window): the pointer comes back with no button down.
+    for (const type of ['pointermove', 'pointerover']) window.addEventListener(type, event => { if (!event.buttons) letGo(); }, { capture: true, passive: true });
+  }
 
   return {
     render, isChat, focus,
@@ -1046,7 +1475,7 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
       return [...queues].flatMap(([id, queue]) => queue.filter(item => ['sending', 'sent'].includes(item.state))
         .map(item => ({ id: item.id, targetId: id, targetCreationId: item.targetCreationId, targetProviderPid: item.targetProviderPid, targetProvider: item.targetProvider })));
     },
-    forget(id) { clearFiles(id); modes.delete(id); queues.delete(id); views.delete(id); commands.delete(id); menus.delete(id); watchers.get(id)?.disconnect(); watchers.delete(id); placed.delete(id); nodes.get(id)?.remove(); nodes.delete(id); },
+    forget(id) { clearFiles(id); modes.delete(id); queues.delete(id); views.delete(id); commands.delete(id); menus.delete(id); drawnTurns.delete(id); readAt.delete(id); watchers.get(id)?.disconnect(); watchers.delete(id); placed.delete(id); nodes.get(id)?.remove(); nodes.delete(id); },
     // Only the chosen view is kept; typed messages are never resent after a restart.
     serialize() { return [...modes].map(([id, value]) => ({ id, creationId: value.creationId, mode: value.mode })); },
     restore(saved) {

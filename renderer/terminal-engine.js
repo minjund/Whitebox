@@ -112,12 +112,13 @@
     const scale = room(from) ? room(target) / room(from) : 0;
     return rgb.map(value => Math.round(Math.max(0, Math.min(255, (target + (value / 255 - from) * scale) * 255))));
   }
+  const LIGHT_SURFACE = 0.8;
   function adaptColors(fg, bg, bgIsDefault, scheme) {
     let surface = bg;
     if (!bgIsDefault) {
       const level = lightness(bg);
       if (scheme === 'light' && level < 0.3) surface = withLightness(bg, 1 - level * 0.4);
-      if (scheme === 'dark' && level > 0.8) surface = withLightness(bg, Math.min(0.3, (1 - level) / 0.4 + 0.04));
+      if (scheme === 'dark' && level > LIGHT_SURFACE) surface = withLightness(bg, Math.min(0.3, (1 - level) / 0.4 + 0.04));
     }
     let text = fg;
     if (contrast(text, surface) < 4.5) {
@@ -127,6 +128,7 @@
     }
     return { fg: text, bg: surface };
   }
+  const tellsColorScheme = reply => reply.includes('\x1b]11;') || reply.startsWith('\x1b[?997;');
   // Returns { end, reply } per answerable query, where end is the offset in
   // this chunk just after the query. A query split across PTY chunks is
   // completed from a short carried tail of the previous chunk.
@@ -221,8 +223,10 @@
         },
       });
       this.reportedColorScheme = this.colorScheme();
-      // The theme the running app was last told about; unknown after a replay.
+      // The theme the running app was last told about. Unknown ('') for an app
+      // that never asks (a plain shell), and after a replay.
       this.answeredColorScheme = '';
+      this.replayedColorQuery = false;
       this.adaptedColors = new Map();
       this.colorQueryCarry = '';
       this.backend.onScroll(() => {
@@ -522,14 +526,18 @@
     // DA1 in the same chunk, because apps use DA1 as "no more answers".
     writeAnsweringColorQueries(data) {
       const answering = !this.options.disableStdin && this.backend.options.emitTerminalResponses && !this.suppressResponses;
-      const queries = answering ? colorQueries(this, data) : [];
-      if (!answering) this.colorQueryCarry = '';
+      let queries = colorQueries(this, data);
+      if (!answering) {
+        // A replayed query is not answered again, but shows that the app asks.
+        if (!this.replayedColorQuery && queries.some(({ reply }) => tellsColorScheme(reply))) this.replayedColorQuery = true;
+        queries = [];
+      }
       let start = 0;
       for (const { end, reply } of queries) {
         if (end > start) this.backend.write(data.slice(start, end));
         start = Math.max(start, end);
         this.backend.dataEmitter.fire(reply);
-        if (reply.includes('\x1b]11;') || reply.startsWith('\x1b[?997;')) this.appKnowsColorScheme();
+        if (tellsColorScheme(reply)) this.appKnowsColorScheme();
       }
       if (start < data.length) this.backend.write(start ? data.slice(start) : data);
     }
@@ -551,28 +559,35 @@
       if (this.options.disableStdin || this.suppressResponses || !this.wasmTerm?.getMode(2031, false)) return;
       this.backend.dataEmitter.fire(`\x1b[?997;${scheme === 'dark' ? 1 : 2}n`);
       this.answeredColorScheme = scheme;
+      this.onAppColorScheme?.(scheme);
     }
     appKnowsColorScheme() {
       const scheme = this.colorScheme();
       if (this.answeredColorScheme === scheme) return;
       this.answeredColorScheme = scheme;
+      this.onAppColorScheme?.(scheme);
       this.refresh();
     }
-    // An app that knows the current theme is painted exactly as it asked. For
-    // one that was told the other theme (or, after a replay, may have been),
-    // cells are repainted for the current one. Only the drawing changes.
+    // An app that knows the current theme, or never asked for one, is painted
+    // exactly as it wrote. For one that was told the other theme, cells are
+    // repainted for the current one. After a replay that holds a color query
+    // the app may have been told either: the light theme repaints as if it was
+    // told dark, the dark theme moves only surfaces painted for the light one.
+    // Only the drawing changes.
     adaptStaleSurfaces() {
       const renderer = this.renderer;
       if (typeof renderer?.renderCellBackground !== 'function' || typeof renderer.renderCellText !== 'function') {
-        throw new Error('Ghostty renderer cell API changed');
+        return; // Without these hooks the terminal still works, unadapted.
       }
       const drawBackground = renderer.renderCellBackground, drawText = renderer.renderCellText;
       renderer.renderCellBackground = (cell, ...rest) => drawBackground.call(renderer, this.adaptCell(cell), ...rest);
       renderer.renderCellText = (cell, ...rest) => drawText.call(renderer, this.adaptCell(cell), ...rest);
     }
     adaptCell(cell) {
-      const scheme = this.reportedColorScheme;
-      if (this.answeredColorScheme === scheme || (cell.fgIsDefault && cell.bgIsDefault)) return cell;
+      const scheme = this.reportedColorScheme, told = this.answeredColorScheme;
+      if (told ? told === scheme : !this.replayedColorQuery) return cell;
+      if (cell.fgIsDefault && cell.bgIsDefault) return cell;
+      if (!told && scheme === 'dark' && (cell.bgIsDefault || lightness([cell.bg_r, cell.bg_g, cell.bg_b]) <= LIGHT_SURFACE)) return cell;
       // Inverse cells already use theme colors; block elements are pictures.
       if ((cell.flags & ghosttyWeb.CellFlags.INVERSE) || BLOCK_ELEMENT(cell.codepoint)) return cell;
       const key = `${cell.fgIsDefault ? '' : `${cell.fg_r},${cell.fg_g},${cell.fg_b}`}/${cell.bgIsDefault ? '' : `${cell.bg_r},${cell.bg_g},${cell.bg_b}`}`;
@@ -718,6 +733,8 @@
       // retains a freed reference. RIS + ED3 reset state and erase scrollback.
       this.clearSelection();
       this.contentVersion += 1;
+      this.answeredColorScheme = '';
+      this.replayedColorQuery = false;
       this.backend.write('\x1bc\x1b[3J');
       this.scrollToBottom();
     }

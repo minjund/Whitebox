@@ -3,9 +3,23 @@
 Notable user-facing changes are documented here. Release tags and generated
 GitHub release notes remain the authoritative version history.
 
-## Unreleased
+## 2.25.0 - 2026-12-25
 
-- In the light theme terminals are light too, in the main window and in their own windows. They used to stay black. Switching the theme recolors running terminals at once, text already printed included. Codex asks for the colors only when it starts, so Whitebox repaints the dark boxes of a running Codex itself.
+- Settings › Connections shows the 5-hour and weekly limits, and when each starts over, for every Claude profile on this computer and for Codex. Profiles (`~/.claude`, `~/.claude-<name>`) are found by themselves, new ones too; a folder with no Claude login is not listed. Claude's login lasts only hours and Whitebox never renews it, so a profile left unused shows its last values with their age, or says it could not be read. A profile whose login can no longer renew itself is marked "Sign in again", with a button that opens a terminal running Claude's own sign-in for that profile. The chat's usage gauge now shows the profile that terminal runs on, and no account limits when that is unknown; it used to show the default profile's. (#253, by Mr-DooSun)
+- Changing between light and dark spreads from the button that was pressed, as a circle over the whole window, open Settings and terminals included; pulled-out windows follow. Clicks and typing go on meanwhile. Button text no longer becomes unreadable for a moment. (#251, by Mr-DooSun)
+- Changes on screen are shown with short, calm motion (mostly 0.12-0.24 seconds) in the main window, the chat, Settings, pulled-out windows, the notification popup, the tray popover and the phone page: things arrive, slide to their new place and fade when they go, the mark of the selected row travels, counts roll, sections open in height, and buttons sink when pressed. Clicks, typing and closing never wait for it, a refresh does not play it again, and the system's reduced-motion setting turns it off. (#251, by Mr-DooSun)
+- In the chat, reading further up stays where it is when a new message arrives below. Before, the text moved up by the height of that message. (#251, by Mr-DooSun)
+- A Claude profile on macOS whose keychain item is not found under its folder's name is no longer called signed out; it could offer a second sign-in to a profile still signed in.
+
+## 2.24.0 - 2026-12-25
+
+- Changing the language in Settings translates the window in place. Before, the window reloaded: Settings closed and the screen started over. Terminals, panes and their processes stay as they are (#241, by Mr-DooSun).
+- Drop-downs in Settings stay beside their labels in narrow windows and fit their longest choice; the Interface font choice was cut before (#241).
+- In the light theme terminals are light too, in the main window and in their own windows. They used to stay black. Switching the theme recolors running terminals at once, text already printed included. Codex asks for the colors only when it starts, so Whitebox repaints the dark boxes of a running Codex itself. A plain shell is drawn exactly as it writes, in both themes (#245, by Mr-DooSun).
+
+## 2.23.2 - 2026-12-24
+
+- In Settings → Remote, the opened "SSH로 연결하기 (고급)" section no longer folds by itself within about 5 seconds. The 5-second refresh now redraws only when something changed, and keeps the section open when it does (#243, by Mr-DooSun).
 
 ## 2.23.1 - 2026-12-23
 

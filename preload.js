@@ -90,6 +90,7 @@ contextBridge.exposeInMainWorld('whitebox', {
   terminalConversationDetail: payload => ipcRenderer.invoke('terminals:conversation-detail', payload),
   saveChatAttachment: payload => ipcRenderer.invoke('terminals:chat-attachment', payload),
   terminalReview: payload => ipcRenderer.invoke('terminals:review', payload),
+  claudeLoginTerminal: payload => ipcRenderer.invoke('terminals:claude-login', payload),
   terminalCreate: options => ipcRenderer.invoke('terminals:create', options),
   terminalWrite,
   terminalCommand: (id, command, options) => ipcRenderer.invoke('terminals:command', id, command, options),
