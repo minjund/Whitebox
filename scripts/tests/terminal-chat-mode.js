@@ -492,8 +492,9 @@ async function run({ evaluate, waitFor, manager, win, fixture }) {
   await menuKey('Escape');
   await press('fast'); await evaluate(`${settingMenu}.querySelector('[data-chat-row]').dispatchEvent(new PointerEvent('pointermove', { bubbles: true }))`); await menuKey('Enter');
   assert.equal(fixture.settingCalls.length, 0, 'nor does pointing at the row and Enter');
-  await menuKey('ArrowDown'); await menuKey('Enter');
+  // Read before it goes on: with reduced motion (Windows CI) the knob moves at once.
   const knob = () => evaluate(`getComputedStyle(${control('fast')}.querySelector('.wb-chat-switch'), '::before').transform`), offKnob = await knob();
+  await menuKey('ArrowDown'); await menuKey('Enter');
   await waitFor(`${control('fast')}.classList.contains('is-costly') && ${control('fast')}.getAttribute('aria-disabled') === 'false'`, 'Fast is on');
   await settled(); assert.notEqual(await knob(), offKnob, 'its switch stands on the other side'); assert.equal(await evaluate(`${control('fast')}.getAttribute('aria-pressed')`), 'true');
   assert.equal(await evaluate(`document.activeElement === ${control('fast')}`), true, 'picked by keyboard, the focus stays on the button');
