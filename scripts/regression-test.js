@@ -77,6 +77,7 @@ registerSourcePluginActivationTests(context);
 registerCodexSharedAppServerTests(context);
 require('./tests/terminal-startup-recovery').registerTerminalStartupRecoveryTests(context);
 registerBrandMigrationTests(context);
+require('./tests/app-identity').registerAppIdentityTests(context);
 registerComprehensionPacketTests(context);
 registerComprehensionParserProjectionTests(context);
 require('./tests/background-questionnaire').registerBackgroundQuestionnaireTests(context);
