@@ -90,6 +90,7 @@ module.exports = async function chatLocaleChecks({ evaluate, waitFor, win, fixtu
   const send = () => evaluate(`${startNode}.querySelector('textarea').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))`);
   await send();
   await waitFor(`${startNode}.querySelector('.wb-start-error').textContent.includes('작업 폴더를 찾을 수 없어요')`, 'why it failed');
+  await waitFor(`document.activeElement === ${startNode}.querySelector('textarea')`, 'the words that came back can be typed on at once');
   await round(startNode, { en: ['folder'], 'zh-CN': ['文件夹'] }, startKept, 'start screen after a failed start');
 
   // ---- A running chat, with a refused change, a held message and a failed one.

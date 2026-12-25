@@ -217,9 +217,12 @@ window.WhiteboxChatStart = function createChatStart(context) {
     controls.close(); composer.clearText(); composer.clearFiles();
     log.innerHTML = `<div class="wb-chat-column"><div class="wb-chat-msg is-user is-pending" data-state="starting"><div class="wb-chat-bubble">${esc(message).replace(/\n/gu, '<br>')}</div><div class="wb-chat-status">${esc(preparing(provider))}</div></div></div>`;
     log.dataset.provider = provider; body.hidden = true; log.hidden = false;
+    let failed = false;
     try { await context.start(draft); forgetSpeed(provider); }
-    catch (failure) { giveBack(draft, failure.say || String(failure.message || failure)); }
+    catch (failure) { failed = true; giveBack(draft, failure.say || String(failure.message || failure)); }
     finally { sending = false; body.hidden = false; log.hidden = true; log.innerHTML = ''; draw(); }
+    // Hiding the box took its focus: back to the words that came back, unless the person went elsewhere.
+    if (failed && node.isConnected && document.activeElement === document.body) composer.input.focus({ preventScroll: true });
   }
   // A start that failed: the words and files come back, with the reason. So do its AI,
   // model and options, unless another message is being written here already.
