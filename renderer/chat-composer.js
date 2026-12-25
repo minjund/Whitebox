@@ -12,7 +12,7 @@ window.WhiteboxChatComposer = function createChatComposer({ api, t, esc }) {
   // `menu` sits above the box, `tools` after the attach button, `actions` before the send button.
   // The words are the Korean source: the screen draws this with WhiteboxWorkspaceI18n.mount,
   // which translates it and follows a language change.
-  const html = ({ menu = '', tools = '', actions = '', placeholder = 'AI에게 보낼 메시지' } = {}) => `<form class="wb-chat-composer is-rich">${menu}<div class="wb-chat-files" hidden></div><textarea rows="1" aria-label="AI에게 보낼 메시지" placeholder="${esc(placeholder)}"></textarea><div class="wb-chat-bar"><button type="button" class="wb-chat-tool" data-chat-attach title="파일·이미지 첨부 · 이미지는 끌어 놓거나 붙여 넣어도 돼요" aria-label="파일·이미지 첨부">${ICONS.plus}</button>${tools}<span class="wb-chat-spacer"></span>${actions}<button type="submit" class="wb-chat-send" title="보내기 (Enter)">${ICONS.up}<span class="wb-chat-sr">보내기</span></button></div><input type="file" multiple hidden data-chat-file-input></form><div class="wb-chat-drop" hidden>여기에 놓으면 첨부돼요</div>`;
+  const html = ({ menu = '', tools = '', actions = '', placeholder = 'AI에게 보낼 메시지' } = {}) => `<form class="wb-chat-composer is-rich">${menu}<div class="wb-chat-files" hidden></div><textarea rows="1" aria-label="AI에게 보낼 메시지" placeholder="${esc(placeholder)}"></textarea><div class="wb-chat-bar"><button type="button" class="wb-chat-tool" data-chat-attach title="파일·이미지 첨부 · 이미지는 끌어 놓거나 붙여 넣어도 돼요" aria-label="파일·이미지 첨부">${ICONS.plus}</button>${tools}<span class="wb-chat-spacer"></span>${actions}<button type="submit" class="wb-chat-send" title="보내기 (Enter)">${ICONS.up}<span class="wb-chat-sr">보내기</span></button></div><input type="file" multiple hidden data-chat-file-input></form><div class="wb-chat-drop motion-fade" hidden>여기에 놓으면 첨부돼요</div>`;
 
   // The page allows only data: images, so the preview is a small data: copy
   // (128px), which also keeps a large screenshot out of memory.
@@ -35,12 +35,22 @@ window.WhiteboxChatComposer = function createChatComposer({ api, t, esc }) {
     const box = form.querySelector('.wb-chat-files'), drop = node.querySelector('.wb-chat-drop'), picker = form.querySelector('[data-chat-file-input]');
     // The text box grows with its text up to 10 lines, then scrolls.
     const fit = () => { input.style.height = 'auto'; input.style.height = `${Math.min(input.scrollHeight, 220)}px`; };
-    function draw() {
-      box.hidden = !list.length;
-      box.innerHTML = list.map(item => item.image
-        ? `<div class="wb-chat-file is-image" title="${esc(item.name)}">${item.url ? `<img src="${esc(item.url)}" alt="${esc(item.name)}">` : ''}<button type="button" data-chat-unattach="${esc(item.key)}" aria-label="${esc(item.name)} ${esc(t('첨부 빼기'))}">×</button></div>`
-        : `<div class="wb-chat-file" title="${esc(item.name)}"><i>${esc((item.name.split('.').pop() || 'FILE').slice(0, 4).toUpperCase())}</i><span><b>${esc(item.name)}</b><small>${esc(fileSize(item.size))}</small></span><button type="button" data-chat-unattach="${esc(item.key)}" aria-label="${esc(item.name)} ${esc(t('첨부 빼기'))}">×</button></div>`).join('');
+    function drawRows(html) {
+      const write = () => { box.innerHTML = html; }, M = window.WhiteboxMotion;
+      if (!M) { write(); return; }
+      M.update(box, { items: '.wb-chat-file', key: item => item.querySelector('[data-chat-unattach]').dataset.chatUnattach, from: 'none', leave: true }, write);
     }
+    function draw() {
+      if (list.length) box.hidden = false;
+      const pictures = list.filter(item => item.url && !item.seen);
+      drawRows(list.map(item => item.image
+        ? `<div class="wb-chat-file is-image" title="${esc(item.name)}">${item.url ? `<img src="${esc(item.url)}" alt="${esc(item.name)}">` : ''}<button type="button" data-chat-unattach="${esc(item.key)}" aria-label="${esc(item.name)} ${esc(t('첨부 빼기'))}">×</button></div>`
+        : `<div class="wb-chat-file" title="${esc(item.name)}"><i>${esc((item.name.split('.').pop() || 'FILE').slice(0, 4).toUpperCase())}</i><span><b>${esc(item.name)}</b><small>${esc(fileSize(item.size))}</small></span><button type="button" data-chat-unattach="${esc(item.key)}" aria-label="${esc(item.name)} ${esc(t('첨부 빼기'))}">×</button></div>`).join(''));
+      box.hidden = !list.length;
+      // A preview made a moment after its file takes the empty place.
+      for (const item of pictures) { item.seen = true; window.WhiteboxMotion?.enter(box.querySelector(`[data-chat-unattach="${item.key}"]`)?.parentElement.querySelector('img'), { from: 'none' }); }
+    }
+    drawRows(''); // so that the first file is an arrival
     function add(files) {
       for (const file of files) {
         if (list.length >= MAX_FILES) { report(() => t('파일은 한 번에 10개까지 첨부할 수 있어요.')); break; }

@@ -50,7 +50,9 @@ module.exports = async function groupChecks({ evaluate, waitFor, win, manager })
   //    another screen and a reload, and dropping it again makes no second one.
   const display = selector => evaluate(`getComputedStyle(document.querySelector(${lit(selector)})).display`);
   assert.equal(await display('#wbGroups'), 'none', 'no group section without a drag');
-  const at = selector => evaluate(`(() => { const r = document.querySelector(${lit(selector)}).getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
+  // A press lands on what is seen there: measure once nothing in the sidebar slides any more.
+  const still = () => waitFor(`!document.querySelector('.wb-sidebar').getAnimations({ subtree: true }).some(item => item.playState === 'running' && item.effect.getTiming().iterations !== Infinity)`, 'sidebar at rest');
+  const at = async selector => await still() || evaluate(`(() => { const r = document.querySelector(${lit(selector)}).getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
   const start = await at(`[data-instance=${JSON.stringify(second)}]`);
   win.webContents.debugger.attach('1.3');
   try {
@@ -102,8 +104,9 @@ module.exports = async function groupChecks({ evaluate, waitFor, win, manager })
   await waitFor(`!document.querySelector('#wbGroups').hidden && document.activeElement === document.querySelector('#wbGroups input[data-group-name]')`, 'a group appears with its name open for editing');
   // The born effect animates, or with reduced motion (CI runners) stays a still highlight.
   const born = await evaluate(`(() => { const row = document.querySelector('#wbGroups .wb-group-row'), style = getComputedStyle(row);
-    return { born: row.classList.contains('is-born'), reduced: matchMedia('(prefers-reduced-motion: reduce)').matches, animation: style.animationName, background: style.backgroundColor }; })()`);
+    return { born: row.classList.contains('is-born'), reduced: matchMedia('(prefers-reduced-motion: reduce)').matches, animation: style.animationName, background: style.backgroundColor, count: getComputedStyle(row.querySelector('.wb-group-copy small')).display }; })()`);
   assert(born.born && (born.reduced ? born.animation === 'none' && born.background !== 'rgba(0, 0, 0, 0)' : born.animation === 'wb-group-born'), `a group made by a split arrives with the born effect: ${JSON.stringify(born)}`);
+  assert.equal(born.count, 'none', 'its label takes the place of the count');
   assert.deepEqual(await rows(), [{ name: numbered(1), active: true, editing: true }]);
   await typeName('결제 작업', 'Enter');
   await waitFor(`document.querySelector('#wbGroups strong')?.textContent === '결제 작업'`, 'the typed name is kept');
@@ -183,6 +186,7 @@ module.exports = async function groupChecks({ evaluate, waitFor, win, manager })
   const selectedBefore = await activeId();
   const centre = selector => evaluate(`(() => { const r = document.querySelector(${lit(selector)}).getBoundingClientRect(); return { x: r.left + 6, y: r.top + 4 }; })()`);
   // The panel's name line is its drag handle.
+  await still();
   const from = await evaluate(`(() => { const r = document.querySelector('[data-drag-panel=' + ${lit(JSON.stringify(thirdPanel))} + '] .wb-panel-name').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
   const to = await evaluate(`(() => { const r = document.querySelector('#wbGroups [data-group-row]').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
   win.webContents.debugger.attach('1.3');

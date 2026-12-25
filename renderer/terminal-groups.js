@@ -227,8 +227,7 @@ window.WhiteboxTerminalGroups = function createTerminalGroups(context) {
     }).join('');
     // The "새 그룹" row shows while a terminal or panel is dragged (with no group too).
     const html = `<div class="wb-side-heading"><span>${esc(t('그룹'))}</span><small>${groups.length}</small></div><div class="wb-group-list">${rows}</div><div class="wb-group-new" data-new-group><b aria-hidden="true">+</b><span>${esc(t('새 그룹'))}</span></div>`;
-    section.hidden = !groups.length;
-    if (html !== lastHtml) { section.innerHTML = html; lastHtml = html; }
+    if (html !== lastHtml) context.motion.groups(section, id => born.get(id) || 0, { none: !groups.length }, () => { section.hidden = !groups.length; section.innerHTML = html; lastHtml = html; });
     const field = section.querySelector('input[data-group-name]');
     if (field && document.activeElement !== field) { field.focus({ preventScroll: true }); field.select(); }
   }

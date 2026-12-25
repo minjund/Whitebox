@@ -178,7 +178,12 @@ window.WhiteboxChatControls = function createChatControls({ t, esc }) {
       target.hidden = !shown;
       // The words around the value ("추론") go first when the box is narrow.
       const content = around.split('{value}').map(part => part && `<i>${esc(part)}</i>`).join(esc(text)), words = target.querySelector('span');
-      if (words.dataset.html !== content) { words.innerHTML = content; words.dataset.html = content; }
+      if (words.dataset.html !== content) {
+        const old = words.dataset.html && !target.hidden ? words.textContent : '';
+        words.innerHTML = content; words.dataset.html = content;
+        // Another model's name comes in; the levels and switches are seen where they are picked.
+        if (name === 'model') window.WhiteboxMotion?.value(words, old);
+      }
       if (target.title !== label) { target.title = label; target.setAttribute('aria-label', label); }
       target.classList.toggle('is-changed', changed); target.classList.toggle('is-costly', costly); target.classList.toggle('is-waiting', waiting);
       target.setAttribute('aria-disabled', String(Boolean(off))); target.setAttribute('aria-busy', String(waiting));

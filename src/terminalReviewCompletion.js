@@ -20,7 +20,7 @@ const { detachedPrefix } = require('./detachedString');
 const { observeClaudeUsage, observeCodexUsage, tokenUsage, contextUsage, limitUsage } = require('./terminalTokenUsage');
 const { isNonTaskRequest, readableRequest } = require('./terminalReviewTurns');
 const { currentProgress, turnStats, observeNotice } = require('./terminalProgress');
-const { cachedClaudeHomes } = require('./claudeHomes');
+const { cachedClaudeHomes, claudeProfileId } = require('./claudeHomes');
 const uuid = value => /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/iu.test(value || '');
 const textContent = value => typeof value === 'string' ? value : Array.isArray(value)
   ? value.filter(item => ['text', 'input_text', 'output_text'].includes(item?.type)).map(item => String(item.text || '')).join('\n') : '';
@@ -173,7 +173,7 @@ class TerminalReviewCompletion {
     // folder (claude-ubion uses ~/.claude-ubion), so search all of them.
     this.claudeHomes = claudeHomes || (claudeHome ? () => [claudeHome] : cachedClaudeHomes());
     this.codexHome = codexHome; this.platform = platform; this.execute = execute;
-    this.logs = new Map(); this.paths = new Map(); this.evidence = new ReviewEvidenceIndex();
+    this.logs = new Map(); this.paths = new Map(); this.profiles = new Map(); this.evidence = new ReviewEvidenceIndex();
   }
 
   async logState(file, provider, sessionId = '') {
@@ -280,21 +280,39 @@ class TerminalReviewCompletion {
     return results;
   }
 
+  // The sessions/<pid>.json this exact process wrote. Another folder can still
+  // hold the file of an ended process that had the same pid.
+  async claudeSession(child) {
+    const start = Date.parse(child.startedAt);
+    for (const claudeHome of this.claudeHomes()) {
+      const file = path.join(claudeHome, 'sessions', `${child.pid}.json`);
+      try {
+        const stat = await fs.stat(file);
+        if (!stat.isFile() || stat.size > 65536) continue;
+        const metadata = JSON.parse(await fs.readFile(file, 'utf8')), recorded = Number(metadata.startedAt);
+        if (metadata.pid !== child.pid || metadata.kind !== 'interactive' || !uuid(metadata.sessionId)
+          || !Number.isFinite(start) || !Number.isFinite(recorded) || recorded < start - 2000 || recorded > start + 30000
+          || typeof metadata.cwd !== 'string' || !path.isAbsolute(metadata.cwd)) continue;
+        return { claudeHome, file, metadata };
+      } catch { /* Not this folder's process, or a file being written. */ }
+    }
+    return {};
+  }
+
+  // The profile an observed Claude process runs on; null when it is not known.
+  claudeProfile(child) {
+    return this.profiles.get(`${child.pid}:${child.startedAt}`) || null;
+  }
+
   async observe(child) {
     try {
       if (child.provider === 'claude') {
-        let claudeHome = '', file = '', size = 0;
-        for (const candidate of this.claudeHomes()) {
-          const found = path.join(candidate, 'sessions', `${child.pid}.json`);
-          const stat = await fs.stat(found).catch(() => null);
-          if (stat?.isFile()) { claudeHome = candidate; file = found; size = stat.size; break; }
-        }
-        if (!file || size > 65536) return { available: false };
-        const metadata = JSON.parse(await fs.readFile(file, 'utf8'));
-        const start = Date.parse(child.startedAt), recorded = Number(metadata.startedAt);
-        if (metadata.pid !== child.pid || metadata.kind !== 'interactive' || !uuid(metadata.sessionId)
-          || !Number.isFinite(start) || !Number.isFinite(recorded) || recorded < start - 2000 || recorded > start + 30000
-          || typeof metadata.cwd !== 'string' || !path.isAbsolute(metadata.cwd)) return { available: false };
+        const { claudeHome, file, metadata } = await this.claudeSession(child);
+        if (!file) return { available: false };
+        // A process keeps its config folder for life, so one look that could
+        // not read it does not make the terminal's profile unknown again.
+        this.profiles.set(`${child.pid}:${child.startedAt}`, claudeProfileId(claudeHome));
+        if (this.profiles.size > 64) this.profiles.delete(this.profiles.keys().next().value);
         const log = path.join(claudeHome, 'projects', metadata.cwd.replace(/[^a-zA-Z0-9]/gu, '-'), `${metadata.sessionId}.jsonl`);
         const state = await this.logState(log, 'claude', metadata.sessionId);
         const current = JSON.parse(await fs.readFile(file, 'utf8'));

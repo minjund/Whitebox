@@ -26,11 +26,14 @@ function createFixture({ manager, profile, root }) {
       // The context and limits a Codex log records; a weekly window already reset shows 0%.
       const usage = processes.has(member.id) && (providers.get(member.id) || 'codex') === 'codex' ? { context: { used: 42000, window: 100000, percent: 42 },
         limits: { shortWindow: { usedPercent: 12, resetsAt: new Date(Date.now() + 3 * 3600000 + 20 * 60000).toISOString() }, weekly: { usedPercent: 37, resetsAt: new Date(Date.now() - 60000).toISOString() } } } : {};
+      // Which profile a Claude terminal runs on, as main reports it (usage-view.js).
+      const claude = processes.has(member.id) && providers.get(member.id) === 'claude'
+        ? { context: { used: 40000, window: 200000, percent: 20 }, claudeProfileId } : {};
       return [member.id, { provider: processes.has(member.id) ? providers.get(member.id) || 'codex' : '', providerPid: processes.get(member.id) || 0,
-        state: providerActivity({ text }), ...usage }];
+        state: providerActivity({ text }), ...usage, ...claude }];
     })) },
   });
-  let conversationReads = 0, longHistory = false, bump = 0;
+  let conversationReads = 0, longHistory = false, bump = 0, claudeProfileId = null;
   const olderCalls = [];
   // Reasoning and speed, as main reads and changes them (contract v1.4).
   const LEVELS = { claude: ['low', 'medium', 'high', 'xhigh', 'max'], codex: ['low', 'medium', 'high', 'ultra', 'persistent'] };
@@ -66,6 +69,8 @@ function createFixture({ manager, profile, root }) {
     get conversationReads() { return conversationReads; },
     get longHistory() { return longHistory; },
     bump() { bump += 1; },
+    set claudeProfileId(value) { claudeProfileId = value; },
+    setProvider(id, provider) { providers.set(id, provider); },
     olderCalls,
     // Earlier rows, read back page by page: 40 answers, then the first conversation and a /clear divider.
     older(payload) {
@@ -135,6 +140,7 @@ function createFixture({ manager, profile, root }) {
 }
 
 async function run({ evaluate, waitFor, manager, win, fixture }) {
+  await require('./chat-motion')({ evaluate, win });
   const id = await evaluate('WhiteboxWorkspace.getState().activeId');
   const pane = `#wbCanvas .wb-pane[data-terminal-id=${lit(id)}]`;
   const q = selector => lit(selector);
@@ -180,13 +186,14 @@ async function run({ evaluate, waitFor, manager, win, fixture }) {
   await waitFor(`WhiteboxTerminal.readTerminal(${lit(id)}).includes('SUMMARY_REPLY CHAT_NEXT')`, 'and is answered', 15000);
 
   // "Stop and send" (Ctrl/Cmd+Enter): one Escape ends the running turn, then the message goes in.
-  await type('CHAT_HOLD_AGAIN');
-  await waitFor(`WhiteboxTerminal.readTerminal(${lit(id)}).includes('› CHAT_HOLD_AGAIN')`, 'a long turn is running');
+  // The long hold (8 s, ended by the Escape), so a slow page still finds the turn running.
+  await type('CHAT_LONGHOLD_AGAIN');
+  await waitFor(`WhiteboxTerminal.readTerminal(${lit(id)}).includes('› CHAT_LONGHOLD_AGAIN')`, 'a long turn is running');
   await evaluate(`(() => { const input = document.querySelector(${q(`${pane} .wb-chat textarea`)}); input.focus(); input.value = 'CHAT_FORCE';
     input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', ctrlKey: true, bubbles: true, cancelable: true })); })()`);
   await waitFor(`WhiteboxTerminal.readTerminal(${lit(id)}).includes('SUMMARY_REPLY CHAT_FORCE')`, 'stop and send delivers the message', 15000);
   assert(manager.get(id, true).replay.includes('FIXTURE_INTERRUPTED'), 'the running turn was stopped first');
-  assert(!manager.get(id, true).replay.includes('SUMMARY_REPLY CHAT_HOLD_AGAIN'), 'the stopped turn never finished');
+  assert(!manager.get(id, true).replay.includes('SUMMARY_REPLY CHAT_LONGHOLD_AGAIN'), 'the stopped turn never finished');
 
   // "멈춤" sits where "멈추고 보내기" was: while the AI works it stops the turn and sends nothing.
   const stopButton = `document.querySelector(${q(`${pane} .wb-chat-stop`)})`;
@@ -289,6 +296,7 @@ async function run({ evaluate, waitFor, manager, win, fixture }) {
   await waitFor(`document.querySelector(${q(pane)}).classList.contains('is-chat')`, 'the pane button turns one pane into a chat');
   await win.reload();
   await waitFor('Boolean(window.WhiteboxWorkspace)', 'reload with a chat pane');
+  await evaluate(`${require('./motion-slow-frame')} true`); // MOTION_SLOW_FRAME holds for the new page too
   await waitFor(`document.querySelector(${q(pane)})?.classList.contains('is-chat')`, 'the chat view is kept for the same terminal after reload', 15000);
   // Switching to chat opens at the latest message, even after reading higher up.
   fixture.longHistory = true;

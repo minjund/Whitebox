@@ -27,17 +27,27 @@
   function copyButton(value) {
     return `<button type="button" class="wb-remote-copy" data-copy="${escape(value)}">${escape(t('복사'))}</button>`;
   }
-  // Redrawing drops focus, selected text and the "copied" label, so the 5-second
-  // poll (onlyChanges) leaves the page alone when nothing changed. A redraw that
-  // is needed keeps the SSH section open.
+  // Redrawing drops focus, selected text and the "copied" label, so reading the
+  // status (onlyChanges) leaves the page alone when nothing changed. A redraw that
+  // is needed keeps the SSH section open and shows what changed (docs/MOTION.md, SET-05, SET-11).
   function render({ onlyChanges = false } = {}) {
     if (!root) return;
     const html = markup();
     if (onlyChanges && html === shown) return;
+    const M = window.WhiteboxMotion, knob = () => root.querySelector('#wbRemoteEnabled + span'), place = () => knob() && getComputedStyle(knob()).translate;
+    const first = !shown, was = place();
     const sshOpen = Boolean(root.querySelector('.wb-remote-ssh')?.open);
-    root.innerHTML = shown = html;
-    const ssh = root.querySelector('.wb-remote-ssh');
-    if (ssh) ssh.open = sshOpen;
+    const write = () => {
+      root.innerHTML = shown = html;
+      const ssh = root.querySelector('.wb-remote-ssh');
+      if (ssh) ssh.open = sshOpen;
+    };
+    // Its parts come, go and make room for each other. A part is known by its class and heading.
+    if (M) M.update(root, { items: '#wbRemote > *', key: node => `${node.className} ${node.querySelector(':scope > div > strong, :scope > div > label')?.textContent || ''}`, leave: true, quiet: first }, write);
+    else write();
+    if (first || !M) return;
+    const now = place();
+    if (was && now && was !== now) M.play(knob(), [{ translate: was }, { translate: now }], { duration: 'fast' });
   }
   function markup() {
     if (!status?.available) return `<p class="wb-remote-note">${escape(t('이 Whitebox에서는 휴대폰 페이지를 쓸 수 없어요.'))}</p>`;
@@ -87,20 +97,21 @@
       }
       const button = event.target.closest('[data-copy]');
       if (!button) return;
-      try { await (window.whitebox.writeClipboard ? window.whitebox.writeClipboard(button.dataset.copy) : navigator.clipboard.writeText(button.dataset.copy)); button.textContent = t('복사됨'); }
-      catch { button.textContent = t('복사 못 함'); }
-      setTimeout(() => { button.textContent = t('복사'); }, 1500);
+      const say = text => { const before = button.textContent; button.textContent = t(text); window.WhiteboxMotion?.value(button, before); };
+      try { await (window.whitebox.writeClipboard ? window.whitebox.writeClipboard(button.dataset.copy) : navigator.clipboard.writeText(button.dataset.copy)); say('복사됨'); }
+      catch { say('복사 못 함'); }
+      setTimeout(() => say('복사'), 1500);
     });
   }
   window.WhiteboxRemoteSettings = Object.freeze({
     open(element) {
       if (!element || !window.whitebox?.phoneStatus) return;
-      if (root !== element) { root = element; bind(element); }
-      if (!unsubscribe && window.whitebox.onPhoneStatus) unsubscribe = window.whitebox.onPhoneStatus(next => { status = next; render(); });
+      if (root !== element) { root = element; shown = ''; bind(element); }
+      if (!unsubscribe && window.whitebox.onPhoneStatus) unsubscribe = window.whitebox.onPhoneStatus(next => { status = next; render({ onlyChanges: true }); });
       clearInterval(timer);
       // The connected-phone list changes without a state change.
       timer = setInterval(() => refresh({ onlyChanges: true }), 5000);
-      return refresh();
+      return refresh({ onlyChanges: true });
     },
     close() { clearInterval(timer); timer = 0; }
   });

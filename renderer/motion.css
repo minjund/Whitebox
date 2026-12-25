@@ -1,0 +1,83 @@
+/* Shared motion tokens and the two enter/exit classes. Every Whitebox page links
+   this file before its own styles: the main window, pulled-out windows, the
+   notification popup, the tray popover and the phone page (/motion.css).
+   Rules, usage and the inventory of every surface: docs/MOTION.md.
+   Nothing here is scoped to a page, and nothing moves by itself. */
+:root {
+  /* Length of one state change. */
+  --motion-fast: 120ms; /* leaving, hover, pressed, small marks */
+  --motion-base: 180ms; /* arriving, expanding */
+  --motion-slow: 240ms; /* moving to another place, whole dialogs and screens */
+  --motion-spread: 440ms; /* only light and dark: the new look spreads over the whole window */
+  --motion-ease-out: cubic-bezier(.25, .9, .3, 1); /* arriving */
+  --motion-ease-in: cubic-bezier(.4, 0, 1, 1); /* leaving */
+  --motion-ease-move: cubic-bezier(.3, 0, .2, 1); /* from one place to another */
+  --motion-shift: 6px; /* how far an arriving item travels */
+
+  /* How far a pressed button sinks (`scale`), and a wide one: a row, a tab. */
+  --motion-press: .97;
+  --motion-press-wide: .985;
+
+  /* Repeats: only while something is really working or waiting (docs/MOTION.md, rule 9). */
+  --motion-spin: 900ms;
+  --motion-pulse: 1200ms;
+  --motion-pulse-slow: 2400ms;
+
+  /* A pause before hover-only buttons appear. It prevents wrong clicks, it is
+     not motion, so reduced motion keeps it. */
+  --motion-hover-wait: 350ms;
+
+  /* A `transition` of your own replaces the one every workspace button has.
+     Start it with this to keep the colour fade:
+     transition: var(--motion-colors), opacity var(--motion-fast) var(--motion-ease-out); */
+  --motion-colors: background-color var(--motion-fast) var(--motion-ease-out), color var(--motion-fast) var(--motion-ease-out), border-color var(--motion-fast) var(--motion-ease-out);
+}
+/* Reduced motion: every length and distance becomes nothing, so token-driven
+   transitions show their final state at once, ::backdrop included. */
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --motion-fast: 0ms; --motion-base: 0ms; --motion-slow: 0ms; --motion-spread: 0ms; --motion-shift: 0px;
+    --motion-press: 1; --motion-press-wide: 1;
+    --motion-spin: 0ms; --motion-pulse: 0ms; --motion-pulse-slow: 0ms;
+  }
+}
+
+/* For an element that STAYS in the page and is shown and hidden with the
+   `hidden` attribute, or a <dialog>. Never put these on markup that is rebuilt
+   with innerHTML: each rebuild would play the entrance again (use
+   WhiteboxMotion.update for that).
+   motion-pop: menus, popovers, dialogs. motion-fade: pages and notices.
+   Hiding takes effect at once for the program, focus and clicks; only the
+   picture fades out (Chromium lets clicks through a leaving element by itself,
+   `pointer-events` says it for the phone's browsers too). `translate` is used so
+   a `transform` of the component and offsetWidth/offsetHeight stay as they are. */
+.motion-pop, .motion-fade {
+  transition: opacity var(--motion-base) var(--motion-ease-out), translate var(--motion-base) var(--motion-ease-out), display var(--motion-base) allow-discrete, overlay var(--motion-base) allow-discrete;
+}
+.motion-pop[hidden], .motion-fade[hidden], dialog.motion-pop:not([open]), dialog.motion-fade:not([open]) {
+  opacity: 0; pointer-events: none;
+  transition: opacity var(--motion-fast) var(--motion-ease-in), translate var(--motion-fast) var(--motion-ease-in), display var(--motion-fast) allow-discrete, overlay var(--motion-fast) allow-discrete;
+}
+.motion-pop[hidden], dialog.motion-pop:not([open]) { translate: 0 calc(var(--motion-shift) * -1); }
+@starting-style {
+  .motion-pop, .motion-fade { opacity: 0; }
+  .motion-pop { translate: 0 calc(var(--motion-shift) * -1); }
+}
+dialog.motion-pop::backdrop { transition: opacity var(--motion-base) var(--motion-ease-out), display var(--motion-base) allow-discrete, overlay var(--motion-base) allow-discrete; }
+dialog.motion-pop:not([open])::backdrop { opacity: 0; transition-duration: var(--motion-fast); }
+@starting-style { dialog.motion-pop::backdrop { opacity: 0; } }
+
+/* Pressed: for a button that has no `transition` of its own. Others write
+   `scale: var(--motion-press)` on :active:not(:disabled) and add `scale` to theirs. */
+.motion-press { transition: var(--motion-colors), scale var(--motion-fast) var(--motion-ease-out); }
+.motion-press:active:not(:disabled, [aria-disabled="true"]) { scale: var(--motion-press); }
+
+/* Light and dark: every colour changes in one step (theme.js sets this only for
+   that moment), or a button that fades its own would be unreadable on the new
+   background. The pill of a choice has no colour of its own to fade and goes on sliding. */
+:root[data-theme-switching] *:not(.ui-segc__pill), :root[data-theme-switching] *::before, :root[data-theme-switching] *::after, :root[data-theme-switching] *::backdrop { transition: none !important; }
+/* WhiteboxMotion.spread: only the old look is a picture, with a growing hole in
+   it. The page itself stays live below and gets every click. */
+:root[data-motion-spread] { view-transition-name: none; }
+::view-transition { pointer-events: none; }
+::view-transition-group(root), ::view-transition-old(root) { animation: none; mix-blend-mode: normal; }
