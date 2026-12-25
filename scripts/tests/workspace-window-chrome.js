@@ -1,0 +1,241 @@
+'use strict';
+// The main window without an OS title bar or a top bar: where the old bar's
+// controls went, that the window can still be moved, and that neither the
+// window buttons nor the drag strip cover anything that is clicked.
+// Real windows on this platform; the Windows and Linux options are checked as
+// values only (the caption buttons themselves need Windows).
+const assert = require('node:assert/strict');
+const page = require('./motion-page');
+const { mainWindowChrome, syncMainWindowChrome } = require('../../src/mainWindowChrome');
+
+function checkOptions() {
+  const windows = mainWindowChrome('win32', 'light');
+  assert.equal(windows.titleBarStyle, 'hidden');
+  assert.equal(windows.titleBarOverlay.color, '#fafbf9');
+  assert.equal(mainWindowChrome('win32', 'dark').titleBarOverlay.color, '#080808');
+  assert.equal(mainWindowChrome('darwin', 'dark').titleBarStyle, 'hidden');
+  assert.deepEqual(mainWindowChrome('linux', 'dark'), {}, 'Linux keeps the frame its desktop draws');
+  for (const platform of ['win32', 'darwin', 'linux']) assert.equal('frame' in mainWindowChrome(platform, 'dark'), false, 'the native window stays');
+  const painted = [];
+  const window = { setTitleBarOverlay: value => painted.push(value.color) };
+  for (const platform of ['win32', 'darwin', 'linux']) syncMainWindowChrome(window, platform, 'light');
+  assert.deepEqual(painted, ['#fafbf9'], 'a theme change repaints the Windows caption buttons and nothing else');
+}
+
+// With the motion of the workspace (docs/MOTION.md): the sidebar and the light/dark
+// buttons moved, what they set off has to start from their new place.
+async function checkMotion({ evaluate, win }) {
+  const { debugger: cdp } = win.webContents, attached = cdp.isAttached();
+  if (!attached) cdp.attach('1.3');
+  const media = value => cdp.sendCommand('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value }] });
+  const run = body => evaluate(`(async () => {
+    ${page}
+    const $ = selector => document.querySelector('#terminalWorkspace ' + selector), root = document.documentElement;
+    const label = name => $(name).getAttribute('aria-label'), pictures = () => [...document.body.children].filter(item => item.shadowRoot && item.inert).length;
+    const point = name => { const rect = $(name).getBoundingClientRect(); return { x: Math.round(rect.x + rect.width / 2), y: Math.round(rect.y + rect.height / 2) }; };
+    const hole = () => document.getAnimations().find(item => item.effect.pseudoElement === '::view-transition-old(root)');
+    ${body}
+  })()`);
+  const mouse = (type, at) => cdp.sendCommand('Input.dispatchMouseEvent', { type, ...at, button: type === 'mouseMoved' ? 'none' : 'left', buttons: type === 'mousePressed' ? 1 : 0, clickCount: type === 'mouseMoved' ? 0 : 1 });
+  const click = async (name, held) => {
+    const at = await run(`return point('${name}');`);
+    await mouse('mouseMoved', at); await mouse('mousePressed', at);
+    const scale = held && await run(`await until(() => $('${name}').matches(':active'), 'pressed'); await rest($('${name}')); return getComputedStyle($('${name}')).scale;`);
+    await mouse('mouseReleased', at);
+    return { at, scale };
+  };
+  // Runs inside the page: the motions are shorter than a round trip.
+  const toggle = `const seen = []; await until(() => !pictures(), 'earlier pictures are gone'); $('.wb-sidebar-hide').focus(); $('.wb-sidebar-hide').click();
+    seen.push(getComputedStyle($('.wb-sidebar')).display, pictures(), document.activeElement === $('.wb-sidebar-show')); await until(() => !pictures(), 'the picture is gone');
+    $('.wb-sidebar-show').click(); seen.push(moving($('.wb-sidebar')).length > 0, document.activeElement === $('.wb-sidebar-hide')); await rest($('.wb-sidebar')); return seen;`;
+  try {
+    await media('no-preference');
+    assert.deepEqual(await run(toggle), ['none', 1, true, true, true], 'the sidebar leaves as a picture and arrives, the focus goes along at once');
+    assert.equal((await click('.wb-sidebar-hide', true)).scale, '0.97', 'an icon button sinks as the others do');
+    assert.equal((await click('.wb-sidebar-show', true)).scale, '0.97');
+    assert.equal(await run(`await rest($('.wb-sidebar')); return getComputedStyle($('.wb-sidebar')).display !== 'none';`), true);
+
+    // The new look spreads from the light/dark button, now at the bottom of the sidebar.
+    await run(`window.themeWas = WhiteboxTheme.getPreference(); root.animate = function(...args) { const item = Element.prototype.animate.apply(this, args); if (args[1]?.pseudoElement === '::view-transition-old(root)') { item.pause(); item.currentTime = 60; } return item; };`);
+    const { at } = await click('[data-theme-toggle]');
+    const middle = await run(`await until(hole, 'the circle'); const [, right, y, r] = hole().effect.getKeyframes()[1].clipPath.match(/Z ?M ?(-?[\\d.]+) (-?[\\d.]+) ?a ?([\\d.]+)/i).map(Number); const seen = { x: right + r, y }; hole().play(); return seen;`);
+    assert(Math.abs(middle.x - at.x) <= 1 && Math.abs(middle.y - at.y) <= 1, `light and dark spread from their button: ${JSON.stringify({ middle, at })}`);
+    await run(`delete root.animate; await until(() => !hole() && !('motionSpread' in root.dataset), 'the spread is over'); WhiteboxTheme.setTheme(window.themeWas); delete window.themeWas; await until(() => !hole() && !('motionSpread' in root.dataset) && root.dataset.theme === WhiteboxTheme.getTheme(), 'the look of before');`);
+
+    await media('reduce');
+    assert.deepEqual(await run(toggle), ['none', 0, true, false, true], 'reduced motion: the final state at once, the focus just the same');
+  } finally {
+    await cdp.sendCommand('Emulation.setEmulatedMedia', { features: [] }).catch(() => {});
+    if (!attached) cdp.detach();
+  }
+}
+
+module.exports = async function windowChromeChecks({ evaluate, waitFor, win, shot = async () => {} }) {
+  checkOptions();
+  const settle = () => evaluate('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(resolve, 60))))');
+  // Chromium adds the drag and no-drag boxes up in tree order, open dialogs
+  // last, whatever is drawn on top: the last box over a point decides.
+  await evaluate(`window.__dragAt = (x, y) => {
+    const all = [...document.querySelectorAll('*')], top = all.filter(node => node.matches('dialog:modal'));
+    let region = 'none';
+    for (const node of [...all.filter(node => !top.includes(node)), ...top]) {
+      const value = getComputedStyle(node).webkitAppRegion || getComputedStyle(node).getPropertyValue('app-region');
+      if (!['drag', 'no-drag'].includes(value)) continue;
+      const box = node.getBoundingClientRect();
+      if (box.width && box.height && x >= box.left && x < box.right && y >= box.top && y < box.bottom) region = value;
+    }
+    return region === 'drag';
+  }; true`);
+  // right: where the strip ends in a layout made up below; otherwise env() says.
+  const read = right => evaluate(`(() => {
+    const root = document.querySelector('#terminalWorkspace');
+    const box = selector => { const node = root.querySelector(selector), r = node?.getBoundingClientRect(); return r && r.width && r.height ? { left: r.left, top: r.top, right: r.right, bottom: r.bottom, x: r.left + r.width / 2, y: r.top + r.height / 2 } : null; };
+    const env = document.createElement('div');
+    env.style.cssText = 'position:fixed;left:env(titlebar-area-x,0px);width:env(titlebar-area-width,100%);height:env(titlebar-area-height,0px)';
+    document.body.append(env); const area = env.getBoundingClientRect(); env.remove();
+    const areaRight = ${right ?? 'area.right'};
+    const targets = Object.fromEntries(Object.entries({ hide: '.wb-sidebar-hide', show: '.wb-sidebar-show', theme: '[data-theme-toggle]', mode: '.wb-mode-switch', terminalMode: '[data-workspace-mode=terminal]', chatMode: '[data-workspace-mode=chat]',
+      leaf: '#wbBreadcrumbLeaf', brand: '.wb-brand img', canvas: '#wbCanvas', status: '.wb-status', gap: '.wb-top-gap', main: '.wb-main', settings: '[data-action=settings]' }).map(([key, selector]) => [key, box(selector)]));
+    return { targets, area: { left: area.left, right: area.right, height: area.height }, width: innerWidth, height: innerHeight,
+      stripEnd: document.querySelector('.window-drag').getBoundingClientRect().right,
+      overflow: document.documentElement.scrollWidth > innerWidth,
+      dragged: Object.entries(targets).filter(([key, r]) => r && !['gap', 'main', 'brand', 'status'].includes(key) && __dragAt(r.x, r.y)).map(([key]) => key),
+      covered: ['hide', 'show', 'theme', 'terminalMode', 'chatMode'].filter(key => { const r = targets[key]; if (!r) return false; const hit = document.elementFromPoint(r.x, r.y); return !hit?.closest('button'); }),
+      // Just left of the Windows caption buttons, where the strip ends.
+      gapDrag: targets.gap ? __dragAt(Math.min(targets.gap.right, areaRight) - 10, Math.min(6, targets.gap.bottom / 2)) : false };
+  })()`);
+  const sidebar = async shown => {
+    if (await evaluate("!document.querySelector('#terminalWorkspace').classList.contains('sidebar-hidden')") !== shown) await evaluate(`document.querySelector('${shown ? '.wb-sidebar-show' : '.wb-sidebar-hide'}').click()`);
+    await settle();
+  };
+  const verify = (state, shown, label) => {
+    const { targets: t, area } = state, why = `${label}: ${JSON.stringify(state)}`;
+    assert.equal(Boolean(t.hide), shown, why); assert.equal(Boolean(t.show), !shown, why);
+    assert.equal(Boolean(t.theme), shown, why);
+    assert(t.mode && t.leaf, `path and view switch stay: ${why}`);
+    assert(t.mode.right <= state.width + .5 && t.mode.left >= t.status.left, `view switch is not cut off: ${why}`);
+    assert(t.leaf.right <= t.mode.left + .5, `path ends before the view switch: ${why}`);
+    assert(t.mode.bottom <= state.height + .5, why);
+    assert(!state.overflow, `no sideways scroll: ${why}`);
+    assert.deepEqual(state.dragged, [], `no control lies under a drag region: ${why}`);
+    assert.deepEqual(state.covered, [], `every control receives its click: ${why}`);
+    if (area.height) {
+      assert(state.gapDrag, `the window can be moved above the terminals: ${why}`);
+      assert(t.canvas.top >= area.height - .5, `terminals start below the window buttons: ${why}`);
+      for (const key of ['hide', 'show', 'brand']) if (t[key]) {
+        assert(t[key].top >= area.height - .5 || (t[key].left >= area.left - .5 && t[key].right <= area.right + .5), `${key} clears the window buttons: ${why}`);
+      }
+    }
+    if (area.height) assert(state.stripEnd <= area.right + 1, `the strip stops at the caption buttons: ${why}`);
+    if (t.show) assert(t.show.bottom <= t.canvas.top + .5, `the button that shows the sidebar does not cover a terminal: ${why}`);
+  };
+
+  assert.equal(await evaluate('document.querySelector("header.wb-topbar, .wb-topbar")'), null, 'the top bar is gone');
+  assert.equal(await evaluate('document.querySelector(".window-drag").parentElement === document.body'), true, 'the drag strip belongs to the page, not to the script-built workspace');
+  assert.equal(await evaluate('document.querySelector(".wb-status").closest("[aria-live]") === null && !document.querySelector(".wb-status [aria-live]")'), true, 'a path change is not announced');
+  if (process.platform === 'darwin') assert((await read()).area.left > 40, 'macOS reports the place of its window buttons');
+
+  for (const [width, height] of [[1600, 900], [1200, 700], [850, 900], [640, 900], [360, 520]]) {
+    win.setContentSize(width, height);
+    // A small screen may not take the widest window in full; what it gives is checked as it is.
+    await waitFor(width === 1600 ? 'innerWidth > 1400' : `innerWidth === ${width}`, `width ${width}`); await settle();
+    for (const shown of [true, false]) {
+      await sidebar(shown); verify(await read(), shown, `${width}x${height} ${shown ? 'open' : 'hidden'}`);
+      await shot(`${width}-${shown ? 'open' : 'hidden'}`);
+    }
+  }
+  for (const zoom of [0.5, 1.5, 2]) {
+    win.setContentSize(1200, 900); win.webContents.setZoomFactor(zoom);
+    await waitFor(`innerWidth === ${Math.round(1200 / zoom)}`, `zoom ${zoom}`); await settle();
+    for (const shown of [true, false]) { await sidebar(shown); verify(await read(), shown, `zoom ${zoom} ${shown ? 'open' : 'hidden'}`); }
+  }
+  win.webContents.setZoomFactor(1); win.setContentSize(1450, 900);
+  await waitFor('innerWidth === 1450', 'size restored');
+
+  // The settings entry is always readable in full, at the narrowest sidebar too.
+  const locale = await evaluate('WhiteboxI18n.getLocale()');
+  await sidebar(true);
+  for (const width of [1200, 850, 640, 360]) {
+    win.setContentSize(width, 700); await waitFor(`innerWidth === ${width}`, `settings entry at ${width}`);
+    for (const language of ['ko', 'en', 'zh-CN']) {
+      await evaluate(`(() => { const select = document.querySelector('#wbLanguage'); select.value = '${language}'; select.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+      await settle();
+      const entry = await evaluate(`(() => {
+        const button = document.querySelector('[data-action=settings]'), span = button.querySelector('span'), range = document.createRange(); range.selectNodeContents(span);
+        const text = range.getBoundingClientRect(), box = button.getBoundingClientRect(), theme = document.querySelector('[data-theme-toggle]').getBoundingClientRect();
+        return { label: span.textContent, whole: text.left >= box.left && text.right <= box.right + .5 && text.top >= box.top - .5 && text.bottom <= box.bottom + .5 && span.scrollWidth <= span.clientWidth + 1 && getComputedStyle(span).textOverflow !== 'ellipsis',
+          theme: [theme.width, theme.height], apart: box.right <= theme.left + .5 };
+      })()`);
+      assert(entry.whole && entry.apart && entry.theme[0] >= 28 && entry.theme[1] >= 28, `settings entry at ${width} in ${language}: ${JSON.stringify(entry)}`);
+      await shot(`settings-${width}-${language}`);
+    }
+  }
+  await evaluate(`(() => { const select = document.querySelector('#wbLanguage'); select.value = '${locale}'; select.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+  win.setContentSize(1450, 900); await waitFor('innerWidth === 1450', 'size restored');
+
+  // The other two places the window buttons can be, laid out here by giving the
+  // page the values env() has there: Windows (top right) and no buttons over the
+  // page at all (macOS full screen, a Linux frame).
+  for (const [name, buttons] of [['windows', 32], ['none', 0]]) {
+    await evaluate(`(() => { const root = document.querySelector('#terminalWorkspace'); root.style.setProperty('--wb-buttons-left', '0px'); root.style.setProperty('--wb-buttons-height', '${buttons}px'); const strip = document.querySelector('.window-drag'); strip.style.height = '${buttons}px'; strip.style.width = '${buttons ? 'calc(100vw - 138px)' : '100vw'}'; })()`);
+    for (const width of [1200, 640, 360]) {
+      win.setContentSize(width, 700); await waitFor(`innerWidth === ${width}`, `${name} ${width}`);
+      for (const shown of [true, false]) {
+        await sidebar(shown);
+        const right = buttons ? width - 138 : width, state = await read(right); state.area = { left: 0, right, height: buttons };
+        verify(state, shown, `${name} ${width} ${shown ? 'open' : 'hidden'}`);
+        assert(state.targets.brand === null || state.targets.brand.top < 32, 'without macOS buttons the logo keeps the top of the sidebar');
+        if (!buttons) assert.equal(await evaluate('__dragAt(innerWidth - 20, 4)'), false, 'a window with its own frame (or full screen) keeps no drag strip');
+        await shot(`${name}-${width}-${shown ? 'open' : 'hidden'}`);
+      }
+    }
+  }
+  await evaluate("(() => { document.querySelector('#terminalWorkspace').removeAttribute('style'); document.querySelector('.window-drag').removeAttribute('style'); })()");
+  win.setContentSize(1450, 900); await waitFor('innerWidth === 1450', 'size restored');
+
+  // Keyboard: the pressed button leaves with the sidebar, focus goes to its other half.
+  await sidebar(true);
+  await evaluate("document.querySelector('.wb-sidebar-hide').focus(); document.activeElement.click()");
+  assert.equal(await evaluate("document.activeElement.getAttribute('aria-label')"), await evaluate("WhiteboxWorkspaceI18n.t('사이드바 펼치기')"));
+  await evaluate('document.activeElement.click()');
+  assert.equal(await evaluate("document.activeElement.getAttribute('aria-label')"), await evaluate("WhiteboxWorkspaceI18n.t('사이드바 접기')"));
+
+  await checkMotion({ evaluate, win });
+
+  // A terminal keeps the Tab key, so the view switch has to come before it.
+  for (const [shown, from] of [[true, '[data-theme-toggle]'], [false, '.wb-sidebar-show']]) {
+    await sidebar(shown);
+    await evaluate(`document.querySelector('${from}').focus()`);
+    const seen = [];
+    // The update badge may come in between.
+    while (seen.length < 3 && seen.at(-1) !== 'terminal') {
+      for (const type of ['keyDown', 'keyUp']) win.webContents.sendInputEvent({ type, keyCode: 'Tab' });
+      await settle();
+      seen.push(await evaluate("document.activeElement.dataset.workspaceMode || document.activeElement.id || document.activeElement.className"));
+    }
+    assert.equal(seen.at(-1), 'terminal', `Tab reaches the view switch with the sidebar ${shown ? 'open' : 'hidden'}: ${seen}`);
+  }
+  await sidebar(true);
+  assert.equal(await evaluate("document.querySelector('.wb-status').getBoundingClientRect().top >= document.querySelector('#wbCanvas').getBoundingClientRect().bottom"), true, 'the status row is drawn below the terminals');
+
+  // The path can always be read in full, however short the row cuts it.
+  const path = await evaluate(`(() => { const p = document.querySelector('#wbBreadcrumbProject'), l = document.querySelector('#wbBreadcrumbLeaf'); return { want: p.textContent + ' / ' + l.textContent, got: [p.title, l.title] }; })()`);
+  assert.deepEqual(path.got, [path.want, path.want]);
+
+  // Dialogs and popups over the strip get their clicks, and so does the strip beside an open popup.
+  if ((await read()).area.height) {
+    win.setContentSize(700, 520); await waitFor('innerWidth === 700', 'low window');
+    await evaluate("document.querySelector('[data-action=settings]').click()"); await settle();
+    const dialog = await evaluate(`(() => { const r = document.querySelector('#wbSettings').getBoundingClientRect(); const x = r.left + r.width / 2; return [r.top + 4, r.top + 20].map(y => __dragAt(x, y)); })()`);
+    assert.deepEqual(dialog, [false, false], 'an open dialog is never a drag region');
+    await evaluate("document.querySelector('#wbSettings').close()");
+    win.setContentSize(1450, 900); await waitFor('innerWidth === 1450', 'size restored');
+    assert.equal(await evaluate('__dragAt(900, 8)'), true);
+    await evaluate("document.querySelector('[data-action=next-review]').click()"); await settle();
+    assert.equal(await evaluate("document.querySelector('#wbReviewList').open && __dragAt(900, 8)"), false, 'a click above the terminals reaches the page while a popup is open');
+    await evaluate("document.elementFromPoint(900, 8).click()");
+    assert.equal(await evaluate("document.querySelector('#wbReviewList').open"), false, 'and closes it');
+    assert.equal(await evaluate('__dragAt(900, 8)'), true, 'then the strip moves the window again');
+  }
+  console.log('PASS no title bar or top bar: moved controls, window buttons, drag strip, zoom, widths 360-1600, motion of the moved buttons');
+};

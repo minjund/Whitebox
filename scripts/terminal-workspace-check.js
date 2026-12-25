@@ -7,6 +7,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { TerminalManager } = require('../src/terminalManager');
 const WhiteboxWorkspaceLayout = require('../renderer/terminal-workspace-layout');
+const { mainWindowChrome } = require('../src/mainWindowChrome');
 const root = path.resolve(__dirname, '..');
 const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'whitebox-workspace-check-'));
 app.setPath('userData', profile);
@@ -215,7 +216,7 @@ app.whenReady().then(async () => {
       const marker = observedText.includes('ONE_ONLY') ? 'ONE_ONLY' : observedText.includes('TWO_ONLY') ? 'TWO_ONLY' : observedText.includes('TRASH_KEPT') ? 'TRASH_KEPT' : '';
       return { failure: retainedReviewFailure ? { taskId: `${marker}:${analysisStamp}`, retainedAnalysisId: `${marker}:${analysisStamp}:${analysisRevision}`, retainedLifecycle: 'in-progress', kind: 'updated-evidence' } : null, startedAt, retryAt:reviewRetryAt, preview: startedAt ? { request: marker, lifecycle: 'in-progress', facts: ['AI의 현재 보고: 결과 표시를 수정했습니다.'] } : null, currentTaskId: reviewState ? 'new-pending-task' : `${marker}:${analysisStamp}`, elapsedSeconds: 17, state: reviewState || (marker ? 'ready' : 'shell'), provider: 'claude', providerPid: manager.get(payload.id)?.pid + 1, result: marker && !suppressReview ? { observedAt: '2026-10-21T12:00:00Z', usage: reportedUsage, analysisProvider: payload.analysis?.provider === 'claude' ? 'claude' : 'codex', analysisModel: payload.analysis?.models?.codex || '', tasks: [{ taskId: `${marker}:${analysisStamp}`, analysisId: `${marker}:${analysisStamp}:${analysisRevision}`, analysisUsage: reportedUsage, analysisGate: gateFixture, ...(legacyTyped ? { typedAnalysis: { findings: [{ text: 'JEV_OLD_CONCLUSION_SENTINEL' }], probabilities: { fulfilled: .987654321 } } } : {}), recordOnly, deferred, summary: requestSummary && marker === 'ONE_ONLY' ? `${requestSummary} ${marker}` : marker, reviewSchema, lifecycle, unverified, content: contentFixture, why: '요청한 결과를 이해할 수 있도록 변경했습니다.', toolEvidence, analysisProvider: recordOnly ? 'local' : 'codex', reviewEvidence: marker, request: deferred ? 'DEFERRED_USER_MESSAGE' : marker, requestQuote: marker, actual: `${marker} 출력`, evidenceQuote: marker, alignment: 'unknown', explanation: '테스트용 검토 데이터', understanding: '실제 PTY 출력 격리 확인', verification: '터미널 출력 관찰', remaining: '화면에서 확인 필요', impact: '다른 화면의 영향 미확인', nextStep: '방금 수정한 문구가 화면에 보이는지 확인해줘.' }] } : null };
     });
-    win = new BrowserWindow({ width: 1450, height: 900, show: false, webPreferences: { preload: path.join(root, 'preload.js'), contextIsolation: true, nodeIntegration: false, backgroundThrottling: false } });
+    win = new BrowserWindow({ width: 1450, height: 900, show: false, ...mainWindowChrome(process.platform, 'dark'), webPreferences: { preload: path.join(root, 'preload.js'), contextIsolation: true, nodeIntegration: false, backgroundThrottling: false } });
     win.setContentSize(1450, 900);
     win.webContents.on('console-message', event => { if (event.level === 'error') errors.push(event.message); });
     if (slowFrame) win.webContents.on('dom-ready', () => { win.webContents.executeJavaScript(`${slowFrame} true`).catch(error => errors.push(String(error))); });
@@ -272,7 +273,7 @@ app.whenReady().then(async () => {
     // Understand · Review is gone: at every width the canvas takes the space
     // next to the sidebar and only the sidebar keeps a settings entry.
     const checkResponsiveReview = async () => {
-    assert.equal(await evaluate('document.querySelectorAll(".wb-top-actions [data-action=settings]").length'), 0, 'topbar has no duplicate settings icon');
+    assert.equal(await evaluate('document.querySelectorAll(".wb-main [data-action=settings]").length'), 0, 'terminal area has no duplicate settings icon');
     assert.equal(await evaluate('document.querySelectorAll(".wb-sidebar-bottom [data-action=settings]").length'), 1, 'sidebar settings entry remains available');
     for (const width of [1000, 640, 360]) {
       win.setContentSize(width, 720);
@@ -324,6 +325,9 @@ app.whenReady().then(async () => {
       await checkResponsiveReview(); timeAgain();
       await require('./tests/workspace-motion')({ evaluate, win }); timeAgain();
       await require('./tests/workspace-motion-app')({ evaluate, waitFor, win, manager, timeAgain });
+      await require('./tests/workspace-window-chrome')({ evaluate, waitFor, win, shot: async name => {
+        if (process.env.WHITEBOX_CHROME_SHOTS) fs.writeFileSync(path.join(process.env.WHITEBOX_CHROME_SHOTS, `${name}.png`), (await win.webContents.capturePage()).toPNG());
+      } }); timeAgain();
       clearTimeout(deadline); await manager.dispose(); win.destroy(); app.exit(0); return;
     }
     await evaluate("WhiteboxI18n.setLocale('ko')");
