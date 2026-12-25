@@ -136,7 +136,7 @@
 #terminalWorkspace #wbSettings .wb-usage-action button:hover:not([aria-disabled=true]){background:var(--settings-muted);border-color:var(--settings-muted)}
 #terminalWorkspace #wbSettings .wb-usage-action button:focus-visible{outline:2px solid var(--settings-ink);outline-offset:2px}
 #terminalWorkspace #wbSettings .wb-usage-action button[aria-disabled=true]{background:transparent;border-color:var(--settings-line);color:var(--settings-muted);cursor:default}
-#terminalWorkspace #wbSettings .wb-usage-action button[data-opening]::before{content:"";width:9px;height:9px;border:1.5px solid currentColor;border-right-color:transparent;border-radius:50%;animation:wb-usage-spin .8s linear infinite}
+#terminalWorkspace #wbSettings .wb-usage-action button[data-opening]::before{content:"";width:9px;height:9px;border:1.5px solid currentColor;border-right-color:transparent;border-radius:50%;animation:wb-usage-spin var(--motion-spin) linear infinite}
 @keyframes wb-usage-spin{to{transform:rotate(360deg)}}
 @media(prefers-reduced-motion:reduce){#terminalWorkspace #wbSettings .wb-usage-action button[data-opening]::before{animation:none}}
 /* Old values of a login that ran out step back, their warning colors too. */
