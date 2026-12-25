@@ -164,8 +164,27 @@
     <dialog id="wbClose" class="motion-pop"><form method="dialog"><h2>인스턴스를 영구 삭제할까요?</h2><p>실행 중인 프로그램도 종료됩니다. 삭제 후에는 이 인스턴스를 복구할 수 없습니다.</p><div><button value="cancel">취소</button><button value="close" class="wb-danger">영구 삭제</button></div></form></dialog>`;
   document.body.append(root);
   const $ = selector => root.querySelector(selector);
-  const motion = window.WhiteboxWorkspaceMotion({ root, ready: () => initialized });
-  window.WhiteboxMotion.details(root, { grow: '#wbSettings, #wbTrash' });
+  // Motion only shows what changed. Its script missing or failing must never keep
+  // the workspace from starting (and an update from hearing that it is ready) or a
+  // page from being written: then the change is made without it.
+  const motion = (() => {
+    const plain = {
+      appear: (node, shown) => { if (node) node.hidden = !shown; },
+      text: (node, value) => { if (node) node.textContent = String(value); },
+      mark: (node, state) => { if (node) { node.innerHTML = '<i aria-hidden="true"></i>'; node.dataset.state = state; } },
+    };
+    let real = null;
+    try { real = window.WhiteboxWorkspaceMotion({ root, ready: () => initialized }); } catch (error) { console.warn('[whitebox] motion unavailable', error); }
+    return new Proxy({}, { get: (_, name) => (...args) => {
+      const write = typeof args.at(-1) === 'function' ? args.at(-1) : null;
+      let wrote = false;
+      if (write) args[args.length - 1] = (...inner) => { wrote = true; return write(...inner); };
+      try { if (typeof real?.[name] === 'function') return real[name](...args); } catch (error) { console.warn(`[whitebox] motion.${String(name)} failed`, error); }
+      if (write) return wrote ? undefined : write();
+      return plain[name]?.(...args);
+    } });
+  })();
+  try { window.WhiteboxMotion?.details(root, { grow: '#wbSettings, #wbTrash' }); } catch (error) { console.warn('[whitebox] motion details failed', error); }
   // A Claude/Codex terminal can be read as a chat inside its own pane.
   const chat = window.WhiteboxTerminalChat({
     root, api, t, esc, activeId: () => activeId(), session: id => sessions.get(id),
@@ -1479,7 +1498,7 @@
     }).then(dispose => {
       pane.dispose = dispose; pane.loading = false;
       const cover = node.querySelector('.wb-pane-loading');
-      if (cover && initialized) window.WhiteboxMotion.leave(cover);
+      if (cover && initialized) window.WhiteboxMotion?.leave(cover);
       cover?.remove();
       refreshPaneChrome(); renderInstances();
       return pane;
@@ -1487,7 +1506,7 @@
       if (restoring) { panes.delete(session.id); node.remove(); throw error; }
       pane.loading = false; pane.error = true;
       node.querySelector('.wb-terminal-mount').innerHTML = msg`<div class="wb-pane-loading" role="alert"><p>터미널 연결에 실패했습니다.</p><button data-retry-terminal="${esc(session.id)}">다시 연결</button></div>`;
-      if (initialized) window.WhiteboxMotion.enter(node.querySelector('.wb-pane-loading'), { from: 'none' });
+      if (initialized) window.WhiteboxMotion?.enter(node.querySelector('.wb-pane-loading'), { from: 'none' });
       refreshPaneChrome(); renderInstances();
       throw error;
     });
@@ -1948,7 +1967,7 @@
   function trashNotice(text) {
     const node = $('#wbTrashNotice'), empty = !node.textContent;
     node.textContent = text;
-    if (empty && text) window.WhiteboxMotion.enter(node, { from: 'none' });
+    if (empty && text) window.WhiteboxMotion?.enter(node, { from: 'none' });
   }
 
   async function trashInstance(id) {
