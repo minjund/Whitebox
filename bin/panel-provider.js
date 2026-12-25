@@ -54,9 +54,10 @@ function guardSettings(command) {
   const handler = [{ type: 'command', command, timeout: 30 }];
   return { hooks: { PreToolUse: [{ matcher: 'Bash', hooks: handler }], SessionStart: [{ hooks: handler }], UserPromptSubmit: [{ hooks: handler }] } };
 }
-// The one setting Whitebox itself passes to Claude, for a new chat with fast mode
-// (src/chatStart.js), exactly as it is typed.
-const FAST_SETTINGS = '{"fastMode": true}';
+// The settings Whitebox itself passes to Claude, for a new chat with fast mode or
+// Ultracode (src/chatStart.js), exactly as they are typed. '' for neither.
+const startSettings = ({ speed = '', ultracode = false } = {}) => speed === 'fast' || ultracode ? `{${[speed === 'fast' && '"fastMode": true', ultracode && '"ultracode": true'].filter(Boolean).join(', ')}}` : '';
+const FAST_SETTINGS = startSettings({ speed: 'fast' }), OWN_SETTINGS = [FAST_SETTINGS, startSettings({ ultracode: true }), startSettings({ speed: 'fast', ultracode: true })];
 function guardHookCommand(runtime = process.execPath) {
   return `ELECTRON_RUN_AS_NODE=1 ${quote(runtime)} ${quote(path.join(__dirname, 'terminal-guard-hook.js'))} --whitebox-terminal-guard`;
 }
@@ -73,7 +74,7 @@ function providerArgs(provider, args, server, guardCommand = '') {
     // The user's own --settings flag is kept as-is; global settings are never modified.
     // Whitebox's own is joined with the guard, since Claude takes one --settings.
     const settings = result.indexOf('--settings');
-    if (guardCommand && settings >= 0 && result[settings + 1] === FAST_SETTINGS) result[settings + 1] = JSON.stringify({ ...JSON.parse(FAST_SETTINGS), ...guardSettings(guardCommand) });
+    if (guardCommand && settings >= 0 && OWN_SETTINGS.includes(result[settings + 1])) result[settings + 1] = JSON.stringify({ ...JSON.parse(result[settings + 1]), ...guardSettings(guardCommand) });
     else if (guardCommand && settings < 0) {
       const separator = result.indexOf('--');
       result.splice(separator < 0 ? result.length : separator, 0, '--settings', JSON.stringify(guardSettings(guardCommand)));
@@ -105,4 +106,4 @@ async function main(provider, args, options = {}) {
   return child;
 }
 if (require.main === module) main(process.argv[2], process.argv.slice(3)).catch(error => { process.stderr.write(`${error.message}\n`); process.exitCode = 1; });
-module.exports = { install, workspaceOptions, createWorkspaceTerminal, resolveProvider, providerArgs, FAST_SETTINGS, guardSettings, guardHookCommand, main };
+module.exports = { install, workspaceOptions, createWorkspaceTerminal, resolveProvider, providerArgs, FAST_SETTINGS, startSettings, guardSettings, guardHookCommand, main };

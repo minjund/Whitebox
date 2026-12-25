@@ -851,7 +851,7 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
       if (job.operation !== 'chat-start' || ['failed', 'stopped'].includes(job.state) || !job.targetId) continue;
       // A start this window does not know (it was reloaded, or this is a window of its own).
       if (!starts.has(job.id) && session(job.targetId)?.creationId === job.start?.creationId) {
-        beginStart({ id: job.id, provider: job.provider, choice: job.start && { model: job.start.model, effort: job.start.effort, speed: job.start.speed, codeMode: job.start.codeMode }, text: job.request });
+        beginStart({ id: job.id, provider: job.provider, choice: job.start && { model: job.start.model, effort: job.start.effort, ultracode: job.start.ultracode, speed: job.start.speed, codeMode: job.start.codeMode }, text: job.request });
         bindStart(job.id, job.targetId, job.start.creationId);
       }
     }
@@ -920,7 +920,8 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
     if (result.known === false && before?.efforts.length) return;
     const models = Array.isArray(result.models) ? result.models.filter(item => item && typeof item.id === 'string' && item.id) : before?.models || [], named = typeof result.model === 'string';
     state.value = { ...(Array.isArray(result.efforts) || !before ? parts.abilities(result) : { efforts: before.efforts, defaultEffort: before.defaultEffort, speeds: before.speeds }),
-      effort: result.ultracode === true ? 'ultracode' : text(result.effort) || (result.known === true && text(result.defaultEffort) || before?.effort || ''),
+      ultracode: result.ultracode === true, hasUltracode: typeof result.hasUltracode === 'boolean' ? result.hasUltracode : before?.hasUltracode === true,
+      effort: text(result.effort) || (result.known === true && text(result.defaultEffort) || before?.effort || ''),
       speed: text(result.speed), models, model: named ? result.model : before?.model || '', modelName: named ? models.find(item => item.id === result.model)?.label || text(result.modelName) || '' : before?.modelName || '', logged: views.get(id)?.model || '' };
   }
   async function readSettings(id, state) {
@@ -939,7 +940,7 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
   function staleSettings(id) { const state = settings.get(id); if (state) state.readFor = null; }
   async function changeSetting(id, name, value) {
     const state = settingsOf(id);
-    if (!supported(id) || settingsOff(id) || value === state.value?.[name]) return;
+    if (!supported(id) || settingsOff(id) || value === (name === 'ultracode' ? (state.value?.ultracode ? 'on' : '') : state.value?.[name])) return;
     menus.get(id)?.close();
     const change = { name, value, failed: false };
     state.changing = change; state.refused = null; state.reading += 1; renderPane(id);
@@ -979,7 +980,8 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
     return {
       model: () => ({ label: t('모델'), value: value().model, rows: value().models.map(item => ({ id: item.id, name: item.label || item.id })),
         note: t(value().models.length ? '이 대화에만 적용돼요. 바꾸면 새 모델이 지금까지의 대화를 다시 읽어요.' : '모델 목록을 불러오지 못했어요.'), pick: next => changeSetting(id, 'model', next) }),
-      effort: () => ({ label: t('추론 강도'), value: value().effort, rows: parts.effortRows(value(), { explicit: true }), pick: next => changeSetting(id, 'effort', next) }),
+      effort: () => ({ label: t('추론 강도'), value: value().effort, rows: [...parts.effortRows(value(), { explicit: true }), ...(value().hasUltracode ? [parts.ultracodeRow(value().ultracode)] : [])],
+        pick: next => next === 'ultracode' ? changeSetting(id, 'ultracode', value().ultracode ? '' : 'on') : changeSetting(id, 'effort', next) }),
       speed: () => ({ label: t('속도'), value: value().speed, rows: parts.speedRows(value().speeds), note: t('새로 여는 Codex 대화에도 적용돼요.'), pick: next => changeSetting(id, 'speed', next) }),
       // Claude's Fast costs money beside the plan and is saved in its own settings, so turning it on is asked first.
       fast() {
@@ -1008,11 +1010,11 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
     // Why a pressed control does nothing now, until it can be used again.
     if (!off || state.changing) state.asked = false;
     if (state.readFor !== due && !state.changing) { state.readFor = due; readSettings(id, state); }
-    const { efforts, defaultEffort, speeds, effort, speed } = state.value || { ...parts.abilities(), effort: '', speed: null };
+    const { efforts, defaultEffort, speeds, effort, ultracode, speed } = state.value || { ...parts.abilities(), effort: '', speed: null };
     const claude = member(id).provider === 'claude', fast = speeds.find(item => item.id === speed), speedName = fast ? fast.label || fast.id : speed;
     const waiting = name => state.changing?.name === name;
     row.draw('model', { text: model || t('모델'), title: model ? t('모델 바꾸기 · 지금 {model}').replace('{model}', model) : t('모델'), off, waiting: waiting('model') });
-    row.draw('effort', { ...parts.effortLook(effort), shown: efforts.length > 0, changed: Boolean(effort && defaultEffort && effort !== defaultEffort), off, waiting: waiting('effort') });
+    row.draw('effort', { ...parts.effortLook(effort, ultracode), shown: efforts.length > 0, changed: Boolean(effort && defaultEffort && effort !== defaultEffort), off, waiting: waiting('effort') || waiting('ultracode') });
     row.draw('fast', { shown: claude && Boolean(speeds.length || speed), text: 'Fast', title: ['Fast', speed !== null && t(speed ? '켜짐' : '꺼짐'), speed && fast?.extraCost && t('추가 요금이 들어요')].filter(Boolean).join(' · '), costly: Boolean(speed), off, waiting: waiting('speed') });
     row.draw('speed', { shown: !claude && speeds.length > 0, text: speed ? speedName : t('속도'), title: speed === null ? t('속도') : parts.now(t('속도'), speed ? speedName : t('표준')), costly: Boolean(speed), off, waiting: waiting('speed') });
     row.redraw();

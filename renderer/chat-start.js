@@ -12,7 +12,7 @@ window.WhiteboxChatStart = function createChatStart(context) {
   let known = null, checkedAt = 0, checking = false, sending = false;
   let picked = 'claude', folderKey = '';
   let models = {}; // provider -> the model id chosen last; none = the AI's own default
-  let options = {}; // provider -> { effort, speed, codeMode } chosen last
+  let options = {}; // provider -> { effort, ultracode, speed, codeMode } chosen last
 
   const node = document.createElement('section');
   node.className = 'wb-chat wb-chat-start';
@@ -60,7 +60,7 @@ window.WhiteboxChatStart = function createChatStart(context) {
   // (main refuses anything else), so a remembered choice can wait without being sent.
   function choiceFor(id) {
     const model = modelFor(id), has = abilities(id, model), saved = options[id] || {};
-    return { model, effort: has.efforts.includes(saved.effort) && saved.effort !== has.defaultEffort ? saved.effort : '', speed: has.speeds.some(item => item.id === saved.speed) ? saved.speed : '', codeMode: Boolean(has.codeMode && saved.codeMode) };
+    return { model, effort: has.efforts.includes(saved.effort) && saved.effort !== has.defaultEffort ? saved.effort : '', ultracode: Boolean(has.ultracode && saved.ultracode), speed: has.speeds.some(item => item.id === saved.speed) ? saved.speed : '', codeMode: Boolean(has.codeMode && saved.codeMode) };
   }
   function keep(id, { model, ...rest }) {
     models = { ...models, [id]: model }; options = { ...options, [id]: rest };
@@ -94,7 +94,9 @@ window.WhiteboxChatStart = function createChatStart(context) {
     },
     effort() {
       const id = current(), has = abilities(id);
-      return { label: t('추론 강도'), value: choiceFor(id).effort, pick: next => change('effort', next), rows: parts.effortRows(has) };
+      const { effort, ultracode } = choiceFor(id);
+      return { label: t('추론 강도'), value: effort, rows: [...parts.effortRows(has), ...(has.ultracode ? [parts.ultracodeRow(ultracode)] : [])],
+        pick: next => next === 'ultracode' ? change('ultracode', !choiceFor(id).ultracode) : change('effort', next) };
     },
     speed() {
       const id = current();
@@ -118,7 +120,7 @@ window.WhiteboxChatStart = function createChatStart(context) {
     // Fast runs on a model of its own, whatever was picked.
     const model = speed?.runsOn || modelName(id, choice.model), effort = choice.effort || has.defaultEffort;
     controls.draw('model', { shown: Boolean(id), text: model, title: now(t('모델'), model), changed: Boolean(choice.model) });
-    controls.draw('effort', { ...parts.effortLook(effort), shown: has.efforts.length > 0, title: now(t('추론 강도'), effort ? parts.effortName(effort) : t('기본')), changed: Boolean(choice.effort) });
+    controls.draw('effort', { ...parts.effortLook(effort, choice.ultracode), shown: has.efforts.length > 0, ...(effort || choice.ultracode ? {} : { title: now(t('추론 강도'), t('기본')) }), changed: Boolean(choice.effort || choice.ultracode) });
     // Claude has one fast mode, on or off; Codex lists its speeds.
     controls.draw('fast', { shown: id === 'claude' && modelsOf(id).some(item => abilities(id, item.id).speeds.length), text: 'Fast', title: now('Fast', t(speed ? '켜짐' : '꺼짐')), costly: Boolean(speed) });
     controls.draw('speed', { shown: id !== 'claude' && has.speeds.length > 0, text: speed ? speed.label || speed.id : t('속도'), title: now(t('속도'), speed ? speed.label || speed.id : t('표준')), costly: Boolean(speed) });
@@ -203,7 +205,7 @@ window.WhiteboxChatStart = function createChatStart(context) {
   // model and options, unless another message is being written here already.
   function giveBack(draft, message) {
     if (draft.choice && !composer.text() && !composer.files().length) {
-      const { model = '', effort = '', speed = '', codeMode = false } = draft.choice, sent = { model, effort, speed, codeMode };
+      const { model = '', effort = '', ultracode = false, speed = '', codeMode = false } = draft.choice, sent = { model, effort, ultracode, speed, codeMode };
       if (draft.provider !== current()) picked = draft.provider;
       if (JSON.stringify(sent) !== JSON.stringify(choiceFor(draft.provider))) keep(draft.provider, sent);
       else context.savePicked(picked, models, options);
@@ -228,7 +230,7 @@ window.WhiteboxChatStart = function createChatStart(context) {
       if (PROVIDERS.some(item => item[0] === value)) picked = value;
       models = Object.fromEntries(PROVIDERS.map(([id]) => [id, saved?.[id]]).filter(([, model]) => typeof model === 'string' && model));
       options = Object.fromEntries(PROVIDERS.map(([id]) => [id, savedOptions?.[id]]).filter(([, item]) => item && typeof item === 'object')
-        .map(([id, item]) => [id, { effort: typeof item.effort === 'string' ? item.effort : '', speed: typeof item.speed === 'string' ? item.speed : '', codeMode: item.codeMode === true }]));
+        .map(([id, item]) => [id, { effort: typeof item.effort === 'string' ? item.effort : '', ultracode: item.ultracode === true, speed: typeof item.speed === 'string' ? item.speed : '', codeMode: item.codeMode === true }]));
       draw();
     },
     // Drawn into the canvas; the typed text stays between showings.

@@ -199,7 +199,7 @@ function registerChatSettingsTests({ test }) {
   const open = async (directory, ai, options) => { const w = world(directory, ai, options); await w.sync(); return w; };
 
   // Without the model lists that come with every answer.
-  const only = ({ model, modelName, models, speeds, ...rest }) => rest, changed = ({ efforts, defaultEffort, ...rest }) => only(rest);
+  const only = ({ model, modelName, models, speeds, hasUltracode, ...rest }) => rest, changed = ({ efforts, defaultEffort, ...rest }) => only(rest);
 
   for (const cols of [120, 60]) scenario(`Claude's model is changed for this chat only (${cols} columns)`, async directory => {
     const w = await open(directory, new Claude({ cols }));
@@ -211,7 +211,7 @@ function registerChatSettingsTests({ test }) {
     w.ai.cached = true; const back = await w.set('model', 'fable');
     assert.deepEqual([back.ok, back.modelName, w.ai.model], [true, 'Fable 5.2', 'Fable 5.2']); assert.deepEqual(w.ai.keys.slice(length), ['/model', '\r', '\x1b[A', 's', '\r']); w.clean();
     // What the person reported: with the model changed, Ultracode still goes on.
-    assert.deepEqual([(await w.set('effort', 'ultracode')).ultracode, (await w.read()).modelName], [true, 'Fable 5.2']); w.clean();
+    assert.deepEqual([(await w.set('ultracode', 'on')).ultracode, (await w.read()).modelName], [true, 'Fable 5.2']); w.clean();
   });
   scenario('a model menu that is not the expected one changes nothing', async directory => {
     const saves = await open(directory, new Claude({ session: false }));
@@ -238,7 +238,7 @@ function registerChatSettingsTests({ test }) {
     const w = await open(directory, new Claude({ model: 'Sonnet 5.6' }));
     const first = await w.read();
     assert.deepEqual([first.model, first.modelName, first.models.map(item => item.label)], ['sonnet', 'Sonnet 5.6', ['Opus 5.6', 'Fable 5.2', 'Sonnet 5.6', 'Haiku 5.5']]);
-    assert.deepEqual(only(first), { ok: true, efforts: [...LEVELS, 'ultracode'], defaultEffort: '', effort: '', ultracode: false, speed: '', known: true });
+    assert.deepEqual(only(first), { ok: true, efforts: LEVELS, defaultEffort: '', effort: '', ultracode: false, speed: '', known: true });
     assert.deepEqual(first.speeds, [{ id: 'fast', label: 'Fast', times: '', extraCost: true, runsOn: 'Opus 5.5', saved: true }], 'Fast can be turned on from every model');
     Object.assign(w.ai, { model: 'Opus 5.6', shownEffort: 'high', ultracode: true, fast: true }); w.ai.sequence++;
     const second = await w.read();
@@ -291,23 +291,21 @@ function registerChatSettingsTests({ test }) {
   scenario('an npm Claude on Windows offers no Ultracode, and its levels are set as anywhere', async directory => {
     const w = await open(directory, new Claude(), { platform: 'win32', claude: 'C:\\npm\\claude.cmd' });
     assert.deepEqual((await w.read()).efforts, LEVELS);
-    assert.equal((await w.set('effort', 'ultracode')).code, 'INVALID_REQUEST'); assert.deepEqual(w.ai.keys, []);
+    assert.equal((await w.set('ultracode', 'on')).code, 'INVALID_REQUEST'); assert.deepEqual(w.ai.keys, []);
     assert.equal((await w.set('effort', 'high')).ok, true); assert.deepEqual(w.ai.keys, ['/effort', '\r', '\x1b[C', 's']); w.clean();
   });
 
-  for (const platform of ['darwin', 'win32']) scenario(`Ultracode goes on by itself and off with a plain level (${platform})`, async directory => {
+  for (const platform of ['darwin', 'win32']) scenario(`Ultracode goes on and off beside the level (${platform})`, async directory => {
     const w = await open(directory, new Claude({ effort: 'high', footer: true, below: true }), { platform });
-    assert.equal((await w.read()).efforts.at(-1), 'ultracode');
-    assert.deepEqual(changed(await w.set('effort', 'ultracode')), { ok: true, code: '', error: '', effort: 'high', ultracode: true, speed: '' });
-    assert.deepEqual(w.ai.keys, ['/effort', ' ultracode', '\r']);
-    const off = await w.set('effort', 'high');
-    assert.deepEqual([off.ok, off.effort, off.ultracode], [true, 'high', false]);
-    assert.deepEqual(w.ai.keys.slice(3), ['/effort', ' ultracode off', '\r'], 'the level already is the asked one');
-    await w.set('effort', 'ultracode'); w.ai.keys = [];
-    const plain = await w.set('effort', 'medium');
-    assert.deepEqual([plain.ok, plain.effort, plain.ultracode, w.ai.effort], [true, 'medium', false, 'medium']);
-    assert.deepEqual(w.ai.keys, ['/effort', ' ultracode off', '\r', '/effort', '\r', '\x1b[D', 's']);
-    w.clean();
+    const before = await w.read(); assert.deepEqual([before.hasUltracode, before.efforts], [true, LEVELS], 'it is not one of the levels');
+    const on = await w.set('ultracode', 'on');
+    assert.deepEqual([on.ok, on.effort, on.ultracode], [true, 'high', true]); assert.deepEqual(w.ai.keys, ['/effort', ' ultracode', '\r']);
+    w.ai.keys = []; const level = await w.set('effort', 'medium');
+    assert.deepEqual([level.ok, level.effort, level.ultracode, w.ai.ultracode], [true, 'medium', true, true], 'another level leaves it on'); assert.deepEqual(w.ai.keys, ['/effort', '\r', '\x1b[D', 's']);
+    w.ai.keys = []; const off = await w.set('ultracode', '');
+    assert.deepEqual([off.ok, off.effort, off.ultracode], [true, 'medium', false], 'and off keeps the level'); assert.deepEqual(w.ai.keys, ['/effort', ' ultracode off', '\r']);
+    w.ai.keys = []; assert.equal((await w.set('ultracode', '')).ok, true); assert.deepEqual(w.ai.keys, []);
+    assert.equal((await w.set('effort', 'ultracode')).code, 'INVALID_REQUEST'); w.clean();
   });
 
   scenario('Claude\'s Fast is typed only when it changes, and a refusal is told in Claude\'s words', async directory => {
@@ -363,7 +361,7 @@ function registerChatSettingsTests({ test }) {
   });
 
   // An unknown command would go to the model as a message.
-  for (const [AI, name, value] of [[Codex, 'speed', 'priority'], [Codex, 'effort', 'high'], [Claude, 'speed', 'fast'], [Claude, 'effort', 'high'], [Claude, 'effort', 'ultracode']]) scenario(`a command ${AI.name} does not list is not submitted (${value})`, async directory => {
+  for (const [AI, name, value] of [[Codex, 'speed', 'priority'], [Codex, 'effort', 'high'], [Claude, 'speed', 'fast'], [Claude, 'effort', 'high'], [Claude, 'ultracode', 'on']]) scenario(`a command ${AI.name} does not list is not submitted (${value})`, async directory => {
     const w = await open(directory, new AI({ listed: false }));
     const result = await w.set(name, value);
     assert.deepEqual([result.ok, result.code], [false, 'UNSUPPORTED']);
@@ -470,7 +468,7 @@ function registerChatSettingsTests({ test }) {
   // A slow panel refresh can hold a message back until the change is over. It
   // goes in then, after the last key; never between two of them.
   scenario('a message sent at any key of a change goes in after it or not yet', async directory => {
-    const whole = ['/effort', ' ultracode off', '\r', '/effort', '\r', '\x1b[C', 's'];
+    const whole = ['/effort', '\r', '\x1b[C', 's'];
     for (const slow of [false, true]) for (let at = 0; at < whole.length; at++) {
       const w = await open(directory, new Claude({ ultracode: true })); let sent = null, over = () => {}, key = 0;
       if (slow) w.refresh = new Promise(resolve => { over = resolve; });
@@ -479,7 +477,7 @@ function registerChatSettingsTests({ test }) {
         else if (key++ === at) { void w.sync(); sent = w.app.chatSend({ id: randomUUID(), message: '안녕', sendNow: true, ...w.target }); }
       };
       const result = await w.set('effort', 'high'); over();
-      assert.deepEqual([result.ok, w.ai.effort, w.ai.ultracode], [true, 'high', false]);
+      assert.deepEqual([result.ok, w.ai.effort, w.ai.ultracode], [true, 'high', true]);
       const { ok, deferred } = await sent;
       assert.deepEqual(w.ai.keys, ok ? [...whole, '\x1b[200~안녕\x1b[201~\r'] : whole, `key ${at}`);
       if (slow) assert.equal(ok, true); else assert.ok(ok || deferred);

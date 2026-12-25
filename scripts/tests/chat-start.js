@@ -12,7 +12,7 @@ const { spawnSync } = require('child_process');
 const { startupBlock, commandMissing, launchCommand, codeModeState } = require('../../src/chatStart');
 const { claudeOptions, codexOptions, hasCodeMode } = require('../../src/chatOptions');
 const { modelsFrom } = require('../../src/chatModels');
-const { providerArgs, FAST_SETTINGS } = require('../../bin/panel-provider');
+const { providerArgs, FAST_SETTINGS, startSettings } = require('../../bin/panel-provider');
 const { inputReady } = require('../../src/terminalReviewTurns');
 const { claudeDetail } = require('../../src/terminalConversation');
 const { toolActivity } = require('../../src/terminalProgress');
@@ -273,8 +273,8 @@ function registerChatStartTests({ test }) {
     const cases = [['claude', { effort: '', speed: '', codeMode: false }, 'claude', 'claude'], ['codex', { effort: null, speed: null }, codex, codex],
       ['claude', { model: 'sonnet', effort: 'high' }, "claude --model 'sonnet' --effort high", "claude --model 'sonnet' --effort high"],
       ['claude', { model: 'opus', speed: 'fast' }, `claude --model 'claude-opus-5-5' --settings '${FAST_SETTINGS}'`, `claude --model 'claude-opus-5-5' --settings '${path.join(directory, 'claude-fast.settings.json')}'`],
-      ['claude', { model: 'opus', effort: 'ultracode', speed: 'fast', codeMode: true }, `${code}=1 claude --model 'claude-opus-5-5' --effort ultracode --settings '${FAST_SETTINGS}'`,
-        `$env:${code}='1'; try { claude --model 'claude-opus-5-5' --effort ultracode --settings '${path.join(directory, 'claude-fast.settings.json')}' } finally { Remove-Item Env:${code} }`],
+      ['claude', { model: 'opus', effort: 'high', ultracode: true, speed: 'fast', codeMode: true }, `${code}=1 claude --model 'claude-opus-5-5' --effort high --settings '{"fastMode": true, "ultracode": true}'`,
+        `$env:${code}='1'; try { claude --model 'claude-opus-5-5' --effort high --settings '${path.join(directory, 'claude-fast-ultracode.settings.json')}' } finally { Remove-Item Env:${code} }`],
       ['codex', { speed: 'ultrafast' }, `${codex} -c service_tier=ultrafast`, `${codex} -c service_tier=ultrafast`],
       ['claude', { codeMode: true }, `${code}=1 claude`, `$env:${code}='1'; try { claude } finally { Remove-Item Env:${code} }`],
       ['codex', { model: 'gpt-6.2-sol', effort: 'xhigh', speed: 'priority' }, `${codex} --model 'gpt-6.2-sol' -c model_reasoning_effort=xhigh -c service_tier=priority`, `${codex} --model 'gpt-6.2-sol' -c model_reasoning_effort=xhigh -c service_tier=priority`]];
@@ -293,7 +293,7 @@ function registerChatStartTests({ test }) {
     const list = new ChatProviders({ platform: 'darwin', env: { PATH: '/app' }, resolve: id => `/app/${id}`, version: async () => '2.1.322 (Claude Code)', models: async () => ({ claude: [{ id: 'opus', label: 'Opus' }, { id: 'haiku', label: 'Haiku' }], codex: [] }),
       options: async () => ({ claude: { efforts: ['low'], defaultEffort: 'low', speeds: [], models: { opus: { efforts: ['low', 'max'], defaultEffort: '', speeds: [{ id: 'fast' }] } } } }) });
     const refused = world(directory, { chatProviders: list }), before = refused.app.jobs.size;
-    for (const choice of [{ effort: 'max' }, { effort: 'low; id' }, { effort: 5 }, { effort: ['low'] }, { model: 'haiku', effort: 'low' }, { model: 'other', effort: 'low' }, { speed: 'fast' }, { speed: true }, { model: 'opus', speed: 'priority' }, { model: 'opus', speed: ['fast'] }, { model: 'opus', effort: 'ultracode' }, { codeMode: true }, { codeMode: 'on' }]) {
+    for (const choice of [{ effort: 'max' }, { effort: 'low; id' }, { effort: 5 }, { effort: ['low'] }, { model: 'haiku', effort: 'low' }, { model: 'other', effort: 'low' }, { speed: 'fast' }, { speed: true }, { model: 'opus', speed: 'priority' }, { model: 'opus', speed: ['fast'] }, { model: 'opus', ultracode: true }, { ultracode: 'on' }, { codeMode: true }, { codeMode: 'on' }]) {
       assert.equal((await refused.app.chatStart({ ...refused.request(), ...choice })).code, 'INVALID_REQUEST', JSON.stringify(choice));
     }
     assert.equal((await refused.app.chatStart({ ...refused.request('codex'), codeMode: true })).code, 'INVALID_REQUEST');
@@ -307,13 +307,13 @@ function registerChatStartTests({ test }) {
     fs.writeFileSync(path.join(bin, 'claude'), '#!/bin/sh\nprintf "%s" "$CLAUDE_CODE_EXPERIMENTAL_CODE_MODE"; for a in "$@"; do printf "<%s>" "$a"; done\n', { mode: 0o755 });
     let ran = 0;
     for (const [shell, ...flags] of [['zsh', '-f'], ['bash', '--norc'], ['sh'], ['fish', '--no-config'], ['pwsh', '-NoProfile']]) {
-      const pwsh = shell === 'pwsh', fastFile = path.join(directory, "it's fast.json");
-      const command = launchCommand('claude', { model: 'opus', effort: 'max', speed: 'fast', codeMode: true }, pwsh ? { platform: 'win32', fastFile } : {});
+      const pwsh = shell === 'pwsh', settingsFile = path.join(directory, "it's fast.json");
+      const command = launchCommand('claude', { model: 'opus', effort: 'max', speed: 'fast', codeMode: true }, pwsh ? { platform: 'win32', settingsFile } : {});
       const left = pwsh ? 'Write-Host -NoNewline "[$env:CLAUDE_CODE_EXPERIMENTAL_CODE_MODE]"' : 'printf "[%s]" "$CLAUDE_CODE_EXPERIMENTAL_CODE_MODE"';
       const env = { ...process.env, PATH: `${bin}:${process.env.PATH}` }; delete env.CLAUDE_CODE_EXPERIMENTAL_CODE_MODE;
       const result = spawnSync(shell, [...flags, pwsh ? '-Command' : '-c', `${command}; ${left}`], { cwd: directory, encoding: 'utf8', timeout: 20000, env });
       if (['ENOENT', 'EACCES'].includes(result.error?.code)) continue; // Not on this computer.
-      assert.equal(result.stdout.replace(/\n/gu, ''), `1<--model><claude-opus-5-5><--effort><max><--settings><${pwsh ? fastFile : FAST_SETTINGS}>[]`, `${shell}: ${result.stderr}`); ran++;
+      assert.equal(result.stdout.replace(/\n/gu, ''), `1<--model><claude-opus-5-5><--effort><max><--settings><${pwsh ? settingsFile : FAST_SETTINGS}>[]`, `${shell}: ${result.stderr}`); ran++;
     }
     assert.ok(ran >= 1);
   });
@@ -323,6 +323,7 @@ function registerChatStartTests({ test }) {
     const plain = JSON.parse(settings(['--model', 'opus'])), fast = JSON.parse(settings(['--model', 'claude-opus-5-5', '--settings', FAST_SETTINGS]));
     assert.equal(fast.fastMode, true); assert.deepEqual(fast.hooks, plain.hooks); assert.equal(fast.hooks.PreToolUse[0].hooks[0].command, 'guard-command');
     for (const own of ['{"fastMode": false}', '/Users/me/my.json', '{"hooks":{}}']) assert.equal(settings(['--settings', own]), own);
+    for (const own of [{ ultracode: true }, { speed: 'fast', ultracode: true }]) { const joined = JSON.parse(settings(['--settings', startSettings(own)])); assert.deepEqual([joined.ultracode, joined.fastMode], [true, own.speed ? true : undefined]); assert.ok(joined.hooks, 'joined with the guard'); }
     assert.equal(providerArgs('claude', ['--settings', FAST_SETTINGS], server).filter(item => item === FAST_SETTINGS).length, 1, 'no guard, nothing changed');
   });
 
@@ -362,7 +363,7 @@ function registerChatStartTests({ test }) {
       models: async () => ({ claude: [{ id: 'opus', label: 'Opus' }, { id: 'sonnet', label: 'Sonnet' }], codex: [{ id: 'gpt-a', label: 'GPT-A' }] }), options: async () => ({ claude: { ...claude, configured }, codex: { efforts: [], configured: 'gpt-a', models: {} } }), ...extra });
     const providers = make(''), [first, codex] = await providers.list(); await providers.list();
     assert.equal(asked, 1, 'asked once');
-    assert.deepEqual(first.models.map(item => [item.id, item.label, item.efforts.at(-1)]), [['opus', 'Opus 5.6', 'ultracode'], ['haiku', 'Haiku 5.5', undefined], ['next[1m]', 'Next', undefined]]);
+    assert.deepEqual(first.models.map(item => [item.id, item.label, item.ultracode]), [['opus', 'Opus 5.6', true], ['haiku', 'Haiku 5.5', false], ['next[1m]', 'Next', false]]);
     assert.deepEqual([first.defaultModel, first.speeds, first.defaultEffort], [{ id: 'opus', label: 'Opus 5.6' }, [{ id: 'fast' }], 'medium'], 'the default can do what its model can');
     assert.deepEqual(codex.defaultModel, { id: 'gpt-a', label: 'GPT-A' });
     for (const [configured, expected] of [['haiku', { id: 'haiku', label: 'Haiku 5.5' }], ['claude-opus-5-5[1m]', { id: '', label: 'Opus 5.5' }], ['claude-opus-5-6', { id: 'opus', label: 'Opus 5.6' }]]) assert.deepEqual((await make(configured).list())[0].defaultModel, expected, configured);
@@ -409,8 +410,9 @@ function registerChatStartTests({ test }) {
     const levels = { efforts: ['low', 'xhigh'] };
     for (const [version, offered] of [['2.1.203', true], ['2.1.202', false], ['', false]]) {
       const [claudeEntry, codexEntry] = await make({ version: async () => version, models: async () => ({ claude: [{ id: 'opus' }], codex: [{ id: 'a' }] }), options: async () => ({ claude: { ...levels, models: { opus: levels } }, codex: { ...levels, models: { a: levels } } }) }).list();
-      const expected = offered ? ['low', 'xhigh', 'ultracode'] : ['low', 'xhigh'];
-      assert.deepEqual([claudeEntry.efforts, claudeEntry.models[0].efforts, codexEntry.efforts, codexEntry.models[0].efforts], [expected, expected, ['low', 'xhigh'], ['low', 'xhigh']], version);
+      const entries = [claudeEntry, claudeEntry.models[0], codexEntry, codexEntry.models[0]];
+      assert.deepEqual(entries.map(item => item.efforts), entries.map(() => levels.efforts), 'never one of the levels');
+      assert.deepEqual(entries.map(item => Boolean(item.ultracode)), [offered, offered, false, false], version);
     }
     for (const [claudePath, has] of [['C:\\Users\\me\\.local\\bin\\claude.exe', true], ['C:\\npm\\claude.cmd', false]]) assert.equal((await make({ platform: 'win32', probe: () => ({ claude: claudePath, codex: '' }) }).list())[0].codeMode, has);
   });
@@ -454,7 +456,7 @@ function registerChatStartTests({ test }) {
     assert.deepEqual(await reasons({ shellCommands: async () => null, isVisible: id => id !== 'codex' }), { claude: 'unknown:true', codex: 'hidden:false' });
     assert.deepEqual(await reasons({ platform: 'win32', probe: () => ({ claude: 'C:\\claude.exe', codex: '' }) }), { claude: 'ready:true', codex: 'not-installed:false' });
     const listed = await make({ on: { '/app': ['claude', 'codex'] }, models: async () => ({ claude: [{ id: 'opus', label: 'Opus' }], codex: [] }) }).list();
-    assert.deepEqual(listed.map(item => item.models), [[{ id: 'opus', label: 'Opus', efforts: [], defaultEffort: '', speeds: [] }], []]);
+    assert.deepEqual(listed.map(item => item.models), [[{ id: 'opus', label: 'Opus', efforts: [], defaultEffort: '', speeds: [], ultracode: false }], []]);
     const unread = await make({ on: { '/app': ['claude', 'codex'] }, models: async () => { throw new Error('unreadable'); } }).list();
     assert.deepEqual(unread.map(item => [item.reason, item.models]), [['ready', []], ['ready', []]], 'an unreadable list stops nothing');
     let installed = false;

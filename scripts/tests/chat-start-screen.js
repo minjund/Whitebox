@@ -5,14 +5,14 @@
 const assert = require('node:assert/strict');
 const path = require('node:path');
 
-const LEVELS = ['low', 'medium', 'high', 'max', 'ultracode'];
+const LEVELS = ['low', 'medium', 'high', 'max'];
 const FAST = { id: 'fast', label: 'Fast', times: '', extraCost: true, runsOn: 'Opus 5.5' };
 const TIER = times => ({ id: 'priority', label: 'Fast', times, moreUsage: true });
 const MODELS = {
-  claude: [{ id: 'sonnet', label: 'Sonnet', efforts: LEVELS, defaultEffort: 'medium', speeds: [] }, { id: 'opus', label: 'Opus', efforts: LEVELS, defaultEffort: 'medium', speeds: [FAST] }, { id: 'haiku', label: 'Haiku', efforts: [], defaultEffort: '', speeds: [] }],
+  claude: [{ id: 'sonnet', label: 'Sonnet', efforts: LEVELS, ultracode: true, defaultEffort: 'medium', speeds: [] }, { id: 'opus', label: 'Opus', efforts: LEVELS, ultracode: true, defaultEffort: 'medium', speeds: [FAST] }, { id: 'haiku', label: 'Haiku', efforts: [], defaultEffort: '', speeds: [] }],
   codex: [{ id: 'gpt-a', label: 'GPT A', efforts: ['low', 'odd'], defaultEffort: 'low', speeds: [] }, { id: 'gpt-b', label: 'GPT B', efforts: ['low', 'high', 'ultra', 'persistent'], defaultEffort: 'low', speeds: [TIER('2'), { id: 'ultrafast', label: 'Ultrafast', times: '', moreUsage: true }] }],
 };
-const READY = [{ id: 'claude', label: 'Claude', available: true, reason: 'ready', models: MODELS.claude, efforts: LEVELS, defaultEffort: 'medium', speeds: [], codeMode: true },
+const READY = [{ id: 'claude', label: 'Claude', available: true, reason: 'ready', models: MODELS.claude, efforts: LEVELS, ultracode: true, defaultEffort: 'medium', speeds: [], codeMode: true },
   { id: 'codex', label: 'Codex', available: true, reason: 'ready', models: MODELS.codex, efforts: ['low', 'high'], defaultEffort: '', speeds: [TIER('')], codeMode: false }];
 
 function createFixture({ manager, profile }) {
@@ -167,16 +167,20 @@ async function run({ evaluate, waitFor, manager, win, fixture, reload }) {
   await pick('codex'); assert.deepEqual((await rows('model'))[0], ['', 'GPT Z 기본'], 'one outside the list comes first');
   fixture.setProviders(READY);
   await reload(`localStorage.setItem('whitebox:workspace:v2', ${json(JSON.stringify(keepOpus))})`); await pick('claude'); await shown('model', 'Opus');
-  await choose('effort', 'ultracode'); await press('codeMode');
+  // Ultracode is a switch beside the level; its menu stays open and shows it move.
+  await choose('effort', 'high'); await choose('effort', 'ultracode');
+  assert.deepEqual(await evaluate(`[${menu}.matches(':popover-open'), ${menu}.querySelector('[data-chat-row=ultracode]').getAttribute('aria-checked'), ${control('effort')}.textContent]`), [true, 'true', '추론 높음 · Ultracode']);
+  await evaluate(`${menu}.querySelector('[data-chat-row=ultracode]').click()`); assert.equal((await controls()).effort, '추론 높음');
+  await evaluate(`${menu}.querySelector('[data-chat-row=ultracode]').click()`); await key(menu, 'Escape'); await press('codeMode');
   await pick('codex');
   await settle(50);
   assert.deepEqual((await saved()).chatModels, { claude: 'opus', codex: 'gpt-b' }, 'each AI keeps its own model');
-  assert.deepEqual((await saved()).chatOptions, { claude: { effort: 'ultracode', speed: '', codeMode: true }, codex: { effort: 'ultra', speed: 'priority', codeMode: false } }, 'and its own options');
+  assert.deepEqual((await saved()).chatOptions, { claude: { effort: 'high', ultracode: true, speed: '', codeMode: true }, codex: { effort: 'ultra', ultracode: false, speed: 'priority', codeMode: false } }, 'and its own options');
   await reload();
   await shown('effort', 'Ultra');
   assert.deepEqual(await controls(), { model: 'GPT B', effort: 'Ultra', speed: 'Fast' }, 'a reload keeps them');
   await pick('claude');
-  assert.deepEqual([(await controls()).effort, await evaluate(`${control('codeMode')}.getAttribute('aria-pressed')`)], ['Ultracode', 'true']);
+  assert.deepEqual([(await controls()).effort, await evaluate(`${control('codeMode')}.getAttribute('aria-pressed')`)], ['추론 높음 · Ultracode', 'true']);
   await pick('codex');
   // A list that cannot be read keeps the model and holds the options back; a list without the model means the default.
   const codexModels = models => fixture.setProviders([READY[0], { ...READY[1], models }]);

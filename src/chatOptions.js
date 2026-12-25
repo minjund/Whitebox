@@ -15,8 +15,9 @@ const CLAUDE_FAST = { model: 'claude-opus-5-5', runsOn: 'Opus 5.5' };
 // Turned on or off in a running chat, it is saved for new sessions too.
 const CLAUDE_FAST_SPEED = { id: 'fast', label: 'Fast', times: '', extraCost: true, runsOn: CLAUDE_FAST.runsOn };
 const CODE_MODE_SINCE = [2, 1, 323];
-// Not an effort of the model: Claude plans dynamic workflows, at xhigh.
-const ULTRACODE = 'ultracode', ULTRACODE_SINCE = [2, 1, 203];
+// Beside the effort, not one of its levels: Claude plans dynamic workflows and
+// keeps the level. Offered with the models that have xhigh.
+const ULTRACODE_SINCE = [2, 1, 203];
 const NONE = { efforts: [], defaultEffort: '', speeds: [] };
 const MAX_BYTES = 2 * 1024 * 1024;
 const VERSION_TIMEOUT_MS = 5_000;
@@ -110,4 +111,4 @@ function cliVersion(file, env = process.env) {
   });
 }
 
-module.exports = { CLAUDE_FAST, CLAUDE_FAST_SPEED, NONE, ULTRACODE, claudeOptions, codexOptions, chatStartOptions, hasCodeMode, hasUltracode, cliVersion };
+module.exports = { CLAUDE_FAST, CLAUDE_FAST_SPEED, NONE, claudeOptions, codexOptions, chatStartOptions, hasCodeMode, hasUltracode, cliVersion };

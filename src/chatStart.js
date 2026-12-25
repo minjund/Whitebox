@@ -14,7 +14,7 @@ const { detectChatPrompt, stripTerminalControls } = require('../renderer/termina
 const { CHAT_START_PROVIDERS } = require('./chatProviders');
 const { normalizeReviewSettings } = require('./terminalReviewSettings');
 const { CLAUDE_FAST } = require('./chatOptions');
-const { FAST_SETTINGS } = require('../bin/panel-provider');
+const { startSettings } = require('../bin/panel-provider');
 
 const MAX_CHARS = 60000;
 // How long the new terminal may take to appear in a panel.
@@ -110,15 +110,15 @@ function chosenModel(provider, value) {
 // pattern to zsh, bash and PowerShell. Single quotes keep it one plain word in
 // each of them and in fish; the name itself never holds a quote.
 // Everything here lasts for this one process; no settings file is touched.
-function launchCommand(provider, { model = '', effort = '', speed = '', codeMode = false } = {}, { platform = process.platform, fastFile = '' } = {}) {
+function launchCommand(provider, { model = '', effort = '', speed = '', ultracode = false, codeMode = false } = {}, { platform = process.platform, settingsFile = '' } = {}) {
   // Codex's own "Update available" question would hold the first message.
   if (provider === 'codex') return ['codex -c check_for_update_on_startup=false', model && `--model '${model}'`,
     effort && `-c model_reasoning_effort=${effort}`, speed && `-c service_tier=${speed}`].filter(Boolean).join(' ');
   const windows = platform === 'win32', fast = speed === 'fast', name = fast ? CLAUDE_FAST.model : model;
   // Windows PowerShell drops the double quotes inside an argument, so there the
   // setting is a file.
-  const settings = windows ? fastFile.replace(/'/gu, "''") : FAST_SETTINGS;
-  const command = [provider, name && `--model '${name}'`, effort && `--effort ${effort}`, fast && `--settings '${settings}'`].filter(Boolean).join(' ');
+  const typed = startSettings({ speed, ultracode }), settings = typed && (windows ? settingsFile.replace(/'/gu, "''") : typed);
+  const command = [provider, name && `--model '${name}'`, effort && `--effort ${effort}`, settings && `--settings '${settings}'`].filter(Boolean).join(' ');
   if (!codeMode) return command;
   // The variable is gone from the shell once this Claude exits.
   return windows ? `$env:${CODE_MODE_ENV}='1'; try { ${command} } finally { Remove-Item Env:${CODE_MODE_ENV} }` : `${CODE_MODE_ENV}=1 ${command}`;
@@ -161,21 +161,21 @@ class ChatStarts {
       || !message.trim() || message.length > MAX_CHARS || /[\x00-\x08\x0b-\x1f\x7f]/u.test(message)) return refuse('INVALID_REQUEST');
     const model = chosenModel(provider, payload.model);
     const absent = value => value === undefined || value === null || value === false || value === '';
-    const effort = absent(payload.effort) ? '' : payload.effort, speed = absent(payload.speed) ? '' : payload.speed, codeMode = payload.codeMode === true;
-    if (model === null || typeof effort !== 'string' || typeof speed !== 'string' || !absent(payload.codeMode) && !codeMode) return refuse('INVALID_REQUEST');
-    if (!collaboration.jobs.has(id) && (effort || speed || codeMode)
-      && !await this.providers.accepts(provider, { model, effort, speed, codeMode })) return refuse('INVALID_REQUEST');
+    const effort = absent(payload.effort) ? '' : payload.effort, speed = absent(payload.speed) ? '' : payload.speed, codeMode = payload.codeMode === true, ultracode = payload.ultracode === true;
+    if (model === null || typeof effort !== 'string' || typeof speed !== 'string' || !absent(payload.codeMode) && !codeMode || !absent(payload.ultracode) && !ultracode) return refuse('INVALID_REQUEST');
+    if (!collaboration.jobs.has(id) && (effort || speed || ultracode || codeMode)
+      && !await this.providers.accepts(provider, { model, effort, speed, ultracode, codeMode })) return refuse('INVALID_REQUEST');
     // Read after that wait: the same request may have come twice meanwhile.
     const known = collaboration.jobs.get(id);
     if (known) {
       if (!known.start || known.request !== message || known.provider !== provider || known.start.cwd !== cwd || (known.start.model || '') !== model
-        || (known.start.effort || '') !== effort || (known.start.speed || '') !== speed || Boolean(known.start.codeMode) !== codeMode) return refuse('ID_CONFLICT');
+        || (known.start.effort || '') !== effort || (known.start.speed || '') !== speed || Boolean(known.start.ultracode) !== ultracode || Boolean(known.start.codeMode) !== codeMode) return refuse('ID_CONFLICT');
       return this.creating.get(id) || this.result(known);
     }
     if (typeof cwd !== 'string' || !path.isAbsolute(cwd) || !fs.statSync(cwd, { throwIfNoEntry: false })?.isDirectory()) return refuse('CWD_INVALID');
     // Recorded before anything is awaited: the same id never makes a second terminal.
     const job = { id, operation: 'chat-start', sourceId: '', targetId: '', groupId: '', provider, request: message, state: 'creating',
-      createdAt: collaboration.now(), start: { cwd, model, effort, speed, codeMode, creationId: `workspace:chat:${id}` } };
+      createdAt: collaboration.now(), start: { cwd, model, effort, speed, ultracode, codeMode, creationId: `workspace:chat:${id}` } };
     collaboration.jobs.set(id, job); collaboration.save(job);
     const created = this.create(job, payload).finally(() => this.creating.delete(id));
     this.creating.set(id, created);
@@ -297,9 +297,10 @@ class ChatStarts {
     clock.waited = 0; this.setState(job, 'launching');
     let sent = null, reason = '';
     try {
-      const fastFile = path.join(this.collaboration.directory, 'claude-fast.settings.json');
-      if (this.platform === 'win32' && job.start.speed === 'fast' && job.provider === 'claude') fs.writeFileSync(fastFile, FAST_SETTINGS);
-      sent = await this.collaboration.manager().command(live.id, launchCommand(job.provider, job.start, { platform: this.platform, fastFile }), { deliveryId: `chat-start:${job.id}` });
+      const settings = job.provider === 'claude' ? startSettings(job.start) : '', name = ['claude', job.start.speed === 'fast' && 'fast', job.start.ultracode && 'ultracode'].filter(Boolean).join('-');
+      const settingsFile = path.join(this.collaboration.directory, `${name}.settings.json`);
+      if (this.platform === 'win32' && settings) fs.writeFileSync(settingsFile, settings);
+      sent = await this.collaboration.manager().command(live.id, launchCommand(job.provider, job.start, { platform: this.platform, settingsFile }), { deliveryId: `chat-start:${job.id}` });
     } catch (error) { reason = String(error?.message || error); }
     if (!sent || sent.ok === false || sent.deliveryState === 'unknown') this.end(job, 'failed', 'LAUNCH_FAILED', reason);
   }

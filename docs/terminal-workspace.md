@@ -165,12 +165,12 @@ as a quoted `--model` for that session only; without one the CLI's own default
 applies. Claude starts with a model it does not have and answers the first
 message with an error, so that chat job ends `interrupted`.
 
-`effort`, `speed` and `codeMode` last for that one process too; no settings file
+`effort`, `ultracode`, `speed` and `codeMode` last for that one process too; no settings file
 is written, and a value the list does not have is `INVALID_REQUEST`:
 
-- Effort: Claude `--effort`, Codex `-c model_reasoning_effort=`. Claude's last
-  one, `ultracode` (2.1.203 and newer), is a mode rather than a level: dynamic
-  workflows, at `xhigh`.
+- Effort: Claude `--effort`, Codex `-c model_reasoning_effort=`.
+- Ultracode (Claude 2.1.203 and newer): on or off beside the level, which stays:
+  `--settings '{"ultracode": true}'`, in one object with Fast's.
 - Speed: Codex `-c service_tier=`, with the ids its model list has (`priority`
   is Fast). Claude's `fast` exists on Opus 5.5 only, so it
   is `--model claude-opus-5-5 --settings '{"fastMode": true}'`; it draws from
@@ -213,7 +213,7 @@ of a chat that is already running, through `terminalCollaboration`:
   status row), then the later of the session log and the last confirmed change.
   What cannot be read is `''` (effort) or `null` (speed), and `known` is false
   while the input box or status row is not on the screen.
-- `chat-setting` `{ id, name: 'model' | 'effort' | 'speed', value }` answers once the
+- `chat-setting` `{ id, name: 'model' | 'effort' | 'ultracode' | 'speed', value }` answers once the
   terminal itself confirmed the change. The same `id` never types twice. Codes:
   `INVALID_REQUEST`, `SESSION_CHANGED`, `SCREEN`, `BUSY`, `QUESTION`, `DRAFT`,
   `UNSUPPORTED`, `REFUSED` (with the AI's own words), `NOT_CONFIRMED`,

@@ -14,7 +14,6 @@ const fs = require('fs/promises');
 const { exactProcess } = require('./terminalReview');
 const { scanProcesses } = require('./processMonitor');
 const { inputBox, inputReady, readinessText } = require('./terminalReviewTurns');
-const { ULTRACODE } = require('./chatOptions');
 const { lineModel } = require('./terminalConversation');
 const { undecorated } = require('./chatStart');
 
@@ -286,7 +285,7 @@ class ChatSettings {
     return { view, native, lists, effort: justSet || onScreen.effort || remembered || onScreen.header || '', ultracode: onScreen.ultracode === true, speed, known: onScreen.found };
   }
   async read(payload) {
-    const none = { ok: false, model: '', modelName: '', models: [], efforts: [], defaultEffort: '', speeds: [], effort: '', ultracode: false, speed: null, known: false };
+    const none = { ok: false, model: '', modelName: '', models: [], efforts: [], defaultEffort: '', speeds: [], hasUltracode: false, effort: '', ultracode: false, speed: null, known: false };
     try {
       await this.changing.get(payload?.targetId);
       const { lists, effort, ultracode, speed, known } = await this.state(await this.resolve(payload));
@@ -298,7 +297,7 @@ class ChatSettings {
   set(payload) {
     const { id, name, value } = payload || {};
     const refuse = code => Promise.resolve({ effort: '', ultracode: false, speed: null, ...failure(new Stop(code)) });
-    if (!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/u.test(id || '') || !['model', 'effort', 'speed'].includes(name) || typeof value !== 'string' || name !== 'speed' && !value) return refuse('INVALID_REQUEST');
+    if (!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/u.test(id || '') || !['model', 'effort', 'speed', 'ultracode'].includes(name) || typeof value !== 'string' || ['model', 'effort'].includes(name) && !value) return refuse('INVALID_REQUEST');
     const request = JSON.stringify([name, value, payload.groupId, payload.targetId, payload.targetCreationId, payload.targetProviderPid, payload.targetProvider]);
     const known = this.receipts.get(id);
     if (known) return known.request === request ? known.result : refuse('INVALID_REQUEST');
@@ -325,7 +324,7 @@ class ChatSettings {
         // A status row that stays away is the person's own status line: the log
         // may still name the model.
         if (!view.idle || !state.known && !last) throw Object.assign(new Stop(view.box.found ? 'BUSY' : 'SCREEN'), { unsettled: true });
-        const list = name === 'model' ? state.lists.models.map(item => item.id) : name === 'effort' ? state.lists.efforts : ['', ...state.lists.speeds.map(item => item.id)];
+        const list = name === 'model' ? state.lists.models.map(item => item.id) : name === 'effort' ? state.lists.efforts : name === 'ultracode' ? ['', ...(state.lists.hasUltracode ? ['on'] : [])] : ['', ...state.lists.speeds.map(item => item.id)];
         // Codex names its model on the screen only; without it there is no list.
         if (!list.includes(value)) throw new Stop((name === 'model' ? list : state.lists.efforts).length ? 'INVALID_REQUEST' : 'SCREEN');
         if (!collaboration.manager().rawWriteDeliverySupported?.()) throw new Stop('UNSUPPORTED');
@@ -342,6 +341,7 @@ class ChatSettings {
       }
       if (name === 'model') await (run.provider === 'claude' ? this.setClaudeModel(run, value) : this.setCodexModel(run, value));
       else if (name === 'speed') await this.setSpeed(run, value);
+      else if (name === 'ultracode') await this.setUltracode(run, value === 'on');
       else if (run.provider === 'claude') await this.setClaudeEffort(run, value);
       else await this.setCodexEffort(run, value);
     } catch (error) { failed = error; }
@@ -351,10 +351,10 @@ class ChatSettings {
       state = await this.state(run).catch(() => ({ effort: '', ultracode: false, speed: null }));
       if (run.view) this.settled.set(run.id, { creationId: run.creationId, sequence: run.view.sequence });
     } finally { this.changing.delete(run.id); release(); }
-    const { model, modelName, models, efforts, defaultEffort, speeds } = state.lists || {};
-    const now = { ...(state.lists ? { model, modelName, models, efforts, defaultEffort, speeds } : {}), effort: state.effort, ultracode: state.ultracode, speed: state.speed };
+    const { model, modelName, models, efforts, defaultEffort, speeds, hasUltracode } = state.lists || {};
+    const now = { ...(state.lists ? { model, modelName, models, efforts, defaultEffort, speeds, hasUltracode } : {}), effort: state.effort, ultracode: state.ultracode, speed: state.speed };
     if (failed) return { ...now, ...failure(failed) };
-    if (name === 'model') now.model = value; else if (name === 'speed') now.speed = value; else if (value === ULTRACODE) now.ultracode = true; else Object.assign(now, { effort: value, ultracode: false });
+    if (name === 'model') now.model = value; else if (name === 'speed') now.speed = value; else if (name === 'ultracode') now.ultracode = value === 'on'; else now.effort = value;
     return { ok: true, code: '', error: '', ...now };
   }
   remember(run, value) { this.confirmed.set(run.key, { ...this.confirmed.get(run.key), ...value, ...(value.effort ? { at: this.collaboration.now() } : {}), ...(value.model ? { modelAt: this.collaboration.now() } : {}) }); }
@@ -425,17 +425,15 @@ class ChatSettings {
       await this.pause();
     }
   }
+  // Beside the level, which stays: "Ultracode on (this session only): … Effort stays medium."
+  async setUltracode(run, on) {
+    if (run.state.ultracode === on) return;
+    const view = await this.claudeCommand(run, 'effort', on ? 'ultracode' : 'ultracode off', now => now.found && now.ultracode === on);
+    const effort = saidEffort(claudeAnswer(view));
+    if (effort) this.remember(run, { effort });
+  }
   async setClaudeEffort(run, value) {
-    let { effort } = run.state;
-    if (value === ULTRACODE) {
-      if (!run.state.ultracode) await this.claudeCommand(run, 'effort', 'ultracode', now => now.ultracode);
-      return;
-    }
-    if (run.state.ultracode) {
-      const view = await this.claudeCommand(run, 'effort', 'ultracode off', now => now.found && !now.ultracode);
-      effort = saidEffort(claudeAnswer(view)) || effort;
-      if (effort) this.remember(run, { effort });
-    }
+    const { effort } = run.state;
     if (effort === value) return;
     await this.command(run, 'effort');
     const slider = view => view.menu?.kind === 'slider' && view.menu.session && view.menu.current ? view.menu : null;

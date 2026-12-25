@@ -17,13 +17,13 @@ window.WhiteboxChatControls = function createChatControls({ t, esc }) {
   const rowHtml = () => `${html('model', ICONS.model)}${html('effort', ICONS.effort)}${html('speed', ICONS.speed)}${html('fast', ICONS.speed, false)}`;
 
   // ---- Words. Levels are translated; the products' own ways of working keep their names.
+  // Ultracode is on or off beside the level; Codex's ultra and persistent are levels of its own.
   const EFFORTS = { low: '낮음', medium: '보통', high: '높음', xhigh: '더 높음', max: '최대' };
   const WAYS = {
-    ultracode: ['Ultracode', '여러 에이전트로 나눠서 끝까지 처리해요\n사용량이 많이 들어요'],
     ultra: ['Ultra', '작업을 나눠 동시에 처리해요\n사용량이 많이 들어요'],
     persistent: ['Persistent', '오래 걸리는 작업을 계속해요'],
   };
-  const COSTLY = ['ultracode', 'ultra'];
+  const ULTRACODE = ['Ultracode', '여러 에이전트로 나눠서 끝까지 처리해요\n사용량이 많이 들어요'], COSTLY = ['ultra'];
   const own = (table, key) => Object.hasOwn(table, key) ? table[key] : null;
   const effortName = value => own(WAYS, value)?.[0] || (own(EFFORTS, value) ? t(EFFORTS[value]) : value);
   const speedNote = item => [item.times && t('{n}배 빠름').replace('{n}', item.times), item.runsOn && t('{model}로 실행돼요').replace('{model}', item.runsOn),
@@ -33,6 +33,7 @@ window.WhiteboxChatControls = function createChatControls({ t, esc }) {
   const abilities = entry => ({
     efforts: (Array.isArray(entry?.efforts) ? entry.efforts : []).filter(value => typeof value === 'string' && value),
     defaultEffort: typeof entry?.defaultEffort === 'string' ? entry.defaultEffort : '',
+    ultracode: entry?.ultracode === true,
     speeds: (Array.isArray(entry?.speeds) ? entry.speeds : []).filter(item => item && typeof item.id === 'string' && item.id),
   });
   // The levels, the ways of working last. `explicit`: the default level is picked by its own
@@ -45,9 +46,13 @@ window.WhiteboxChatControls = function createChatControls({ t, esc }) {
       ...ways.map((value, at) => ({ id: value, name: effortName(value), note: t(WAYS[value][1]), divided: !at }))];
   }
   const speedRows = speeds => [{ id: '', name: t('표준') }, ...speeds.map(item => ({ id: item.id, name: item.label || item.id, note: speedNote(item) }))];
+  // The switch under the levels.
+  const ultracodeRow = on => ({ id: 'ultracode', name: ULTRACODE[0], note: t(ULTRACODE[1]), toggle: true, on, divided: true });
   // How the reasoning button looks with this level ('' = not known).
-  const effortLook = value => ({ text: value ? effortName(value) : t('추론 강도'), around: value && !own(WAYS, value) ? t('추론 {value}') : undefined,
-    title: value ? now(t('추론 강도'), effortName(value)) : t('추론 강도'), costly: COSTLY.includes(value) });
+  const effortLook = (value, ultracode = false) => {
+    const name = value ? effortName(value) : '', both = [name, ultracode && ULTRACODE[0]].filter(Boolean).join(' · ');
+    return { text: both || t('추론 강도'), around: value && !own(WAYS, value) ? t('추론 {value}') : undefined, title: both ? now(t('추론 강도'), both) : t('추론 강도'), costly: ultracode || COSTLY.includes(value) };
+  };
 
   // ---- The controls inside `node`. `menus[name]()` gives { label, value, rows, note, pick };
   // `press(name)` returns true for a press it handled itself; `refused(name)` hears of one that
@@ -95,7 +100,7 @@ window.WhiteboxChatControls = function createChatControls({ t, esc }) {
       if (moved && !button(opened).getClientRects().length) { close(); return; }
       if (moved) { menu.showPopover(); place(); if (document.activeElement === document.body) menu.focus({ preventScroll: true }); }
       const { label, value, rows, note } = menus[opened]();
-      const content = `${rows.map((row, at) => `${row.divided ? '<hr>' : ''}<div ${row.action ? 'role="menuitem"' : `role="menuitemradio" aria-checked="${row.id === value}"`} id="${key}-${at}" data-chat-row="${esc(row.id)}"><span><b>${esc(row.name)}</b>${row.tag ? ` <i>${esc(row.tag)}</i>` : ''}${row.path ? pathHtml(row.note) : row.note ? `<small>${esc(row.note)}</small>` : ''}</span>${row.action ? '' : ICONS.check}</div>`).join('')}${note ? `<p>${esc(note)}</p>` : ''}`;
+      const content = `${rows.map((row, at) => `${row.divided ? '<hr>' : ''}<div ${row.action ? 'role="menuitem"' : row.toggle ? `role="menuitemcheckbox" aria-checked="${row.on}"` : `role="menuitemradio" aria-checked="${row.id === value}"`} id="${key}-${at}" data-chat-row="${esc(row.id)}"><span><b>${esc(row.name)}</b>${row.tag ? ` <i>${esc(row.tag)}</i>` : ''}${row.path ? pathHtml(row.note) : row.note ? `<small>${esc(row.note)}</small>` : ''}</span>${row.action ? '' : row.toggle ? '<b class="wb-chat-switch" aria-hidden="true"></b>' : ICONS.check}</div>`).join('')}${note ? `<p>${esc(note)}</p>` : ''}`;
       menu.setAttribute('aria-label', label);
       if (menu.dataset.html === content) return;
       menu.innerHTML = content; menu.dataset.html = content;
@@ -125,7 +130,9 @@ window.WhiteboxChatControls = function createChatControls({ t, esc }) {
     }
     // Picked with the keyboard, the focus stays on the button for the next choice; with the mouse it goes back to the text.
     function pickRow(row, byKey) {
-      const { pick } = menus[opened](), from = button(opened);
+      const { pick, rows } = menus[opened](), from = button(opened);
+      // A switch is seen to move: the menu stays, unless the change makes it wait (`off`).
+      if (rows.some(item => item.toggle && item.id === row.dataset.chatRow)) { pick(row.dataset.chatRow); redraw(); return; }
       close(); (byKey ? from : input).focus(); pick(row.dataset.chatRow);
     }
     function pressed(name) {
@@ -142,7 +149,7 @@ window.WhiteboxChatControls = function createChatControls({ t, esc }) {
       // Escape closes the menu only, not what is under it.
       event.preventDefault(); event.stopPropagation();
     });
-    menu.addEventListener('pointermove', event => { const at = rowsOf().indexOf(event.target.closest('[role=menuitemradio]')); if (at >= 0 && at !== active) activate(at); });
+    menu.addEventListener('pointermove', event => { const at = rowsOf().indexOf(event.target.closest('[role=menuitemradio], [role=menuitemcheckbox]')); if (at >= 0 && at !== active) activate(at); });
     menu.addEventListener('click', event => { const row = event.target.closest('[data-chat-row]'); if (row) pickRow(row); });
     node.addEventListener('click', event => { const name = event.target.closest('[data-chat-control]')?.dataset.chatControl; if (name) pressed(name); });
     node.addEventListener('keydown', event => {
@@ -165,5 +172,5 @@ window.WhiteboxChatControls = function createChatControls({ t, esc }) {
     }
     return { draw, redraw, open, close };
   }
-  return { ICONS, html, rowHtml, abilities, effortName, effortRows, effortLook, speedNote, speedRows, now, attach };
+  return { ICONS, html, rowHtml, abilities, effortName, effortRows, ultracodeRow, effortLook, speedNote, speedRows, now, attach };
 };

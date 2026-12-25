@@ -93,7 +93,7 @@ module.exports = async function chatLocaleChecks({ evaluate, waitFor, win, fixtu
   await round(startNode, { en: ['folder'], 'zh-CN': ['文件夹'] }, startKept, 'start screen after a failed start');
 
   // ---- A running chat, with a refused change, a held message and a failed one.
-  const settings = { ok: true, known: true, efforts: ['low', 'medium', 'high', 'ultracode'], defaultEffort: 'medium', speeds: [{ id: 'fast', label: 'Fast', times: '', extraCost: true, runsOn: 'Opus 5.5' }], effort: 'high', ultracode: false, speed: 'fast' };
+  const settings = { ok: true, known: true, hasUltracode: true, efforts: ['low', 'medium', 'high'], defaultEffort: 'medium', speeds: [{ id: 'fast', label: 'Fast', times: '', extraCost: true, runsOn: 'Opus 5.5' }], effort: 'high', ultracode: false, speed: 'fast' };
   let release = null;
   const plain = fixture.collaboration;
   fixture.collaboration = async payload => {

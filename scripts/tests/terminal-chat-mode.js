@@ -33,13 +33,13 @@ function createFixture({ manager, profile, root }) {
   let conversationReads = 0, longHistory = false, bump = 0;
   const olderCalls = [];
   // Reasoning and speed, as main reads and changes them (contract v1.4).
-  const LEVELS = { claude: ['low', 'medium', 'high', 'xhigh', 'max', 'ultracode'], codex: ['low', 'medium', 'high', 'ultra', 'persistent'] };
+  const LEVELS = { claude: ['low', 'medium', 'high', 'xhigh', 'max'], codex: ['low', 'medium', 'high', 'ultra', 'persistent'] };
   const SPEEDS = { claude: [{ id: 'fast', label: 'Fast', times: '', extraCost: true, runsOn: 'Opus 5.5' }], codex: [{ id: 'priority', label: 'Fast', times: '2', moreUsage: true }] };
   const chosen = new Map(), settingCalls = [];
   let settingReads = 0, settingFailure = null, settingHold = null, unread = null, model = '';
   const settingsOf = id => { if (!chosen.has(id)) chosen.set(id, { effort: 'medium', ultracode: false, speed: '' }); return chosen.get(id); };
   const MODELS = { claude: [{ id: 'opus', label: 'Opus 5.6' }, { id: 'sonnet', label: 'Sonnet 5.6' }], codex: [{ id: 'gpt-fixture', label: 'gpt-fixture' }, { id: 'gpt-other', label: 'gpt-other' }] };
-  const modelNow = provider => ({ models: MODELS[provider], model: MODELS[provider].find(item => item.label === model)?.id || '', modelName: model });
+  const modelNow = provider => ({ hasUltracode: provider === 'claude', models: MODELS[provider], model: MODELS[provider].find(item => item.label === model)?.id || '', modelName: model });
   async function setting(payload) {
     const provider = providers.get(payload.targetId), now = settingsOf(payload.targetId);
     assert.equal(payload.targetProviderPid, processes.get(payload.targetId), 'the exact AI process');
@@ -49,8 +49,8 @@ function createFixture({ manager, profile, root }) {
     if (settingFailure) { const failed = settingFailure; settingFailure = null; if (failed.throws) throw new Error('fixture: no answer'); return { ok: false, ...failed, ...now }; }
     if (payload.name === 'model') { model = MODELS[provider].find(item => item.id === payload.value).label; bump += 1; }
     else if (payload.name === 'speed') now.speed = payload.value;
-    else if (payload.value === 'ultracode') now.ultracode = true;
-    else Object.assign(now, { effort: payload.value, ultracode: false });
+    else if (payload.name === 'ultracode') now.ultracode = payload.value === 'on';
+    else now.effort = payload.value;
     return { ok: true, ...modelNow(provider), ...now };
   }
   return {
@@ -501,8 +501,13 @@ async function run({ evaluate, waitFor, manager, win, fixture }) {
   await choose('fast', 'fast'); await waitFor(`${control('fast')}.classList.contains('is-costly') && ${control('fast')}.getAttribute('aria-disabled') === 'false'`, 'on by a click on the row');
   await press('fast');
   await waitFor(`!${control('fast')}.classList.contains('is-costly') && ${control('fast')}.getAttribute('aria-disabled') === 'false'`, 'off again at one press');
-  await choose('effort', 'ultracode'); await reading('effort', 'Ultracode');
-  assert.deepEqual(fixture.settingCalls.splice(0), [['speed', 'fast'], ['speed', ''], ['speed', 'fast'], ['speed', ''], ['effort', 'ultracode']]);
+  // Ultracode is a switch under the levels: the level stays, and so does it when the level changes.
+  await press('effort');
+  assert.deepEqual((await menuRows()).at(-1), ['ultracode', 'Ultracode | 여러 에이전트로 나눠서 끝까지 처리해요 | 사용량이 많이 들어요', 'false']); await menuKey('Escape');
+  await choose('effort', 'ultracode'); await reading('effort', '추론 보통 · Ultracode');
+  await choose('effort', 'high'); await reading('effort', '추론 높음 · Ultracode');
+  await press('effort'); assert.deepEqual((await menuRows()).filter(row => row[2] === 'true').map(row => row[0]), ['high', 'ultracode'], 'both are marked'); await menuKey('Escape');
+  assert.deepEqual(fixture.settingCalls.splice(0), [['speed', 'fast'], ['speed', ''], ['speed', 'fast'], ['speed', ''], ['ultracode', 'on'], ['effort', 'high']]);
   // In a narrow pane nothing leaves the box and no value is cut.
   for (const width of [1200, 420, 300, 220, 170]) {
     await evaluate(`${paneNode}.style.maxWidth = '${width}px'; true`);

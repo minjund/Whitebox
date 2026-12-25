@@ -6,7 +6,7 @@
 // "not installed".
 const { spawn } = require('child_process');
 const { PROVIDERS } = require('./providerRegistry');
-const { CLAUDE_FAST_SPEED, NONE, ULTRACODE, chatStartOptions, cliVersion, hasCodeMode, hasUltracode } = require('./chatOptions');
+const { CLAUDE_FAST_SPEED, NONE, chatStartOptions, cliVersion, hasCodeMode, hasUltracode } = require('./chatOptions');
 const { claudeModels } = require('./chatModels');
 const { claudeModelLabel } = require('./terminalConversation');
 
@@ -123,10 +123,10 @@ class ChatProviders {
   }
   async list({ refresh = false } = {}) {
     const [states, models, options] = await Promise.all([this.states(refresh === true), this.modelLists(), Promise.resolve().then(() => this.options()).catch(() => ({}))]);
-    const [version, named] = await Promise.all([this.claudeVersion(), this.claudeNamed()]), codeMode = hasCodeMode(version), ultracode = hasUltracode(version);
+    const [version, named] = await Promise.all([this.claudeVersion(), this.claudeNamed()]), codeMode = hasCodeMode(version), newEnough = hasUltracode(version);
     const choices = (id, value) => {
       const listed = entry(value);
-      return id === 'claude' && ultracode && listed.efforts.includes('xhigh') ? { ...listed, efforts: [...listed.efforts, ULTRACODE] } : listed;
+      return { ...listed, ultracode: id === 'claude' && newEnough && listed.efforts.includes('xhigh') };
     };
     return CHAT_START_PROVIDERS.map(id => {
       const reason = this.isVisible(id) ? states[id] : 'hidden';
@@ -138,7 +138,7 @@ class ChatProviders {
       });
       const usual = this.defaultModel(id, options[id]?.configured, list, named.find(item => item.id === 'default')), own = list.find(item => item.id === usual.id);
       return { id, label: PROVIDERS[id].label, available: reason === 'ready' || reason === 'unknown', reason,
-        ...(own ? { efforts: own.efforts, defaultEffort: own.defaultEffort, speeds: own.speeds } : choices(id, options[id])), codeMode: id === 'claude' && codeMode, defaultModel: usual, models: list };
+        ...(own ? { efforts: own.efforts, defaultEffort: own.defaultEffort, speeds: own.speeds, ultracode: own.ultracode } : choices(id, options[id])), codeMode: id === 'claude' && codeMode, defaultModel: usual, models: list };
     });
   }
   // The same lists for the model a running chat uses now, by the name its AI
@@ -149,18 +149,18 @@ class ChatProviders {
     const options = all[id], name = String(model || '').toLowerCase(), slug = name.replace(/\s+/gu, '-'), { models } = listed.find(item => item.id === id);
     const now = models.find(item => [item.label.toLowerCase(), item.id.toLowerCase()].some(value => value === name || value === slug));
     const saved = value => ({ ...value, model: now?.id || '', modelName: now?.label || String(model || ''), models, speeds: value.speeds.map(speed => ({ ...speed, saved: true })) });
-    if (id === 'codex') return saved(entry(options?.models?.[slug]));
+    if (id === 'codex') return saved({ ...entry(options?.models?.[slug]), hasUltracode: false });
     const family = Object.keys(options?.models || {}).find(key => name.includes(key));
     const known = entry(family ? options.models[family] : { ...options, defaultEffort: '' });
     if (now) Object.assign(known, { efforts: now.efforts, defaultEffort: now.defaultEffort });
-    else if (known.efforts.includes('xhigh') && hasUltracode(await this.claudeVersion())) known.efforts = [...known.efforts, ULTRACODE];
+    known.hasUltracode = known.efforts.includes('xhigh') && hasUltracode(await this.claudeVersion());
     return saved({ ...known, speeds: [CLAUDE_FAST_SPEED] });
   }
   // Whether the provider, or the picked model, lists what was asked for.
-  async accepts(id, { model = '', effort = '', speed = '', codeMode = false }) {
+  async accepts(id, { model = '', effort = '', speed = '', ultracode = false, codeMode = false }) {
     const provider = (await this.list()).find(item => item.id === id);
     const chosen = model ? provider?.models.find(item => item.id === model) : provider;
-    return Boolean(provider) && (!codeMode || provider.codeMode) && (!effort || Boolean(chosen?.efforts.includes(effort))) && (!speed || Boolean(chosen?.speeds.some(item => item.id === speed)));
+    return Boolean(provider) && (!codeMode || provider.codeMode) && (!ultracode || Boolean(chosen?.ultracode)) && (!effort || Boolean(chosen?.efforts.includes(effort))) && (!speed || Boolean(chosen?.speeds.some(item => item.id === speed)));
   }
   // '' when a chat may start with it. "Not installed" is checked again first:
   // the person may have installed it since.
