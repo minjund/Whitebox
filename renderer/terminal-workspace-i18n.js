@@ -367,6 +367,7 @@
   ['터미널에서 실행하고, 옆에서 이해하고 검토합니다.', 'Run in your terminal. Understand and review alongside.', '在终端运行，在旁理解与审查。'],
   ['새 터미널', 'New terminal', '新建终端'],
   ['사이드바 접기', 'Toggle sidebar', '切换侧边栏'],
+  ['사이드바 펼치기', 'Show sidebar', '展开侧边栏'],
   ['터미널 배치', 'Terminal layout', '终端布局'],
   ['좌우 분할', 'Split horizontally', '左右分屏'],
   ['상하 분할', 'Split vertically', '上下分屏'],

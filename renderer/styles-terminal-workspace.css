@@ -74,7 +74,7 @@ html[data-workspace="terminal"] body { margin: 0; overflow: hidden; }
 .wb-terminal-mount > .terminal-screen > .ghostty-terminal { padding: 0; border: 0; border-radius: 0; }
 .wb-terminal-mount .xterm { height: 100%; }
 .wb-status { height: 27px; display: flex; gap: 20px; align-items: center; border-top: 1px solid var(--wb-line); padding: 0 12px; flex-shrink: 0; color: var(--wb-muted); font-size: 10px; }
-.wb-status > span:last-child { margin-left: auto; }
+.wb-status > #wbConnection { margin-right: auto; }
 .wb-status b { font-weight: normal; opacity: .5; margin: 0 5px; }
 .wb-status i { display: inline-block; width: 5px; height: 5px; border-radius: 50%; background: var(--wb-accent); margin-right: 6px; }
 .wb-empty { display: grid; align-content: center; justify-items: center; text-align: center; gap: 16px; margin: auto; padding: 24px; }
@@ -223,7 +223,7 @@ html[data-workspace="terminal"] body { margin: 0; overflow: hidden; }
 #wbRemoveProject p { margin-top: 16px; }
 #terminalWorkspace.terminal-expanded { grid-template-columns: minmax(0, 1fr); }
 #terminalWorkspace.terminal-expanded > .wb-sidebar, #terminalWorkspace.terminal-expanded > .wb-review { display: none; }
-@media(max-width: 1200px) { .wb-status > span:last-child { display: none; } }
+@media(max-width: 1200px) { .wb-status-keys { display: none; } }
 @media(max-width: 850px) {
   #terminalWorkspace, #terminalWorkspace.review-hidden { grid-template-columns: 200px minmax(0, 1fr); }
   #wbReview { position: absolute; right: 0; top: 0; bottom: 0; width: min(var(--wb-review-width, 280px), calc(100vw - 32px)); z-index: 5; box-shadow: -10px 0 30px #0005; }
@@ -468,7 +468,6 @@ html[data-workspace="terminal"] body { margin: 0; overflow: hidden; }
 .wb-review-empty p { font-size: 12px; line-height: 1.9; }
 .wb-review-empty > small { margin-top: 18px; padding-top: 13px; font-size: 11px; }
 #terminalWorkspace.terminal-expanded { grid-template-columns: minmax(0, 1fr); }
-@media(max-width: 1160px) { .wb-status > span:last-child { display: none; } }
 @media(min-width: 851px) and (max-width: 1050px) { #terminalWorkspace { --wb-sidebar-width: 210px; } .wb-tab { max-width: 190px !important; } }
 @media(prefers-reduced-motion: reduce) { .wb-project-toggle .wb-icon { transition: none; } }
 
