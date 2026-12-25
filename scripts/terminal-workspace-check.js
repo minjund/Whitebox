@@ -301,6 +301,8 @@ app.whenReady().then(async () => {
     }
     if (process.argv.includes('--chat-only')) {
       await require('./tests/terminal-chat-mode').run({ evaluate, waitFor, manager, win, fixture: chatFixture });
+      // The chat motion parts and the usage views together outlast one deadline on a Windows runner.
+      timeAgain();
     }
     if (process.argv.includes('--chat-only') || process.argv.includes('--usage-only')) {
       await require('./tests/usage-view')({ evaluate, waitFor, manager, win, fixture: chatFixture, setUsage: value => { usageAnswer = value; }, usageCalls: () => accountUsageCalls, signIn: signInFixture });
