@@ -2,6 +2,7 @@
 
 const { app, BrowserWindow, ipcMain } = require('electron');
 const assert = require('node:assert/strict');
+const { spawn } = require('node:child_process');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -12,6 +13,19 @@ const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'whitebox-workspace-check-
 app.setPath('userData', profile);
 app.disableHardwareAcceleration();
 app.on('window-all-closed', () => {});
+// Chromium writes the profile again while it shuts down, so removing it here leaves a new folder
+// behind on every run. A small process waits for this one to end (30s at most) and removes it then.
+app.on('quit', () => {
+  if (path.dirname(path.resolve(profile)) !== path.resolve(os.tmpdir()) || !path.basename(profile).startsWith('whitebox-workspace-check-')) return;
+  const remove = `const [, profile, pid] = process.argv, end = Date.now() + 30000;
+    const timer = setInterval(() => {
+      try { process.kill(Number(pid), 0); if (Date.now() < end) return; } catch {}
+      clearInterval(timer);
+      require('node:fs').rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+    }, 100);`;
+  spawn(process.execPath, ['-e', remove, profile, String(process.pid)], { cwd: os.tmpdir(), detached: true, stdio: 'ignore', windowsHide: true,
+    env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' } }).on('error', () => {}).unref();
+});
 
 app.whenReady().then(async () => {
   let win;
