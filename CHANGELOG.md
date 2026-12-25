@@ -3,6 +3,11 @@
 Notable user-facing changes are documented here. Release tags and generated
 GitHub release notes remain the authoritative version history.
 
+## 2.25.0 - 2026-12-25
+
+- The main window has no title bar and no top bar any more, so the terminals get that height. The window buttons stay: macOS draws them at the top of the sidebar, Windows at the top right, in the colors of the light or dark theme. Move the window by its top edge or by the logo row of the sidebar. On Linux the window keeps the frame of its desktop.
+- What the top bar held has a new place. The button that hides the sidebar is in the logo row; while the sidebar is hidden, the button that shows it is at the top left. The path of the selected terminal and the Terminal | Chat switch are in the status row at the bottom, and pointing at the path shows all of it. The light/dark button is beside Settings.
+
 ## 2.24.0 - 2026-12-25
 
 - Changing the language in Settings translates the window in place. Before, the window reloaded: Settings closed and the screen started over. Terminals, panes and their processes stay as they are (#241, by Mr-DooSun).
