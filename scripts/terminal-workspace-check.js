@@ -70,7 +70,13 @@ app.whenReady().then(async () => {
   // A whole-run backstop only: every step has its own bounded wait. The full
   // run takes about 70s on a macOS Intel runner and up to 1.5x that on a slow
   // one, so a 90s backstop failed healthy runs.
-  const deadline = setTimeout(() => { console.error('Workspace E2E timed out'); app.exit(1); }, 300000);
+  // MOTION_SLOW_FRAME (tests/motion-slow-frame.js) makes every frame longer on purpose, and with it the run.
+  const slowFrame = require('./tests/motion-slow-frame');
+  // The motion parts draw many frames, and a Windows runner without a graphics card draws
+  // few in a second: there each finished part starts the time again (timeAgain).
+  let deadline;
+  const timeAgain = () => { clearTimeout(deadline); deadline = setTimeout(() => { console.error('Workspace E2E timed out'); app.exit(1); }, slowFrame ? 900000 : 300000); };
+  timeAgain();
   try {
     ipcMain.handle('app:bootstrap', event => { if (bootstrapPush) event.sender.send('app:update-state', bootstrapPush); return ({ update: bootstrapUpdate, versions: { app: '2.0.0' }, platform: { id: process.platform, localShell: process.platform === 'win32' ? 'powershell' : 'shell' }, workspaces, terminalWorkspace: { defaultCwd: profile } }); });
     ipcMain.handle('app:update-check', event => { updateCheckCalls++; if (updateCheckFailure) throw new Error(updateCheckFailure); event.sender.send('app:update-state', updateCheckResponse); return updateCheckResponse; });
@@ -212,6 +218,7 @@ app.whenReady().then(async () => {
     win = new BrowserWindow({ width: 1450, height: 900, show: false, webPreferences: { preload: path.join(root, 'preload.js'), contextIsolation: true, nodeIntegration: false, backgroundThrottling: false } });
     win.setContentSize(1450, 900);
     win.webContents.on('console-message', event => { if (event.level === 'error') errors.push(event.message); });
+    if (slowFrame) win.webContents.on('dom-ready', () => { win.webContents.executeJavaScript(`${slowFrame} true`).catch(error => errors.push(String(error))); });
     manager.on('data', payload => { if (!win.isDestroyed()) win.webContents.send('terminals:data', payload); });
     manager.on('state', payload => { if (startupPidRace.enabled && startupPidRace.hold && payload.session?.id === startupPidRace.id) return; if (!win.isDestroyed() && !(payload.change === 'removed' && payload.session?.id === suppressedRemovalId)) win.webContents.send('terminals:state', payload); });
     if (startupPidRace.enabled) win.webContents.on('dom-ready', () => {
@@ -312,7 +319,9 @@ app.whenReady().then(async () => {
       clearTimeout(deadline); await manager.dispose(); win.destroy(); app.exit(0); return;
     }
     if (process.argv.includes('--responsive-only')) {
-      await checkResponsiveReview();
+      await checkResponsiveReview(); timeAgain();
+      await require('./tests/workspace-motion')({ evaluate, win }); timeAgain();
+      await require('./tests/workspace-motion-app')({ evaluate, waitFor, win, manager, timeAgain });
       clearTimeout(deadline); await manager.dispose(); win.destroy(); app.exit(0); return;
     }
     await evaluate("WhiteboxI18n.setLocale('ko')");
@@ -750,6 +759,8 @@ app.whenReady().then(async () => {
       win.webContents.debugger.attach('1.3');
       const send = (method, params) => win.webContents.debugger.sendCommand(method, params);
       try {
+        // Rows may still slide to their places after the step before: a place is measured when they are there.
+        await evaluate(`(async () => { ${require('./tests/motion-page')} await rest(document.querySelector('#terminalWorkspace')); })()`);
         const points = await evaluate(`(() => {
           const rect = selector => { const r = document.querySelector(selector).getBoundingClientRect(); const border=selector.startsWith('[data-drag-panel='); return { x: r.left + (border ? 2 : r.width / 2), y: r.top + (border ? 2 : r.height / 2) }; };
           window.prePressDragSource = document.querySelector(${JSON.stringify(sourceSelector)});
@@ -1053,7 +1064,7 @@ app.whenReady().then(async () => {
       const identities = manager.list().map(({ id, pid, creationId }) => ({ id, pid, creationId }));
       for (const theme of ['dark', 'light']) {
         await evaluate(`WhiteboxTheme.setTheme(${JSON.stringify(theme)})`);
-        assert.equal(await evaluate('WhiteboxTerminalEngine.workspaceTheme().background'), theme === 'dark' ? '#0c0c0c' : '#ffffff', 'terminals follow the theme');
+        await waitFor(`WhiteboxTerminalEngine.workspaceTheme().background === '${theme === 'dark' ? '#0c0c0c' : '#ffffff'}' && !('motionSpread' in document.documentElement.dataset)`, 'terminals follow the theme, and its spread is over');
         const tabBackground = theme === 'dark' ? 'rgb(8, 8, 8)' : 'rgb(250, 251, 249)';
         await waitFor(`getComputedStyle(document.querySelector('.wb-main')).backgroundColor === ${JSON.stringify(tabBackground)}`, 'theme transitions settle before screenshot');
         fs.writeFileSync(path.join(screenshots, `desktop-${theme}.png`), (await win.webContents.capturePage()).toPNG());
@@ -1301,10 +1312,12 @@ app.whenReady().then(async () => {
     await waitFor('WhiteboxWorkspace.getState().trash.length === 1', 'archive legacy-restored record');
     await evaluate('document.querySelector("[data-action=trash]").click()');
     console.log('PASS responsive trash restore: visible progress, one replay read, duplicate suppression, blocked-background independence, failed-mount retry and legacy stopped archives');
-    await evaluate(`document.querySelector('[data-purge-instance="${last}"]').click()`);
+    await evaluate(`window.trashBeforeCancel = document.querySelector('#wbTrashList').innerHTML; document.querySelector('[data-purge-instance="${last}"]').click()`);
     await waitFor('document.querySelector("#wbClose").open', 'permanent delete confirmation');
-    await evaluate('window.purgeBeforeCancel = document.querySelector("[data-purge-instance]"); document.querySelector("#wbClose button[value=cancel]").click()');
-    await waitFor('!window.purgeBeforeCancel.isConnected', 'cancel purge settled');
+    await evaluate('document.querySelector("#wbClose button[value=cancel]").click()');
+    await waitFor('!WhiteboxWorkspace.getState().busy', 'cancel purge settled');
+    // Opening the trash also asks the host about each row; that answer may draw the row again behind the question.
+    assert.deepEqual(await evaluate(`(() => { const list = document.querySelector('#wbTrashList'); return [list.innerHTML === window.trashBeforeCancel, list.querySelector('[data-purge-instance]').disabled, [...document.body.children].filter(item => item.shadowRoot?.querySelector('.wb-trash-row')).length]; })()`), [true, false, 0], 'a cancelled deletion leaves the trash row as it was');
     assert.equal(manager.get(last).pid, null);
     assert.equal(manager.get(last).status, 'stopped');
     await evaluate(`document.querySelector('[data-purge-instance="${last}"]').click()`);

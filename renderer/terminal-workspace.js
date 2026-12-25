@@ -118,8 +118,8 @@
       <footer class="wb-status"><span id="wbConnection"><i></i>터미널 연결 중</span><span id="wbTerminalStatus"></span><span>⌘/Ctrl T 터미널 추가 <b>·</b> ⌘/Ctrl D 분할</span></footer>
     </main>
     <div id="wbParking" hidden></div>
-    <dialog id="wbArrange"><form method="dialog"><header><h2>패널 분리 · 화면 배치</h2><button aria-label="닫기">${icon('close')}</button></header><p>패널을 분리해도 같은 화면에서 함께 봅니다. 다른 패널은 테두리 색으로 구분합니다.</p><label>함께 볼 패널<select id="wbMoveTarget"></select></label><label>배치<select id="wbMoveDirection"><option value="right">오른쪽에 배치</option><option value="down">아래에 배치</option><option value="left">왼쪽에 배치</option><option value="up">위에 배치</option></select></label><div class="wb-dialog-actions"><button type="button" data-action="detach-panel">패널 분리</button><button type="button" data-action="join-panel">같은 패널로 묶기</button><button value="cancel">취소</button><button type="button" data-action="move-terminal">분할 배치</button></div></form></dialog>
-    <dialog id="wbSettings" aria-labelledby="wbSettingsTitle"><form method="dialog" class="wb-settings-form">
+    <dialog id="wbArrange" class="motion-pop"><form method="dialog"><header><h2>패널 분리 · 화면 배치</h2><button aria-label="닫기">${icon('close')}</button></header><p>패널을 분리해도 같은 화면에서 함께 봅니다. 다른 패널은 테두리 색으로 구분합니다.</p><label>함께 볼 패널<select id="wbMoveTarget"></select></label><label>배치<select id="wbMoveDirection"><option value="right">오른쪽에 배치</option><option value="down">아래에 배치</option><option value="left">왼쪽에 배치</option><option value="up">위에 배치</option></select></label><div class="wb-dialog-actions"><button type="button" data-action="detach-panel">패널 분리</button><button type="button" data-action="join-panel">같은 패널로 묶기</button><button value="cancel">취소</button><button type="button" data-action="move-terminal">분할 배치</button></div></form></dialog>
+    <dialog id="wbSettings" class="motion-pop" aria-labelledby="wbSettingsTitle"><form method="dialog" class="wb-settings-form">
       <header class="wb-settings-header"><div class="wb-settings-heading"><span class="wb-settings-appmark">w.</span><div><h2 id="wbSettingsTitle">설정</h2><small>Whitebox</small></div></div><span id="wbSettingsClose"><button aria-label="설정 닫기">${icon('close')}</button></span></header>
       <div class="wb-settings-layout"><nav class="wb-settings-nav" aria-label="설정 항목">
         <button type="button" data-settings-section="general" aria-current="page">${icon('settings')}<span>일반</span></button>
@@ -156,14 +156,16 @@
       <section data-settings-page="shortcuts" aria-labelledby="wbSettingsShortcutsTitle" hidden><div class="wb-settings-section-title"><h3 id="wbSettingsShortcutsTitle">단축키</h3><p>자주 사용하는 동작을 빠르게 실행합니다.</p></div><dl class="wb-settings-shortcuts"><dt>⌘/Ctrl T</dt><dd>새 터미널</dd><dt>⌘/Ctrl D</dt><dd>오른쪽 분할</dd><dt>⌘/Ctrl Shift D</dt><dd>아래 분할</dd><dt>⌘/Ctrl 1–9</dt><dd>터미널 탭 이동</dd><dt>⌘/Ctrl Shift [ / ]</dt><dd>분할 터미널 이동</dd></dl></section>
       </div></div><footer class="wb-settings-footer"><span id="wbSettingsSaved" role="status" aria-live="polite"></span><span id="wbSettingsDone"><button value="close">완료</button></span></footer>
     </form></dialog>
-    <dialog id="wbRemoveProject"><form method="dialog"><h2>프로젝트를 목록에서 삭제할까요?</h2><p id="wbRemoveDescription"></p><p>실제 프로젝트 폴더와 파일은 그대로 남습니다.</p><div class="wb-dialog-actions"><button value="cancel">취소</button><button value="remove" class="wb-danger">프로젝트 삭제</button></div></form></dialog>
-    <dialog id="wbTrash"><header><h2>인스턴스 휴지통</h2><button data-action="trash-close" aria-label="휴지통 닫기">${icon('close')}</button></header><p>휴지통으로 옮기면 실행 중인 세션과 프로그램이 종료됩니다. 출력과 검토 기록은 남으며, 복원해도 프로그램을 다시 실행하지 않습니다.</p><div id="wbTrashList"></div><p id="wbTrashNotice" role="status"></p><div class="wb-dialog-actions"><button data-action="trash-empty" class="wb-danger" disabled>휴지통 전체 삭제</button></div></dialog>
-    <dialog id="wbReviewList" class="wb-review-popup" aria-labelledby="wbReviewListTitle"><h2 id="wbReviewListTitle">확인할 답</h2><ul id="wbReviewItems"></ul></dialog>
-    <dialog id="wbStaleSessions" aria-labelledby="wbStaleTitle"><form method="dialog"><h2 id="wbStaleTitle"></h2><p>휴지통으로 옮기면 실행 중인 프로그램이 종료돼요. 출력 기록은 휴지통에 남아요.</p><ul id="wbStaleList" class="wb-stale-list"></ul><div class="wb-dialog-actions"><button value="cancel">취소</button><button value="clean" class="wb-danger">휴지통으로 옮기기</button></div></form></dialog>
-    <dialog id="wbEmptyTrash"><form method="dialog"><h2>휴지통을 비울까요?</h2><p id="wbEmptyTrashDescription"></p><div class="wb-dialog-actions"><button value="cancel">취소</button><button value="empty" class="wb-danger">전체 영구 삭제</button></div></form></dialog>
-    <dialog id="wbClose"><form method="dialog"><h2>인스턴스를 영구 삭제할까요?</h2><p>실행 중인 프로그램도 종료됩니다. 삭제 후에는 이 인스턴스를 복구할 수 없습니다.</p><div><button value="cancel">취소</button><button value="close" class="wb-danger">영구 삭제</button></div></form></dialog>`;
+    <dialog id="wbRemoveProject" class="motion-pop"><form method="dialog"><h2>프로젝트를 목록에서 삭제할까요?</h2><p id="wbRemoveDescription"></p><p>실제 프로젝트 폴더와 파일은 그대로 남습니다.</p><div class="wb-dialog-actions"><button value="cancel">취소</button><button value="remove" class="wb-danger">프로젝트 삭제</button></div></form></dialog>
+    <dialog id="wbTrash" class="motion-pop"><header><h2>인스턴스 휴지통</h2><button data-action="trash-close" aria-label="휴지통 닫기">${icon('close')}</button></header><p>휴지통으로 옮기면 실행 중인 세션과 프로그램이 종료됩니다. 출력과 검토 기록은 남으며, 복원해도 프로그램을 다시 실행하지 않습니다.</p><div id="wbTrashList"></div><p id="wbTrashNotice" role="status"></p><div class="wb-dialog-actions"><button data-action="trash-empty" class="wb-danger" disabled>휴지통 전체 삭제</button></div></dialog>
+    <dialog id="wbReviewList" class="wb-review-popup motion-pop" aria-labelledby="wbReviewListTitle"><h2 id="wbReviewListTitle">확인할 답</h2><ul id="wbReviewItems"></ul></dialog>
+    <dialog id="wbStaleSessions" class="motion-pop" aria-labelledby="wbStaleTitle"><form method="dialog"><h2 id="wbStaleTitle"></h2><p>휴지통으로 옮기면 실행 중인 프로그램이 종료돼요. 출력 기록은 휴지통에 남아요.</p><ul id="wbStaleList" class="wb-stale-list"></ul><div class="wb-dialog-actions"><button value="cancel">취소</button><button value="clean" class="wb-danger">휴지통으로 옮기기</button></div></form></dialog>
+    <dialog id="wbEmptyTrash" class="motion-pop"><form method="dialog"><h2>휴지통을 비울까요?</h2><p id="wbEmptyTrashDescription"></p><div class="wb-dialog-actions"><button value="cancel">취소</button><button value="empty" class="wb-danger">전체 영구 삭제</button></div></form></dialog>
+    <dialog id="wbClose" class="motion-pop"><form method="dialog"><h2>인스턴스를 영구 삭제할까요?</h2><p>실행 중인 프로그램도 종료됩니다. 삭제 후에는 이 인스턴스를 복구할 수 없습니다.</p><div><button value="cancel">취소</button><button value="close" class="wb-danger">영구 삭제</button></div></form></dialog>`;
   document.body.append(root);
   const $ = selector => root.querySelector(selector);
+  const motion = window.WhiteboxWorkspaceMotion({ root, ready: () => initialized });
+  window.WhiteboxMotion.details(root, { grow: '#wbSettings, #wbTrash' });
   // A Claude/Codex terminal can be read as a chat inside its own pane.
   const chat = window.WhiteboxTerminalChat({
     root, api, t, esc, activeId: () => activeId(), session: id => sessions.get(id),
@@ -184,20 +186,23 @@
   const groups = window.WhiteboxTerminalGroups({
     root, t, esc, layout, owners: () => owners(), panelFor: id => panelFor(id), space: () => space(), tab: () => tab(),
     canvasLayout: () => canvasLayout(), activate: (owner, panel, id) => activatePanel(owner, panel, id), isOutside: id => outside.has(id),
-    renderLayout: () => renderLayout(), save: () => save(), panelColor: panel => panelColor(panel), refreshNav: () => renderNav(),
+    renderLayout: () => renderLayout(), save: () => save(), panelColor: panel => panelColor(panel), refreshNav: () => renderNav(), motion,
   });
   const backgroundPopup = document.createElement('section');
-  backgroundPopup.id = 'wbBackgroundPopover'; backgroundPopup.className = 'wb-background-popover'; backgroundPopup.hidden = true;
+  backgroundPopup.id = 'wbBackgroundPopover'; backgroundPopup.className = 'wb-background-popover motion-pop'; backgroundPopup.hidden = true;
   backgroundPopup.setAttribute('role', 'region'); backgroundPopup.setAttribute('aria-labelledby', 'wbBackgroundHeading');
   mount(backgroundPopup)`<header><strong id="wbBackgroundHeading">백그라운드 작업 <span id="wbBackgroundCount"></span></strong><button type="button" data-close-background aria-label="작업 내역 닫기">${icon('close')}</button></header><p id="wbBackgroundOwner"></p><ul id="wbBackgroundJobs"></ul><p id="wbBackgroundMore" hidden></p>`;
   root.append(backgroundPopup);
   function settingsSection(name = 'general') {
     if (!$(`[data-settings-page="${name}"]`)) return;
-    for (const page of root.querySelectorAll('[data-settings-page]')) page.hidden = page.dataset.settingsPage !== name;
-    for (const button of root.querySelectorAll('[data-settings-section]')) {
-      if (button.dataset.settingsSection === name) button.setAttribute('aria-current', 'page');
-      else button.removeAttribute('aria-current');
-    }
+    const pages = [...root.querySelectorAll('[data-settings-page]')];
+    motion.section($('.wb-settings-nav'), pages, name, () => {
+      for (const page of pages) page.hidden = page.dataset.settingsPage !== name;
+      for (const button of root.querySelectorAll('[data-settings-section]')) {
+        if (button.dataset.settingsSection === name) button.setAttribute('aria-current', 'page');
+        else button.removeAttribute('aria-current');
+      }
+    });
     if (name === 'remote') window.WhiteboxRemoteSettings?.open($('#wbRemote'));
     else window.WhiteboxRemoteSettings?.close();
     if (name === 'connections') window.WhiteboxUsageSettings?.open($('#wbUsage'), { signIn: openSignInTerminal });
@@ -231,10 +236,10 @@
     const section = event.target.closest('[data-settings-section]');
     if (section) settingsSection(section.dataset.settingsSection);
   });
-  $('#wbSettings').addEventListener('change', () => { $('#wbSettingsSaved').textContent = t('설정이 적용되었습니다.'); });
+  $('#wbSettings').addEventListener('change', () => { $('#wbSettingsSaved').textContent = t('설정이 적용되었습니다.'); window.WhiteboxMotion?.enter($('#wbSettingsSaved'), { from: 'none' }); });
   // "close" arrives a frame late: a dialog already opened again keeps its page running.
   $('#wbSettings').addEventListener('close', () => { if ($('#wbSettings').open) return; window.WhiteboxRemoteSettings?.close(); window.WhiteboxUsageSettings?.close(); });
-  window.addEventListener('whitebox:theme-changed', renderSettingsTheme);
+  window.addEventListener('whitebox:theme-chosen', renderSettingsTheme);
 
   function renderUpdates() {
     const update = updateState || {};
@@ -242,7 +247,7 @@
     if (available && update.latestVersion) announcedUpdateVersion = update.latestVersion;
     else if (update.status === 'current') announcedUpdateVersion = '';
     const badge = $('#wbUpdateBadge');
-    badge.hidden = !announcedUpdateVersion;
+    motion.appear(badge, Boolean(announcedUpdateVersion));
     badge.textContent = t('업데이트 있음');
     badge.title = msg`새 버전 ${announcedUpdateVersion}`;
     badge.setAttribute('aria-label', msg`새 버전 ${announcedUpdateVersion}`);
@@ -257,22 +262,22 @@
       error: t('업데이트를 확인하지 못했습니다.'), unsupported: t('수동 업데이트가 필요합니다.') };
     const status = updateOperation === 'check' ? 'checking' : update.status || 'idle';
     const error = updateActionError || update.error || update.checkError || '';
-    $('#wbUpdateStatus').textContent = status === 'current' && error ? labels.error : labels[status] || labels.idle;
+    motion.text($('#wbUpdateStatus'), status === 'current' && error ? labels.error : labels[status] || labels.idle);
     $('#wbUpdateCheckedAt').textContent = update.checkedAt ? msg`마지막 확인: ${new Date(update.checkedAt).toLocaleString(window.WhiteboxI18n.getLocaleTag())}` : '';
-    $('#wbUpdateError').hidden = !error;
+    motion.appear($('#wbUpdateError'), Boolean(error));
     $('#wbUpdateError').textContent = error;
     const working = Boolean(updateOperation) || ['checking', 'downloading', 'installing'].includes(update.status);
     $('[data-action="update-check"]').disabled = working || update.blocked === true;
     const install = $('[data-action="update-install"]');
-    install.hidden = !available || !(update.asset || update.status === 'downloaded') || update.blocked === true;
+    motion.appear(install, available && Boolean(update.asset || update.status === 'downloaded') && update.blocked !== true);
     install.disabled = working;
     install.textContent = update.installMode === 'automatic' ? t('업데이트 설치') : t(update.status === 'downloaded' ? '설치 파일 열기' : '설치 파일 받기');
-    $('[data-action="update-release"]').hidden = !update.latestVersion;
+    motion.appear($('[data-action="update-release"]'), Boolean(update.latestVersion));
     const progress = $('#wbUpdateProgress');
-    progress.hidden = update.status !== 'downloading';
+    motion.appear(progress, update.status === 'downloading');
     progress.value = Math.max(0, Math.min(100, Number(update.progress) || 0));
     const notes = $('#wbUpdateNotes');
-    notes.hidden = !update.notes;
+    motion.appear(notes, Boolean(update.notes));
     notes.querySelector('pre').textContent = update.notes || '';
   }
   function receiveUpdate(update) {
@@ -377,14 +382,16 @@
     const panel = findPanel(id);
     if (!panel || !/^#[a-f0-9]{6}$/iu.test(color)) return;
     panel.color = color.toLowerCase();
-    save(); renderLayout(false);
+    // Nothing changes place: the panes stay in the page and fade to the new colour.
+    save(); refreshPaneChrome(); renderNav();
+    syncCollaboration().catch(error => report(error, 'collaboration'));
   }
   function openColorPicker(id, anchor) {
     const panel = findPanel(id);
     if (!panel) return;
     if (!colorPicker) {
       colorPicker = document.createElement('div');
-      colorPicker.className = 'wb-color-picker';
+      colorPicker.className = 'wb-color-picker motion-pop';
       colorPicker.setAttribute('role', 'dialog');
       colorPicker.addEventListener('click', event => {
         const swatch = event.target.closest('[data-pick-color]');
@@ -420,14 +427,20 @@
   let arrangingId = '';
   let pendingCreation = null;
 
+  let lastErrorMarkup = '';
   function report(error, scope = 'general', terminalId = '') {
-    $('#wbError').hidden = false;
-    $('#wbError').dataset.scope = scope;
+    const banner = $('#wbError');
+    banner.dataset.scope = scope;
     // A terminal-scoped notice (a chat pane's delivery) belongs to that terminal only.
     $('#wbError').dataset.terminalId = terminalId || '';
     const message = String(error?.message || error).replace(/^Error invoking remote method '[^']+':\s*(?:Error:\s*)?/u, '');
     $('#wbError').dataset.connection = String(/명령창.*연결|터미널.*연결/u.test(message));
-    $('#wbError').innerHTML = `<span>${esc(message)}</span><button data-action="dismiss-error" aria-label="${t('닫기')}">${icon('close')}</button>`;
+    const markup = `<span>${esc(message)}</span><button data-action="dismiss-error" aria-label="${t('닫기')}">${icon('close')}</button>`;
+    // The same failure is reported again every second: only a new message is news.
+    if (banner.hidden || markup !== lastErrorMarkup) {
+      if (markup !== lastErrorMarkup) { banner.innerHTML = markup; lastErrorMarkup = markup; }
+      banner.hidden = true; motion.appear(banner, true);
+    }
     console.error('terminal-workspace:', error);
   }
   // One action (a new terminal, a trash) renders and saves several times. The
@@ -566,6 +579,7 @@
     backgroundPopup.style.left = `${Math.max(12, Math.min(left, innerWidth - rect.width - 12))}px`;
     backgroundPopup.style.top = `${Math.max(12, Math.min(anchor.top - 8, innerHeight - rect.height - 12))}px`;
   }
+  let lastJobsMarkup = '';
   function renderBackgroundPopover() {
     if (!backgroundPopover) return;
     const value = terminalBackground(backgroundPopover.id), activity = value?.activity;
@@ -579,10 +593,13 @@
       const seconds = Math.max(0, Math.floor((Date.now() - start) / 1000));
       return seconds >= 60 ? `${Math.floor(seconds / 60)}${t('분')} ${seconds % 60}${t('초')}` : `${seconds}${t('초')}`;
     };
-    $('#wbBackgroundCount').textContent = value.count.toLocaleString(window.WhiteboxI18n.getLocaleTag());
+    const count = value.count.toLocaleString(window.WhiteboxI18n.getLocaleTag());
+    if (backgroundPopup.hidden) $('#wbBackgroundCount').textContent = count; else motion.text($('#wbBackgroundCount'), count);
     $('#wbBackgroundOwner').textContent = title(backgroundPopover.id);
-    const markup = value.items.map(item => `<li><div>${icon(item.kind === 'agent' ? 'layers' : item.kind === 'monitor' ? 'eye' : 'terminal')}<span>${esc(item.label)}</span></div><small>${t(item.kind === 'monitor' ? '감시 중' : item.state === 'waiting' ? '입력 대기' : '실행 중')}<span>${esc(elapsed(item.startedAt))}</span></small></li>`).join('');
-    if ($('#wbBackgroundJobs').innerHTML !== markup) $('#wbBackgroundJobs').innerHTML = markup;
+    const markup = value.items.map(item => `<li data-job="${esc(item.id || `${item.kind}:${item.label}:${item.startedAt || ''}`)}"><div>${icon(item.kind === 'agent' ? 'layers' : item.kind === 'monitor' ? 'eye' : 'terminal')}<span>${esc(item.label)}</span></div><small>${t(item.kind === 'monitor' ? '감시 중' : item.state === 'waiting' ? '입력 대기' : '실행 중')}<span>${esc(elapsed(item.startedAt))}</span></small></li>`).join('');
+    const jobs = $('#wbBackgroundJobs');
+    if (jobs.dataset.owner !== backgroundPopover.id || markup !== lastJobsMarkup) motion.list(jobs, { items: '[data-job]', key: node => node.dataset.job, scope: backgroundPopover.id, opened: !backgroundPopup.hidden },
+      () => { jobs.innerHTML = markup; jobs.dataset.owner = backgroundPopover.id; lastJobsMarkup = markup; });
     const more = Math.max(0, value.count - value.items.length);
     $('#wbBackgroundMore').hidden = !more;
     $('#wbBackgroundMore').textContent = more ? `${t('추가 작업')} ${more}` : '';
@@ -697,8 +714,7 @@
       expandButton.title = expandTitle;
       expandButton.setAttribute('aria-label', expandButton.title);
       const badge = pane.node.querySelector('.wb-pane-state');
-      badge.innerHTML = '<i aria-hidden="true"></i>';
-      badge.dataset.state = value.state;
+      motion.mark(badge, value.state);
       badge.setAttribute('role', 'img');
       badge.setAttribute('aria-label', value.label);
       badge.title = value.label;
@@ -709,9 +725,10 @@
     if (activePanel) crumbPanel.style.setProperty('--wb-panel-color', panelColor(activePanel));
     const leaf = active ? title(active) : t('작업 공간');
     if ($('#wbBreadcrumbLeaf').textContent !== leaf) $('#wbBreadcrumbLeaf').textContent = leaf;
+    motion.here($('#wbBreadcrumbLeaf'), active || '');
     if (activeId()) {
       const markup = `${esc(title(activeId()))} ${stateBadge(terminalState(activeId()))}`;
-      if ($('#wbTerminalStatus').innerHTML !== markup) $('#wbTerminalStatus').innerHTML = markup;
+      if ($('#wbTerminalStatus').innerHTML !== markup) { motion.status($('#wbTerminalStatus'), activeId(), () => { $('#wbTerminalStatus').innerHTML = markup; }); }
     }
   }
   function terminalPosition(id) {
@@ -762,6 +779,7 @@
     try { chat.render(); } catch (error) { report(error, 'chat'); }
     try { groups.sync(); groups.render(); } catch (error) { report(error, 'groups'); }
     $('#wbBreadcrumbProject').textContent = groups.active()?.name || space()?.name || t('내 작업 공간');
+    motion.here($('#wbBreadcrumbProject'), groups.active()?.id || space()?.id || '');
     renderInstances();
     renderTrash();
     refreshPaneChrome();
@@ -795,7 +813,7 @@
     const ids = item.tabs.flatMap(panel => layout.ids(panel.layout)).filter(id => !trashed(id));
     const states = ids.map(id => terminalState(id).state);
     const working = states.filter(state => state === 'working').length, review = states.filter(state => state === 'needs-review').length;
-    return `<span class="wb-space-meta">${working ? `<i class="wb-meta-spin" title="${esc(t('작업 중'))}"></i>` : ''}${review ? `<i class="wb-meta-dot" title="${esc(t('확인 필요'))}"></i>${review}` : working ? '' : ids.length}</span>`;
+    return `<span class="wb-space-meta">${working ? `<i class="wb-meta-spin" title="${esc(t('작업 중'))}"></i>` : ''}${review ? `<i class="wb-meta-dot" title="${esc(t('확인 필요'))}"></i><span class="wb-meta-count">${review}</span>` : working ? '' : `<span class="wb-meta-count">${ids.length}</span>`}</span>`;
   }
   function reviewQueue() {
     return owners().flatMap(owner => owner.tabs.flatMap(panel => layout.ids(panel.layout))).filter(id => !trashed(id) && terminalState(id).state === 'needs-review');
@@ -834,7 +852,7 @@
     const button = $('#wbStaleCleanup');
     if (!button) return;
     const count = staleTerminals().length;
-    $('#wbStaleCount').textContent = String(count);
+    motion.text($('#wbStaleCount'), count);
     button.classList.toggle('is-empty', !count);
     button.disabled = busy || !count;
     button.title = count ? t('3일 넘게 안 쓴 터미널을 휴지통으로 옮겨요') : t('3일 넘게 안 쓴 터미널이 없어요');
@@ -845,7 +863,7 @@
     const dialog = $('#wbStaleSessions'), locale = window.WhiteboxI18n.getLocaleTag();
     $('#wbStaleTitle').textContent = msg`3일 넘게 안 쓴 터미널 ${targets.length}개를 휴지통으로 옮길까요?`;
     $('#wbStaleList').innerHTML = targets.map(({ id, owner }) => `<li><strong>${esc(title(id))}</strong><small>${esc(owner.name || t('독립 패널'))} · ${esc(t('마지막 사용'))} ${esc(new Date(lastUseOf(id)).toLocaleDateString(locale))}</small></li>`).join('');
-    dialog.returnValue = ''; dialog.showModal();
+    dialog.returnValue = ''; dialog.showModal(); motion.opened($('#wbStaleList').children);
     const answer = await new Promise(resolve => dialog.addEventListener('close', () => resolve(dialog.returnValue), { once: true }));
     if (answer !== 'clean') return;
     for (const { id } of targets) if (sessions.has(id) && !trashed(id)) await trashInstance(id);
@@ -854,7 +872,7 @@
   function renderInboxNow() {
     const queue = reviewQueue(), button = $('#wbReviewInbox');
     if (!button) return;
-    $('#wbInboxCount').textContent = String(queue.length);
+    motion.text($('#wbInboxCount'), queue.length);
     button.classList.toggle('is-empty', !queue.length);
     button.title = queue.length ? t('확인할 답이 있는 터미널 목록') : t('확인할 답이 없어요');
     if ($('#wbReviewList')?.open) drawReviewList();
@@ -895,16 +913,19 @@
     reviewPreviews.set(id, preview);
     if ($('#wbReviewList')?.open) drawReviewList();
   }
+  let lastReviewMarkup = '';
   function drawReviewList() {
     const list = $('#wbReviewItems'), queue = reviewQueue();
     if (!list) return;
-    list.innerHTML = queue.length ? queue.map(id => {
+    const markup = queue.length ? queue.map(id => {
       const preview = reviewPreviews.get(id) || {}, panel = panelFor(id), owner = panelOwner(panel?.id);
       const index = owner?.tabs.indexOf(panel) ?? -1;
       const place = [owner?.name, panel && index >= 0 ? panelName(panel, index) : ''].filter(Boolean).join(' · ');
       const answer = preview.loading ? t('불러오는 중…') : oneLine(preview.answer, 160) || t('답 내용을 찾지 못했어요');
       return `<li><button type="button" data-review-open="${esc(id)}"><span class="wb-review-head"><i aria-hidden="true"></i><strong>${esc(title(id))}</strong>${place ? `<small>${esc(place)}</small>` : ''}${preview.at ? `<time>${esc(agoText(preview.at))}</time>` : ''}</span>${preview.request ? `<span class="wb-review-request">${esc(t('요청'))}: ${esc(oneLine(preview.request, 90))}</span>` : ''}<span class="wb-review-answer">${esc(answer)}</span></button></li>`;
     }).join('') : `<li class="wb-review-empty">${esc(t('확인할 답이 없어요'))}</li>`;
+    if (markup === lastReviewMarkup) return;
+    motion.list(list, { items: 'li', key: node => node.querySelector('[data-review-open]')?.dataset.reviewOpen || 'empty', opened: $('#wbReviewList').open }, () => { list.innerHTML = markup; lastReviewMarkup = markup; });
   }
   function openReviewList() {
     const dialog = $('#wbReviewList'), button = $('#wbReviewInbox');
@@ -914,7 +935,7 @@
     dialog.style.left = `${Math.round(box.right + 8)}px`;
     dialog.style.top = `${Math.round(Math.max(8, Math.min(box.top, window.innerHeight - 420)))}px`;
     drawReviewList();
-    dialog.show();
+    dialog.show(); motion.opened($('#wbReviewItems').children);
     for (const id of reviewQueue()) readReviewPreview(id);
   }
   root.addEventListener('click', event => {
@@ -943,15 +964,21 @@
       }).join('')}</div></section>`;
     }).join('') + msg`<button class="wb-new-panel-drop" data-drop-owner="${esc(owner.id)}" data-new-panel="${esc(owner.id)}" ${busy ? 'disabled' : ''}>${icon('plus')}<span>새 패널</span><small>여기로 끌어 분리</small></button>`;
   }
-  let lastProjectsMarkup = '', lastInstancesMarkup = '';
+  let lastProjectsMarkup = '', lastInstancesMarkup = '', drawnQuery = '';
   function renderInstances() {
     if (draggingId || pointerDrag || projectDrag) return; // Keep pressed sources attached before the drag threshold too.
     const matchingProjects = spaces.filter(item => !projectQuery || [item.name, item.cwd, ...item.tabs.flatMap(panel => layout.ids(panel.layout).map(title))].some(value => String(value).toLocaleLowerCase().includes(projectQuery)));
     const projectsMarkup = matchingProjects.map(item => msg`<section class="wb-project" data-project-id="${esc(item.id)}"><div class="wb-space-row"><button class="wb-project-toggle" data-toggle-project="${esc(item.id)}" aria-expanded="${!item.collapsed}" aria-label="${esc(item.name)} ${t('프로젝트 펼치기·접기')}">${icon('chevron')}</button><button class="wb-space ${item.id === selectedSpace ? 'active' : ''}" data-space="${esc(item.id)}" draggable="false" title="${esc(item.cwd)} · ${t('길게 눌러 끌어서 순서 변경 · Alt+↑/↓')}">${projectAvatar(item)}<span><strong>${esc(item.name)}</strong></span>${projectMeta(item)}</button><button type="button" class="wb-project-add" data-new-panel="${esc(item.id)}" title="${t('새 패널')}" aria-label="${esc(item.name)} ${t('새 패널')}" ${busy ? 'disabled' : ''}>${icon('plus')}<span>${t('새 패널')}</span></button><button class="wb-remove-project" data-remove-project="${esc(item.id)}" title="프로젝트 목록에서 삭제" aria-label="${esc(item.name)} 프로젝트 삭제">${icon('trash')}</button></div><div class="wb-project-terminals" data-project-terminals="${esc(item.id)}" ${item.collapsed ? 'hidden' : ''}>${instanceRows(item)}</div></section>`).join('');
     const independentMarkup = instanceRows(standalone) || t('<p class="wb-no-instances">프로젝트 없는 세션이 여기에 표시됩니다.</p>');
-    if (projectsMarkup !== lastProjectsMarkup) { $('#wbSpaces').innerHTML = projectsMarkup; lastProjectsMarkup = projectsMarkup; }
-    if (independentMarkup !== lastInstancesMarkup) { $('#wbInstances').innerHTML = independentMarkup; lastInstancesMarkup = independentMarkup; }
-    $('#wbProjectCount').textContent = spaces.length ? String(spaces.length) : '';
+    // Results follow typing in the search at once; only changes to the work itself are shown moving.
+    const quiet = Boolean(projectQuery) || projectQuery !== drawnQuery;
+    drawnQuery = projectQuery;
+    const closes = id => spaces.find(item => item.id === id)?.collapsed === true;
+    if (projectsMarkup !== lastProjectsMarkup || independentMarkup !== lastInstancesMarkup) motion.selection($('.wb-sidebar-scroll'), { quiet }, () => {
+      if (projectsMarkup !== lastProjectsMarkup) motion.sidebar($('#wbSpaces'), { quiet, closes }, () => { $('#wbSpaces').innerHTML = projectsMarkup; lastProjectsMarkup = projectsMarkup; });
+      if (independentMarkup !== lastInstancesMarkup) motion.sidebar($('#wbInstances'), {}, () => { $('#wbInstances').innerHTML = independentMarkup; lastInstancesMarkup = independentMarkup; });
+    });
+    motion.text($('#wbProjectCount'), spaces.length || '');
     renderInbox();
     renderBackgroundPopover();
   }
@@ -1169,9 +1196,16 @@
     $('#wbMoveTarget').innerHTML = owners().map(owner => `<optgroup label="${esc(owner.name)}">${owner.tabs.filter(item => layout.ids(item.layout).some(member => member !== id)).map(item => `<option value="${esc(item.id)}">${esc(layout.ids(item.layout).map(title).join(" · "))}</option>`).join('')}<option value="owner:${esc(owner.id)}">${t('새 패널')}</option></optgroup>`).join('');
     $('#wbArrange').showModal();
   }
-  function clearDrop() {
-    root.querySelectorAll('[data-drop-direction]').forEach(node => { delete node.dataset.dropDirection; delete node.dataset.dropLabel; });
+  const DROP_LABELS = { new: '새 패널로 분리', left: '왼쪽에 배치', right: '오른쪽에 배치', up: '위에 배치', down: '아래에 배치', group: '그룹에 추가', make: '새 그룹 만들기', join: '이 패널로 옮기기', back: '원래 자리로 돌려놓기' };
+  // Called for every pointer move: writes only what differs, or the mark would fade in again each time.
+  function markDrop(target) {
+    root.querySelectorAll('[data-drop-direction]').forEach(node => { if (node !== target?.node) { delete node.dataset.dropDirection; delete node.dataset.dropLabel; } });
+    if (!target) return;
+    const { dataset } = target.node, label = t(DROP_LABELS[target.direction]);
+    if (dataset.dropDirection !== target.direction) dataset.dropDirection = target.direction;
+    if (dataset.dropLabel !== label) dataset.dropLabel = label;
   }
+  const clearDrop = () => markDrop(null);
   function finishDrag() {
     draggingId = ''; draggingPanelId = ''; clearDrop(); root.classList.remove('is-dragging-terminal'); renderInstances();
   }
@@ -1247,13 +1281,9 @@
       if (!pointerDrag.panelId) tearStart(pointerDrag.id);
     }
     pointerDrag.started = true; draggingId = pointerDrag.id; draggingPanelId = pointerDrag.panelId;
-    root.classList.add('is-dragging-terminal'); clearDrop();
+    root.classList.add('is-dragging-terminal');
     tearMove(event);
-    const target = tear.out ? null : pointerDropTarget(event);
-    if (target) {
-      target.node.dataset.dropDirection = target.direction;
-      target.node.dataset.dropLabel = t({ new: '새 패널로 분리', left: '왼쪽에 배치', right: '오른쪽에 배치', up: '위에 배치', down: '아래에 배치', group: '그룹에 추가', make: '새 그룹 만들기', join: '이 패널로 옮기기' }[target.direction]);
-    }
+    markDrop(tear.out ? null : pointerDropTarget(event));
     event.preventDefault();
   });
   // While a terminal is dragged a small copy of its pane follows the pointer.
@@ -1385,12 +1415,10 @@
   });
   root.addEventListener('dragover', event => {
     if (!draggingId || busy || !event.dataTransfer.types.includes(DRAG_TYPE)) return;
-    const target = dropTarget(event); clearDrop();
+    const target = dropTarget(event); markDrop(target);
     if (!target) return;
     event.preventDefault(); event.dataTransfer.dropEffect = 'move';
     event.stopPropagation();
-    target.node.dataset.dropDirection = target.direction;
-    target.node.dataset.dropLabel = t({ new: '새 패널로 분리', left: '왼쪽에 배치', right: '오른쪽에 배치', up: '위에 배치', down: '아래에 배치', group: '그룹에 추가', make: '새 그룹 만들기', join: '이 패널로 옮기기' }[target.direction]);
   }, true);
   root.addEventListener('dragleave', event => { if (!event.target.contains(event.relatedTarget)) clearDrop(); });
   root.addEventListener('drop', event => {
@@ -1450,13 +1478,16 @@
       onInputFocus: focused => { if (focused && activeId() !== session.id) selectPane(session.id); },
     }).then(dispose => {
       pane.dispose = dispose; pane.loading = false;
-      node.querySelector('.wb-pane-loading')?.remove();
+      const cover = node.querySelector('.wb-pane-loading');
+      if (cover && initialized) window.WhiteboxMotion.leave(cover);
+      cover?.remove();
       refreshPaneChrome(); renderInstances();
       return pane;
     }).catch(error => {
       if (restoring) { panes.delete(session.id); node.remove(); throw error; }
       pane.loading = false; pane.error = true;
       node.querySelector('.wb-terminal-mount').innerHTML = msg`<div class="wb-pane-loading" role="alert"><p>터미널 연결에 실패했습니다.</p><button data-retry-terminal="${esc(session.id)}">다시 연결</button></div>`;
+      if (initialized) window.WhiteboxMotion.enter(node.querySelector('.wb-pane-loading'), { from: 'none' });
       refreshPaneChrome(); renderInstances();
       throw error;
     });
@@ -1499,7 +1530,7 @@
         let edge = 0;
         const line = layout.parts(lines[index - 1].node, run.axis === 'column' ? 'row' : 'column').findIndex(cell => (edge += cell.share) >= along);
         layout.transpose(run, index - 1);
-        renderLayout(false);
+        renderLayout(false, true);
         const target = layout.divider(layout.parts(run, run.axis)[Math.max(0, line)].node, index);
         const moved = target && splitNodes.get(target)?.handle;
         if (moved?.isConnected) { moved.setPointerCapture(event.pointerId); save(); return; }
@@ -1526,9 +1557,18 @@
   }
   function hideForeignTerminalError() {
     const banner = $('#wbError');
-    if (!banner.hidden && banner.dataset.terminalId && banner.dataset.terminalId !== activeId()) banner.hidden = true;
+    if (!banner.hidden && banner.dataset.terminalId && banner.dataset.terminalId !== activeId()) motion.appear(banner, false);
   }
-  function renderLayout(focus = true) {
+  // What the canvas shows instead of terminals, if anything.
+  const emptyScreen = () => tab()?.pending ? 'creating' : canvasLayout() ? '' : space()?.canvasHidden ? 'hidden' : 'empty';
+  // `held`: a divider is under the pointer, so nothing may slide.
+  function renderLayout(focus = true, held = false) {
+    motion.panes($('#wbCanvas'), { screen: emptyScreen, still: held }, () => drawLayout(focus));
+    renderNav(); save();
+    // Publish moves immediately, even while review analysis is in flight.
+    syncCollaboration().catch(error => report(error, 'collaboration'));
+  }
+  function drawLayout(focus) {
     hideForeignTerminalError();
     // Parking re-parents every pane, and Chromium drops focus from a moved
     // element (cutting any IME composition). Keep typing in the active pane.
@@ -1556,9 +1596,6 @@
       $('#wbTerminalStatus').textContent = t('선택한 터미널 없음');
       renderChatState();
     }
-    renderNav(); save();
-    // Publish moves immediately, even while review analysis is in flight.
-    syncCollaboration().catch(error => report(error, 'collaboration'));
   }
   // `from` opens the session another way (a profile's sign-in terminal) through
   // the same panel rules: open(options), then created() or failed(error).
@@ -1566,7 +1603,7 @@
     if (busy) return;
     if (!destination) destination = standalone;
     if (panelId && !destination.tabs.some(item => item.id === panelId)) return;
-    busy = true; $('#wbError').hidden = true;
+    busy = true; motion.appear($('#wbError'), false);
     const owner = destination, previousTab = owner.tabs.find(item => item.id === panelId);
     // A group that already holds this panel's terminal takes the new terminal
     // in: the group changes, no second group is made. That is the group on
@@ -1791,23 +1828,15 @@
     return bringBack(id, record);
   }
   function hoverFromWindow({ id, over, clientX, clientY }) {
-    clearDrop();
-    if (!over || !outside.has(id)) { root.classList.remove('is-dragging-terminal'); return; }
+    if (!over || !outside.has(id)) { clearDrop(); root.classList.remove('is-dragging-terminal'); return; }
     root.classList.add('is-dragging-terminal');
     const node = document.elementFromPoint(clientX, clientY);
-    if (!node) return;
+    if (!node) { clearDrop(); return; }
     draggingId = id;
     let target = null;
     try { target = dropTarget({ target: node, clientX, clientY }); } finally { draggingId = ''; }
     if (target?.groupId || target?.newGroup) target = null;
-    const label = { new: '새 패널로 분리', left: '왼쪽에 배치', right: '오른쪽에 배치', up: '위에 배치', down: '아래에 배치', join: '이 패널로 옮기기' };
-    if (target) {
-      target.node.dataset.dropDirection = target.direction;
-      target.node.dataset.dropLabel = t(label[target.direction]);
-    } else if (node.closest('#wbCanvas')) {
-      $('#wbCanvas').dataset.dropDirection = 'back';
-      $('#wbCanvas').dataset.dropLabel = t('원래 자리로 돌려놓기');
-    }
+    markDrop(target || (node.closest('#wbCanvas') ? { node: $('#wbCanvas'), direction: 'back' } : null));
   }
   // The window's header follows the terminal's name and its panel's colour.
   const outsideTitles = new Map();
@@ -1895,22 +1924,31 @@
     const session = sessions.get(item.id);
     return archiveIdentityMatches(session, item) ? session : null;
   }
+  let lastTrashMarkup = '';
   function renderTrash(force = false) {
-    $('#wbTrashCount').textContent = String(trash.length);
+    motion.text($('#wbTrashCount'), trash.length);
     $('[data-action="trash-empty"]').disabled = busy || trash.length === 0;
     // The list (every archived terminal with its kept answers) is built only
     // while the trash is open; opening it builds it (force).
     if (!force && !$('#wbTrash').open) return;
     const opened = new Set([...$('#wbTrashList').querySelectorAll('details[data-trash-content][open]')].map(node => node.dataset.trashContent));
-    $('#wbTrashList').innerHTML = [...trash].sort((a, b) => Date.parse(b.deletedAt) - Date.parse(a.deletedAt)).map(item => {
+    const markup = [...trash].sort((a, b) => Date.parse(b.deletedAt) - Date.parse(a.deletedAt)).map(item => {
       const session = trashSession(item);
       const provider = item.provider === 'claude' ? 'Claude' : item.provider === 'codex' ? 'Codex' : t('일반 셸');
       const restorable = Boolean(session && (session.status === 'running' || stoppedArchiveSession(session)));
       const restoring = restoringId === item.id;
       const history = explainedTasks(item.id, item.creationId, item.review?.result?.tasks).filter(task => !window.WhiteboxTerminalReviewTurns.isNonTaskRequest(task.request));
       const contents = history.length ? `<details class="wb-trash-content" data-trash-content="${esc(item.id)}" ${opened.has(item.id) ? 'open' : ''}><summary>${esc(t('보관된 글과 분석 보기'))} (${history.length})</summary>${history.map(task => `<article class="wb-task"><h2>${esc(window.WhiteboxReviewDecision.displayTitle(task))}</h2>${window.WhiteboxReviewDecision.render(task, { t, esc, taskKey: task.taskId || task.analysisId }) || `<p>${esc(t('AI 분석 없이 기록'))}</p><p>${esc(task.actual)}</p>`}</article>`).join('')}</details>` : '';
-      return msg`<article class="wb-trash-row"><div><strong>${esc(provider)} · ${esc(item.name)} · ${esc(item.id.slice(-5))}</strong><small>${esc(item.projectName)} · ${esc(new Date(item.deletedAt).toLocaleString(window.WhiteboxI18n.getLocaleTag()))}</small><small>${session ? stoppedArchiveSession(session) ? t('세션 종료됨 · 출력과 검토 기록 보관') : session.status === 'running' ? t('실행 중 · 자동 검토 중지') : t('원래 실행 세션에 연결할 수 없습니다. 새 셸로 대체하지 않습니다.') : t('원래 실행 세션에 연결할 수 없습니다. 새 셸로 대체하지 않습니다.')}</small></div><div class="wb-trash-actions"><button data-restore-instance="${esc(item.id)}" ${!busy && restorable ? '' : 'disabled'} aria-busy="${restoring}" aria-label="${esc(provider)} ${esc(item.name)} ${esc(item.id.slice(-5))} 복구">${restoring ? t('복원 중…') : restorable ? stoppedArchiveSession(session) ? t('종료된 기록 복원') : msg`${esc(provider)} 세션 복구` : t('세션 연결 불가')}</button><button data-purge-instance="${esc(item.id)}" class="wb-danger" ${busy ? 'disabled' : ''} aria-label="${esc(item.name)} 영구 삭제">영구 삭제</button></div>${contents}</article>`;
+      return msg`<article class="wb-trash-row" data-trash-item="${esc(item.id)}"><div><strong>${esc(provider)} · ${esc(item.name)} · ${esc(item.id.slice(-5))}</strong><small>${esc(item.projectName)} · ${esc(new Date(item.deletedAt).toLocaleString(window.WhiteboxI18n.getLocaleTag()))}</small><small>${session ? stoppedArchiveSession(session) ? t('세션 종료됨 · 출력과 검토 기록 보관') : session.status === 'running' ? t('실행 중 · 자동 검토 중지') : t('원래 실행 세션에 연결할 수 없습니다. 새 셸로 대체하지 않습니다.') : t('원래 실행 세션에 연결할 수 없습니다. 새 셸로 대체하지 않습니다.')}</small></div><div class="wb-trash-actions"><button data-restore-instance="${esc(item.id)}" ${!busy && restorable ? '' : 'disabled'} aria-busy="${restoring}" aria-label="${esc(provider)} ${esc(item.name)} ${esc(item.id.slice(-5))} 복구">${restoring ? t('복원 중…') : restorable ? stoppedArchiveSession(session) ? t('종료된 기록 복원') : msg`${esc(provider)} 세션 복구` : t('세션 연결 불가')}</button><button data-purge-instance="${esc(item.id)}" class="wb-danger" ${busy ? 'disabled' : ''} aria-label="${esc(item.name)} 영구 삭제">영구 삭제</button></div>${contents}</article>`;
     }).join('') || t('<div class="wb-trash-empty">휴지통이 비어 있습니다.</div>');
+    if (markup !== lastTrashMarkup || force) motion.list($('#wbTrashList'), { items: '.wb-trash-row, .wb-trash-empty', key: node => node.dataset.trashItem || 'empty', values: '[data-restore-instance]', opened: $('#wbTrash').open },
+      () => { $('#wbTrashList').innerHTML = markup; lastTrashMarkup = markup; });
+  }
+  // Progress and results replace each other in place; only the first line is news.
+  function trashNotice(text) {
+    const node = $('#wbTrashNotice'), empty = !node.textContent;
+    node.textContent = text;
+    if (empty && text) window.WhiteboxMotion.enter(node, { from: 'none' });
   }
 
   async function trashInstance(id) {
@@ -1964,7 +2002,7 @@
     const item = trash.find(item => item.id === id);
     if (!item) return;
     busy = true; restoringId = id;
-    $('#wbTrashNotice').textContent = ''; renderTrash();
+    trashNotice(''); renderTrash();
     try {
       // Verify the host's current identity, not a possibly stale renderer list.
       // Restoring stopped records is read-only; never spawn a shell or reconnect a dead PTY.
@@ -1997,7 +2035,7 @@
       renderLayout();
       // Layout publishes membership asynchronously. Read-only restoration does
       // not wait for unrelated collaboration/review work or request a model call.
-    } catch (error) { $('#wbTrashNotice').textContent = msg`복구하지 못했습니다: ${error.message}`; }
+    } catch (error) { trashNotice(msg`복구하지 못했습니다: ${error.message}`); }
     finally { busy = false; restoringId = ''; renderNav(); }
   }
 
@@ -2032,13 +2070,13 @@
       for (const item of targets) {
         try { await deleteTrashItem(item); deleted++; }
         catch (error) { failures.push(`${item.id.slice(-5)}: ${error.message}`); }
-        $('#wbTrashNotice').textContent = msg`삭제 중 ${deleted + failures.length}/${targets.length}`;
+        trashNotice(msg`삭제 중 ${deleted + failures.length}/${targets.length}`);
       }
       renderLayout(false);
-      $('#wbTrashNotice').textContent = failures.length
+      trashNotice(failures.length
         ? msg`${deleted}개 삭제했습니다. ${failures.length}개는 삭제하지 못해 휴지통에 남겨두었습니다.` + '\n' + failures.join('\n')
-        : msg`${deleted}개를 영구 삭제했습니다.`;
-    } catch (error) { $('#wbTrashNotice').textContent = msg`삭제하지 못했습니다: ${error.message}`; }
+        : msg`${deleted}개를 영구 삭제했습니다.`);
+    } catch (error) { trashNotice(msg`삭제하지 못했습니다: ${error.message}`); }
     finally { busy = false; renderTrash(); }
   }
 
@@ -2053,7 +2091,7 @@
       if (answer !== 'close') return;
       await deleteTrashItem(item);
       renderLayout(false);
-    } catch (error) { $('#wbTrashNotice').textContent = msg`삭제하지 못했습니다: ${error.message}`; }
+    } catch (error) { trashNotice(msg`삭제하지 못했습니다: ${error.message}`); }
     finally { busy = false; renderTrash(); }
   }
 
@@ -2219,7 +2257,7 @@
       }
     }
     renderCollaborationStatus();
-    if ($('#wbError').dataset.scope === 'collaboration') $('#wbError').hidden = true;
+    if ($('#wbError').dataset.scope === 'collaboration') motion.appear($('#wbError'), false);
   }
   // Handled ids otherwise grow for the app's lifetime. Ids of jobs main no
   // longer reports are kept up to a bound (save() already persists only the
@@ -2297,8 +2335,8 @@
       $('#wbFont').dispatchEvent(new Event('change', { bubbles: true }));
       return;
     }
-    if (action === 'dismiss-error') $('#wbError').hidden = true;
-    if (action === 'toggle-sidebar') root.classList.toggle('sidebar-hidden');
+    if (action === 'dismiss-error') motion.appear($('#wbError'), false);
+    if (action === 'toggle-sidebar') { motion.sidebarHides(); root.classList.toggle('sidebar-hidden'); motion.sidebarShown(); }
 
     if (action === 'new') return createTerminal();
     if (action === 'new-independent') return createTerminal('', standalone);
@@ -2334,7 +2372,7 @@
       renderLayout();
     }
     if (action === 'trash') {
-      renderTrash(true); $('#wbTrashNotice').textContent = ''; $('#wbTrash').showModal();
+      renderTrash(true); trashNotice(''); $('#wbTrash').showModal(); motion.opened($('#wbTrashList').children);
       for (const item of trash) {
         if (!trashSession(item)) continue;
         const review = await api.terminalReview?.({ id: item.id, creationId: item.creationId, enabled: false });
@@ -2393,7 +2431,7 @@
       if (pane?.error && sessions.has(id)) {
         panes.delete(id); pane.node.remove();
         const mounted = ensurePane(sessions.get(id));
-        renderLayout(false); mounted.then(() => { if ($('#wbError').dataset.connection === 'true') $('#wbError').hidden = true; }).catch(report);
+        renderLayout(false); mounted.then(() => { if ($('#wbError').dataset.connection === 'true') motion.appear($('#wbError'), false); }).catch(report);
       }
     }
     if (button.dataset.newPanel) createTerminal('', owners().find(item => item.id === button.dataset.newPanel)).catch(report);
@@ -2424,7 +2462,7 @@
   document.addEventListener('keydown', event => {
     if (event.isComposing || !(event.metaKey || event.ctrlKey) || event.altKey || root.querySelector('dialog[open]')) return;
     const key = event.key.toLowerCase();
-    if (key === 'k') { event.preventDefault(); event.stopImmediatePropagation(); root.classList.remove('sidebar-hidden'); $('#wbProjectSearch').focus(); return; }
+    if (key === 'k') { event.preventDefault(); event.stopImmediatePropagation(); root.classList.remove('sidebar-hidden'); motion.sidebarShown(); $('#wbProjectSearch').focus(); return; }
     let action = '';
     if (key === 't') action = 'new';
     if (key === 'd') action = event.shiftKey ? 'split-down' : 'split';
@@ -2510,7 +2548,7 @@
   // resume a cold renderer that already exhausted its bounded initial reads.
   api?.onTerminalConnection?.(value => {
     const connected = value.state === 'connected';
-    drawConnection = () => { $('#wbConnection').textContent = connected ? t('셸 연결됨') : t('셸 다시 연결 중…'); };
+    drawConnection = () => { motion.text($('#wbConnection'), connected ? t('셸 연결됨') : t('셸 다시 연결 중…')); };
     drawConnection();
     if (value.state !== 'connected') return;
     connectionRevision++;
@@ -2696,7 +2734,7 @@
     setInterval(() => { if (reviews.get(activeId())?.state === 'reviewing' || reviews.get(activeId())?.retryAt > Date.now()) renderChatState(); }, 1000);
     window.WhiteboxWorkspace = { createTerminal, selectPane, captureReviews, trashInstance, popOut, getState: () => ({ busy, spaces, standalone, trash, selectedSpace, pinnedPanels, activeId: activeId(), sessions: [...sessions.values()], outside: [...outside.keys()] }) };
     initialized = true;
-    if ($('#wbError').dataset.scope === 'startup') $('#wbError').hidden = true;
+    if ($('#wbError').dataset.scope === 'startup') motion.appear($('#wbError'), false);
     document.title = `Whitebox ${bootstrap.versions.app}`;
   }
   initializeWorkspace();

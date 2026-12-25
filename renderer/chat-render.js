@@ -220,24 +220,31 @@
   // Rows of agent work: consecutive tool calls (and the thinking between them)
   // share one row that opens to each. The rows before `answer` are notes; that
   // row is the answer.
+  const isWork = row => row.role === 'tool' || row.role === 'thinking';
+  // The rows behind each element of an AI bubble, in order: [[row], [tool, tool], …].
+  function stepsOf(rows) {
+    const steps = [];
+    for (const row of rows) {
+      if (isWork(row) && steps.length && isWork(steps.at(-1)[0])) steps.at(-1).push(row);
+      else steps.push([row]);
+    }
+    return steps;
+  }
   function rowsHtml(id, rows, answer = 0) {
     const parts = [];
-    for (let index = 0; index < rows.length; index++) {
-      const row = rows[index];
+    let next = 0;
+    for (const group of stepsOf(rows)) {
+      const row = group[0], index = next;
+      next += group.length;
       if (row.role === 'event') { parts.push(eventHtml(row)); continue; }
-      const work = item => item?.role === 'tool' || item?.role === 'thinking';
-      if (!work(row) && index < answer) { parts.push(noteHtml(id, row)); continue; }
-      if (!work(row)) { parts.push(`<div class="wb-chat-msg is-ai${index === answer && index > 0 ? ' is-answer' : ''}"><div class="wb-chat-text">${markdown(row.text)}</div></div>`); continue; }
-      let end = index;
-      while (work(rows[end + 1])) end += 1;
-      const group = rows.slice(index, end + 1);
+      if (!isWork(row) && index < answer) { parts.push(noteHtml(id, row)); continue; }
+      if (!isWork(row)) { parts.push(`<div class="wb-chat-msg is-ai${index === answer && index > 0 ? ' is-answer' : ''}"><div class="wb-chat-text">${markdown(row.text)}</div></div>`); continue; }
       if (group.length === 1) parts.push(toolHtml(id, row));
       else {
         const key = `group:${row.id}`, expanded = isOpen(id, key);
         const last = group.filter(item => item.role === 'tool').at(-1);
         parts.push(`<div class="wb-chat-work">${disclosure(key, expanded, last ? toolKind(last) : 'think', workLabel(group) || t('작업 자세히 보기'))}${expanded ? `<div class="wb-chat-rail">${group.map(tool => toolHtml(id, tool)).join('')}</div>` : ''}</div>`);
       }
-      index = end;
     }
     return parts.join('');
   }
@@ -299,19 +306,28 @@
   // The "/" list of a composer (the one DOM helper here): typing "/" (or "$"
   // for a Codex skill) at the start of the message lists the AI's commands and
   // skills; arrows move, Tab or Enter picks, Esc closes. `load()` resolves the
-  // catalog items { name, description, source, insert }.
+  // catalog items { name, description, source, insert }. `paint(write, rows)` runs each
+  // drawing, so a page can show the mark going from row to row; `rows` names the list.
   const SOURCE = { builtin: '기본 명령', skill: '스킬', plugin: '플러그인', user: '내 명령', project: '프로젝트 명령' };
-  function slashMenu({ input, box, load }) {
+  function slashMenu({ input, box, load, paint = write => write() }) {
     let items = [], index = 0, token = 0;
     const query = () => {
       const match = input.value.slice(0, input.selectionStart ?? input.value.length).match(/^\s*([/$])([\w.:-]*)$/u);
       return match ? match[2].toLowerCase() : null;
     };
-    function close() { token += 1; items = []; box.hidden = true; box.innerHTML = ''; }
-    function draw() {
+    // The rows stay in the hidden box: emptied, it would shrink while it fades out.
+    function close() { token += 1; items = []; box.hidden = true; }
+    const listed = () => items.map(item => item.insert).join('\n');
+    function draw() { paint(drawRows, listed()); }
+    function drawRows() {
       box.hidden = false;
       box.innerHTML = items.length ? items.map((item, n) => `<button type="button" role="option" aria-selected="${n === index}" data-slash="${n}"><b>${esc(item.insert)}</b><span>${esc(item.description)}</span><small>${esc(t(SOURCE[item.source] || ''))}</small></button>`).join('')
         : `<p>${esc(t('맞는 명령이나 스킬이 없어요'))}</p>`;
+      box.querySelector('[aria-selected="true"]')?.scrollIntoView?.({ block: 'nearest' });
+    }
+    // The arrows only move the mark; the rows stay the ones they are.
+    function mark() {
+      box.querySelectorAll('[data-slash]').forEach((row, n) => row.setAttribute('aria-selected', String(n === index)));
       box.querySelector('[aria-selected="true"]')?.scrollIntoView?.({ block: 'nearest' });
     }
     async function update() {
@@ -351,7 +367,7 @@
         if (!items.length) return false;
         if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
           event.preventDefault();
-          index = (index + (event.key === 'ArrowDown' ? 1 : items.length - 1)) % items.length; draw(); return true;
+          index = (index + (event.key === 'ArrowDown' ? 1 : items.length - 1)) % items.length; paint(mark, listed()); return true;
         }
         if ((event.key === 'Enter' && !event.shiftKey && !event.metaKey && !event.ctrlKey) || event.key === 'Tab') { event.preventDefault(); pick(index); return true; }
         return false;
@@ -402,5 +418,5 @@
   const messageKey = text => String(text || '').replace(IMAGE_PATH_LINE, ' ').replace(/\[Image(?: #\d+|: source: [^\]\n]*)\]/gu, ' ').replace(/\s+/gu, ' ').trim();
   const sameMessage = (a, b) => messageKey(a) === messageKey(b);
 
-  return { markdown, inline, svg, isOpen, toggle, copies, details, workLabel, toolDetail, toolKind, rowsHtml, userHtml, userTextHtml, turnHtml, turnsOf, slashMenu, history, sameMessage };
+  return { markdown, inline, svg, isOpen, toggle, copies, details, workLabel, toolDetail, toolKind, rowsHtml, stepsOf, userHtml, userTextHtml, turnHtml, turnsOf, slashMenu, history, sameMessage };
 });
