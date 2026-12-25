@@ -38,3 +38,11 @@ html[data-platform="win32"] .wb-detached-chat { right: 174px; }
 .wb-detached-preview { position: absolute; left: 0; right: 0; top: var(--head); bottom: 0; width: 100%; height: calc(100% - var(--head)); object-fit: cover; object-position: left top; z-index: 3; pointer-events: none; }
 .wb-detached-preview[hidden] { display: none; }
 .wb-detached-note { position: absolute; left: 0; right: 0; top: 45%; margin: 0; text-align: center; color: var(--det-note); font-size: 13px; }
+/* Motion (docs/MOTION.md, DET rows): the panel's colour and the header buttons
+   change colour softly. This page lacks the workspace's button rule. */
+.wb-detached-head::before { transition: background-color var(--motion-fast) var(--motion-ease-out); }
+#terminalWorkspace .wb-detached-chat, #terminalWorkspace .wb-detached-pin { transition: var(--motion-colors), scale var(--motion-fast) var(--motion-ease-out); }
+#terminalWorkspace .wb-detached-chat:active, #terminalWorkspace .wb-detached-pin:active { scale: .92; }
+/* The chat switch appears when the terminal turns out to have an AI: it fades in. */
+#terminalWorkspace .wb-detached-chat { transition: var(--motion-colors), scale var(--motion-fast) var(--motion-ease-out), opacity var(--motion-base) var(--motion-ease-out); }
+@starting-style { #terminalWorkspace .wb-detached-chat { opacity: 0; } }

@@ -52,8 +52,8 @@ const PHONE_MESSAGES = 150;
 const ANSWER_KEYS = new Set(['1', '2', '3', '4', '5', '6', '7', '8', '9', 'up', 'down', 'enter', 'esc']);
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
   '.png': 'image/png', '.webmanifest': 'application/manifest+json' };
-// Shared with the desktop chat panes so both draw a conversation the same way.
-const SHARED = { '/chat-render.js': 'chat-render.js', '/chat.css': 'styles-terminal-chat.css' };
+// Shared with the desktop chat panes so both draw a conversation, and move, the same way.
+const SHARED = { '/motion.css': 'motion.css', '/motion.js': 'motion.js', '/chat-render.js': 'chat-render.js', '/chat.css': 'styles-terminal-chat.css' };
 // Tailscale renews the certificate itself; ask again twice a day for the current one.
 const CERT_TTL_MS = 12 * 60 * 60 * 1000;
 const CERT_RETRY_MS = 10 * 60 * 1000;

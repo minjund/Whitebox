@@ -12,7 +12,13 @@
 #terminalWorkspace #wbSettings .wb-settings-layout{display:grid;grid-template-columns:157px minmax(0,1fr);flex:1;min-height:0}
 #terminalWorkspace #wbSettings .wb-settings-nav{display:flex;flex-direction:column;gap:6px;padding:19px 12px;background:var(--settings-nav);border-right:1px solid var(--settings-line);overflow:auto}
 #terminalWorkspace #wbSettings .wb-settings-nav button{display:flex;align-items:center;gap:10px;width:100%;padding:11px 12px;background:transparent;border:0;border-radius:6px;text-align:left;color:var(--settings-muted);font-size:13px;font-weight:400;min-width:0;min-height:42px}
-#terminalWorkspace #wbSettings .wb-settings-nav button[aria-current=page],#terminalWorkspace #wbSettings .wb-settings-nav button:hover{background:var(--settings-active);color:var(--settings-ink)}
+#terminalWorkspace #wbSettings .wb-settings-nav button:is([aria-current=page],:hover){color:var(--settings-ink)}
+#terminalWorkspace #wbSettings .wb-settings-nav button:not([aria-current=page]):hover{background:var(--settings-active)}
+/* The light of the open section lies under every text of the list, so it can travel (SET-03). */
+#terminalWorkspace #wbSettings .wb-settings-nav{isolation:isolate}
+#terminalWorkspace #wbSettings .wb-settings-nav button{position:relative}
+#terminalWorkspace #wbSettings .wb-settings-nav button[aria-current=page]{background:transparent}
+#terminalWorkspace #wbSettings .wb-settings-nav button[aria-current=page]::before{content:'';position:absolute;inset:0;z-index:-1;border-radius:6px;background:var(--settings-active);pointer-events:none}
 #terminalWorkspace #wbSettings .wb-settings-nav .wb-icon{width:16px;height:16px;flex:none}
 #terminalWorkspace #wbSettings .wb-settings-nav>small{font-size:12px;font-weight:600;color:var(--settings-faint);padding:14px 12px 0;margin-top:auto;letter-spacing:-.3px}
 #terminalWorkspace #wbSettings .wb-settings-content{padding:25px 28px;min-width:0;min-height:0;overflow:auto;scrollbar-gutter:stable}
@@ -31,10 +37,10 @@
 /* A drop-down stays beside its label: the label's text wraps instead of pushing the drop-down onto its own line. */
 @media(min-width:621px){#terminalWorkspace #wbSettings .wb-setting-row:has(>select){flex-wrap:nowrap}#terminalWorkspace #wbSettings .wb-setting-row:has(>select)>label{flex:1 1 0;min-width:0}#terminalWorkspace #wbSettings .wb-setting-row>select{flex:0 0 auto}}
 #terminalWorkspace #wbSettings .wb-setting-switch{display:flex;position:relative;align-items:center;flex:none;margin:0;padding:6px 0}
-#terminalWorkspace #wbSettings .wb-setting-switch input{appearance:none;-webkit-appearance:none;width:32px;height:20px;min-height:20px;border-radius:12px;border:0;padding:0;margin:0;background:var(--settings-line);cursor:pointer}
+#terminalWorkspace #wbSettings .wb-setting-switch input{transition:background-color var(--motion-fast) var(--motion-ease-out);appearance:none;-webkit-appearance:none;width:32px;height:20px;min-height:20px;border-radius:12px;border:0;padding:0;margin:0;background:var(--settings-line);cursor:pointer}
 #terminalWorkspace #wbSettings .wb-setting-switch input:checked{background:var(--settings-button)}
-#terminalWorkspace #wbSettings .wb-setting-switch>span{position:absolute;left:3px;width:14px;height:14px;border-radius:50%;background:var(--settings-muted);margin:0;pointer-events:none}
-#terminalWorkspace #wbSettings .wb-setting-switch input:checked+span{left:15px;background:var(--settings-invert)}
+#terminalWorkspace #wbSettings .wb-setting-switch>span{position:absolute;left:3px;width:14px;height:14px;border-radius:50%;background:var(--settings-muted);margin:0;pointer-events:none;translate:0;transition:translate var(--motion-fast) var(--motion-ease-move),background-color var(--motion-fast) var(--motion-ease-out)}
+#terminalWorkspace #wbSettings .wb-setting-switch input:checked+span{translate:12px;background:var(--settings-invert)}
 #terminalWorkspace #wbSettings .wb-attention-setting>div{flex:1;min-width:0}
 #terminalWorkspace #wbSettings #wbAttentionStatus{flex-basis:100%;margin:0}
 #terminalWorkspace #wbSettings fieldset{margin:0;padding:0;border:0;min-width:0}
@@ -94,6 +100,53 @@
 #terminalWorkspace #wbSettings #wbJevSavedBadge[hidden]{display:none}
 #terminalWorkspace #wbSettings .wb-jev-usage{border-top:1px solid var(--settings-line);padding-top:15px;margin-top:18px}
 #terminalWorkspace #wbSettings #wbJevAnalysisSettings{border:1px solid var(--settings-line);background:var(--settings-raised);color:var(--settings-ink);padding:5px 10px;font-size:12px}
+/* 연결: account usage limits. One row per profile, the 5-hour and weekly columns
+   aligned; the gauges are the chat composer's (styles-terminal-chat.css). */
+#terminalWorkspace #wbSettings .wb-usage{container:wb-usage / inline-size;--clean-text:var(--settings-ink);--clean-muted:var(--settings-muted);font-variant-numeric:tabular-nums}
+#terminalWorkspace #wbSettings .wb-usage-group{margin-top:18px}
+#terminalWorkspace #wbSettings .wb-usage-group h4{font-size:13px;font-weight:600;margin:0 0 6px}
+#terminalWorkspace #wbSettings .wb-usage-head,#terminalWorkspace #wbSettings .wb-usage-row{display:grid;grid-template-columns:minmax(0,1fr) repeat(2,minmax(0,150px));column-gap:18px;align-items:start}
+#terminalWorkspace #wbSettings .wb-usage-head{font-size:11px;color:var(--settings-muted);padding-bottom:4px}
+#terminalWorkspace #wbSettings .wb-usage [hidden]{display:none}
+#terminalWorkspace #wbSettings .wb-usage-list{list-style:none;margin:0;padding:0;border-top:1px solid var(--settings-line)}
+#terminalWorkspace #wbSettings .wb-usage-row{min-height:49px;padding:7px 0;border-bottom:1px solid var(--settings-line);row-gap:3px}
+#terminalWorkspace #wbSettings .wb-usage-name{min-width:0;line-height:1.45}
+#terminalWorkspace #wbSettings .wb-usage-name strong,#terminalWorkspace #wbSettings .wb-usage-name>span{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#terminalWorkspace #wbSettings .wb-usage-name strong{font-size:12px;font-weight:500;min-width:0}
+#terminalWorkspace #wbSettings .wb-usage-name>span{font-size:10.5px;color:var(--settings-muted)}
+#terminalWorkspace #wbSettings .wb-usage-cell{min-width:0;font-size:11.5px}
+#terminalWorkspace #wbSettings .wb-usage-cell .wb-gauge{display:grid;grid-template-columns:minmax(0,1fr) 34px;gap:1px 8px;position:relative}
+#terminalWorkspace #wbSettings .wb-usage-cell .wb-gauge-label{position:absolute;width:1px;height:1px;clip-path:inset(50%);overflow:hidden;white-space:nowrap}
+#terminalWorkspace #wbSettings .wb-usage-cell .wb-gauge-bar{width:auto}
+#terminalWorkspace #wbSettings .wb-usage-cell b{text-align:right;line-height:1.45}
+#terminalWorkspace #wbSettings .wb-usage-cell .wb-gauge-reset{grid-column:1 / -1;font-size:10.5px;line-height:1.45}
+#terminalWorkspace #wbSettings .wb-usage-cell .wb-gauge[data-stale=true] .wb-gauge-bar{opacity:.5}
+#terminalWorkspace #wbSettings .wb-usage-row p{margin:0;font-size:11px;line-height:1.6}
+#terminalWorkspace #wbSettings .wb-usage-status{grid-column:2 / -1}
+#terminalWorkspace #wbSettings .wb-usage-note{grid-column:2 / -1}
+#terminalWorkspace #wbSettings .wb-usage-body{display:contents}
+/* Sign-in again: one line in the values area, the state at the left and its button at the right edge. */
+#terminalWorkspace #wbSettings .wb-usage-line{grid-column:2 / -1;align-self:center;display:flex;align-items:center;gap:12px;min-width:0}
+#terminalWorkspace #wbSettings .wb-usage-note-line{flex:1;min-width:0}
+#terminalWorkspace #wbSettings .wb-usage-action{flex:none}
+#terminalWorkspace #wbSettings .wb-usage-state{display:flex;align-items:baseline;gap:6px}
+#terminalWorkspace #wbSettings .wb-usage-state i{flex:none;width:6px;height:6px;border-radius:50%;background:var(--wb-summary-risk,#c2483b);transform:translateY(-1px)}
+#terminalWorkspace #wbSettings .wb-usage-expired{font-weight:600;font-size:11.5px;color:var(--wb-summary-risk,#c2483b)}
+#terminalWorkspace #wbSettings .wb-usage-action button{display:inline-flex;align-items:center;gap:6px;height:26px;min-height:26px;padding:0 12px;border:1px solid var(--settings-button);border-radius:6px;background:var(--settings-button);color:var(--settings-invert);font:inherit;font-size:11.5px;font-weight:500;line-height:1;white-space:nowrap;cursor:pointer}
+#terminalWorkspace #wbSettings .wb-usage-action button:hover:not([aria-disabled=true]){background:var(--settings-muted);border-color:var(--settings-muted)}
+#terminalWorkspace #wbSettings .wb-usage-action button:focus-visible{outline:2px solid var(--settings-ink);outline-offset:2px}
+#terminalWorkspace #wbSettings .wb-usage-action button[aria-disabled=true]{background:transparent;border-color:var(--settings-line);color:var(--settings-muted);cursor:default}
+#terminalWorkspace #wbSettings .wb-usage-action button[data-opening]::before{content:"";width:9px;height:9px;border:1.5px solid currentColor;border-right-color:transparent;border-radius:50%;animation:wb-usage-spin var(--motion-spin) linear infinite}
+@keyframes wb-usage-spin{to{transform:rotate(360deg)}}
+@media(prefers-reduced-motion:reduce){#terminalWorkspace #wbSettings .wb-usage-action button[data-opening]::before{animation:none}}
+/* Old values of a login that ran out step back, their warning colors too. */
+#terminalWorkspace #wbSettings .wb-usage-row[data-expired] .wb-usage-cell .wb-gauge-bar{opacity:.45;filter:grayscale(1)}
+#terminalWorkspace #wbSettings .wb-usage-failure{grid-column:2 / -1}
+#terminalWorkspace #wbSettings .wb-usage-failure p{color:var(--wb-summary-risk,#c2483b)}
+#terminalWorkspace #wbSettings .wb-usage-empty{margin:0;padding:12px 0;border-bottom:1px solid var(--settings-line)}
+#terminalWorkspace #wbSettings .wb-usage-foot{margin:8px 0 0}
+@container wb-usage (max-width:430px){#terminalWorkspace #wbSettings .wb-usage-head{display:none}#terminalWorkspace #wbSettings .wb-usage-row{grid-template-columns:repeat(2,minmax(0,1fr));column-gap:14px;align-content:start}#terminalWorkspace #wbSettings .wb-usage-name,#terminalWorkspace #wbSettings .wb-usage-status,#terminalWorkspace #wbSettings .wb-usage-note,#terminalWorkspace #wbSettings .wb-usage-line,#terminalWorkspace #wbSettings .wb-usage-failure{grid-column:1 / -1}#terminalWorkspace #wbSettings .wb-usage-cell .wb-gauge{grid-template-columns:max-content minmax(0,1fr) 34px}#terminalWorkspace #wbSettings .wb-usage-cell .wb-gauge-label{position:static;width:auto;height:auto;clip-path:none;color:var(--settings-muted)}}
+@container wb-usage (max-width:270px){#terminalWorkspace #wbSettings .wb-usage-row{grid-template-columns:minmax(0,1fr)}}
 /* Keep the Jev heading below the provider separator; a normal heading avoids
    native fieldset/legend placement cancelling the intended top spacing. */
 #terminalWorkspace #wbSettings #wbJevSettings{margin-top:24px}

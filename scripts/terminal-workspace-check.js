@@ -17,7 +17,8 @@ app.whenReady().then(async () => {
   let win;
   const manager = new TerminalManager({ storeFile: path.join(profile, 'terminals.json') });
   const activityReader = new (require('../src/terminalActivity').TerminalActivity)();
-  const chatFixture = process.argv.includes('--chat-only') ? require('./tests/terminal-chat-mode').createFixture({ manager, profile, root }) : null;
+  // --usage-only is the second half of --chat-only, for working on the usage views.
+  const chatFixture = process.argv.includes('--chat-only') || process.argv.includes('--usage-only') ? require('./tests/terminal-chat-mode').createFixture({ manager, profile, root }) : null;
   const errors = [];
   const captured = new Map();
   const adapterDirectory = path.join(profile, 'panel-bin');
@@ -58,17 +59,24 @@ app.whenReady().then(async () => {
   const otherProject = path.join(profile, 'other-project');
   fs.mkdirSync(otherProject);
   let workspaces = [{ name: 'Whitebox test', path: profile }, { name: 'Other project', path: otherProject }];
-  let analysisStamp = 'first', analysisRevision = 1, accountUsageCalls = 0;
+  let analysisStamp = 'first', analysisRevision = 1, accountUsageCalls = 0, usageAnswer = null;
   let reportedUsage = { input: 1200, output: 200, cachedInput: 900, cacheWrite: 0, total: 1400 };
   const initialAvailableUpdate = { status: 'available', currentVersion: '2.0.0', latestVersion: '2.0.1', installMode: 'automatic', asset: { name: 'fixture-installer' }, notes: '<script>release notes stay text</script>', checkedAt: '2026-10-22T08:00:00Z' };
   let bootstrapUpdate = { status: 'checking', currentVersion: '2.0.0' }, bootstrapPush = initialAvailableUpdate;
   let updateCheckCalls = 0, updateInstallCalls = 0, releasePageCalls = 0, updateCheckFailure = '', finishUpdateInstall;
   let updateCheckResponse = { status: 'current', currentVersion: '2.0.0', latestVersion: '2.0.0' };
+  const signInFixture = { calls: [], fail: '', hold: false, release: null };
   let delayCreation = false, releaseCreation, rejectCreation = false;
   // A whole-run backstop only: every step has its own bounded wait. The full
   // run takes about 70s on a macOS Intel runner and up to 1.5x that on a slow
   // one, so a 90s backstop failed healthy runs.
-  const deadline = setTimeout(() => { console.error('Workspace E2E timed out'); app.exit(1); }, 300000);
+  // MOTION_SLOW_FRAME (tests/motion-slow-frame.js) makes every frame longer on purpose, and with it the run.
+  const slowFrame = require('./tests/motion-slow-frame');
+  // The motion parts draw many frames, and a Windows runner without a graphics card draws
+  // few in a second: there each finished part starts the time again (timeAgain).
+  let deadline;
+  const timeAgain = () => { clearTimeout(deadline); deadline = setTimeout(() => { console.error('Workspace E2E timed out'); app.exit(1); }, slowFrame ? 900000 : 300000); };
+  timeAgain();
   try {
     ipcMain.handle('app:bootstrap', event => { if (bootstrapPush) event.sender.send('app:update-state', bootstrapPush); return ({ update: bootstrapUpdate, versions: { app: '2.0.0' }, platform: { id: process.platform, localShell: process.platform === 'win32' ? 'powershell' : 'shell' }, workspaces, terminalWorkspace: { defaultCwd: profile } }); });
     ipcMain.handle('app:update-check', event => { updateCheckCalls++; if (updateCheckFailure) throw new Error(updateCheckFailure); event.sender.send('app:update-state', updateCheckResponse); return updateCheckResponse; });
@@ -120,7 +128,16 @@ app.whenReady().then(async () => {
     ipcMain.handle('terminals:jev-reveal', async () => { jevRevealCalls++; if(jevRevealDeferred) await new Promise(resolve=>setTimeout(resolve,250)); return {apiKey:jevSavedKey}; });
     ipcMain.handle('terminals:review-models', () => ({ codex: [{id:'fixture-model',label:'Fixture model'}], claude: [{id:'sonnet',label:'Sonnet'}] }));
     ipcMain.handle('terminals:slash-commands', (_event, payload) => require('../src/slashCommandCatalog').listSlashCommands({ provider: payload?.provider, home: profile }));
-    ipcMain.handle('providers:usage', () => { accountUsageCalls++; return ({ providers: {codex:{available:true,updatedAt:new Date().toISOString(),weekly:{label:'주간 한도',usedPercent:12.3}},claude:{available:false}} }); });
+    ipcMain.handle('providers:usage', () => { accountUsageCalls++; if (usageAnswer instanceof Error) throw usageAnswer; return usageAnswer || ({ providers: {codex:{available:true,updatedAt:new Date().toISOString(),weekly:{label:'주간 한도',usedPercent:12.3}},claude:{available:false}} }); });
+    // The login terminal is main's (src/claudeLogin.js); here a plain shell
+    // stands in for it, and no sign-in is ever started.
+    ipcMain.handle('terminals:claude-login', async (_event, payload) => {
+      signInFixture.calls.push(payload);
+      if (signInFixture.fail) throw new Error(signInFixture.fail);
+      if (signInFixture.hold) await new Promise(resolve => { signInFixture.release = () => { signInFixture.hold = false; resolve(); }; });
+      const { profileId, ...options } = payload;
+      return manager.create({ type: process.platform === 'win32' ? 'powershell' : 'shell', ...options });
+    });
     ipcMain.handle('clipboard:write', (_event, text) => { clipboardText = text; return { ok: true }; });
     ipcMain.handle('wsl:list-distros', () => []);
     ipcMain.handle('agents:snapshot', () => ({ sessions: [] }));
@@ -201,6 +218,7 @@ app.whenReady().then(async () => {
     win = new BrowserWindow({ width: 1450, height: 900, show: false, webPreferences: { preload: path.join(root, 'preload.js'), contextIsolation: true, nodeIntegration: false, backgroundThrottling: false } });
     win.setContentSize(1450, 900);
     win.webContents.on('console-message', event => { if (event.level === 'error') errors.push(event.message); });
+    if (slowFrame) win.webContents.on('dom-ready', () => { win.webContents.executeJavaScript(`${slowFrame} true`).catch(error => errors.push(String(error))); });
     manager.on('data', payload => { if (!win.isDestroyed()) win.webContents.send('terminals:data', payload); });
     manager.on('state', payload => { if (startupPidRace.enabled && startupPidRace.hold && payload.session?.id === startupPidRace.id) return; if (!win.isDestroyed() && !(payload.change === 'removed' && payload.session?.id === suppressedRemovalId)) win.webContents.send('terminals:state', payload); });
     if (startupPidRace.enabled) win.webContents.on('dom-ready', () => {
@@ -283,6 +301,11 @@ app.whenReady().then(async () => {
     }
     if (process.argv.includes('--chat-only')) {
       await require('./tests/terminal-chat-mode').run({ evaluate, waitFor, manager, win, fixture: chatFixture });
+      // The chat motion parts and the usage views together outlast one deadline on a Windows runner.
+      timeAgain();
+    }
+    if (process.argv.includes('--chat-only') || process.argv.includes('--usage-only')) {
+      await require('./tests/usage-view')({ evaluate, waitFor, manager, win, fixture: chatFixture, setUsage: value => { usageAnswer = value; }, usageCalls: () => accountUsageCalls, signIn: signInFixture });
       clearTimeout(deadline); await manager.dispose(); win.destroy(); app.exit(0); return;
     }
     if (process.argv.includes('--groups-only')) {
@@ -298,7 +321,9 @@ app.whenReady().then(async () => {
       clearTimeout(deadline); await manager.dispose(); win.destroy(); app.exit(0); return;
     }
     if (process.argv.includes('--responsive-only')) {
-      await checkResponsiveReview();
+      await checkResponsiveReview(); timeAgain();
+      await require('./tests/workspace-motion')({ evaluate, win }); timeAgain();
+      await require('./tests/workspace-motion-app')({ evaluate, waitFor, win, manager, timeAgain });
       clearTimeout(deadline); await manager.dispose(); win.destroy(); app.exit(0); return;
     }
     await evaluate("WhiteboxI18n.setLocale('ko')");
@@ -416,6 +441,8 @@ app.whenReady().then(async () => {
     win.setContentSize(1450,900);
     await evaluate('document.querySelector("#wbSettingsDone button").click()');
     await win.reload(); await waitFor('Boolean(window.WhiteboxWorkspace)', 'restore layout after settings size checks');
+    assert(accountUsageCalls > 0, 'the 연결 settings page reads the account usage');
+    accountUsageCalls = 0; // What follows must not read it: see the check after the review steps.
     console.log('PASS redesigned settings: native close, five categories, font persistence, system appearance changes, 780/360px layouts');
     const suggestionProbe = await evaluate(`(async () => {
       const host = document.createElement('div'); document.body.append(host);
@@ -734,6 +761,8 @@ app.whenReady().then(async () => {
       win.webContents.debugger.attach('1.3');
       const send = (method, params) => win.webContents.debugger.sendCommand(method, params);
       try {
+        // Rows may still slide to their places after the step before: a place is measured when they are there.
+        await evaluate(`(async () => { ${require('./tests/motion-page')} await rest(document.querySelector('#terminalWorkspace')); })()`);
         const points = await evaluate(`(() => {
           const rect = selector => { const r = document.querySelector(selector).getBoundingClientRect(); const border=selector.startsWith('[data-drag-panel='); return { x: r.left + (border ? 2 : r.width / 2), y: r.top + (border ? 2 : r.height / 2) }; };
           window.prePressDragSource = document.querySelector(${JSON.stringify(sourceSelector)});
@@ -1037,7 +1066,7 @@ app.whenReady().then(async () => {
       const identities = manager.list().map(({ id, pid, creationId }) => ({ id, pid, creationId }));
       for (const theme of ['dark', 'light']) {
         await evaluate(`WhiteboxTheme.setTheme(${JSON.stringify(theme)})`);
-        assert.equal(await evaluate('WhiteboxTerminalEngine.workspaceTheme().background'), theme === 'dark' ? '#0c0c0c' : '#ffffff', 'terminals follow the theme');
+        await waitFor(`WhiteboxTerminalEngine.workspaceTheme().background === '${theme === 'dark' ? '#0c0c0c' : '#ffffff'}' && !('motionSpread' in document.documentElement.dataset)`, 'terminals follow the theme, and its spread is over');
         const tabBackground = theme === 'dark' ? 'rgb(8, 8, 8)' : 'rgb(250, 251, 249)';
         await waitFor(`getComputedStyle(document.querySelector('.wb-main')).backgroundColor === ${JSON.stringify(tabBackground)}`, 'theme transitions settle before screenshot');
         fs.writeFileSync(path.join(screenshots, `desktop-${theme}.png`), (await win.webContents.capturePage()).toPNG());
@@ -1285,10 +1314,12 @@ app.whenReady().then(async () => {
     await waitFor('WhiteboxWorkspace.getState().trash.length === 1', 'archive legacy-restored record');
     await evaluate('document.querySelector("[data-action=trash]").click()');
     console.log('PASS responsive trash restore: visible progress, one replay read, duplicate suppression, blocked-background independence, failed-mount retry and legacy stopped archives');
-    await evaluate(`document.querySelector('[data-purge-instance="${last}"]').click()`);
+    await evaluate(`window.trashBeforeCancel = document.querySelector('#wbTrashList').innerHTML; document.querySelector('[data-purge-instance="${last}"]').click()`);
     await waitFor('document.querySelector("#wbClose").open', 'permanent delete confirmation');
-    await evaluate('window.purgeBeforeCancel = document.querySelector("[data-purge-instance]"); document.querySelector("#wbClose button[value=cancel]").click()');
-    await waitFor('!window.purgeBeforeCancel.isConnected', 'cancel purge settled');
+    await evaluate('document.querySelector("#wbClose button[value=cancel]").click()');
+    await waitFor('!WhiteboxWorkspace.getState().busy', 'cancel purge settled');
+    // Opening the trash also asks the host about each row; that answer may draw the row again behind the question.
+    assert.deepEqual(await evaluate(`(() => { const list = document.querySelector('#wbTrashList'); return [list.innerHTML === window.trashBeforeCancel, list.querySelector('[data-purge-instance]').disabled, [...document.body.children].filter(item => item.shadowRoot?.querySelector('.wb-trash-row')).length]; })()`), [true, false, 0], 'a cancelled deletion leaves the trash row as it was');
     assert.equal(manager.get(last).pid, null);
     assert.equal(manager.get(last).status, 'stopped');
     await evaluate(`document.querySelector('[data-purge-instance="${last}"]').click()`);

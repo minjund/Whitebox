@@ -259,6 +259,8 @@ class TerminalActivity {
       const effort = native.available && typeof native.effort === 'string' ? native.effort : '';
       result.set(member.id, { state, completed, ...(requestId ? { requestId } : {}), ...(progress ? { progress } : {}), ...(turn ? { turn } : {}),
         ...(backgroundWait ? { backgroundWait } : {}), providerPid,
+        // Whose account limits apply here; null when unknown, never a guess.
+        ...(child?.provider === 'claude' ? { claudeProfileId: this.completion.claudeProfile?.(child) || null } : {}),
         provider: child?.provider || '', usage, conversationId, usageStatus, ...(context ? { context } : {}), ...(limits ? { limits } : {}), ...(model ? { model } : {}), ...(effort ? { effort } : {}),
         // The AI's own session id from its first moment (conversationId waits for usage):
         // a question Whitebox's hook holds names this session.

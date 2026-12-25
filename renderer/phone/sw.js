@@ -4,7 +4,7 @@
 // It also shows the computer's notifications (finished work, a question) and
 // opens that chat when one is tapped.
 const CACHE = 'whitebox-phone';
-const SHELL = ['/', '/phone.css', '/phone.js', '/chat.css', '/chat-render.js', '/manifest.webmanifest', '/icon-192.png', '/icon-512.png', '/icon.png'];
+const SHELL = ['/', '/phone.css', '/phone.js', '/motion.css', '/motion.js', '/chat.css', '/chat-render.js', '/manifest.webmanifest', '/icon-192.png', '/icon-512.png', '/icon.png'];
 // A computer that is off does not answer at all over Tailscale; past this the stored frame is shown.
 const WAIT_MS = 2500;
 

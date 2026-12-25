@@ -26,7 +26,6 @@
   --btn-edge-3: #18171b;
   --btn-ring: #00000099;
   --btn-text: #fafafa;
-  --ease-out: cubic-bezier(.22, 1, .36, 1);
   color-scheme: dark;
 }
 
@@ -84,17 +83,17 @@ body {
   background: var(--panel);
   box-shadow: var(--shadow-pop);
   opacity: 0;
-  transform: translateY(-4px) scale(.98);
+  translate: 0 -4px;
 }
 
 .card.shown {
   opacity: 1;
-  transform: none;
-  transition: opacity .2s var(--ease-out), transform .28s var(--ease-out);
+  translate: 0 0;
+  transition: opacity var(--motion-base) var(--motion-ease-out), translate var(--motion-slow) var(--motion-ease-out);
 }
 
-:root[data-placement="above"] .card { transform: translateY(4px) scale(.98); }
-:root[data-placement="above"] .card.shown { transform: none; }
+:root[data-placement="above"] .card { translate: 0 4px; }
+:root[data-placement="above"] .card.shown { translate: 0 0; }
 
 .head {
   display: flex;
@@ -143,7 +142,11 @@ body {
   inset: 0;
   border-radius: 50%;
   background: var(--live);
-  animation: ping 1.8s var(--ease-out) infinite;
+}
+
+/* The dot beats only while something is running. */
+.dot.is-running::after {
+  animation: ping var(--motion-pulse-slow) var(--motion-ease-out) infinite;
 }
 
 @keyframes ping {
@@ -202,8 +205,14 @@ body {
   font: inherit;
   text-align: left;
   cursor: pointer;
-  transition: background-color .18s ease;
+  transition: background-color var(--motion-fast) var(--motion-ease-out), scale var(--motion-fast) var(--motion-ease-out);
 }
+
+.row:active,
+.more:active { scale: var(--motion-press-wide); }
+/* A count that changes rolls, which plain inline text cannot. */
+.value > span, #recentCount { display: inline-block; }
+.more { transition: color var(--motion-fast) var(--motion-ease-out), scale var(--motion-fast) var(--motion-ease-out); }
 
 .row:hover,
 .row:focus-visible { background: var(--hover-bg); outline: none; }
@@ -286,7 +295,7 @@ body {
   font-size: 13px;
   font-weight: 500;
   cursor: pointer;
-  transition: background-color .18s ease, color .18s ease, transform .18s var(--ease-out);
+  transition: var(--motion-colors), transform var(--motion-fast) var(--motion-ease-out);
 }
 
 .btn:active { transform: scale(.97); }
@@ -350,6 +359,7 @@ body {
 @media (prefers-reduced-motion: reduce) {
   .card.shown,
   .row,
+  .more,
   .btn { transition: none; }
-  .dot::after { animation: none; }
+  .dot.is-running::after { animation: none; }
 }
