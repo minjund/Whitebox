@@ -13,8 +13,43 @@ const { spawn, execFileSync } = require('child_process');
 
 const root = path.resolve(__dirname, '..');
 
+// Every process working inside the folder. Command lines do not show this: the
+// terminal host replaces its own with "Whitebox Terminal Host".
+function processesIn(folder) {
+  let listing = '';
+  try { listing = execFileSync('lsof', ['-a', '-d', 'cwd', '-Fpn'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }); }
+  catch (error) { if (!error.stdout) throw error; listing = error.stdout; } // lsof exits 1 for processes it may not read
+  let pid = 0;
+  return listing.split('\n').flatMap(line => {
+    if (line.startsWith('p')) pid = Number(line.slice(1));
+    return line.startsWith(`n${folder}/`) && pid !== process.pid ? [pid] : [];
+  });
+}
+
+// The terminal host and its shells outlive the app. The host records its pid in
+// the data folder, so this must run before the folder is removed.
+async function stopLeftovers(folder) {
+  const pids = () => {
+    let host = [];
+    try { host = [JSON.parse(fs.readFileSync(path.join(folder, 'data', 'terminal-host.json'), 'utf8')).pid]; } catch {}
+    return [...new Set([...host, ...processesIn(folder)])].filter(pid => {
+      try { process.kill(pid, 0); return true; } catch { return false; }
+    });
+  };
+  const stopping = pids();
+  for (const signal of ['SIGTERM', 'SIGKILL']) {
+    for (const pid of stopping) { try { process.kill(pid, signal); } catch {} }
+    for (let attempt = 0; attempt < 30; attempt += 1) {
+      if (!stopping.some(pid => { try { process.kill(pid, 0); return true; } catch { return false; } })) return processesIn(folder);
+      await new Promise(resolve => setTimeout(resolve, 100));
+    }
+  }
+  return pids();
+}
+
 if (!process.versions.electron) {
   const temporary = fs.mkdtempSync(path.join(fs.realpathSync('/tmp'), 'wbdm-'));
+  console.log(`temporary folder: ${temporary}`);
   const home = path.join(temporary, 'home');
   fs.mkdirSync(path.join(home, 'Library'), { recursive: true });
   // Built from nothing, so no variable of a running Whitebox or AI CLI reaches the app.
@@ -24,13 +59,11 @@ if (!process.versions.electron) {
     WHITEBOX_TEST_INSTANCE: '1', WHITEBOX_BRIDGE_HOME: home, DEV_MARKER_TEMPORARY: temporary,
   };
   const child = spawn(require('electron'), [__filename, `--user-data-dir=${path.join(temporary, 'data')}`], { cwd: root, env: environment, stdio: 'inherit' });
-  child.on('exit', code => {
-    // The terminal host outlives the app; stop whatever still names this folder.
-    for (const line of execFileSync('ps', ['-axo', 'pid=,command='], { encoding: 'utf8' }).split('\n')) {
-      const pid = Number.parseInt(line, 10);
-      if (line.includes(temporary) && pid !== process.pid) { try { process.kill(pid, 'SIGTERM'); } catch {} }
-    }
-    setTimeout(() => { fs.rmSync(temporary, { recursive: true, force: true }); process.exit(code ?? 1); }, 500);
+  child.on('exit', async code => {
+    const left = await stopLeftovers(temporary);
+    if (left.length) console.error(`Still running under ${temporary}: ${left.join(', ')}`);
+    else fs.rmSync(temporary, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+    process.exit(left.length ? 1 : code ?? 1);
   });
 } else {
   run();
