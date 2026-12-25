@@ -84,6 +84,7 @@ const { normalizeSourceSession } = require('./src/sourcePlugins/contracts');
 const { ASIDE_MANIFEST } = require('./src/sourcePlugins/bundled');
 const { WINDOWS_APP_USER_MODEL_ID, registerWindowsShellIdentity } = require('./src/windowsShellIdentity');
 const { resolveAppIdentity, resolveUserDataPath } = require('./src/appIdentity');
+const { installDevAppearance, devTitle } = require('./src/devAppearance');
 const packageMetadata = require('./package.json');
 const pendingUpdateRelaunch = readUpdateRelaunchRequest(process.env);
 const pendingUpdateProfile = process.env[PROFILE_PATH_ENV];
@@ -96,9 +97,8 @@ delete process.env[LEGACY_READY_TOKEN_ENV];
 // Whether this is the installed app or the development app run from a checkout.
 const APP_IDENTITY = resolveAppIdentity({ isPackaged: app.isPackaged, appRoot: __dirname });
 const PRODUCT_NAME = 'Whitebox';
-const BRAND_ICON_PATH = path.join(__dirname, 'build', 'icon.png');
-const BRAND_WINDOWS_ICON_PATH = path.join(__dirname, 'build', 'icon.ico');
-const BRAND_WINDOW_ICON_PATH = process.platform === 'win32' ? BRAND_WINDOWS_ICON_PATH : BRAND_ICON_PATH;
+const { png: BRAND_ICON_PATH, ico: BRAND_WINDOWS_ICON_PATH, window: BRAND_WINDOW_ICON_PATH } = APP_IDENTITY.icons;
+installDevAppearance({ app, identity: APP_IDENTITY, report: error => reportRecoverableError('dev-appearance', error) });
 const DEFAULT_LOCALE = 'en';
 const MONITOR_INTERVAL_MS = 2_000;
 const WSL_DISTRO_CACHE_MS = 60_000;
@@ -735,7 +735,7 @@ function createWindow() {
       appIconPath: app.isPackaged ? process.execPath : BRAND_WINDOWS_ICON_PATH,
       appIconIndex: 0,
       relaunchCommand,
-      relaunchDisplayName: PRODUCT_NAME,
+      relaunchDisplayName: APP_IDENTITY.displayName,
     });
   }
   mainWindow.loadFile(path.join(__dirname, 'renderer', 'index.html'));
@@ -931,7 +931,7 @@ function toggleTrayPopover(bounds, position) {
 function updateBackgroundTrayMenu() {
   if (!backgroundTray) return;
   const count = backgroundWorkloadCount();
-  backgroundTray.setToolTip(mainText('trayTooltip', { count }));
+  backgroundTray.setToolTip(devTitle(APP_IDENTITY, mainText('trayTooltip', { count })));
   if (trayUsesPopover()) trayPopover?.refresh();
   else backgroundTray.setContextMenu(backgroundTrayMenu());
 }

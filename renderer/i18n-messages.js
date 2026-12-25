@@ -3,6 +3,9 @@
 // Stable messages used by the current workspace, PTY runtime and settings.
 window.WhiteboxMessages = Object.freeze({
   "app.document.title": {"ko":"Whitebox · AI 작업 도우미","en":"Whitebox · AI Work Assistant","zh-CN":"Whitebox · AI 工作助手"},
+  "app.dev_marker.label": {"ko":"개발 버전","en":"DEV BUILD","zh-CN":"开发版"},
+  "app.dev_marker.tooltip": {"ko":"Whitebox Dev · 소스 코드에서 실행 중\n소스 폴더: {path}","en":"Whitebox Dev · running from source\nSource folder: {path}","zh-CN":"Whitebox Dev · 正在从源代码运行\n源代码文件夹：{path}"},
+  "app.dev_marker.tooltip_branch": {"ko":"Whitebox Dev · 소스 코드에서 실행 중\n소스 폴더: {path}\n브랜치: {branch}","en":"Whitebox Dev · running from source\nSource folder: {path}\nBranch: {branch}","zh-CN":"Whitebox Dev · 正在从源代码运行\n源代码文件夹：{path}\n分支：{branch}"},
   "settings.theme.current_light": {"ko":"화면 색상","en":"Screen color","zh-CN":"画面颜色"},
   "settings.theme.current_dark": {"ko":"화면 색상","en":"Screen color","zh-CN":"画面颜色"},
   "settings.theme.switch_to_light": {"ko":"밝은 화면으로 바꾸기","en":"Switch to a light screen","zh-CN":"切换为亮色屏幕"},
