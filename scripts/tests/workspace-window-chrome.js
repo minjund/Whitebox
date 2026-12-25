@@ -51,12 +51,15 @@ async function checkMotion({ evaluate, cdp, media }) {
   assert.equal((await click('.wb-sidebar-show', true)).scale, '0.97');
   assert.equal(await run(`await rest($('.wb-sidebar')); return getComputedStyle($('.wb-sidebar')).display !== 'none';`), true);
 
-  // The new look spreads from the light/dark button, now at the bottom of the sidebar.
-  await run(`window.themeWas = WhiteboxTheme.getPreference(); root.animate = function(...args) { const item = Element.prototype.animate.apply(this, args); if (args[1]?.pseudoElement === '::view-transition-old(root)') { item.pause(); item.currentTime = 60; } return item; };`);
-  const { at } = await click('[data-theme-toggle]');
-  const middle = await run(`await until(hole, 'the circle'); const [, right, y, r] = hole().effect.getKeyframes()[1].clipPath.match(/Z ?M ?(-?[\\d.]+) (-?[\\d.]+) ?a ?([\\d.]+)/i).map(Number); const seen = { x: right + r, y }; hole().play(); return seen;`);
+  // The new look spreads from the light/dark button, now at the bottom of the sidebar. However late the
+  // browser has its picture of the old look, the circle is there to be looked at: the guard that gives it
+  // up after a second or two is put off, as in workspace-motion-theme.js, which checks the guard itself.
+  await run(`window.themeWas = WhiteboxTheme.getPreference(); window.themeTimer = window.setTimeout; window.setTimeout = (call, ms, ...rest) => window.themeTimer.call(window, call, call.name === 'waiting' ? 60000 : ms, ...rest);
+    root.animate = function(...args) { const item = Element.prototype.animate.apply(this, args); if (args[1]?.pseudoElement === '::view-transition-old(root)') { item.pause(); item.currentTime = 60; } return item; };`);
+  const theme = await run('return WhiteboxTheme.getTheme();'), { at } = await click('[data-theme-toggle]');
+  const middle = await run(`await until(() => WhiteboxTheme.getTheme() !== '${theme}', 'the press reaches the light/dark button'); await until(hole, 'the circle'); const [, right, y, r] = hole().effect.getKeyframes()[1].clipPath.match(/Z ?M ?(-?[\\d.]+) (-?[\\d.]+) ?a ?([\\d.]+)/i).map(Number); const seen = { x: right + r, y }; hole().play(); return seen;`);
   assert(Math.abs(middle.x - at.x) <= 1 && Math.abs(middle.y - at.y) <= 1, `light and dark spread from their button: ${JSON.stringify({ middle, at })}`);
-  await run(`delete root.animate; await until(() => !hole() && !('motionSpread' in root.dataset), 'the spread is over'); WhiteboxTheme.setTheme(window.themeWas); delete window.themeWas; await until(() => !hole() && !('motionSpread' in root.dataset) && root.dataset.theme === WhiteboxTheme.getTheme(), 'the look of before');`);
+  await run(`delete root.animate; window.setTimeout = window.themeTimer; delete window.themeTimer; await until(() => !hole() && !('motionSpread' in root.dataset), 'the spread is over'); WhiteboxTheme.setTheme(window.themeWas); delete window.themeWas; await until(() => !hole() && !('motionSpread' in root.dataset) && root.dataset.theme === WhiteboxTheme.getTheme(), 'the look of before');`);
 
   await media('reduce');
   assert.deepEqual(await run(toggle), ['none', 0, true, false, true], 'reduced motion: the final state at once, the focus just the same');
