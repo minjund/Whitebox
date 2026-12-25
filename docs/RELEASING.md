@@ -106,7 +106,10 @@ Its Ubuntu classification job first validates `previousFixed` against the
 unauthenticated public `latest` API and exports the complete validated cohort
 manifest as a job attestation. The candidate build must byte-for-byte match its
 selected SHA's validated manifest to that attestation instead of making a
-second rate-limit-sensitive public API call. `previousFixed` attests the public
+second rate-limit-sensitive public API call. That one call stays unauthenticated;
+after a 403 it waits until the moment GitHub gives for the end of the rate limit
+(about an hour at most) and still fails if it is refused then.
+`previousFixed` attests the public
 channel; the full `cohortList()` retains every older supported source even when
 the latest advances. The classification job examines the complete event diff
 before path filtering. A non-sensitive diff records an explicit N/A success;
