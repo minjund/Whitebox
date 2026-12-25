@@ -97,6 +97,27 @@ module.exports = async function windowChromeChecks({ evaluate, waitFor, win, sho
   win.webContents.setZoomFactor(1); win.setContentSize(1450, 900);
   await waitFor('innerWidth === 1450', 'size restored');
 
+  // The settings entry is always readable in full, at the narrowest sidebar too.
+  const locale = await evaluate('WhiteboxI18n.getLocale()');
+  await sidebar(true);
+  for (const width of [1200, 850, 640, 360]) {
+    win.setContentSize(width, 700); await waitFor(`innerWidth === ${width}`, `settings entry at ${width}`);
+    for (const language of ['ko', 'en', 'zh-CN']) {
+      await evaluate(`(() => { const select = document.querySelector('#wbLanguage'); select.value = '${language}'; select.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+      await settle();
+      const entry = await evaluate(`(() => {
+        const button = document.querySelector('[data-action=settings]'), span = button.querySelector('span'), range = document.createRange(); range.selectNodeContents(span);
+        const text = range.getBoundingClientRect(), box = button.getBoundingClientRect(), theme = document.querySelector('[data-theme-toggle]').getBoundingClientRect();
+        return { label: span.textContent, whole: text.left >= box.left && text.right <= box.right + .5 && text.top >= box.top - .5 && text.bottom <= box.bottom + .5 && span.scrollWidth <= span.clientWidth + 1 && getComputedStyle(span).textOverflow !== 'ellipsis',
+          theme: [theme.width, theme.height], apart: box.right <= theme.left + .5 };
+      })()`);
+      assert(entry.whole && entry.apart && entry.theme[0] >= 28 && entry.theme[1] >= 28, `settings entry at ${width} in ${language}: ${JSON.stringify(entry)}`);
+      await shot(`settings-${width}-${language}`);
+    }
+  }
+  await evaluate(`(() => { const select = document.querySelector('#wbLanguage'); select.value = '${locale}'; select.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+  win.setContentSize(1450, 900); await waitFor('innerWidth === 1450', 'size restored');
+
   // The other two places the window buttons can be, laid out here by giving the
   // page the values env() has there: Windows (top right) and no buttons over the
   // page at all (macOS full screen, a Linux frame).

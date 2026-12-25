@@ -29,7 +29,7 @@
 #terminalWorkspace .wb-pane.is-separate-panel{border-color:color-mix(in srgb,var(--wb-panel-color) 65%,#303830)}
 .wb-panel-heading-row{grid-template-columns:16px minmax(0,1fr) 24px}#terminalWorkspace .wb-panel-add{width:24px;min-width:24px;max-width:24px;height:24px;min-height:24px}
 @media(hover:hover){.wb-instance-row>.wb-trash-instance{opacity:0}.wb-instance-row:hover>.wb-trash-instance,.wb-instance-row:focus-within>.wb-trash-instance{opacity:1}}
-.wb-error{display:flex;align-items:flex-start;gap:8px;justify-content:space-between}.wb-error>span{min-width:0;overflow-wrap:anywhere}#terminalWorkspace .wb-error>button{display:flex;align-items:center;justify-content:center;flex:0 0 22px;width:22px;min-width:22px;height:22px;min-height:22px;padding:3px;color:var(--clean-muted)}.wb-error .wb-icon{width:13px;height:13px}
+.wb-error{display:flex;align-items:flex-start;gap:8px;justify-content:space-between}.wb-error>span{min-width:0;word-break:keep-all;overflow-wrap:anywhere}#terminalWorkspace .wb-error>button{display:flex;align-items:center;justify-content:center;flex:0 0 22px;width:22px;min-width:22px;height:22px;min-height:22px;padding:3px;color:var(--clean-muted)}.wb-error .wb-icon{width:13px;height:13px}
 
 /* Approved anonymous panel boxes: creation controls live in the sidebar. */
 #terminalWorkspace .wb-project-terminals{margin:12px 0 2px 4px;padding:0;border:0}
@@ -226,7 +226,15 @@
 #terminalWorkspace .wb-brand>button,#terminalWorkspace .wb-sidebar-show,#terminalWorkspace .wb-theme-button{flex:none;width:28px;height:28px;min-height:28px;padding:5px;display:inline-flex;align-items:center;justify-content:center;color:var(--clean-muted)}
 :is(.wb-brand>button,.wb-sidebar-show,.wb-theme-button) .wb-icon{width:17px;height:17px}
 #terminalWorkspace :is(.wb-brand>button,.wb-sidebar-show){-webkit-app-region:no-drag}
-.wb-settings-row{min-width:0;display:flex;align-items:center;gap:4px}.wb-settings-row>[data-action=settings]{flex:1;display:flex;align-items:center;min-width:0}.wb-settings-row>[data-action=settings]>.wb-icon{flex:none}.wb-settings-row>[data-action=settings]>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.wb-settings-row{min-width:0;display:flex;align-items:center;gap:4px}.wb-settings-row>[data-action=settings]{flex:1;display:flex;align-items:center;min-width:0}.wb-settings-row>[data-action=settings]>.wb-icon{flex:none}.wb-settings-row>[data-action=settings]>span{min-width:0;word-break:keep-all;overflow-wrap:anywhere}
+/* macOS draws the buttons of an inactive window for the system's appearance:
+   on a dark system they all but vanish on the light theme. Three grey dots
+   under them (a little smaller, so an active window's colours cover them) keep
+   their place visible. The size follows env(), so there are none without
+   buttons on the left. */
+@media (prefers-color-scheme:dark){[data-theme=light] #terminalWorkspace::before{content:'';position:absolute;left:0;top:0;width:var(--wb-buttons-left);height:var(--wb-lights);pointer-events:none;
+  --wb-dot:#b4bbb0 0 calc(var(--wb-lights)*.17),transparent calc(var(--wb-lights)*.19);
+  background:radial-gradient(circle at 23.9% 50%,var(--wb-dot)),radial-gradient(circle at 50% 50%,var(--wb-dot)),radial-gradient(circle at 76.1% 50%,var(--wb-dot));z-index:1}}
 /* The gap above the terminals only moves the window; while the sidebar is
    hidden it also holds the button that brings it back, beside macOS' buttons. */
 .wb-top-gap{flex:none;display:flex;align-items:center;height:max(var(--wb-buttons-height),21px)}
