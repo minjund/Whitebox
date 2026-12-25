@@ -2,10 +2,9 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
+const { mock } = require('node:test');
 const { TerminalManager } = require('../../src/terminalManager');
 const { startProfileOrphanWatch } = require('../../src/terminalHostDaemon');
-
-const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 function fakePtyModule() {
   let pid = 61000;
@@ -45,6 +44,9 @@ function registerTerminalPersistOrphanTests({ test, temp, root }) {
     const manager = new TerminalManager({ platform: 'win32', storeFile, fileSystem, ptyModule: pty,
       persistDelayMs: 20, replayPersistDelayMs: 400,
       killTree: handle => { handle.__whiteboxExited = true; for (const fn of [...handle.exitListeners]) fn({ exitCode: 0 }); } });
+    // The test moves the clock itself: on a busy machine 25 real 10 ms pauses
+    // took longer than the 400 ms checkpoint, which then rightly came early.
+    mock.timers.enable({ apis: ['setTimeout', 'Date'], now: Date.now() });
     try {
       const terminal = manager.create({ type: 'cmd', cwd: root, creationId: 'workspace:persist-coalesce' });
       const handle = pty.handles.at(-1);
@@ -53,10 +55,14 @@ function registerTerminalPersistOrphanTests({ test, temp, root }) {
       // 1-second persistence windows must not rewrite the store each time.
       for (let index = 0; index < 25; index += 1) {
         handle.emit(`frame-${index}\r\n`);
-        await pause(10);
+        mock.timers.tick(10);
       }
       assert.equal(writes.length, 0, 'replay-only output is not persisted at the metadata cadence');
-      await pause(450);
+      mock.timers.tick(149);
+      assert.equal(writes.length, 0, 'nothing before 400 ms from the first output');
+      mock.timers.tick(1);
+      assert.equal(writes.length, 1, 'the checkpoint comes at 400 ms');
+      mock.timers.tick(300);
       assert.equal(writes.length, 1, 'one coalesced replay checkpoint');
       assert.match(storedSession(storeFile, terminal.id).replay, /frame-24/);
 
@@ -64,20 +70,22 @@ function registerTerminalPersistOrphanTests({ test, temp, root }) {
       writes.length = 0;
       handle.emit('after-checkpoint\r\n');
       manager.resize(terminal.id, 120, 40);
-      await pause(80);
+      mock.timers.tick(80);
       assert.equal(writes.length, 1, 'metadata change persists on the short deadline');
       const resized = storedSession(storeFile, terminal.id);
       assert.match(resized.replay, /after-checkpoint/, 'the metadata write carries the latest replay');
-      await pause(450);
+      mock.timers.tick(450);
       assert.equal(writes.length, 1, 'the earlier replay deadline was absorbed, not repeated');
 
       // Host shutdown flushes unsaved replay synchronously with its state.
+      mock.timers.reset();
       handle.emit('before-shutdown\r\n');
       writes.length = 0;
       await manager.dispose({ preserveSessions: true });
       assert(writes.length >= 1, 'host shutdown writes the store');
       assert.match(storedSession(storeFile, terminal.id).replay, /before-shutdown/);
     } finally {
+      mock.timers.reset();
       fs.rmSync(directory, { recursive: true, force: true });
     }
   });

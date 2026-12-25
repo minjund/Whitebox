@@ -2,6 +2,7 @@
 
 const fs = require('fs');
 const path = require('path');
+const { fetchRetryingForbidden } = require('./github-api-retry');
 
 const COHORT_MANIFEST_PATH = path.join(__dirname, 'update-compatibility-cohorts.json');
 const LATEST_STABLE_RELEASE_API = 'https://api.github.com/repos/minjund/Whitebox/releases/latest';
@@ -346,18 +347,22 @@ async function fetchLatestStableRelease(options = {}) {
   if (typeof fetchImpl !== 'function') throw new Error('fetch is unavailable');
   const url = options.apiUrl || LATEST_STABLE_RELEASE_API;
   const token = options.token || '';
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 30_000);
+  let timer = null;
   try {
-    const response = await fetchImpl(url, {
-      headers: {
-        Accept: 'application/vnd.github+json',
-        'X-GitHub-Api-Version': '2022-11-28',
-        'User-Agent': 'Whitebox-update-compatibility-cohort-check',
-        ...(token ? { Authorization: `Bearer ${token}` } : {}),
-      },
-      signal: controller.signal,
-    });
+    const response = await fetchRetryingForbidden(() => {
+      clearTimeout(timer);
+      const controller = new AbortController();
+      timer = setTimeout(() => controller.abort(), 30_000);
+      return fetchImpl(url, {
+        headers: {
+          Accept: 'application/vnd.github+json',
+          'X-GitHub-Api-Version': '2022-11-28',
+          'User-Agent': 'Whitebox-update-compatibility-cohort-check',
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
+        signal: controller.signal,
+      });
+    }, options.retry);
     if (!response.ok) throw new Error(`GitHub latest stable release API failed (${response.status}): ${url}`);
     return await readBoundedReleaseJson(response, url);
   } finally {

@@ -7,6 +7,7 @@ const { execFileSync } = require('node:child_process');
 const crypto = require('node:crypto');
 const asar = require('@electron/asar');
 const { openInspectedApp, clickPackagedUpdate } = require('./packaged-update-button');
+const { downloadOfficialFile } = require('./official-download');
 
 if (process.platform !== 'darwin') throw new Error('Packaged macOS update button test requires macOS');
 const version = require('../package.json').version;
@@ -317,15 +318,12 @@ function ownedExecutablePids() {
   const pinned = pins[sourceVersion]; assert(pinned, 'Unsupported official Mac cohort');
   const sourceName = `Whitebox-${sourceVersion}-${process.arch}.dmg`;
   const sourceUrl = `https://github.com/minjund/Whitebox/releases/download/v${sourceVersion}/${sourceName}`;
-  const sourceDmg = path.join(root,sourceName);
   // Retry only acquisition of the immutable input, before any packaged attempt.
-  // curl retries transient transport/HTTP failures within a finite budget;
-  // missing assets and mismatched bytes still fail closed below.
-  execFileSync('/usr/bin/curl', [
-    '--fail', '--location', '--retry', '2', '--retry-delay', '1',
-    '--connect-timeout', '15', '--max-time', '90', '--retry-max-time', '180',
-    '--output', sourceDmg, sourceUrl,
-  ], { stdio: 'inherit', timeout: 240000 });
+  // mac-update-cohort-check.js has fetched it already, so that the time limit
+  // it sets here is for the packaged attempt alone. Missing assets and
+  // mismatched bytes still fail closed below.
+  const sourceDmg = process.env.WHITEBOX_MAC_SOURCE_DMG || path.join(root,sourceName);
+  if (!process.env.WHITEBOX_MAC_SOURCE_DMG) downloadOfficialFile(sourceUrl, sourceDmg);
   const sourceBytes = fs.readFileSync(sourceDmg);
   assert.equal(sourceBytes.length,pinned.size);
   assert.equal(crypto.createHash('sha256').update(sourceBytes).digest('hex'),pinned.sha256);
