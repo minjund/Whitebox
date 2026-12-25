@@ -26,17 +26,22 @@ function createFixture({ manager, profile, root }) {
       // The context and limits a Codex log records; a weekly window already reset shows 0%.
       const usage = processes.has(member.id) && (providers.get(member.id) || 'codex') === 'codex' ? { context: { used: 42000, window: 100000, percent: 42 },
         limits: { shortWindow: { usedPercent: 12, resetsAt: new Date(Date.now() + 3 * 3600000 + 20 * 60000).toISOString() }, weekly: { usedPercent: 37, resetsAt: new Date(Date.now() - 60000).toISOString() } } } : {};
+      // Which profile a Claude terminal runs on, as main reports it (usage-view.js).
+      const claude = processes.has(member.id) && providers.get(member.id) === 'claude'
+        ? { context: { used: 40000, window: 200000, percent: 20 }, claudeProfileId } : {};
       return [member.id, { provider: processes.has(member.id) ? providers.get(member.id) || 'codex' : '', providerPid: processes.get(member.id) || 0,
-        state: providerActivity({ text }), ...usage }];
+        state: providerActivity({ text }), ...usage, ...claude }];
     })) },
   });
-  let conversationReads = 0, longHistory = false, bump = 0;
+  let conversationReads = 0, longHistory = false, bump = 0, claudeProfileId = null;
   const olderCalls = [];
   return {
     controller, processes,
     get conversationReads() { return conversationReads; },
     get longHistory() { return longHistory; },
     bump() { bump += 1; },
+    set claudeProfileId(value) { claudeProfileId = value; },
+    setProvider(id, provider) { providers.set(id, provider); },
     olderCalls,
     // Earlier rows, read back page by page: 40 answers, then the first conversation and a /clear divider.
     older(payload) {

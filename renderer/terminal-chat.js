@@ -379,58 +379,37 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
   }
 
   // Usage above the composer: this conversation's context (from its own log) and the
-  // account's 5-hour and weekly limits (Claude: the account's usage, read at most once
-  // a minute; Codex: the limits its own log last recorded).
-  let account = null, accountAt = 0, accountLoading = false;
-  function refreshAccount() {
-    if (accountLoading || Date.now() - accountAt < 60000 || typeof api.providerUsage !== 'function') return;
-    accountLoading = true;
-    Promise.resolve(api.providerUsage()).then(result => { account = result || null; }).catch(() => {})
-      .finally(() => { accountLoading = false; accountAt = Date.now(); for (const id of nodes.keys()) renderUsage(id); });
+  // account's 5-hour and weekly limits (Claude: the usage of the profile this
+  // terminal runs on; Codex: the limits its own log last recorded). The read and
+  // the gauges are the ones Settings › 연결 uses (renderer/usage-gauges.js).
+  const usage = window.WhiteboxUsage;
+  usage.subscribe(() => { for (const id of nodes.keys()) renderUsage(id); });
+  function limitsOf(m) {
+    if (m?.provider === 'codex') return m.activity?.limits || usage.data()?.providers?.codex || null;
+    return m?.provider === 'claude' ? usage.claudeProfile(m.activity?.claudeProfileId) : null;
   }
-  function resetText(at) {
-    const left = Date.parse(at) - Date.now();
-    if (!Number.isFinite(left) || left <= 0) return '';
-    const minutes = Math.ceil(left / 60000), hours = Math.floor(minutes / 60), days = Math.floor(hours / 24);
-    if (days >= 1) return t('{days}일 뒤 초기화').replace('{days}', String(days));
-    if (hours >= 1) return t('{hours}시간 {minutes}분 뒤 초기화').replace('{hours}', String(hours)).replace('{minutes}', String(minutes % 60));
-    return t('{minutes}분 뒤 초기화').replace('{minutes}', String(minutes));
-  }
-  // One gauge per measure: its share used, amber from 70%, red from 90%.
+  const profileName = (m, limits) => (m?.provider === 'claude' && limits ? limits.name || t('기본 프로필') : '');
   function usageGauges(id) {
     const m = member(id), activity = m?.activity || {};
     const gauges = [];
     // A new or just-compacted conversation has no size until its next reply: the gauge waits with "–".
-    if (activity.context && Number.isFinite(Number(activity.context.percent))) gauges.push({ label: t('컨텍스트'), percent: Number(activity.context.percent), title: `${t('컨텍스트')} ${Math.round(Number(activity.context.percent))}%` });
+    if (activity.context && Number.isFinite(Number(activity.context.percent))) gauges.push({ label: t('컨텍스트'), percent: Math.max(0, Math.min(100, Math.round(Number(activity.context.percent)))), title: `${t('컨텍스트')} ${Math.round(Number(activity.context.percent))}%` });
     else if (m && PROVIDERS.includes(m.provider)) gauges.push({ label: t('컨텍스트'), percent: null, title: t('다음 답이 오면 컨텍스트 크기를 보여 줘요') });
-    const limits = m?.provider === 'codex' ? activity.limits || account?.providers?.codex : m?.provider === 'claude' ? account?.providers?.claude : null;
+    const limits = limitsOf(m), name = profileName(m, limits);
     if (limits && limits.available !== false) {
-      // Values that could not be refreshed (the account endpoint was busy) stay, with their age.
-      const age = limits.stale && Date.parse(limits.updatedAt) ? Math.max(1, Math.round((Date.now() - Date.parse(limits.updatedAt)) / 60000)) : 0;
-      const note = age ? ` · ${t('{minutes}분 전 값').replace('{minutes}', String(age))}` : '';
-      for (const [label, value] of [['5시간', limits.shortWindow], ['주간', limits.weekly]]) {
-        if (!value || !Number.isFinite(Number(value.usedPercent))) continue;
-        const passed = value.resetsAt && Date.parse(value.resetsAt) <= Date.now();
-        // When the limit starts over is shown beside its percent, not only on hover.
-        gauges.push({ label: t(label), percent: passed ? 0 : Number(value.usedPercent), title: limitText(label, value) + note, stale: Boolean(age), reset: passed ? '' : resetText(value.resetsAt), kind: label === '5시간' ? 'short' : 'weekly' });
-      }
+      // Values that could not be refreshed stay, with their age. When the limit
+      // starts over is shown beside its percent, not only on hover.
+      for (const gauge of usage.limitGauges(t, limits)) if (gauge) gauges.push(name ? { ...gauge, title: `${gauge.title} · ${name}` } : gauge);
     }
-    return gauges.map(gauge => ({ ...gauge, percent: gauge.percent === null ? null : Math.max(0, Math.min(100, Math.round(gauge.percent))) }));
-  }
-  function limitText(label, value) {
-    if (!value || !Number.isFinite(Number(value.usedPercent))) return '';
-    // A window whose reset time has passed starts over.
-    const passed = value.resetsAt && Date.parse(value.resetsAt) <= Date.now();
-    const reset = passed ? '' : resetText(value.resetsAt);
-    return `${t(label)} ${passed ? 0 : Math.round(Number(value.usedPercent))}%${reset ? ` (${reset})` : ''}`;
+    return gauges;
   }
   function usageText(id) {
     const m = member(id), activity = m?.activity || {};
     const parts = [];
     if (activity.context && Number.isFinite(Number(activity.context.percent))) parts.push(`${t('컨텍스트')} ${Math.round(Number(activity.context.percent))}%`);
-    const limits = m?.provider === 'codex' ? activity.limits || account?.providers?.codex : m?.provider === 'claude' ? account?.providers?.claude : null;
+    const limits = limitsOf(m);
     if (limits && limits.available !== false) {
-      const short = limitText('5시간', limits.shortWindow), weekly = limitText('주간', limits.weekly);
+      const short = usage.limitText(t, '5시간', limits.shortWindow, limits.stale), weekly = usage.limitText(t, '주간', limits.weekly, limits.stale);
       if (short) parts.push(short);
       if (weekly) parts.push(weekly);
     }
@@ -441,11 +420,12 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
     if (!line || node.hidden) return;
     const text = usageText(id), gauges = usageGauges(id);
     line.hidden = !gauges.length;
-    const html = gauges.map(gauge => `<span class="wb-gauge" data-level="${gauge.percent === null ? 'none' : gauge.percent >= 90 ? 'high' : gauge.percent >= 70 ? 'warn' : 'ok'}"${gauge.stale ? ' data-stale="true"' : ''} title="${esc(gauge.title)}"><span class="wb-gauge-label">${esc(gauge.label)}</span><span class="wb-gauge-bar" aria-hidden="true"><i style="width:${gauge.percent || 0}%"></i></span><b>${gauge.percent === null ? '–' : `${gauge.percent}%`}</b>${gauge.reset ? `<span class="wb-gauge-reset" data-reset="${gauge.kind}">${esc(gauge.reset)}</span>` : ''}</span>`).join('');
+    const html = gauges.map(gauge => usage.gaugeHtml(esc, gauge)).join('');
     if (line.dataset.html !== html) { line.innerHTML = html; line.dataset.html = html; }
     line.dataset.text = text;
     line.setAttribute('role', 'group');
-    line.setAttribute('aria-label', `${t('이 대화가 쓰는 컨텍스트와 계정의 사용 한도')}: ${text}`);
+    const m = member(id), name = profileName(m, limitsOf(m));
+    line.setAttribute('aria-label', `${t('이 대화가 쓰는 컨텍스트와 계정의 사용 한도')}${name ? ` (${name})` : ''}: ${text}`);
   }
 
   // Only the rows whose HTML changed are put back. While the AI works the log
@@ -485,7 +465,7 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
     renderModel(id, node);
     suggest(id);
     renderQuestion(id, node);
-    refreshAccount(); renderUsage(id);
+    usage.refresh(api); renderUsage(id);
   }
 
   // The AI's question, shown above the composer and answered here: one Whitebox's

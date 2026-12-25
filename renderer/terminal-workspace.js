@@ -149,8 +149,8 @@
         <div class="wb-setting-row"><label for="wbFont"><strong>글자 크기</strong><span>모든 터미널에 적용</span></label><div class="wb-font-stepper"><span id="wbFontDecrease"></span><input id="wbFont" type="number" min="11" max="24" step="1" value="14" aria-label="터미널 글자 크기"/><span>px</span><span id="wbFontIncrease"></span></div></div>
         <p class="wb-font-preview-label">미리보기</p><div id="wbFontPreview" class="wb-font-preview"><small>~/projects/whitebox</small><p>$ 안녕하세요. Hello, Whitebox.</p><p>$ <span aria-hidden="true">▏</span></p></div>
       </section>
-      <section data-settings-page="connections" aria-labelledby="wbSettingsConnectionsTitle" hidden><div class="wb-settings-section-title"><h3 id="wbSettingsConnectionsTitle">연결</h3><p>AI 연결과 API 키를 관리합니다.</p></div>
-        <div class="wb-settings-provider"><span>C</span><div><strong>Codex · Claude</strong><p>이 컴퓨터에 설치된 CLI 사용</p></div></div>
+      <section data-settings-page="connections" aria-labelledby="wbSettingsConnectionsTitle" hidden><div class="wb-settings-section-title"><h3 id="wbSettingsConnectionsTitle">연결</h3><p>AI 계정의 5시간 · 주간 사용 한도를 확인합니다.</p></div>
+        <div id="wbUsage" class="wb-usage"></div>
       </section>
       <section data-settings-page="remote" aria-labelledby="wbSettingsRemoteTitle" hidden><div class="wb-settings-section-title"><h3 id="wbSettingsRemoteTitle">원격</h3><p>휴대폰에서 이 컴퓨터의 Claude·Codex 대화를 봅니다.</p></div><div id="wbRemote"></div></section>
       <section data-settings-page="shortcuts" aria-labelledby="wbSettingsShortcutsTitle" hidden><div class="wb-settings-section-title"><h3 id="wbSettingsShortcutsTitle">단축키</h3><p>자주 사용하는 동작을 빠르게 실행합니다.</p></div><dl class="wb-settings-shortcuts"><dt>⌘/Ctrl T</dt><dd>새 터미널</dd><dt>⌘/Ctrl D</dt><dd>오른쪽 분할</dd><dt>⌘/Ctrl Shift D</dt><dd>아래 분할</dd><dt>⌘/Ctrl 1–9</dt><dd>터미널 탭 이동</dd><dt>⌘/Ctrl Shift [ / ]</dt><dd>분할 터미널 이동</dd></dl></section>
@@ -200,6 +200,8 @@
     }
     if (name === 'remote') window.WhiteboxRemoteSettings?.open($('#wbRemote'));
     else window.WhiteboxRemoteSettings?.close();
+    if (name === 'connections') window.WhiteboxUsageSettings?.open($('#wbUsage'), { signIn: openSignInTerminal });
+    else window.WhiteboxUsageSettings?.close();
     $('#wbSettingsContent').scrollTop = 0;
   }
   function renderSettingsTheme() {
@@ -230,7 +232,8 @@
     if (section) settingsSection(section.dataset.settingsSection);
   });
   $('#wbSettings').addEventListener('change', () => { $('#wbSettingsSaved').textContent = t('설정이 적용되었습니다.'); });
-  $('#wbSettings').addEventListener('close', () => window.WhiteboxRemoteSettings?.close());
+  // "close" arrives a frame late: a dialog already opened again keeps its page running.
+  $('#wbSettings').addEventListener('close', () => { if ($('#wbSettings').open) return; window.WhiteboxRemoteSettings?.close(); window.WhiteboxUsageSettings?.close(); });
   window.addEventListener('whitebox:theme-changed', renderSettingsTheme);
 
   function renderUpdates() {
@@ -491,7 +494,12 @@
     const session = sessions.get(id);
     const review = reviews.get(id);
     const tasks = review?.result?.tasks || savedReview(session)?.result?.tasks || [];
-    return window.WhiteboxTerminalReviewTurns.terminalName(tasks, review?.preview) || review?.provider || session?.title || t('터미널');
+    return window.WhiteboxTerminalReviewTurns.terminalName(tasks, review?.preview) || signInTitle(id) || review?.provider || session?.title || t('터미널');
+  }
+  // Worded when read, so it follows a language change.
+  function signInTitle(id) {
+    const name = signInNames.get(id);
+    return name === undefined ? '' : t('{name} 프로필 로그인').replace('{name}', () => name || t('기본 프로필'));
   }
   function terminalState(id) {
     const session = sessions.get(id), pane = panes.get(id);
@@ -1552,7 +1560,9 @@
     // Publish moves immediately, even while review analysis is in flight.
     syncCollaboration().catch(error => report(error, 'collaboration'));
   }
-  async function createTerminal(axis = 'row', destination = space(), panelId = destination?.activeTab) {
+  // `from` opens the session another way (a profile's sign-in terminal) through
+  // the same panel rules: open(options), then created() or failed(error).
+  async function createTerminal(axis = 'row', destination = space(), panelId = destination?.activeTab, from = null) {
     if (busy) return;
     if (!destination) destination = standalone;
     if (panelId && !destination.tabs.some(item => item.id === panelId)) return;
@@ -1584,9 +1594,11 @@
     }
     let created = false;
     try {
-      const session = await api.terminalCreate({ type: bootstrap.platform.localShell, cwd: owner.cwd, cols: 100, rows: 30, creationId: `workspace:${uuid()}` });
+      const options = { cwd: owner.cwd, cols: 100, rows: 30, creationId: from?.creationId || `workspace:${uuid()}` };
+      const session = await (from ? from.open(options) : api.terminalCreate({ type: bootstrap.platform.localShell, ...options }));
       rememberSession(session);
       created = true;
+      from?.created(session);
       next.layout = splitting ? layout.split(next.layout, selected, session.id, axis) : { id: session.id };
       next.activePane = session.id; delete next.pending;
       // Mount in the visible layout so engine/replay initialization does not
@@ -1618,9 +1630,29 @@
         }
         renderLayout(false);
       }
-      report(error);
+      if (from && !created) from.failed(error); else report(error);
     }
     finally { pendingCreation = null; busy = false; renderNav(); }
+  }
+  // Settings › 연결 'login-required': a terminal that signs that profile in
+  // again. Only the profile id leaves the renderer. A press after a failure
+  // reuses its creation id, so it cannot open a second terminal or sign-in.
+  const signInCreations = new Map(); // profile id -> creationId not yet answered
+  const signInNames = new Map();     // terminal id -> the profile it signs in ('' the default)
+  async function openSignInTerminal(profileId, name) {
+    let failure = busy ? new Error(t('다른 터미널을 만드는 중이에요. 잠시 뒤 다시 눌러 주세요.')) : null;
+    if (!failure && !signInCreations.has(profileId)) signInCreations.set(profileId, `workspace:${uuid()}`);
+    if (!failure) await createTerminal(undefined, undefined, undefined, {
+      creationId: signInCreations.get(profileId),
+      open: options => api.claudeLoginTerminal({ profileId, ...options }),
+      created: session => {
+        signInCreations.delete(profileId);
+        signInNames.set(session.id, name);
+        $('#wbSettings').close();
+      },
+      failed: error => { failure = error; },
+    });
+    if (failure) throw new Error(String(failure?.message || failure).replace(/^Error invoking remote method '[^']+':\s*(?:Error:\s*)?/u, ''));
   }
   function detachFromLayout(id, preserveDisplay = false) {
     for (const owner of owners()) {

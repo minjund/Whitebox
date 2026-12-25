@@ -3,6 +3,10 @@
 Notable user-facing changes are documented here. Release tags and generated
 GitHub release notes remain the authoritative version history.
 
+## Unreleased
+
+- Settings › Connections shows the 5-hour and weekly limits, and when each starts over, for every Claude profile on this computer and for Codex. Profiles (`~/.claude`, `~/.claude-<name>`) are found by themselves, new ones too; a folder with no Claude login is not listed. Claude's login lasts only hours and Whitebox never renews it, so a profile left unused shows its last values with their age, or says it could not be read. A profile whose login can no longer renew itself is marked "Sign in again", with a button that opens a terminal running Claude's own sign-in for that profile. The chat's usage gauge now shows the profile that terminal runs on, and no account limits when that is unknown; it used to show the default profile's.
+
 ## 2.24.0 - 2026-12-25
 
 - Changing the language in Settings translates the window in place. Before, the window reloaded: Settings closed and the screen started over. Terminals, panes and their processes stay as they are (#241, by Mr-DooSun).

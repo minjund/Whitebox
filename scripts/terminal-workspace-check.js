@@ -17,7 +17,8 @@ app.whenReady().then(async () => {
   let win;
   const manager = new TerminalManager({ storeFile: path.join(profile, 'terminals.json') });
   const activityReader = new (require('../src/terminalActivity').TerminalActivity)();
-  const chatFixture = process.argv.includes('--chat-only') ? require('./tests/terminal-chat-mode').createFixture({ manager, profile, root }) : null;
+  // --usage-only is the second half of --chat-only, for working on the usage views.
+  const chatFixture = process.argv.includes('--chat-only') || process.argv.includes('--usage-only') ? require('./tests/terminal-chat-mode').createFixture({ manager, profile, root }) : null;
   const errors = [];
   const captured = new Map();
   const adapterDirectory = path.join(profile, 'panel-bin');
@@ -58,12 +59,13 @@ app.whenReady().then(async () => {
   const otherProject = path.join(profile, 'other-project');
   fs.mkdirSync(otherProject);
   let workspaces = [{ name: 'Whitebox test', path: profile }, { name: 'Other project', path: otherProject }];
-  let analysisStamp = 'first', analysisRevision = 1, accountUsageCalls = 0;
+  let analysisStamp = 'first', analysisRevision = 1, accountUsageCalls = 0, usageAnswer = null;
   let reportedUsage = { input: 1200, output: 200, cachedInput: 900, cacheWrite: 0, total: 1400 };
   const initialAvailableUpdate = { status: 'available', currentVersion: '2.0.0', latestVersion: '2.0.1', installMode: 'automatic', asset: { name: 'fixture-installer' }, notes: '<script>release notes stay text</script>', checkedAt: '2026-10-22T08:00:00Z' };
   let bootstrapUpdate = { status: 'checking', currentVersion: '2.0.0' }, bootstrapPush = initialAvailableUpdate;
   let updateCheckCalls = 0, updateInstallCalls = 0, releasePageCalls = 0, updateCheckFailure = '', finishUpdateInstall;
   let updateCheckResponse = { status: 'current', currentVersion: '2.0.0', latestVersion: '2.0.0' };
+  const signInFixture = { calls: [], fail: '', hold: false, release: null };
   let delayCreation = false, releaseCreation, rejectCreation = false;
   // A whole-run backstop only: every step has its own bounded wait. The full
   // run takes about 70s on a macOS Intel runner and up to 1.5x that on a slow
@@ -120,7 +122,16 @@ app.whenReady().then(async () => {
     ipcMain.handle('terminals:jev-reveal', async () => { jevRevealCalls++; if(jevRevealDeferred) await new Promise(resolve=>setTimeout(resolve,250)); return {apiKey:jevSavedKey}; });
     ipcMain.handle('terminals:review-models', () => ({ codex: [{id:'fixture-model',label:'Fixture model'}], claude: [{id:'sonnet',label:'Sonnet'}] }));
     ipcMain.handle('terminals:slash-commands', (_event, payload) => require('../src/slashCommandCatalog').listSlashCommands({ provider: payload?.provider, home: profile }));
-    ipcMain.handle('providers:usage', () => { accountUsageCalls++; return ({ providers: {codex:{available:true,updatedAt:new Date().toISOString(),weekly:{label:'주간 한도',usedPercent:12.3}},claude:{available:false}} }); });
+    ipcMain.handle('providers:usage', () => { accountUsageCalls++; if (usageAnswer instanceof Error) throw usageAnswer; return usageAnswer || ({ providers: {codex:{available:true,updatedAt:new Date().toISOString(),weekly:{label:'주간 한도',usedPercent:12.3}},claude:{available:false}} }); });
+    // The login terminal is main's (src/claudeLogin.js); here a plain shell
+    // stands in for it, and no sign-in is ever started.
+    ipcMain.handle('terminals:claude-login', async (_event, payload) => {
+      signInFixture.calls.push(payload);
+      if (signInFixture.fail) throw new Error(signInFixture.fail);
+      if (signInFixture.hold) await new Promise(resolve => { signInFixture.release = () => { signInFixture.hold = false; resolve(); }; });
+      const { profileId, ...options } = payload;
+      return manager.create({ type: process.platform === 'win32' ? 'powershell' : 'shell', ...options });
+    });
     ipcMain.handle('clipboard:write', (_event, text) => { clipboardText = text; return { ok: true }; });
     ipcMain.handle('wsl:list-distros', () => []);
     ipcMain.handle('agents:snapshot', () => ({ sessions: [] }));
@@ -283,6 +294,9 @@ app.whenReady().then(async () => {
     }
     if (process.argv.includes('--chat-only')) {
       await require('./tests/terminal-chat-mode').run({ evaluate, waitFor, manager, win, fixture: chatFixture });
+    }
+    if (process.argv.includes('--chat-only') || process.argv.includes('--usage-only')) {
+      await require('./tests/usage-view')({ evaluate, waitFor, manager, win, fixture: chatFixture, setUsage: value => { usageAnswer = value; }, usageCalls: () => accountUsageCalls, signIn: signInFixture });
       clearTimeout(deadline); await manager.dispose(); win.destroy(); app.exit(0); return;
     }
     if (process.argv.includes('--groups-only')) {
@@ -416,6 +430,8 @@ app.whenReady().then(async () => {
     win.setContentSize(1450,900);
     await evaluate('document.querySelector("#wbSettingsDone button").click()');
     await win.reload(); await waitFor('Boolean(window.WhiteboxWorkspace)', 'restore layout after settings size checks');
+    assert(accountUsageCalls > 0, 'the 연결 settings page reads the account usage');
+    accountUsageCalls = 0; // What follows must not read it: see the check after the review steps.
     console.log('PASS redesigned settings: native close, five categories, font persistence, system appearance changes, 780/360px layouts');
     const suggestionProbe = await evaluate(`(async () => {
       const host = document.createElement('div'); document.body.append(host);
