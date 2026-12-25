@@ -63,16 +63,20 @@ module.exports = async function themeChecks({ run, media, assert, win, manager }
       return seen;`), ['light', 'dark', 'light', 'dark', 'light', 'dark']);
     // A browser that never gets to draw the picture: the look is there after a second without any frame, after two while
     // frames still come, and the next change works.
-    const late = frames => theme(`const start = performance.now(), timer = window.setTimeout, draw = window.requestAnimationFrame; let end; window.setTimeout = window.themeTimer; if (!${frames}) window.requestAnimationFrame = () => 0;
+    const late = frames => theme(`const start = performance.now(), timer = window.setTimeout, draw = window.requestAnimationFrame, stop = window.cancelAnimationFrame; let end; window.setTimeout = window.themeTimer;
+      window.requestAnimationFrame = call => ${frames} ? window.themeTimer.call(window, call, 50) : 0; window.cancelAnimationFrame = id => clearTimeout(id); // frames of this check's own: how fast the computer draws says nothing
       const never = new Promise(() => {}), finished = new Promise(resolve => { end = resolve; }), first = root.dataset.theme, other = first === 'dark' ? 'light' : 'dark';
       document.startViewTransition = () => ({ updateCallbackDone: never, ready: never, finished, skipTransition: () => end() }); try { WhiteboxTheme.setTheme(other); } finally { delete document.startViewTransition; }
-      const same = root.dataset.theme === first; try { await until(() => root.dataset.theme === other, 'the look without a picture'); } finally { window.setTimeout = timer; window.requestAnimationFrame = draw; }
+      const same = root.dataset.theme === first; try { await until(() => root.dataset.theme === other, 'the look without a picture'); } finally { window.setTimeout = timer; window.requestAnimationFrame = draw; window.cancelAnimationFrame = stop; }
       const after = performance.now() - start; await over(); WhiteboxTheme.setTheme('dark'); await over(); return [same, after, root.dataset.theme];`);
     const without = await late(false), drawing = await late(true);
     assert(without[0] && without[1] >= 990 && without[2] === 'dark', JSON.stringify(without));
     assert(drawing[0] && drawing[1] >= 1990 && drawing[2] === 'dark', JSON.stringify(drawing));
-    // A page that stands still for longer than that in the moment of the press (much output) keeps its circle.
-    assert.deepEqual(await theme(`const timer = window.setTimeout; window.setTimeout = window.themeTimer; try { hold(100); WhiteboxTheme.setTheme('light'); const end = performance.now() + 1300; while (performance.now() < end); const item = await holding(100); const seen = [root.dataset.theme]; item.play(); await over(); return [...seen, root.dataset.theme]; } finally { window.setTimeout = timer; delete window.themeHold; WhiteboxTheme.setTheme('dark'); await over(); }`), ['light', 'light'], 'a busy page keeps the circle');
+    // A page that stands still for longer than that in the moment of the press (much output) keeps its circle: the
+    // picture that comes right after is not given up. Timers that are due run in their order, on any computer.
+    assert.deepEqual(await theme(`const timer = window.setTimeout, seen = []; let end, skips = 0; window.setTimeout = window.themeTimer;
+      document.startViewTransition = change => { const ready = new Promise(resolve => window.themeTimer.call(window, () => { if (!skips) change(); seen.push(skips, root.dataset.theme); resolve(); }, 1200)); return { ready, updateCallbackDone: ready, finished: new Promise(resolve => { end = resolve; }), skipTransition: () => { skips++; end(); } }; };
+      try { WhiteboxTheme.setTheme('light'); const stop = performance.now() + 1300; while (performance.now() < stop); await until(() => seen.length, 'the picture'); await wait(0); seen.push(Boolean(hole())); await over(); return seen; } finally { delete document.startViewTransition; window.setTimeout = timer; WhiteboxTheme.setTheme('dark'); await over(); }`), [0, 'light', true], 'a busy page keeps the circle');
     // The system changes its appearance: from the middle of the window. The same look by another choice plays nothing.
     await theme(`WhiteboxTheme.setTheme('system'); await over();`);
     const system = await run(`return WhiteboxTheme.getTheme();`), other = system === 'dark' ? 'light' : 'dark';
