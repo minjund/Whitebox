@@ -83,6 +83,7 @@ const { summaryForSessions } = require('./src/sourcePlugins/snapshotProjection')
 const { normalizeSourceSession } = require('./src/sourcePlugins/contracts');
 const { ASIDE_MANIFEST } = require('./src/sourcePlugins/bundled');
 const { WINDOWS_APP_USER_MODEL_ID, registerWindowsShellIdentity } = require('./src/windowsShellIdentity');
+const { resolveAppIdentity, resolveUserDataPath } = require('./src/appIdentity');
 const packageMetadata = require('./package.json');
 const pendingUpdateRelaunch = readUpdateRelaunchRequest(process.env);
 const pendingUpdateProfile = process.env[PROFILE_PATH_ENV];
@@ -92,6 +93,8 @@ delete process.env[READY_TOKEN_ENV];
 delete process.env[LEGACY_READY_PATH_ENV];
 delete process.env[LEGACY_READY_TOKEN_ENV];
 
+// Whether this is the installed app or the development app run from a checkout.
+const APP_IDENTITY = resolveAppIdentity({ isPackaged: app.isPackaged, appRoot: __dirname });
 const PRODUCT_NAME = 'Whitebox';
 const BRAND_ICON_PATH = path.join(__dirname, 'build', 'icon.png');
 const BRAND_WINDOWS_ICON_PATH = path.join(__dirname, 'build', 'icon.ico');
