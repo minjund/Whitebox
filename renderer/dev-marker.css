@@ -1,0 +1,8 @@
+/* The development app's marker (renderer/dev-marker.js). The same orange as its
+   icon; black on it reads in both themes. */
+#terminalWorkspace .wb-status > .wb-dev-marker,
+#terminalWorkspace .wb-detached-head > .wb-dev-marker { flex: none; overflow: visible; padding: 0 6px; border-radius: 4px; background: #ff6a00; color: #141414; font-size: 10px; font-weight: 700; line-height: 16px; white-space: nowrap; user-select: none; cursor: default; }
+#terminalWorkspace .wb-detached-head > .wb-dev-marker { margin-right: 8px; }
+.wb-dev-edge { position: fixed; z-index: 2147483000; left: 0; right: 0; top: 0; height: 3px; background: #ff6a00; pointer-events: none; }
+/* A terminal window's top edge carries its panel color, so this one sits below. */
+#terminalWorkspace.wb-detached ~ .wb-dev-edge { top: auto; bottom: 0; height: 2px; }

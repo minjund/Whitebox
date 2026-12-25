@@ -79,6 +79,7 @@ require('./tests/terminal-startup-recovery').registerTerminalStartupRecoveryTest
 registerBrandMigrationTests(context);
 require('./tests/app-identity').registerAppIdentityTests(context);
 require('./tests/app-shared-state').registerAppSharedStateTests(context);
+require('./tests/dev-appearance').registerDevAppearanceTests(context);
 registerComprehensionPacketTests(context);
 registerComprehensionParserProjectionTests(context);
 require('./tests/background-questionnaire').registerBackgroundQuestionnaireTests(context);
