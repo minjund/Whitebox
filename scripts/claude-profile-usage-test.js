@@ -297,6 +297,13 @@ module.exports = async function claudeProfileUsageTest() {
       assert.equal((await read()).token, 'fake-plain', 'the plain item wins');
       store[plain] = new Error('locked');
       assert.equal((await read()).status, 'unreadable', 'a locked item is not replaced by another login');
+      // A plan account whose item is not found under this folder's name is not
+      // called signed out: the folder may have been given to Claude another way.
+      const other = path.join(root, 'mac-other-spelling'); await fs.mkdir(other, { recursive: true });
+      await fs.writeFile(path.join(other, '.claude.json'), JSON.stringify({ oauthAccount: { accountUuid: 'acct-mac', organizationUuid: 'org-mac', organizationType: 'claude_max' } }));
+      const missed = await readClaudeLogin({ dir: other, isDefault: false, home: path.join(root, 'none'), platform: 'darwin', keychain: async () => '' });
+      assert.equal(missed.status, 'unreadable', 'a keychain miss on macOS is not a lost login');
+      assert.equal((await readClaudeLogin({ dir: other, isDefault: false, home: path.join(root, 'none'), platform: 'linux' })).status, 'lost', 'without a credentials file elsewhere it still is');
     }
 
     { // Which profile a running Claude terminal uses.

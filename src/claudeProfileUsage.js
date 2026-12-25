@@ -135,6 +135,11 @@ async function readClaudeLogin({ dir, isDefault, home, platform = process.platfo
   }
   const { account, plan } = await folderAccount(dir, isDefault, home);
   if (unreadable) return { status: 'unreadable', account };
+  // On macOS the item is looked up by a name made from the folder as Claude
+  // Code was given it. Another spelling of the same folder (a trailing slash,
+  // a link, a copied folder) names another item, so a miss there is not proof
+  // that the login was lost: it is said only where the login is a file.
+  if (plan && platform === 'darwin') return { status: 'unreadable', account };
   return plan ? { status: 'lost', account } : { status: 'missing' };
 }
 
