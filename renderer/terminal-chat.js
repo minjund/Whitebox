@@ -1110,7 +1110,7 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
     // pressing either one turns them all that way (a lit button would ignore
     // the press).
     const mixed = context.visibleIds().some(id => (supported(id) || starting(id)) && mode(id) !== appMode());
-    const value = mixed ? '' : appMode();
+    const value = mixed || context.choosing?.() ? '' : appMode();
     const key = JSON.stringify([value, t('터미널'), t('채팅')]);
     if (ui?.choices && key !== modeKey) {
       ui.choices(host, { value, label: t('보기 방식'),

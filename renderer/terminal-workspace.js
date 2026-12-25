@@ -52,6 +52,7 @@
   let projectQuery = '';
   // The app's own mode (the top 터미널/채팅 switch): what a new start opens and
   // how an AI terminal is shown until its own button says otherwise.
+  let choosing = false; // The first-run choice (first-run-choice.js) is still open.
   let viewMode = 'terminal', chatProvider = '', chatModels = {}, chatOptions = {};
   // The start screen a person opened: where its new chat goes ({ ownerId, panelId, axis }).
   let composing = null;
@@ -176,8 +177,9 @@
     panes: () => panes, readTerminal: id => terminal.readTerminal(id), readInputBox: (id, provider) => terminal.readInputBox(id, provider),
     visibleIds: () => { try { return layout.ids(canvasLayout()); } catch { return []; } },
     save: () => save(), report: (message, id) => report(new Error(message), 'chat', id),
-    appMode: () => viewMode, setAppMode: value => { viewMode = value; renderModeWords(); },
+    choosing: () => choosing, appMode: () => viewMode, setAppMode: value => { viewMode = value; renderModeWords(); },
     modeChanged: (mode, shown) => {
+      if (choosing) { startWith(mode); return true; } // The switch at the top is the same choice.
       // Nothing on screen can be a chat: a new one starts here. Terminal mode leaves that screen.
       if (mode === 'chat' && !shown) { beginChat(); return true; }
       if (mode === 'terminal' && (composing || !canvasLayout())) { composing = null; renderLayout(); return true; }
@@ -212,6 +214,7 @@
       return createTerminal(place?.axis || '', owner, place?.panelId || owner.activeTab, draft);
     },
   });
+  const firstRun = window.WhiteboxFirstRunChoice({ choose: mode => startWith(mode) });
   // Every screen split is a named group (renderer/terminal-groups.js).
   const groups = window.WhiteboxTerminalGroups({
     root, t, esc, layout, owners: () => owners(), panelFor: id => panelFor(id), space: () => space(), tab: () => tab(),
@@ -481,7 +484,7 @@
       const tabs = owner.tabs.filter(panel => !panel.pending);
       return { ...owner, tabs, activeTab: tabs.some(panel => panel.id === owner.activeTab) ? owner.activeTab : tabs[0]?.id || '' };
     };
-    try { localStorage.setItem(KEY, JSON.stringify({ version: 2, viewMode, chatProvider, chatModels, chatOptions, chatModes: chat.serialize(), chatStarts: chat.serializeStarts(), groups: groups.serialize(), spaces: spaces.map(storedOwner), standalone: storedOwner(standalone), trash, selectedSpace, pinnedPanels, fontSize, fontFamily, uiFont, handledCollaborations: [...handledCollaborations].slice(-200), outside: Object.fromEntries(outside), reviewHistory: [...reviewHistory.values()], terminalUsageHistory: [...terminalUsageHistory.values()], lastUsed: [...lastUsed.values()] })); }
+    try { localStorage.setItem(KEY, JSON.stringify({ version: 2, viewMode, ...(choosing ? { startChoice: 'pending' } : {}), chatProvider, chatModels, chatOptions, chatModes: chat.serialize(), chatStarts: chat.serializeStarts(), groups: groups.serialize(), spaces: spaces.map(storedOwner), standalone: storedOwner(standalone), trash, selectedSpace, pinnedPanels, fontSize, fontFamily, uiFont, handledCollaborations: [...handledCollaborations].slice(-200), outside: Object.fromEntries(outside), reviewHistory: [...reviewHistory.values()], terminalUsageHistory: [...terminalUsageHistory.values()], lastUsed: [...lastUsed.values()] })); }
     catch (error) { report(error); }
   }
   function savedReview(session) {
@@ -1571,11 +1574,18 @@
     for (const pane of panes.values()) $('#wbParking').append(pane.node);
     const current = tab();
     const view = canvasLayout();
+    // A chat or terminal that begins any other way answers the first-run choice too.
+    if (choosing && (composing || pendingCreation || sessions.size)) choosing = false;
     // The start screen stays in place across redraws: moving it would cut the typing in it.
     const starting = Boolean(composing || pendingCreation?.launch) || viewMode === 'chat' && !view && !current?.pending;
-    const kept = starting && chatStart.node.parentElement === $('#wbCanvas');
-    for (const child of [...$('#wbCanvas').childNodes]) if (!kept || child !== chatStart.node) child.remove();
-    if (starting) {
+    const screen = choosing ? firstRun.node : chatStart.node;
+    const kept = starting && screen.parentElement === $('#wbCanvas');
+    for (const child of [...$('#wbCanvas').childNodes]) if (!kept || child !== screen) child.remove();
+    if (choosing) {
+      if (!kept) { $('#wbCanvas').append(screen); firstRun.focus(); }
+      $('#wbTerminalStatus').textContent = '';
+      renderChatState();
+    } else if (starting) {
       if (!kept) $('#wbCanvas').append(chatStart.node);
       chatStart.show(kept ? '' : composing?.ownerId || selectedSpace);
       $('#wbTerminalStatus').textContent = '';
@@ -1603,6 +1613,20 @@
     renderNav(); save();
     // Publish moves immediately, even while review analysis is in flight.
     syncCollaboration().catch(error => report(error, 'collaboration'));
+  }
+  // The first-run choice, once: later presses find it closed. It is written at
+  // once, so quitting while the first terminal opens does not ask again.
+  function startWith(mode) {
+    if (!choosing) return;
+    choosing = false; viewMode = mode; renderModeWords();
+    renderLayout();
+    flushSave();
+    if (mode === 'terminal') openFirstTerminal();
+  }
+  function openFirstTerminal() {
+    if (viewMode !== 'terminal' || sessions.size) return;
+    if (busy) { setTimeout(openFirstTerminal, 60); return; }
+    createTerminal('').catch(report);
   }
   // Opens the new-chat start screen; nothing runs until a message is sent.
   let chatWaiting = 0;
@@ -2635,8 +2659,8 @@
     // unresolved shells after adopting that inventory.
     try { await reconcileMissingPids(); }
     catch (error) { waitingForStartupHost = true; throw error; }
-    let saved = {};
-    try { saved = JSON.parse(localStorage.getItem(KEY) || '{}'); } catch (_) { /* Recover with the live PTY inventory. */ }
+    let saved = {}, fresh = false;
+    try { const stored = localStorage.getItem(KEY); fresh = stored === null; saved = JSON.parse(stored || '{}'); } catch (_) { /* Recover with the live PTY inventory. */ }
     for (const id of saved.handledCollaborations || []) if (typeof id === 'string') handledCollaborations.add(id);
     fontSize = Math.max(11, Math.min(24, Number(saved.fontSize) || 14));
     if ([...$('#wbFontFamily').options].some(option => option.value === saved.fontFamily)) fontFamily = saved.fontFamily;
@@ -2686,6 +2710,7 @@
     // First run: chat. A workspace saved before this setting (or shells already
     // running) keeps opening terminals until its owner picks chat.
     viewMode = ['chat', 'terminal'].includes(saved.viewMode) ? saved.viewMode : Array.isArray(saved.spaces) || sessions.size ? 'terminal' : 'chat';
+    choosing = firstRun.wanted({ fresh, saved, sessions: sessions.size, workspaces: bootstrap.workspaces?.length });
     chatProvider = typeof saved.chatProvider === 'string' ? saved.chatProvider : '';
     chatModels = saved.chatModels && typeof saved.chatModels === 'object' ? saved.chatModels : {};
     chatOptions = saved.chatOptions && typeof saved.chatOptions === 'object' ? saved.chatOptions : {}; chatStart.setPicked(chatProvider, chatModels, chatOptions);
@@ -2751,7 +2776,8 @@
     await api.rendererReady();
     await Promise.all(layout.ids(canvasLayout()).map(id => ensurePane(sessions.get(id))));
     if (api.terminalWindowOpen) reopenOutside().catch(error => report(error, 'terminal-window'));
-    if (viewMode === 'terminal' && !Array.isArray(saved.spaces) && space() && !space().tabs.length && sessions.size === 0 && trash.length === 0) await createTerminal();
+    // Terminal mode picked on the first-run screen meanwhile opens its own (startWith).
+    if (saved.viewMode === 'terminal' && viewMode === 'terminal' && !Array.isArray(saved.spaces) && space() && !space().tabs.length && sessions.size === 0 && trash.length === 0) await createTerminal();
     // The main process forwards terminal state only after the ready signal,
     // so a PID published while startup panes were created was dropped. Every
     // later PID event is delivered; read the earlier ones once.

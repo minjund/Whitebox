@@ -17,7 +17,8 @@ app.whenReady().then(async () => {
   let win;
   const manager = new TerminalManager({ storeFile: path.join(profile, 'terminals.json') });
   const activityReader = new (require('../src/terminalActivity').TerminalActivity)();
-  const startFixture = process.argv.includes('--chat-start-only') ? require('./tests/chat-start-screen').createFixture({ manager, profile }) : null;
+  const firstRunOnly = process.argv.includes('--first-run-only');
+  const startFixture = firstRunOnly || process.argv.includes('--chat-start-only') ? require('./tests/chat-start-screen').createFixture({ manager, profile }) : null;
   // The language check covers the chat screens too, with the same fixture behind them.
   const localeFixture = process.argv.includes('--locale-only') ? require('./tests/chat-start-screen').createFixture({ manager, profile }) : null;
   const chatFixture = startFixture || localeFixture ? startFixture || localeFixture : process.argv.includes('--chat-only') ? require('./tests/terminal-chat-mode').createFixture({ manager, profile, root }) : null;
@@ -60,7 +61,7 @@ app.whenReady().then(async () => {
   let reviewState, retainedReviewFailure = false, suppressReview = false, rejectRestoreIdentity = false, missingSessionId = '', rejectedCloseId = '', rejectedStopId = '', stopCalls = 0, collaborationFailure = '';
   const otherProject = path.join(profile, 'other-project');
   fs.mkdirSync(otherProject);
-  let workspaces = [{ name: 'Whitebox test', path: profile }, { name: 'Other project', path: otherProject }];
+  let workspaces = firstRunOnly ? [] : [{ name: 'Whitebox test', path: profile }, { name: 'Other project', path: otherProject }];
   let analysisStamp = 'first', analysisRevision = 1, accountUsageCalls = 0;
   let reportedUsage = { input: 1200, output: 200, cachedInput: 900, cacheWrite: 0, total: 1400 };
   const initialAvailableUpdate = { status: 'available', currentVersion: '2.0.0', latestVersion: '2.0.1', installMode: 'automatic', asset: { name: 'fixture-installer' }, notes: '<script>release notes stay text</script>', checkedAt: '2026-10-22T08:00:00Z' };
@@ -289,7 +290,9 @@ app.whenReady().then(async () => {
       };
       await evaluate("WhiteboxI18n.setLocale('ko')");
       await reload();
-      await require('./tests/chat-start-screen').run({ evaluate, waitFor, manager, win, fixture: startFixture, reload });
+      if (firstRunOnly) await require('./tests/first-run-choice').run({ evaluate, waitFor, manager, win, reload, setWorkspaces: value => { workspaces = value; },
+        creation: { hold: value => { delayCreation = value; if (!value) releaseCreation?.(); }, reject: value => { rejectCreation = value; } } });
+      else await require('./tests/chat-start-screen').run({ evaluate, waitFor, manager, win, fixture: startFixture, reload });
       clearTimeout(deadline); await manager.dispose(); win.destroy(); app.exit(0); return;
     }
     if (process.argv.includes('--startup-ready-only')) {
@@ -308,9 +311,12 @@ app.whenReady().then(async () => {
     if (process.argv.includes('--chat-only')) {
       await require('./tests/terminal-chat-mode').run({ evaluate, waitFor, manager, win, fixture: chatFixture });
       clearTimeout(deadline); await manager.dispose(); win.destroy();
-      // Chats that start without a terminal need a first-run profile: a second run of this file.
-      const started = require('node:child_process').spawn(process.execPath, [__filename, '--chat-start-only'], { stdio: 'inherit' });
-      app.exit(await new Promise(resolve => { started.once('error', () => resolve(1)); started.once('exit', code => resolve(code ?? 1)); })); return;
+      // Chats that start without a terminal, and the first-run choice, need profiles of their own: more runs of this file.
+      const again = only => new Promise(resolve => {
+        const started = require('node:child_process').spawn(process.execPath, [__filename, only], { stdio: 'inherit' });
+        started.once('error', () => resolve(1)); started.once('exit', code => resolve(code ?? 1));
+      });
+      app.exit(await again('--chat-start-only') || await again('--first-run-only')); return;
     }
     if (process.argv.includes('--groups-only')) {
       await require('./tests/workspace-groups')({ evaluate, waitFor, win, manager });

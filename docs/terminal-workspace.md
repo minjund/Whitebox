@@ -139,6 +139,27 @@ restoration. It also checks delayed creation/mount feedback, failure rollback,
 reconnect without duplicate shells, disclosure arrows, sidebar trash and real shell
 exit state. Its review responses are fixtures rather than live model calls.
 
+## The first run
+
+A new profile first asks whether to start in the chat view or the terminal view
+(`renderer/first-run-choice.js`). Chat opens the new-chat screen; terminal opens
+one shell. The switch at the top, a new chat, or any terminal that opens also
+answers the question, and the switch changes the view later.
+
+- Until it is answered, `whitebox:workspace:v2` holds `startChoice: "pending"`
+  beside the default `viewMode: "chat"`, so the next run asks again. The answer
+  removes the field and is written at once.
+- It is not shown when the profile has a saved workspace without that field, a
+  terminal, something in the trash, a project from before the workspace was
+  first saved, or `whitebox:dashboard-preferences:v2`, which LoadToAgent 1.6 and
+  Whitebox 1.7 wrote at every start.
+- The rest of the app starts behind it: `window.WhiteboxWorkspace` is available
+  and `createTerminal()` closes it.
+
+Validation: `scripts/tests/first-run-choice.js`, run by
+`electron scripts/terminal-workspace-check.js --chat-only` (alone with
+`--first-run-only`).
+
 ## Starting a new chat
 
 A new chat is a Whitebox terminal with Claude or Codex in it. The main process
