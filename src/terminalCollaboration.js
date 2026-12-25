@@ -49,6 +49,8 @@ const FINISHED_JOB_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 // A job that just finished stays readable for a CLI `wait` (at most 60s) and
 // the next panel sync, whatever the count or age limits say.
 const FINISHED_JOB_GRACE_MS = 10 * 60 * 1000;
+// Arrows a menu has not followed after this long were lost.
+const MENU_LOST_MS = 1000;
 const MAX_CHAT_PROMPT_RECEIPTS = 256;
 const jobStamp = job => Math.max(Number(job.finishedAt) || 0, Number(job.sentAt) || 0, Number(job.createdAt) || 0);
 // A delivered job ends on evidence only: its finished turn, a stop, a changed
@@ -470,15 +472,20 @@ class TerminalCollaboration {
       await this.manager().respond(member.id, 'Enter', { deliveryId, expectedOutputSequence: frame.outputSequence }).catch(() => {});
       return;
     }
-    if (plan.steps) {
-      const sent = await this.manager().write(member.id, (plan.steps > 0 ? '\x1b[B' : '\x1b[A').repeat(Math.abs(plan.steps)), { deliveryId, expectedOutputSequence: frame.outputSequence }).then(() => true, () => false);
-      if (!sent) return;
-    }
+    const move = (steps, { outputSequence }, id) => this.manager().write(member.id, (steps > 0 ? '\x1b[B' : '\x1b[A').repeat(Math.abs(steps)), { deliveryId: id, expectedOutputSequence: outputSequence }).then(() => true, () => false);
+    if (plan.steps && !await move(plan.steps, frame, deliveryId)) return;
+    // A question that has just come up can lose the arrows: they go in again while
+    // the same screen still stands with its mark elsewhere.
+    let tries = 0;
+    const again = async now => {
+      const next = startupTrust(now.text, child.provider);
+      if (++tries <= 3 && next?.fingerprint === plan.fingerprint && next.steps) await move(next.steps, now, `${deliveryId}:${tries}`);
+    };
     // Enter once a later frame shows the mark on that row; not awaited (frames come through sync()).
-    this.confirmMenu(member.id, plan.fingerprint, plan.choiceId, deliveryId, plan.steps ? this.now() : 0).catch(() => false);
+    this.confirmMenu(member.id, plan.fingerprint, plan.choiceId, deliveryId, plan.steps ? this.now() : 0, again).catch(() => false);
   }
   // Outside the queue: the frames it waits for arrive through sync().
-  async confirmMenu(targetId, fingerprint, choiceId, deliveryId, since) {
+  async confirmMenu(targetId, fingerprint, choiceId, deliveryId, since, again = null) {
     for (let attempt = 0; attempt < 20; attempt++) {
       const frame = this.frames.get(targetId);
       if (frame && frame.at > since) {
@@ -491,6 +498,7 @@ class TerminalCollaboration {
           await this.manager().respond(targetId, 'Enter', { deliveryId: `${deliveryId}:enter`, expectedOutputSequence: live?.outputSequence ?? frame.outputSequence });
           return true;
         }
+        if (again && frame.at - since >= MENU_LOST_MS) { await again(frame); since = frame.at; }
       }
       await new Promise(resolve => setTimeout(resolve, this.menuPollMs ?? 300));
     }

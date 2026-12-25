@@ -84,11 +84,11 @@ window.WhiteboxChatStart = function createChatStart(context) {
   }
 
   const MENUS = {
-    model() {
+    model(page) {
       const id = current(), value = modelFor(id), list = modelsOf(id);
       const own = usual(id), first = { id: '', name: own.label || t('기본 모델'), ...(own.label ? { tag: t('기본') } : {}) };
       // The default stands at its own place in the list, once.
-      const rows = [...(list.some(item => item.id === own.id) ? [] : [first]), ...list.map(item => item.id === own.id ? first : { id: item.id, name: item.label || item.id })];
+      const rows = [...(page || list.some(item => item.id === own.id) ? [] : [first]), ...parts.modelRows(list, value, page, item => item.id === own.id ? first : { id: item.id, name: item.label || item.id })];
       if (value && !list.length) rows.push({ id: value, name: value });
       return { label: t('모델'), value, rows, note: list.length ? '' : t(checking || !known ? '모델 목록을 불러오는 중…' : '모델 목록을 불러오지 못했어요.'), pick: next => change('model', next) };
     },

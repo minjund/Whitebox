@@ -1,5 +1,6 @@
 'use strict';
 
+const { hasEarlierModels } = require('./claudeEarlierModels');
 const crypto = require('crypto');
 const {
   injectComprehensionContract,
@@ -497,6 +498,7 @@ function selectAgentProcesses(rows, options = {}) {
     externalId: processSessionExternalId(item, item.provider),
     interactionMode: processInteractionMode(item, item.provider),
     forkArguments: item.provider === 'codex' ? exactCodexForkArguments(item) : [],
+    ...(item.provider === 'claude' && hasEarlierModels(item.commandLine) ? { earlierModels: true } : {}),
   })).sort((a, b) => a.provider.localeCompare(b.provider) || a.pid - b.pid);
 }
 

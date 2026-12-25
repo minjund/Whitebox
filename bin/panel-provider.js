@@ -4,6 +4,7 @@ const fs = require('fs');
 const path = require('path');
 const { spawn } = require('child_process');
 const { main: control } = require('./panel-control');
+const { earlierModelSettings } = require('../src/claudeEarlierModels');
 const marker = '# Whitebox panel provider adapter';
 const quote = value => "'" + value.replace(/'/g, "'\"'\"'") + "'";
 function install({ directory, runtime = process.execPath, script = __filename, platform = process.platform }) {
@@ -61,7 +62,7 @@ const FAST_SETTINGS = startSettings({ speed: 'fast' }), OWN_SETTINGS = [FAST_SET
 function guardHookCommand(runtime = process.execPath) {
   return `ELECTRON_RUN_AS_NODE=1 ${quote(runtime)} ${quote(path.join(__dirname, 'terminal-guard-hook.js'))} --whitebox-terminal-guard`;
 }
-function providerArgs(provider, args, server, guardCommand = '') {
+function providerArgs(provider, args, server, guardCommand = '', extra = {}) {
   // Utilities, nested providers and one-shot calls are not interactive panel peers.
   const utility = args.some(arg => ['--help', '-h', '--version', '-v', '-p', '--print'].includes(arg))
     || args.some(arg => ['exec', 'e', 'review', 'mcp', 'plugin', 'plugins', 'login', 'logout', 'app', 'app-server', 'agents', 'update', 'doctor', 'completion'].includes(arg));
@@ -72,12 +73,12 @@ function providerArgs(provider, args, server, guardCommand = '') {
     if (existing >= 0) result.splice(existing + 1, 0, config);
     else { const separator = result.indexOf('--'); result.splice(separator < 0 ? result.length : separator, 0, '--mcp-config', config); }
     // The user's own --settings flag is kept as-is; global settings are never modified.
-    // Whitebox's own is joined with the guard, since Claude takes one --settings.
+    // Whitebox's own is joined with the guard and `extra`, since Claude takes one --settings.
     const settings = result.indexOf('--settings');
-    if (guardCommand && settings >= 0 && OWN_SETTINGS.includes(result[settings + 1])) result[settings + 1] = JSON.stringify({ ...JSON.parse(result[settings + 1]), ...guardSettings(guardCommand) });
+    if (guardCommand && settings >= 0 && OWN_SETTINGS.includes(result[settings + 1])) result[settings + 1] = JSON.stringify({ ...JSON.parse(result[settings + 1]), ...extra, ...guardSettings(guardCommand) });
     else if (guardCommand && settings < 0) {
       const separator = result.indexOf('--');
-      result.splice(separator < 0 ? result.length : separator, 0, '--settings', JSON.stringify(guardSettings(guardCommand)));
+      result.splice(separator < 0 ? result.length : separator, 0, '--settings', JSON.stringify({ ...extra, ...guardSettings(guardCommand) }));
     }
     return result;
   }
@@ -95,7 +96,7 @@ async function main(provider, args, options = {}) {
       const identity = await (options.control || control)(['identify']);
       env.WHITEBOX_SURFACE_ID = identity.surface_id;
       env.WHITEBOX_PANEL_BRIDGE_ACTIVE = '1';
-      launchArgs = providerArgs(provider, args, { command: process.execPath, args: [path.join(__dirname, 'panel-mcp.js')], env: { ELECTRON_RUN_AS_NODE: '1', WHITEBOX_SURFACE_ID: identity.surface_id, WHITEBOX_PANEL_DIRECTORY: require('./panel-control').directory(env) } }, guardHookCommand());
+      launchArgs = providerArgs(provider, args, { command: process.execPath, args: [path.join(__dirname, 'panel-mcp.js')], env: { ELECTRON_RUN_AS_NODE: '1', WHITEBOX_SURFACE_ID: identity.surface_id, WHITEBOX_PANEL_DIRECTORY: require('./panel-control').directory(env) } }, guardHookCommand(), provider === 'claude' ? earlierModelSettings(env) : {});
     } catch { /* Outside a live Whitebox panel: preserve the original CLI behavior. */ }
   }
   delete env.ELECTRON_RUN_AS_NODE; delete env.WHITEBOX_SOURCE_LAUNCHER;

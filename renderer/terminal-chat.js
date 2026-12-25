@@ -895,7 +895,7 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
   }
 
   // The model, reasoning and speed of this conversation, read and changed by main (which works
-  // the AI's own menus): a new value shows only once main has confirmed it. The models are the
+  // the AI's own menus): a new value is kept only once main has confirmed it. The models are the
   // ones the AI itself lists; until they are read, the name in its log is shown.
   // None of them while the AI works or waits on a question, or while a message from here is
   // still on its way.
@@ -978,7 +978,7 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
   function settingMenus(id) {
     const value = () => settings.get(id)?.value || { ...parts.abilities(), effort: '', speed: null, models: [], model: '' };
     return {
-      model: () => ({ label: t('모델'), value: value().model, rows: value().models.map(item => ({ id: item.id, name: item.label || item.id })),
+      model: page => ({ label: t('모델'), value: value().model, rows: parts.modelRows(value().models, value().model, page),
         note: t(value().models.length ? '이 대화에만 적용돼요. 바꾸면 새 모델이 지금까지의 대화를 다시 읽어요.' : '모델 목록을 불러오지 못했어요.'), pick: next => changeSetting(id, 'model', next) }),
       effort: () => ({ label: t('추론 강도'), value: value().effort, rows: [...parts.effortRows(value(), { explicit: true }), ...(value().hasUltracode ? [parts.ultracodeRow(value().ultracode)] : [])],
         pick: next => next === 'ultracode' ? changeSetting(id, 'ultracode', value().ultracode ? '' : 'on') : changeSetting(id, 'effort', next) }),
@@ -1004,13 +1004,15 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
     // Read when first shown, when the chat is free again (a turn, a question or a change is over) and when the model changes.
     if (!off && !state.free) state.turns += 1;
     state.free = !off;
-    const due = `${state.turns}:${logged}`,
-      // The log names a new one (changed in the terminal) before main has read the screen again.
-      model = state.value?.modelName && state.value.logged === logged ? state.value.modelName : logged.split(' · ')[0];
+    const due = `${state.turns}:${logged}`;
+    // The log names a new one (changed in the terminal) before main has read the screen again.
+    let model = state.value?.modelName && state.value.logged === logged ? state.value.modelName : logged.split(' · ')[0];
     // Why a pressed control does nothing now, until it can be used again.
     if (!off || state.changing) state.asked = false;
     if (state.readFor !== due && !state.changing) { state.readFor = due; readSettings(id, state); }
-    const { efforts, defaultEffort, speeds, effort, ultracode, speed } = state.value || { ...parts.abilities(), effort: '', speed: null };
+    // What was just picked shows at once, marked as on its way; a refused change goes back.
+    const { changing } = state, { efforts, defaultEffort, speeds, effort, ultracode, speed } = { ...(state.value || { ...parts.abilities(), effort: '', speed: null }), ...(changing && changing.name !== 'model' ? { [changing.name]: changing.name === 'ultracode' ? changing.value === 'on' : changing.value } : {}) };
+    if (changing?.name === 'model') model = state.value?.models.find(item => item.id === changing.value)?.label || model;
     const claude = member(id).provider === 'claude', fast = speeds.find(item => item.id === speed), speedName = fast ? fast.label || fast.id : speed;
     const waiting = name => state.changing?.name === name;
     row.draw('model', { text: model || t('모델'), title: model ? t('모델 바꾸기 · 지금 {model}').replace('{model}', model) : t('모델'), off, waiting: waiting('model') });

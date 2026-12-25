@@ -16,6 +16,8 @@ const { isNonTaskRequest } = require('../../src/terminalReviewTurns');
 
 // As Claude's own /model menu lists them (2.1.357): row, model.
 const CLAUDE_MODELS = [['Default (recommended)', 'Opus 5.6'], ['Opus', 'Opus 5.6'], ['Fable', 'Fable 5.2'], ['Sonnet', 'Sonnet 5.6'], ['Haiku', 'Haiku 5.5']];
+// Rows its `modelPicker` setting adds; the menu shows ten rows at a time.
+const EARLIER = ['Opus 5.5', 'Opus 5', 'Opus 4.8', 'Opus 4.7', 'Opus 4.6', 'Opus 4.5', 'Fable 5.1', 'Fable 5'].map(name => [name, name]);
 const LEVELS = ['low', 'medium', 'high', 'xhigh', 'max'];
 const line = (left, right, cols) => left + ' '.repeat(Math.max(1, cols - left.length - right.length)) + right;
 
@@ -29,8 +31,10 @@ class Screen {
     this.keys.push(data);
     this.sequence++;
     const keys = data.match(/\x1b\[[ABCD]|[\s\S]/gu);
-    // One write is one paste of keys: only a command's letters may come together.
-    if (this.menu) for (const key of keys) this.menuKey(key);
+    // Letters of a command and arrows may come together. A menu that has just
+    // opened is not listening yet (`deaf` writes are lost).
+    if (this.menu && this.deaf > 0) this.deaf--;
+    else if (this.menu) for (const key of keys) this.menuKey(key);
     else for (const key of keys) {
       if (key === '\r') { const text = this.box; this.box = ''; this.enter(text); }
       else if (key === '\x7f') this.box = this.box.slice(0, -1);
@@ -65,29 +69,30 @@ class Claude extends Screen {
     if (key === '\x1b[C') this.mark = Math.min(4, this.mark + 1);
     else if (key === '\x1b[D') this.mark = Math.max(0, this.mark - 1);
     else if (key === '\x1b') { this.menu = ''; this.answer('/effort', 'Cancelled'); }
-    else if (key === 's' && this.session) { this.menu = ''; this.effort = this.shownEffort = LEVELS[this.mark]; this.answer('/effort', `Set effort level to ${this.effort} (this session only): Comprehensive implementation with extensive testing`); }
+    else if (key === 's' && (this.session || this.mark === 4)) { this.menu = ''; this.effort = this.shownEffort = LEVELS[this.mark]; this.answer('/effort', `Set effort level to ${this.effort} (this session only): Comprehensive implementation with extensive testing`); }
     else { this.menu = ''; this.savedDefault = `${key}:${LEVELS[this.mark]}`; }
   }
+  get offered() { return this.earlier ? [...CLAUDE_MODELS, ...EARLIER] : CLAUDE_MODELS; }
   modelKey(key) {
-    const [, picked] = CLAUDE_MODELS[this.mark], asking = this.menu === 'switch';
+    const { length } = this.offered, [, picked] = this.offered[this.mark], asking = this.menu === 'switch';
     const set = () => { this.menu = ''; this.row = this.mark; this.model = picked; this.answer('/model', this.keeps || `Set model to ${picked} for this session only`); };
     if (asking) { if (key === '\r') set(); else { this.menu = ''; this.answer('/model', `Kept model as ${this.model}`); } }
-    else if (key === '\x1b[A') this.mark = (this.mark + 4) % 5;
-    else if (key === '\x1b[B') this.mark = (this.mark + 1) % 5;
+    else if (key === '\x1b[A') this.mark = (this.mark + length - 1) % length;
+    else if (key === '\x1b[B') this.mark = (this.mark + 1) % length;
     else if (key === '\x1b') { this.menu = ''; this.answer('/model', `Kept model as ${this.model}`); }
     else if (key === 's' && this.session) { if (this.cached && picked !== this.model) this.menu = 'switch'; else set(); }
     else { this.menu = ''; this.savedDefault = `${key}:${picked}`; }
   }
   modelMenu() {
-    const rule = '▔'.repeat(this.cols), narrow = this.cols < 80;
-    if (this.menu === 'switch') return [rule, '  Switch model?', '  Your next response will be slower and use more tokens', '', `  ❯ 1. Yes, switch to ${CLAUDE_MODELS[this.mark][1]}`, '    2. No, go back', '', '  enter to confirm · esc to cancel'];
+    const rule = '▔'.repeat(this.cols), narrow = this.cols < 80, from = Math.max(0, this.mark - 9);
+    if (this.menu === 'switch') return [rule, '  Switch model?', '  Your next response will be slower and use more tokens', '', `  ❯ 1. Yes, switch to ${this.offered[this.mark][1]}`, '    2. No, go back', '', '  enter to confirm · esc to cancel'];
     const foot = [...(narrow ? [] : ['↑/↓ to navigate']), ...(this.session ? ['s to use this session only'] : []), 'enter to save', 'esc to'].join(' · ');
     return [rule, '  Select model', '  Your pick is the default for new sessions. For other', '  models, use --model.', '',
-      ...CLAUDE_MODELS.map(([row, model], at) => `  ${at === this.mark ? '❯' : ' '} ${at + 1}. ${(row + (at === (this.row ?? 0) ? ' ✔' : '')).padEnd(25)}  ${model}${narrow ? '' : ' · What it is for'}`),
+      ...(from ? [`    ↑ ${from} more`] : []), ...this.offered.map(([row, model], at) => `  ${at === this.mark ? '❯' : ' '} ${at + 1}. ${(row + (at === (this.row ?? 0) ? ' ✔' : '')).padEnd(25)}  ${model}${narrow ? '' : ' · What it is for'}`).slice(from, from + 10), ...(this.offered.length > from + 10 ? [`    ↓ ${this.offered.length - from - 10} more`] : []),
       '', `  ◐ ${this.effort[0].toUpperCase()}${this.effort.slice(1)} effort (default) ←/→ to adjust`, '', '  Use /fast to turn on fast mode (Opus 5.5).', '', ...(narrow ? [`  ${foot}`, '  cancel'] : [`  ${foot} cancel`])];
   }
   slider() {
-    const foot = this.session ? ['  ←/→ to adjust · s to use this session only · enter to save · esc to cancel'] : ['  ←/→ to adjust · enter to confirm · esc to cancel'];
+    const foot = this.session && this.mark === 4 ? ['  ←/→ to adjust · enter to use this session only · esc to cancel'] : this.session ? ['  ←/→ to adjust · s to use this session only · enter to save · esc to cancel'] : ['  ←/→ to adjust · enter to confirm · esc to cancel'];
     const state = `Ultracode  ${this.ultracode ? 'on' : 'off'}`;
     if (this.cols < 50) return ['▔'.repeat(this.cols), '  Effort', '', `             ${this.mark ? '‹ ' : ''}${LEVELS[this.mark]}${this.mark < 4 ? ' ›' : ''}`, '', `             ${state}`, '             tab to toggle', '', '  ←/→ to adjust · s to use this', '  session only · enter to save · esc', '  to cancel'];
     const pad = ' '.repeat(39), at = [1, 10, 20, 29, 39][this.mark];
@@ -157,7 +162,7 @@ const OPTIONS = {
   claude: { efforts: LEVELS, defaultEffort: 'medium', speeds: [], models: { opus: { efforts: LEVELS, defaultEffort: 'medium', speeds: [] }, sonnet: { efforts: LEVELS, defaultEffort: '', speeds: [] } } },
   codex: { ...levels([]), models: { 'gpt-6.3-astra': levels(['low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'persistent']), 'gpt-6.1-terra': levels(['low', 'medium', 'high', 'xhigh', 'max', 'ultra']) } },
 };
-const NAMED = CLAUDE_MODELS.map(([row, label], at) => ({ id: at ? row.toLowerCase() : 'default', label, row, efforts: LEVELS }));
+const NAMED = CLAUDE_MODELS.map(([row, label], at) => ({ id: at ? row.toLowerCase() : 'default', label, row, efforts: LEVELS })).concat(EARLIER.map(([label]) => ({ id: `claude-${label.toLowerCase().replace(/[ .]/gu, '-')}`, label, row: label, efforts: LEVELS, earlier: true, usual: 'high' })));
 const CODEX_MODELS = ['GPT-6.3-Astra', 'GPT-6.2-Sol', 'GPT-6.1 Terra'].map(label => ({ id: label.toLowerCase().replace(/ /gu, '-'), label }));
 const CLAUDE = { darwin: '/bin/claude', win32: 'C:\\Users\\me\\.local\\bin\\claude.exe' };
 function world(directory, ai, { log = '', native = {}, platform = 'darwin', claude = CLAUDE[platform] } = {}) {
@@ -180,7 +185,7 @@ function world(directory, ai, { log = '', native = {}, platform = 'darwin', clau
     monitor: { scan: () => ({ available: true, processes: w.processes }) },
     chatProviders: new ChatProviders({ platform, options: async () => OPTIONS, models: async () => ({ codex: CODEX_MODELS }), claudeList: async () => NAMED, env: {}, resolve: () => claude, probe: () => ({ claude, codex: 'C:\\npm\\codex.cmd' }), version: async () => '2.1.357 (Claude Code)' }) });
   w.app.settings.clock = () => w.time;
-  w.app.settings.pause = async (ms = 120) => { w.time += ms; await new Promise(setImmediate); };
+  w.app.settings.pause = async (ms = 20) => { w.time += ms; await new Promise(setImmediate); };
   w.sync = () => w.app.sync({ groups: [{ id: 'panel', cwd: '/', members: [live(false)] }], frames: [{ id: session.id, creationId: session.creationId, outputSequence: ai.sequence, inputDraft: '', text: w.drawn() }] });
   w.drawn = () => ai.rows().join('\n').replace(/\x1b\[[\d;]*m/gu, '');
   w.target = { groupId: 'panel', targetId: session.id, targetCreationId: session.creationId, targetProviderPid: 101, targetProvider: ai.provider };
@@ -205,13 +210,30 @@ function registerChatSettingsTests({ test }) {
     const w = await open(directory, new Claude({ cols }));
     const result = await w.set('model', 'sonnet');
     assert.deepEqual([result.ok, result.model, result.modelName, result.error], [true, 'sonnet', 'Sonnet 5.6', '']);
-    assert.deepEqual(w.ai.keys, ['/model', '\r', '\x1b[B', '\x1b[B', '\x1b[B', 's']); assert.equal(w.ai.model, 'Sonnet 5.6'); w.clean();
+    assert.deepEqual(w.ai.keys, ['/model', '\r', '\x1b[B'.repeat(3), 's'], 'arrows go together, never Enter'); assert.equal(w.ai.model, 'Sonnet 5.6'); w.clean();
     const { length } = w.ai.keys; assert.equal((await w.set('model', 'sonnet')).ok, true); assert.equal(w.ai.keys.length, length, 'the model in use types nothing');
     // Back up the list; the conversation so far has to be read again, which the person knew.
     w.ai.cached = true; const back = await w.set('model', 'fable');
     assert.deepEqual([back.ok, back.modelName, w.ai.model], [true, 'Fable 5.2', 'Fable 5.2']); assert.deepEqual(w.ai.keys.slice(length), ['/model', '\r', '\x1b[A', 's', '\r']); w.clean();
     // What the person reported: with the model changed, Ultracode still goes on.
     assert.deepEqual([(await w.set('ultracode', 'on')).ultracode, (await w.read()).modelName], [true, 'Fable 5.2']); w.clean();
+  });
+  for (const cols of [120, 60]) scenario(`an earlier model is picked where this chat has them in its menu (${cols} columns)`, async directory => {
+    const w = await open(directory, new Claude({ cols, earlier: true }));
+    assert.deepEqual((await w.read()).models.filter(item => item.earlier), [], 'started without them: not offered');
+    assert.equal((await w.set('model', 'claude-opus-4-6')).code, 'INVALID_REQUEST'); assert.deepEqual(w.ai.keys, []);
+    w.processes[0].earlierModels = true;
+    assert.deepEqual((await w.read()).models.filter(item => item.earlier).map(item => item.label), EARLIER.map(([name]) => name));
+    // The last row is not on the screen at first.
+    const result = await w.set('model', 'claude-fable-5');
+    assert.deepEqual([result.ok, result.model, result.modelName, w.ai.model], [true, 'claude-fable-5', 'Fable 5', 'Fable 5']); w.clean();
+    assert.equal((await w.set('model', 'opus')).ok, true); assert.equal(w.ai.model, 'Opus 5.6'); w.clean();
+  });
+  scenario('"max" has a footer of its own, and arrows a menu lost are pressed again', async directory => {
+    const w = await open(directory, new Claude({ deaf: 1 })), max = await w.set('effort', 'max');
+    assert.deepEqual([max.ok, max.effort, w.ai.effort], [true, 'max', 'max']); w.clean();
+    assert.equal((await w.set('effort', 'low')).ok, true); assert.equal(w.ai.effort, 'low'); w.clean();
+    w.ai.deaf = 1; assert.equal((await w.set('model', 'haiku')).ok, true); assert.equal(w.ai.model, 'Haiku 5.5'); w.clean();
   });
   scenario('a model menu that is not the expected one changes nothing', async directory => {
     const saves = await open(directory, new Claude({ session: false }));
@@ -279,12 +301,12 @@ function registerChatSettingsTests({ test }) {
     const w = await open(directory, new Claude({ cols, below })), id = randomUUID();
     const [first, again] = await Promise.all([w.set('effort', 'xhigh', id), w.set('effort', 'xhigh', id)]);
     assert.deepEqual(changed(first), { ok: true, code: '', error: '', effort: 'xhigh', ultracode: false, speed: '' }); assert.deepEqual(again, first);
-    assert.deepEqual(w.ai.keys, ['/effort', '\r', '\x1b[C', '\x1b[C', 's'], 'one key per look; never Enter in the slider');
+    assert.deepEqual(w.ai.keys, ['/effort', '\r', '\x1b[C'.repeat(2), 's'], 'never Enter in the slider');
     assert.equal(w.ai.effort, 'xhigh'); w.clean();
-    assert.equal((await w.set('effort', 'xhigh', id)).ok, true); assert.equal(w.ai.keys.length, 5, 'the same request later types nothing');
+    assert.equal((await w.set('effort', 'xhigh', id)).ok, true); assert.equal(w.ai.keys.length, 4, 'the same request later types nothing');
     assert.equal((await w.set('effort', 'low', id)).code, 'INVALID_REQUEST', 'the same id for something else');
     assert.equal((await w.set('effort', 'low')).ok, true); assert.equal(w.ai.effort, 'low'); w.clean();
-    assert.equal((await w.set('effort', 'low')).ok, true); assert.equal(w.ai.keys.length, 5 + 6, 'already so: nothing to type');
+    assert.equal((await w.set('effort', 'low')).ok, true); assert.equal(w.ai.keys.length, 4 + 4, 'already so: nothing to type');
   });
 
   // Only Claude's own .exe says its version on Windows; an npm .cmd is not asked.
@@ -321,8 +343,8 @@ function registerChatSettingsTests({ test }) {
     w.clean();
   });
 
-  for (const [value, keys] of [['high', ['\x1b[B', '\x1b[B', 's']], ['persistent', ['\x1b[B', '\x1b[B', '\x1b[B', '\x1b[B', 's']],
-    ['ultra', ['\x1b[B', '\x1b[B', '\x1b[B', '\x1b[B', '\x1b[B', '\r', '\x1b[B', 's']], ['max', ['\x1b[B', '\x1b[B', '\x1b[B', '\x1b[B', '\x1b[B', '\r', 's']]]) scenario(`Codex's effort ${value} is found by its words and set for this session only`, async directory => {
+  for (const [value, keys] of [['high', ['\x1b[B'.repeat(2), 's']], ['persistent', ['\x1b[B'.repeat(4), 's']],
+    ['ultra', ['\x1b[B'.repeat(5), '\r', '\x1b[B', 's']], ['max', ['\x1b[B'.repeat(5), '\r', 's']]]) scenario(`Codex's effort ${value} is found by its words and set for this session only`, async directory => {
     const w = await open(directory, new Codex());
     const result = await w.set('effort', value);
     assert.deepEqual([result.ok, result.effort, w.ai.effort, w.ai.model], [true, value, value, 'GPT-6.3-Astra']);

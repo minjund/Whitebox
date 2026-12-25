@@ -15,6 +15,7 @@ const { CHAT_START_PROVIDERS } = require('./chatProviders');
 const { normalizeReviewSettings } = require('./terminalReviewSettings');
 const { CLAUDE_FAST } = require('./chatOptions');
 const { startSettings } = require('../bin/panel-provider');
+const { earlierModelSettings } = require('./claudeEarlierModels');
 
 const MAX_CHARS = 60000;
 // How long the new terminal may take to appear in a panel.
@@ -116,8 +117,8 @@ function launchCommand(provider, { model = '', effort = '', speed = '', ultracod
     effort && `-c model_reasoning_effort=${effort}`, speed && `-c service_tier=${speed}`].filter(Boolean).join(' ');
   const windows = platform === 'win32', fast = speed === 'fast', name = fast ? CLAUDE_FAST.model : model;
   // Windows PowerShell drops the double quotes inside an argument, so there the
-  // setting is a file.
-  const typed = startSettings({ speed, ultracode }), settings = typed && (windows ? settingsFile.replace(/'/gu, "''") : typed);
+  // settings are a file.
+  const settings = windows ? settingsFile.replace(/'/gu, "''") : startSettings({ speed, ultracode });
   const command = [provider, name && `--model '${name}'`, effort && `--effort ${effort}`, settings && `--settings '${settings}'`].filter(Boolean).join(' ');
   if (!codeMode) return command;
   // The variable is gone from the shell once this Claude exits.
@@ -297,9 +298,11 @@ class ChatStarts {
     clock.waited = 0; this.setState(job, 'launching');
     let sent = null, reason = '';
     try {
-      const settings = job.provider === 'claude' ? startSettings(job.start) : '', name = ['claude', job.start.speed === 'fast' && 'fast', job.start.ultracode && 'ultracode'].filter(Boolean).join('-');
-      const settingsFile = path.join(this.collaboration.directory, `${name}.settings.json`);
-      if (this.platform === 'win32' && settings) fs.writeFileSync(settingsFile, settings);
+      // Elsewhere the provider adapter adds the earlier models; Windows has none.
+      const windows = this.platform === 'win32' && job.provider === 'claude', name = ['claude', job.start.speed === 'fast' && 'fast', job.start.ultracode && 'ultracode'].filter(Boolean).join('-');
+      const settings = windows ? { ...JSON.parse(startSettings(job.start) || '{}'), ...earlierModelSettings() } : {};
+      const settingsFile = Object.keys(settings).length ? path.join(this.collaboration.directory, `${name}.settings.json`) : '';
+      if (settingsFile) fs.writeFileSync(settingsFile, JSON.stringify(settings));
       sent = await this.collaboration.manager().command(live.id, launchCommand(job.provider, job.start, { platform: this.platform, settingsFile }), { deliveryId: `chat-start:${job.id}` });
     } catch (error) { reason = String(error?.message || error); }
     if (!sent || sent.ok === false || sent.deliveryState === 'unknown') this.end(job, 'failed', 'LAUNCH_FAILED', reason);

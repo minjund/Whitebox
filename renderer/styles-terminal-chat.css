@@ -474,7 +474,7 @@
   #terminalWorkspace .is-rich .wb-chat-bar::after { content:""; order:1; flex:0 0 100%; }
   #terminalWorkspace .is-rich .wb-chat-control[data-chat-control] { order:2; width:28px; }
 }
-#terminalWorkspace .wb-chat-menu { position:fixed; inset:auto; box-sizing:border-box; width:max-content; min-width:200px; max-width:min(320px, calc(100vw - 16px)); margin:0; overflow:auto; padding:4px; border:1px solid var(--chat-line); border-radius:12px; background:var(--clean-surface, var(--wb-panel)); color:var(--chat-text); box-shadow:0 8px 24px #0003; outline:0; font-size:13px; line-height:1.45; word-break:keep-all; }
+#terminalWorkspace .wb-chat-menu { position:fixed; inset:auto; box-sizing:border-box; width:max-content; min-width:200px; max-width:min(320px, calc(100vw - 16px)); margin:0; overflow:auto; scrollbar-width:thin; scrollbar-color:var(--chat-line) transparent; padding:4px; border:1px solid var(--chat-line); border-radius:12px; background:var(--clean-surface, var(--wb-panel)); color:var(--chat-text); box-shadow:0 8px 24px #0003; outline:0; font-size:13px; line-height:1.45; word-break:keep-all; }
 #terminalWorkspace .wb-chat-menu [data-chat-row] { display:flex; align-items:center; gap:12px; min-height:32px; padding:6px 8px 6px 10px; border-radius:8px; cursor:pointer; }
 #terminalWorkspace .wb-chat-menu :is([data-chat-row].is-active, [role=menuitem]:hover) { background:var(--chat-s2); }
 #terminalWorkspace .wb-chat-menu [data-chat-row] > span { flex:1; min-width:0; }
@@ -487,6 +487,7 @@
 #terminalWorkspace .wb-chat-menu .is-path span { flex:none; max-width:100%; overflow:hidden; text-overflow:ellipsis; }
 #terminalWorkspace .wb-chat-menu .is-path span:first-child { flex:0 1 auto; min-width:0; }
 #terminalWorkspace .wb-chat-menu hr { height:1px; margin:4px 10px; border:0; background:var(--chat-line); }
+#terminalWorkspace .wb-chat-menu .is-page > svg { visibility:visible; color:var(--chat-muted); }
 #terminalWorkspace .wb-chat-menu p { margin:0; padding:6px 10px; color:var(--chat-muted); font-size:12px; }
 @media (max-width:640px) { #terminalWorkspace .wb-start-body { padding:0 10px 16px; } }
 @media (max-width:420px) { #terminalWorkspace .wb-start-providers label { padding:0 4px; } #terminalWorkspace .wb-start-providers label > span { gap:4px; font-size:12px; } }

@@ -6,7 +6,7 @@
 // "not installed".
 const { spawn } = require('child_process');
 const { PROVIDERS } = require('./providerRegistry');
-const { CLAUDE_FAST_SPEED, NONE, chatStartOptions, cliVersion, hasCodeMode, hasUltracode } = require('./chatOptions');
+const { CLAUDE_FAST, CLAUDE_FAST_SPEED, NONE, chatStartOptions, cliVersion, hasCodeMode, hasUltracode } = require('./chatOptions');
 const { claudeModels } = require('./chatModels');
 const { claudeModelLabel } = require('./terminalConversation');
 
@@ -78,9 +78,11 @@ class ChatProviders {
     }
     return result;
   }
-  async states(refresh = false) {
+  // `late`: what was known last is enough, and is looked up again meanwhile.
+  async states(refresh = false, late = false) {
     if (!refresh && this.cached && this.now() - this.cached.at < CACHE_MS) return this.cached.value;
     this.checking ??= this.check().then(value => { this.cached = { at: this.now(), value }; return value; }).finally(() => { this.checking = null; });
+    if (late && this.cached) { this.checking.catch(() => {}); return this.cached.value; }
     return this.checking;
   }
   // Model names to offer; an unreadable list is empty and never stops a chat.
@@ -106,9 +108,12 @@ class ChatProviders {
     const { claude, env } = this.askable() || {};
     if (!claude) return [];
     if (this.named?.file !== claude.file || this.now() >= this.named.until) {
-      const named = { file: claude.file, until: this.now() + MODELS_MS };
+      const named = { file: claude.file, until: this.now() + MODELS_MS }, before = this.named?.file === claude.file ? this.named.list : null;
       named.list = Promise.resolve().then(() => this.claudeList(claude.file, env)).catch(() => []).then(list => { if (!list.length) named.until = this.now() + CACHE_MS; return list; });
       this.named = named;
+      // The list from before does until the new one is here.
+      const old = await before;
+      if (old?.length) return old;
     }
     return this.named.list;
   }
@@ -121,8 +126,8 @@ class ChatProviders {
     const found = wanted && models.find(same) || label && models.find(item => item.label === label);
     return { id: found?.id || '', label };
   }
-  async list({ refresh = false } = {}) {
-    const [states, models, options] = await Promise.all([this.states(refresh === true), this.modelLists(), Promise.resolve().then(() => this.options()).catch(() => ({}))]);
+  async list({ refresh = false, late = false } = {}) {
+    const [states, models, options] = await Promise.all([this.states(refresh === true, late), this.modelLists(), Promise.resolve().then(() => this.options()).catch(() => ({}))]);
     const [version, named] = await Promise.all([this.claudeVersion(), this.claudeNamed()]), codeMode = hasCodeMode(version), newEnough = hasUltracode(version);
     const choices = (id, value) => {
       const listed = entry(value);
@@ -132,7 +137,12 @@ class ChatProviders {
       const reason = this.isVisible(id) ? states[id] : 'hidden';
       const offered = id === 'claude' && named.length ? named.filter(item => item.id !== 'default') : models[id] || [];
       // What Claude says of a model's levels is newer than the list kept here.
-      const list = offered.map(({ efforts, ...model }) => {
+      const list = offered.map(({ efforts, usual, ...model }) => {
+        if (model.earlier) {
+          // Its own usual level, unless a saved one may decide for its family.
+          const decided = !options[id]?.models?.[model.id.split('-')[1]]?.defaultEffort;
+          return { ...model, ...choices(id, { efforts, defaultEffort: !decided && efforts?.includes(usual) ? usual : '', speeds: model.id === CLAUDE_FAST.model ? [CLAUDE_FAST_SPEED] : [] }) };
+        }
         const known = options[id]?.models?.[model.id] || (efforts ? { ...options[id], speeds: [] } : undefined);
         return { ...model, ...choices(id, efforts ? { ...known, efforts, defaultEffort: efforts.includes(known.defaultEffort) ? known.defaultEffort : '' } : known) };
       });
@@ -144,11 +154,12 @@ class ChatProviders {
   // The same lists for the model a running chat uses now, by the name its AI
   // shows ("Opus 5.6", "GPT-6.1 Terra"). A speed changed in a running chat is
   // saved for new sessions by both AIs.
-  async running(id, model) {
-    const [all, listed] = await Promise.all([Promise.resolve().then(() => this.options()).catch(() => ({})), this.list()]);
+  // `earlier`: this chat's own menu has the earlier models too.
+  async running(id, model, { earlier = false } = {}) {
+    const [all, listed] = await Promise.all([Promise.resolve().then(() => this.options()).catch(() => ({})), this.list({ late: true })]);
     const options = all[id], name = String(model || '').toLowerCase(), slug = name.replace(/\s+/gu, '-'), { models } = listed.find(item => item.id === id);
     const now = models.find(item => [item.label.toLowerCase(), item.id.toLowerCase()].some(value => value === name || value === slug));
-    const saved = value => ({ ...value, model: now?.id || '', modelName: now?.label || String(model || ''), models, speeds: value.speeds.map(speed => ({ ...speed, saved: true })) });
+    const saved = value => ({ ...value, model: now?.id || '', modelName: now?.label || String(model || ''), models: models.filter(item => earlier || !item.earlier || item === now), speeds: value.speeds.map(speed => ({ ...speed, saved: true })) });
     if (id === 'codex') return saved({ ...entry(options?.models?.[slug]), hasUltracode: false });
     const family = Object.keys(options?.models || {}).find(key => name.includes(key));
     const known = entry(family ? options.models[family] : { ...options, defaultEffort: '' });

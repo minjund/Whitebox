@@ -38,7 +38,7 @@ function createFixture({ manager, profile, root }) {
   const chosen = new Map(), settingCalls = [];
   let settingReads = 0, settingFailure = null, settingHold = null, unread = null, model = '';
   const settingsOf = id => { if (!chosen.has(id)) chosen.set(id, { effort: 'medium', ultracode: false, speed: '' }); return chosen.get(id); };
-  const MODELS = { claude: [{ id: 'opus', label: 'Opus 5.6' }, { id: 'sonnet', label: 'Sonnet 5.6' }], codex: [{ id: 'gpt-fixture', label: 'gpt-fixture' }, { id: 'gpt-other', label: 'gpt-other' }] };
+  const MODELS = { claude: [{ id: 'opus', label: 'Opus 5.6' }, { id: 'sonnet', label: 'Sonnet 5.6' }, { id: 'claude-opus-5-5', label: 'Opus 5.5', earlier: true }, { id: 'claude-opus-4-6', label: 'Opus 4.6', earlier: true }], codex: [{ id: 'gpt-fixture', label: 'gpt-fixture' }, { id: 'gpt-other', label: 'gpt-other' }] };
   const modelNow = provider => ({ hasUltracode: provider === 'claude', models: MODELS[provider], model: MODELS[provider].find(item => item.label === model)?.id || '', modelName: model });
   async function setting(payload) {
     const provider = providers.get(payload.targetId), now = settingsOf(payload.targetId);
@@ -383,12 +383,12 @@ async function run({ evaluate, waitFor, manager, win, fixture }) {
   assert.equal(fixture.settingReads, quiet, 'nothing is read again while nothing happens');
   await choose('effort', 'medium');
   assert.deepEqual(fixture.settingCalls, [], 'the value it has already sends nothing');
-  // While main changes it: the old value with a waiting mark, and a message waits its turn.
+  // While main changes it: the new value with a waiting mark, and a message waits its turn.
   let release = fixture.holdSetting();
   await choose('effort', 'high');
   await waitFor(`${control('effort')}.classList.contains('is-waiting')`, 'the change is on its way');
   assert.deepEqual([await controls(), await evaluate(`[...document.querySelectorAll(${q(`${pane} .wb-chat-bar [data-chat-control]:not([hidden])`)})].map(node => node.getAttribute('aria-disabled'))`)],
-    [{ model: 'gpt-fixture', effort: '추론 보통', speed: '속도' }, ['true', 'true', 'true']], 'no new value before main confirms it');
+    [{ model: 'gpt-fixture', effort: '추론 높음', speed: '속도' }, ['true', 'true', 'true']], 'the pick shows at once');
   await type('CHAT_AFTER_SETTING');
   await waitFor(`document.querySelector(${q(`${pane} .is-pending .wb-chat-status`)})?.textContent.includes('설정을 바꾸고 나서 보낼게요')`, 'the message says what it waits for');
   assert(!manager.get(id, true).replay.includes('CHAT_AFTER_SETTING'), 'and is not typed yet');
@@ -501,6 +501,16 @@ async function run({ evaluate, waitFor, manager, win, fixture }) {
   await choose('fast', 'fast'); await waitFor(`${control('fast')}.classList.contains('is-costly') && ${control('fast')}.getAttribute('aria-disabled') === 'false'`, 'on by a click on the row');
   await press('fast');
   await waitFor(`!${control('fast')}.classList.contains('is-costly') && ${control('fast')}.getAttribute('aria-disabled') === 'false'`, 'off again at one press');
+  // Earlier models are on a page of their own; the one in use is on the first one too.
+  const modelPage = () => menuRows().then(rows => rows.filter(row => row[0] !== 'note').map(row => row[0]));
+  const modelBefore = await evaluate(`${control('model')}.textContent`);
+  await press('model'); assert.deepEqual(await modelPage(), ['opus', 'sonnet', 'earlier']);
+  await menuKey('End'); await menuKey('Enter'); assert.deepEqual(await modelPage(), ['back', 'claude-opus-5-5', 'claude-opus-4-6']);
+  await menuKey('ArrowLeft'); assert.deepEqual(await modelPage(), ['opus', 'sonnet', 'earlier']);
+  await menuKey('ArrowRight'); await menuKey('ArrowDown'); await menuKey('Enter'); await reading('model', 'Opus 4.6');
+  await press('model'); assert.deepEqual(await modelPage(), ['opus', 'sonnet', 'claude-opus-4-6', 'earlier']); await menuKey('Escape');
+  const known = { 'Opus 5.6': 'opus', 'Sonnet 5.6': 'sonnet' }[modelBefore]; await choose('model', known || 'opus'); await reading('model', known ? modelBefore : 'Opus 5.6');
+  fixture.settingCalls.splice(0, Infinity, ...fixture.settingCalls.filter(([name]) => name !== 'model'));
   // Ultracode is a switch under the levels: the level stays, and so does it when the level changes.
   await press('effort');
   assert.deepEqual((await menuRows()).at(-1), ['ultracode', 'Ultracode | 여러 에이전트로 나눠서 끝까지 처리해요 | 사용량이 많이 들어요', 'false']); await menuKey('Escape');

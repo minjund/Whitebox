@@ -6,18 +6,21 @@
 const os = require('os');
 const { spawn } = require('child_process');
 const { claudeModelLabel } = require('./terminalConversation');
+const { EARLIER_MODELS, earlierModelSettings } = require('./claudeEarlierModels');
 
 const TIMEOUT_MS = 8_000, MAX_OUTPUT = 1024 * 1024;
-const ARGS = ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--no-session-persistence', '--strict-mcp-config', '--settings', '{"disableAllHooks":true}'];
+const ARGS = ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--no-session-persistence', '--strict-mcp-config', '--settings'];
 const ID = /^[a-zA-Z0-9][a-zA-Z0-9._:/[\]-]{0,127}$/u;
 const words = value => typeof value === 'string' ? value.replace(/[\x00-\x1f\x7f]/gu, ' ').trim().slice(0, 80) : '';
 
 // [{ id, label, row, efforts }]: `row` is the row's name in the /model menu.
-// The entry `default` is the one Claude uses when nothing else is chosen.
-function modelsFrom(list) {
-  return (Array.isArray(list) ? list : []).slice(0, 30).filter(item => ID.test(item?.value || '') && words(item.displayName)).map(item => {
+// The entry `default` is the one Claude uses when nothing else is chosen. The ones
+// Whitebox added itself (`added`) are `earlier`, with the level they start with.
+function modelsFrom(list, added = false) {
+  return (Array.isArray(list) ? list : []).slice(0, 60).filter(item => ID.test(item?.value || '') && words(item.displayName)).map(item => {
     const row = words(item.displayName), name = words(words(item.description).split(' · ')[0]);
     return { id: item.value, label: /^[A-Z][a-z]+ \d/u.test(name) ? name : claudeModelLabel(words(item.resolvedModel)) || row, row,
+      ...(added && Object.hasOwn(EARLIER_MODELS, item.value) ? { earlier: true, usual: EARLIER_MODELS[item.value] } : {}),
       ...(Array.isArray(item.supportedEffortLevels) ? { efforts: item.supportedEffortLevels.filter(level => typeof level === 'string' && /^[a-z]{1,16}$/u.test(level)) } : item.supportsEffort === false ? { efforts: [] } : {}) };
   });
 }
@@ -25,10 +28,11 @@ function modelsFrom(list) {
 // [] when Claude did not answer.
 function claudeModels(file, env = process.env, { timeoutMs = TIMEOUT_MS, run = spawn } = {}) {
   return new Promise(resolve => {
+    const extra = earlierModelSettings(env);
     let child, output = '', settled = false;
     const finish = value => { if (settled) return; settled = true; clearTimeout(timer); try { child?.kill('SIGKILL'); } catch { /* Already gone. */ } resolve(value); };
     const timer = setTimeout(() => finish([]), timeoutMs);
-    try { child = run(file, ARGS, { cwd: os.tmpdir(), env, stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true }); } catch { finish([]); return; }
+    try { child = run(file, [...ARGS, JSON.stringify({ disableAllHooks: true, ...extra })], { cwd: os.tmpdir(), env, stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true }); } catch { finish([]); return; }
     child.once('error', () => finish([]));
     child.once('close', () => finish([]));
     child.stdin.on('error', () => {});
@@ -39,7 +43,7 @@ function claudeModels(file, env = process.env, { timeoutMs = TIMEOUT_MS, run = s
       const lines = output.split('\n'); output = lines.pop();
       for (const line of lines) {
         if (!line.includes('"control_response"')) continue;
-        try { finish(modelsFrom(JSON.parse(line).response?.response?.models)); } catch { finish([]); }
+        try { finish(modelsFrom(JSON.parse(line).response?.response?.models, Boolean(extra.modelPicker))); } catch { finish([]); }
         return;
       }
     });

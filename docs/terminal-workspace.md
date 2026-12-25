@@ -165,12 +165,18 @@ as a quoted `--model` for that session only; without one the CLI's own default
 applies. Claude starts with a model it does not have and answers the first
 message with an error, so that chat job ends `interrupted`.
 
-`effort`, `ultracode`, `speed` and `codeMode` last for that one process too; no settings file
-is written, and a value the list does not have is `INVALID_REQUEST`:
+`effort`, `ultracode`, `speed` and `codeMode` last for that one process too; the AI's
+settings are not touched, and a value the list does not have is `INVALID_REQUEST`:
 
 - Effort: Claude `--effort`, Codex `-c model_reasoning_effort=`.
 - Ultracode (Claude 2.1.203 and newer): on or off beside the level, which stays:
   `--settings '{"ultracode": true}'`, in one object with Fast's.
+- Earlier Claude models (`src/claudeEarlierModels.js`): `/model <id>` would save one
+  as the person's default, so Claude's `modelPicker` setting (2.1.242 and newer)
+  adds them to its own menu, for every Claude started in a Whitebox terminal. The
+  provider adapter passes it; on Windows the new chat's settings file has it. It is
+  left out when the person's `settings.json` has a `modelPicker`, and a chat whose
+  process was started without it is offered the current models only.
 - Speed: Codex `-c service_tier=`, with the ids its model list has (`priority`
   is Fast). Claude's `fast` exists on Opus 5.5 only, so it
   is `--model claude-opus-5-5 --settings '{"fastMode": true}'`; it draws from
@@ -231,6 +237,9 @@ sent), Codex keeps its list in `models_cache.json`.
 Neither AI has a session-only speed: Claude writes `fastMode` to `settings.json`
 and Codex `service_tier` to `config.toml`, so each speed carries `saved: true`.
 Turning Claude's Fast off leaves the chat on the model Fast switched it to.
+
+A pick shows at once, marked as on its way, and goes back if it is refused. Arrows
+for a row that is already known go in together.
 
 Every key follows a look at the terminal's own output, drawn again in the main
 process, and is refused by the terminal host if new output came since. Enter is

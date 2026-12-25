@@ -13,6 +13,7 @@ const { startupBlock, commandMissing, launchCommand, codeModeState } = require('
 const { claudeOptions, codexOptions, hasCodeMode } = require('../../src/chatOptions');
 const { modelsFrom } = require('../../src/chatModels');
 const { providerArgs, FAST_SETTINGS, startSettings } = require('../../bin/panel-provider');
+const { EARLIER_MODELS, earlierModelSettings, hasEarlierModels } = require('../../src/claudeEarlierModels');
 const { inputReady } = require('../../src/terminalReviewTurns');
 const { claudeDetail } = require('../../src/terminalConversation');
 const { toolActivity } = require('../../src/terminalProgress');
@@ -140,7 +141,7 @@ function registerChatStartTests({ test }) {
     assert.equal(w.writes.length, 0, 'bracketed paste is off');
     const windows = world(directory, { platform: 'win32' }), other = windows.request(); windows.paste = false;
     const shell = await windows.launch(other); windows.show(shell.terminal.id, SCREENS.claude); await windows.sync(); await windows.sync();
-    assert.equal(windows.created[0].type, 'powershell'); assert.equal(windows.commands[0].command, 'claude');
+    assert.equal(windows.created[0].type, 'powershell'); assert.equal(windows.commands[0].command, `claude --settings '${path.join(directory, 'claude.settings.json')}'`);
     assert.equal(windows.job(other.id).state, 'running', 'ConPTY may not pass the switch on');
     w.paste = true; w.show(terminal.id, SCREENS.claude.replace('❯ ', '❯ half typed'));
     for (let i = 0; i < 3; i++) await w.sync();
@@ -270,14 +271,15 @@ function registerChatStartTests({ test }) {
 
   scenario('effort, fast mode and Code Mode are added for this one run only', async directory => {
     const codex = 'codex -c check_for_update_on_startup=false', code = 'CLAUDE_CODE_EXPERIMENTAL_CODE_MODE';
-    const cases = [['claude', { effort: '', speed: '', codeMode: false }, 'claude', 'claude'], ['codex', { effort: null, speed: null }, codex, codex],
-      ['claude', { model: 'sonnet', effort: 'high' }, "claude --model 'sonnet' --effort high", "claude --model 'sonnet' --effort high"],
+    const cases = [['claude', { effort: '', speed: '', codeMode: false }, 'claude', `claude --settings '${path.join(directory, 'claude.settings.json')}'`], ['codex', { effort: null, speed: null }, codex, codex],
+      ['claude', { model: 'sonnet', effort: 'high' }, "claude --model 'sonnet' --effort high", `claude --model 'sonnet' --effort high --settings '${path.join(directory, 'claude.settings.json')}'`],
       ['claude', { model: 'opus', speed: 'fast' }, `claude --model 'claude-opus-5-5' --settings '${FAST_SETTINGS}'`, `claude --model 'claude-opus-5-5' --settings '${path.join(directory, 'claude-fast.settings.json')}'`],
       ['claude', { model: 'opus', effort: 'high', ultracode: true, speed: 'fast', codeMode: true }, `${code}=1 claude --model 'claude-opus-5-5' --effort high --settings '{"fastMode": true, "ultracode": true}'`,
         `$env:${code}='1'; try { claude --model 'claude-opus-5-5' --effort high --settings '${path.join(directory, 'claude-fast-ultracode.settings.json')}' } finally { Remove-Item Env:${code} }`],
       ['codex', { speed: 'ultrafast' }, `${codex} -c service_tier=ultrafast`, `${codex} -c service_tier=ultrafast`],
-      ['claude', { codeMode: true }, `${code}=1 claude`, `$env:${code}='1'; try { claude } finally { Remove-Item Env:${code} }`],
+      ['claude', { codeMode: true }, `${code}=1 claude`, `$env:${code}='1'; try { claude --settings '${path.join(directory, 'claude.settings.json')}' } finally { Remove-Item Env:${code} }`],
       ['codex', { model: 'gpt-6.2-sol', effort: 'xhigh', speed: 'priority' }, `${codex} --model 'gpt-6.2-sol' -c model_reasoning_effort=xhigh -c service_tier=priority`, `${codex} --model 'gpt-6.2-sol' -c model_reasoning_effort=xhigh -c service_tier=priority`]];
+    const windowsClaude = cases.filter(([provider]) => provider === 'claude').map(item => item[3]);
     for (const [provider, choice, posix, windows] of cases) for (const platform of ['darwin', 'win32']) {
       const w = world(directory, { platform }), request = { ...w.request(provider), ...choice };
       const started = await w.app.chatStart(request); await w.sync();
@@ -286,7 +288,10 @@ function registerChatStartTests({ test }) {
       assert.equal((await w.app.chatStart(request)).ok, true);
       for (const change of [{ effort: 'low' }, { speed: 'other' }, { codeMode: !choice.codeMode }]) assert.equal((await w.app.chatStart({ ...request, ...change })).code, 'ID_CONFLICT');
     }
-    assert.equal(fs.readFileSync(path.join(directory, 'claude-fast.settings.json'), 'utf8'), FAST_SETTINGS);
+    // Windows has no provider adapter, so the file holds the earlier models too.
+    const { fastMode, modelPicker } = JSON.parse(fs.readFileSync(path.join(directory, 'claude-fast.settings.json'), 'utf8'));
+    assert.equal(fastMode, true); assert.deepEqual(modelPicker, earlierModelSettings({ HOME: directory, CLAUDE_CONFIG_DIR: directory }).modelPicker);
+    assert.ok(windowsClaude.every(hasEarlierModels) && !hasEarlierModels('claude --settings /Users/me/my.json'));
     // Two of the same request while the list is being read make one terminal.
     const twice = world(directory, { chatProviders: { problem: async () => '', accepts: () => new Promise(resolve => setTimeout(resolve, 5, true)) } }), same = { ...twice.request(), effort: 'low' };
     assert.deepEqual((await Promise.all([twice.app.chatStart(same), twice.app.chatStart(same)])).map(item => item.ok), [true, true]); assert.equal(twice.created.length, 1);
@@ -327,6 +332,20 @@ function registerChatStartTests({ test }) {
     assert.equal(providerArgs('claude', ['--settings', FAST_SETTINGS], server).filter(item => item === FAST_SETTINGS).length, 1, 'no guard, nothing changed');
   });
 
+  scenario('arrows the trust question lost go in again; Enter only once the mark has moved', async directory => {
+    const w = world(directory), tick = () => new Promise(resolve => setTimeout(resolve, 120)), arrows = () => w.writes.filter(item => item.data === '\x1b[B').length;
+    w.app.menuPollMs = 50;
+    const started = await w.app.chatStart(w.request()), { id } = started.terminal;
+    const folder = started.job?.cwd || directory; w.app.processCwd = async () => folder;
+    const sync = async ms => { w.now += ms; const live = [...w.sessions.values()]; await w.app.sync({ groups: [{ id: 'panel', cwd: folder, members: live }], frames: live.map(item => ({ id: item.id, creationId: item.creationId, outputSequence: item.outputSequence, inputDraft: '', text: w.screens.get(item.id) || '' })) }); await tick(); };
+    await sync(100); w.ai(id, 'claude'); w.processes[0].startedAt = new Date(w.now).toISOString();
+    w.show(id, SCREENS.claudeTrust); await sync(100); assert.equal(arrows(), 1);
+    await sync(300); assert.equal(arrows(), 1, 'it may still be on its way');
+    await sync(900); assert.equal(arrows(), 2, 'pressed again'); assert.deepEqual(w.responses, [], 'never Enter on "No, exit"');
+    w.show(id, SCREENS.claudeTrust.replace(' ❯ No, exit', '   No, exit').replace('   Yes, I trust', ' ❯ Yes, I trust')); await sync(300);
+    assert.deepEqual(w.responses.map(item => item.key), ['Enter']); assert.equal(arrows(), 2);
+  });
+
   scenario('Code Mode\'s question is the person\'s; the message goes in after it, once', async directory => {
     const w = world(directory), request = { ...w.request(), codeMode: true }, { terminal } = await w.launch(request);
     w.show(terminal.id, SCREENS.claudeCodeMode); for (let i = 0; i < 100; i++) await w.sync(2000);
@@ -348,6 +367,25 @@ function registerChatStartTests({ test }) {
       assert.equal(inputReady(screen, provider), true, screen); assert.equal(startupBlock({ text: screen }, provider), null);
     }
     assert.equal(inputReady(SCREENS.codexUltra.replace('Ask Codex to do anything', 'half typed'), 'codex'), false);
+  });
+
+  scenario('earlier models join Claude\'s own menu for this run, unless the person has rows of their own', async directory => {
+    const env = { CLAUDE_CONFIG_DIR: directory }, extra = earlierModelSettings(env), server = { command: 'node', args: [], env: {} };
+    assert.deepEqual(extra.modelPicker.options.map(item => item.model), Object.keys(EARLIER_MODELS)); assert.equal(extra.modelPicker.replaceBuiltInOptions, undefined);
+    for (const args of [[], ['--settings', FAST_SETTINGS]]) {
+      const out = providerArgs('claude', args, server, 'guard-command', extra), joined = JSON.parse(out[out.indexOf('--settings') + 1]);
+      assert.ok(joined.hooks && joined.modelPicker); assert.equal(hasEarlierModels(out.join(' ')), true);
+    }
+    fs.writeFileSync(path.join(directory, 'settings.json'), JSON.stringify({ modelPicker: { options: [{ model: 'opus' }] } }));
+    assert.deepEqual(earlierModelSettings(env), {});
+    const row = (value, displayName, supportedEffortLevels) => ({ value, resolvedModel: value, displayName, description: 'Earlier model', supportedEffortLevels });
+    const said = [{ value: 'opus', displayName: 'Opus', description: 'Opus 5.6 · x', supportedEffortLevels: ['low', 'medium', 'high', 'xhigh'] }, row('claude-opus-5-5', 'Opus 5.5', ['medium']), row('claude-opus-4-7', 'Opus 4.7', ['high', 'xhigh']), row('claude-opus-4-6', 'Opus 4.6', ['high', 'max'])];
+    assert.deepEqual(modelsFrom(said).map(item => item.earlier), [undefined, undefined, undefined, undefined], 'only rows Whitebox added');
+    const list = async usual => (await new ChatProviders({ platform: 'darwin', env: { PATH: '/app' }, resolve: id => `/app/${id}`, version: async () => '2.1.357', claudeList: async () => modelsFrom(said, true), models: async () => ({}),
+      options: async () => ({ claude: { efforts: [], models: { opus: { efforts: [], defaultEffort: usual, speeds: [] } } } }) }).list())[0].models.slice(1);
+    assert.deepEqual((await list('medium')).map(item => [item.label, item.earlier, item.defaultEffort, item.ultracode, item.speeds.map(speed => speed.id)]),
+      [['Opus 5.5', true, 'medium', false, ['fast']], ['Opus 4.7', true, 'xhigh', true, []], ['Opus 4.6', true, 'high', false, []]]);
+    assert.deepEqual((await list('')).map(item => item.defaultEffort), ['', '', ''], 'a saved level may decide');
   });
 
   test('new chat: models go by the names Claude gives them, and the default is named', async () => {

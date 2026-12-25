@@ -21,7 +21,8 @@ const PROVIDERS = ['claude', 'codex'];
 const LEVELS = ['low', 'medium', 'high', 'xhigh', 'max'];
 const CODEX_LEVELS = { none: 'None', minimal: 'Minimal', low: 'Low', medium: 'Medium', high: 'High', xhigh: 'Extra high', persistent: 'Persistent', max: 'Max', ultra: 'Ultra' };
 const MAX_REPLAY = 512 * 1024, LOG_TAIL = 1024 * 1024, MAX_RECEIPTS = 256;
-const POLL_MS = 120, TOTAL_MS = 20_000, CLOSE_MS = 5_000;
+// The AIs draw an answer to a key within a few ms, so the looks are close together.
+const POLL_MS = 20, RETRY_MS = 240, ESCAPE_MS = 120, TOTAL_MS = 20_000, CLOSE_MS = 5_000;
 // Codex's snow redraws all the time until something is typed. A command's
 // letters go in once its words have stood still this long.
 const STILL_MS = 600;
@@ -83,7 +84,8 @@ function viewOf(buffer, provider) {
 }
 
 // Claude's effort slider. Wide: the levels under a line with ▲ on the current
-// one. Narrow: only the current one, "‹ medium ›".
+// one. Narrow: only the current one, "‹ medium ›". "max" is for this session only
+// with Enter too, and says only that; "s" does the same there.
 function sliderOf(lines) {
   const tail = lines.slice(-16), title = tail.findLastIndex(line => /^\s*Effort\s*$/u.test(line));
   if (title < 0) return null;
@@ -97,7 +99,7 @@ function sliderOf(lines) {
       .map(match => ({ level: match[0], off: Math.abs(match.index + (match[0].length - 1) / 2 - at), half: match[0].length / 2 })).sort((a, b) => a.off - b.off)[0];
     if (near && near.off <= near.half + 1) current = near.level;
   } else current = rest.map(line => /^\s*(?:‹\s*)?([a-z]+)(?:\s*›)?\s*$/u.exec(line)?.[1]).find(word => LEVELS.includes(word)) || '';
-  return { kind: 'slider', current, session: /\bs to use this session only\b/u.test(words) };
+  return { kind: 'slider', current, session: /\b(?:s|enter) to use this session only\b/u.test(words) };
 }
 // A Codex menu: numbered rows, "›" on the marked one.
 const CODEX_TITLES = /^\s*(Select Model and Effort|Select Reasoning Level for (.+?)|Advanced Reasoning)\s*$/u;
@@ -273,7 +275,7 @@ class ChatSettings {
     }
     // Claude names its model in the banner it drew at the start only; its log is newer.
     const name = run.provider === 'claude' ? mine.model && mine.modelAt >= log.modelAt ? mine.model : log.model || onScreen.model : onScreen.model || this.models.get(run.key) || log.model;
-    const lists = await this.providers.running(run.provider, name);
+    const lists = await this.providers.running(run.provider, name, { earlier: run.child.earlierModels === true });
     const justSet = mine.effort && mine.at >= log.at && this.collaboration.now() - mine.at < LAG_MS ? mine.effort : '';
     let speed = null;
     if (run.provider === 'claude') speed = onScreen.speed;
@@ -336,7 +338,7 @@ class ChatSettings {
         const last = this.clock() > until;
         try { await check(last); } catch (error) {
           if (!error.unsettled || last) throw error;
-          await this.pause(POLL_MS * 2);
+          await this.pause(RETRY_MS);
         }
       }
       if (name === 'model') await (run.provider === 'claude' ? this.setClaudeModel(run, value) : this.setCodexModel(run, value));
@@ -406,9 +408,9 @@ class ChatSettings {
       const typed = run.typed && view.box.draft && !view.menu && !view.question && run.typed.startsWith(view.box.draft) ? view.box.draft : '';
       const pressed = (view.menu || typed) && await this.press(run, view.menu ? ESCAPE : '\x7f'.repeat(typed.length), view);
       if (this.clock() > until) return false;
-      // At least one wait: a menu that only redraws is not pressed without end.
-      let waits = pressed ? 6 : 1;
-      do await this.pause(); while (--waits > 0 && (await this.look(run)).sequence === view.sequence);
+      // A menu that only redraws is not pressed without end.
+      await this.pause(pressed ? ESCAPE_MS : POLL_MS);
+      for (let waits = pressed ? 30 : 0; waits > 0 && (await this.look(run)).sequence === view.sequence; waits--) await this.pause();
     }
   }
 
@@ -420,7 +422,7 @@ class ChatSettings {
       const view = await this.look(run);
       if (view.idle && done(claudeState(view))) return view;
       // It answered and nothing changed: say what it said.
-      if (view.idle && echoes(view) > run.echoes && claudeAnswer(view) && ++answered > 8) throw new Stop('REFUSED', claudeAnswer(view));
+      if (view.idle && echoes(view) > run.echoes && claudeAnswer(view) && this.clock() - (answered ||= this.clock()) > 1000) throw new Stop('REFUSED', claudeAnswer(view));
       if (this.clock() > until) throw new Stop('NOT_CONFIRMED');
       await this.pause();
     }
@@ -437,12 +439,12 @@ class ChatSettings {
     if (effort === value) return;
     await this.command(run, 'effort');
     const slider = view => view.menu?.kind === 'slider' && view.menu.session && view.menu.current ? view.menu : null;
-    let view = await this.when(run, slider, { code: 'UNSUPPORTED' });
-    while (slider(view).current !== value) {
-      const from = slider(view).current;
-      await this.when(run, now => slider(now)?.current === from, { keys: LEVELS.indexOf(from) < LEVELS.indexOf(value) ? RIGHT : LEFT });
-      view = await this.when(run, now => slider(now) && slider(now).current !== from, { ms: 2000 });
-    }
+    const { efforts } = run.state.lists;
+    await this.when(run, slider, { code: 'UNSUPPORTED' });
+    await this.move(run, view => {
+      const from = slider(view)?.current;
+      return from && { from, to: value, by: efforts.indexOf(value) - efforts.indexOf(from), keys: [LEFT, RIGHT] };
+    });
     await this.when(run, now => slider(now)?.current === value, { keys: 's' });
     const said = new RegExp(`^Set effort level to ${value} \\(this session only\\)`, 'u');
     await this.when(run, now => now.idle && echoes(now) > run.echoes && said.test(claudeAnswer(now)), { code: 'NOT_CONFIRMED' });
@@ -456,7 +458,8 @@ class ChatSettings {
     await this.command(run, 'model');
     const menu = view => view.menu?.kind === 'model' && view.menu.session ? view.menu : null, marked = view => view.menu.rows.find(item => item.marked)?.label;
     await this.when(run, view => menu(view)?.rows.some(item => item.marked), { code: 'UNSUPPORTED' });
-    await this.mark(run, menu, row);
+    // The menu has the models in the order Claude named them, after its own default.
+    await this.mark(run, menu, row, true, ['Default (recommended)', ...models.map(item => item.row || item.label)]);
     const { menu: { effort } } = await this.when(run, view => menu(view) && marked(view) === row, { keys: 's' });
     const said = /^Set model to (.+?) for this session only/u;
     const done = view => view.idle && echoes(view) > run.echoes && claudeAnswer(view);
@@ -525,17 +528,34 @@ class ChatSettings {
     if (target) { this.models.delete(run.key); this.models.set(run.key, own); }
     this.remember(run, { effort: value });
   }
-  // Moves the mark of an open menu onto a row, one arrow per look. `more`: a long
-  // list shows a part of itself, so a row not seen yet may be further down.
-  async mark(run, menu, label, more = false) {
-    for (let step = 0; step < 24; step++) {
-      const view = await this.when(run, now => menu(now)?.rows.some(row => row.marked));
-      const rows = menu(view).rows, from = rows.findIndex(row => row.marked), to = rows.findIndex(row => row.label === label);
-      if (to < 0 && !more) throw new Stop('REFUSED');
-      if (from === to) return;
-      const was = rows[from].label;
-      await this.when(run, now => menu(now)?.rows.find(row => row.marked)?.label === was, { keys: to < 0 || to > from ? DOWN : UP });
-      await this.when(run, now => { const row = menu(now)?.rows.find(item => item.marked); return row && row.label !== was; }, { ms: 2000 });
+  // Moves the mark of an open menu onto a row. `more`: a long list shows a part of
+  // itself, so a row not seen yet may be further down; `order` tells how far.
+  async mark(run, menu, label, more = false, order = []) {
+    let leap = order.includes(label);
+    await this.move(run, view => {
+      const rows = menu(view)?.rows || [], from = rows.findIndex(row => row.marked), at = rows.findIndex(row => row.label === label);
+      if (from < 0) return null;
+      if (at < 0 && !more) throw new Stop('REFUSED');
+      const known = order.indexOf(rows[from].label);
+      if (at < 0 && leap && known >= 0) return { from: rows[from].label, to: label, by: order.indexOf(label) - known, keys: [UP, DOWN], tried: () => { leap = false; } };
+      // To the last row that shows, then on by one.
+      const to = at >= 0 ? at : rows.length - 1;
+      return { from: rows[from].label, to: at < 0 && from === to ? null : rows[to].label, by: to - from || (at < 0 ? 1 : 0), done: at === from, keys: [UP, DOWN] };
+    });
+  }
+  // `where(view)` says { from, to, by }: what is marked, what the next arrows, pressed
+  // at once, reach (null: something else), and how many. A menu that has just opened
+  // can lose them, so they are counted again from where the mark stands.
+  async move(run, where) {
+    for (let step = 0; step < 48; step++) {
+      let now = null;
+      await this.when(run, view => { now = where(view); return now; });
+      if (now.done ?? now.from === now.to) return;
+      const { from, to, by, keys, tried } = now;
+      await this.when(run, view => where(view)?.from === from, { keys: keys[by > 0 ? 1 : 0].repeat(Math.abs(by)) });
+      tried?.();
+      try { await this.when(run, view => { const next = where(view); return next && (to === null ? next.from !== from : next.from === to); }, { ms: 1500 }); }
+      catch (error) { if (error.code !== 'REFUSED' || this.clock() > run.until) throw error; }
     }
     throw new Stop('REFUSED');
   }

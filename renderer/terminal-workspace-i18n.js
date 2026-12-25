@@ -45,6 +45,7 @@
   ["{model}로 실행돼요", "runs on {model}", "使用 {model} 运行"],
   ["추가 요금이 들어요", "billed as extra usage", "额外收费"],
   ["사용량이 더 들어요", "uses more of your limit", "消耗更多用量"],
+  ["이전 모델", "Earlier models", "早期模型"],
   ["여러 에이전트로 나눠서 끝까지 처리해요\n사용량이 많이 들어요", "Splits the work across many agents\nUses a lot of your limit", "分给多个代理并处理到底\n用量消耗较大"],
   ["작업을 나눠 동시에 처리해요\n사용량이 많이 들어요", "Splits the work and runs it in parallel\nUses a lot of your limit", "拆分任务并行处理\n用量消耗较大"],
   ["오래 걸리는 작업을 계속해요", "Keeps going on long work", "持续处理耗时较长的任务"],
