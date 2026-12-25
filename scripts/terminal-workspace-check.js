@@ -324,8 +324,8 @@ app.whenReady().then(async () => {
     if (process.argv.includes('--responsive-only')) {
       await checkResponsiveReview(); timeAgain();
       await require('./tests/workspace-motion')({ evaluate, win }); timeAgain();
-      await require('./tests/workspace-motion-app')({ evaluate, waitFor, win, manager, timeAgain });
-      await require('./tests/workspace-window-chrome')({ evaluate, waitFor, win, shot: async name => {
+      await require('./tests/workspace-motion-app')({ evaluate, waitFor, win, manager, timeAgain }); timeAgain();
+      await require('./tests/workspace-window-chrome')({ evaluate, waitFor, win, timeAgain, shot: async name => {
         if (process.env.WHITEBOX_CHROME_SHOTS) fs.writeFileSync(path.join(process.env.WHITEBOX_CHROME_SHOTS, `${name}.png`), (await win.webContents.capturePage()).toPNG());
       } }); timeAgain();
       clearTimeout(deadline); await manager.dispose(); win.destroy(); app.exit(0); return;

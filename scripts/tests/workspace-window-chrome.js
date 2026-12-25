@@ -24,10 +24,7 @@ function checkOptions() {
 
 // With the motion of the workspace (docs/MOTION.md): the sidebar and the light/dark
 // buttons moved, what they set off has to start from their new place.
-async function checkMotion({ evaluate, win }) {
-  const { debugger: cdp } = win.webContents, attached = cdp.isAttached();
-  if (!attached) cdp.attach('1.3');
-  const media = value => cdp.sendCommand('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value }] });
+async function checkMotion({ evaluate, cdp, media }) {
   const run = body => evaluate(`(async () => {
     ${page}
     const $ = selector => document.querySelector('#terminalWorkspace ' + selector), root = document.documentElement;
@@ -48,29 +45,40 @@ async function checkMotion({ evaluate, win }) {
   const toggle = `const seen = []; await until(() => !pictures(), 'earlier pictures are gone'); $('.wb-sidebar-hide').focus(); $('.wb-sidebar-hide').click();
     seen.push(getComputedStyle($('.wb-sidebar')).display, pictures(), document.activeElement === $('.wb-sidebar-show')); await until(() => !pictures(), 'the picture is gone');
     $('.wb-sidebar-show').click(); seen.push(moving($('.wb-sidebar')).length > 0, document.activeElement === $('.wb-sidebar-hide')); await rest($('.wb-sidebar')); return seen;`;
+  await media('no-preference');
+  assert.deepEqual(await run(toggle), ['none', 1, true, true, true], 'the sidebar leaves as a picture and arrives, the focus goes along at once');
+  assert.equal((await click('.wb-sidebar-hide', true)).scale, '0.97', 'an icon button sinks as the others do');
+  assert.equal((await click('.wb-sidebar-show', true)).scale, '0.97');
+  assert.equal(await run(`await rest($('.wb-sidebar')); return getComputedStyle($('.wb-sidebar')).display !== 'none';`), true);
+
+  // The new look spreads from the light/dark button, now at the bottom of the sidebar.
+  await run(`window.themeWas = WhiteboxTheme.getPreference(); root.animate = function(...args) { const item = Element.prototype.animate.apply(this, args); if (args[1]?.pseudoElement === '::view-transition-old(root)') { item.pause(); item.currentTime = 60; } return item; };`);
+  const { at } = await click('[data-theme-toggle]');
+  const middle = await run(`await until(hole, 'the circle'); const [, right, y, r] = hole().effect.getKeyframes()[1].clipPath.match(/Z ?M ?(-?[\\d.]+) (-?[\\d.]+) ?a ?([\\d.]+)/i).map(Number); const seen = { x: right + r, y }; hole().play(); return seen;`);
+  assert(Math.abs(middle.x - at.x) <= 1 && Math.abs(middle.y - at.y) <= 1, `light and dark spread from their button: ${JSON.stringify({ middle, at })}`);
+  await run(`delete root.animate; await until(() => !hole() && !('motionSpread' in root.dataset), 'the spread is over'); WhiteboxTheme.setTheme(window.themeWas); delete window.themeWas; await until(() => !hole() && !('motionSpread' in root.dataset) && root.dataset.theme === WhiteboxTheme.getTheme(), 'the look of before');`);
+
+  await media('reduce');
+  assert.deepEqual(await run(toggle), ['none', 0, true, false, true], 'reduced motion: the final state at once, the focus just the same');
+}
+
+// Places are read with reduced motion: nothing is on its way while it is measured, and a Windows runner
+// without a graphics card, which draws few frames in a second, has fewer to draw. checkMotion has the motion.
+module.exports = async function windowChromeChecks({ evaluate, waitFor, win, timeAgain, shot = async () => {} }) {
+  const { debugger: cdp } = win.webContents, attached = cdp.isAttached();
+  if (!attached) cdp.attach('1.3');
+  const media = value => cdp.sendCommand('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value }] });
   try {
-    await media('no-preference');
-    assert.deepEqual(await run(toggle), ['none', 1, true, true, true], 'the sidebar leaves as a picture and arrives, the focus goes along at once');
-    assert.equal((await click('.wb-sidebar-hide', true)).scale, '0.97', 'an icon button sinks as the others do');
-    assert.equal((await click('.wb-sidebar-show', true)).scale, '0.97');
-    assert.equal(await run(`await rest($('.wb-sidebar')); return getComputedStyle($('.wb-sidebar')).display !== 'none';`), true);
-
-    // The new look spreads from the light/dark button, now at the bottom of the sidebar.
-    await run(`window.themeWas = WhiteboxTheme.getPreference(); root.animate = function(...args) { const item = Element.prototype.animate.apply(this, args); if (args[1]?.pseudoElement === '::view-transition-old(root)') { item.pause(); item.currentTime = 60; } return item; };`);
-    const { at } = await click('[data-theme-toggle]');
-    const middle = await run(`await until(hole, 'the circle'); const [, right, y, r] = hole().effect.getKeyframes()[1].clipPath.match(/Z ?M ?(-?[\\d.]+) (-?[\\d.]+) ?a ?([\\d.]+)/i).map(Number); const seen = { x: right + r, y }; hole().play(); return seen;`);
-    assert(Math.abs(middle.x - at.x) <= 1 && Math.abs(middle.y - at.y) <= 1, `light and dark spread from their button: ${JSON.stringify({ middle, at })}`);
-    await run(`delete root.animate; await until(() => !hole() && !('motionSpread' in root.dataset), 'the spread is over'); WhiteboxTheme.setTheme(window.themeWas); delete window.themeWas; await until(() => !hole() && !('motionSpread' in root.dataset) && root.dataset.theme === WhiteboxTheme.getTheme(), 'the look of before');`);
-
     await media('reduce');
-    assert.deepEqual(await run(toggle), ['none', 0, true, false, true], 'reduced motion: the final state at once, the focus just the same');
+    await checkWindow({ evaluate, waitFor, win, shot, motion: async () => { timeAgain(); await checkMotion({ evaluate, cdp, media }); timeAgain(); } });
   } finally {
     await cdp.sendCommand('Emulation.setEmulatedMedia', { features: [] }).catch(() => {});
     if (!attached) cdp.detach();
   }
-}
+  console.log('PASS no title bar or top bar: moved controls, window buttons, drag strip, zoom, widths 360-1600, motion of the moved buttons');
+};
 
-module.exports = async function windowChromeChecks({ evaluate, waitFor, win, shot = async () => {} }) {
+async function checkWindow({ evaluate, waitFor, win, shot, motion }) {
   checkOptions();
   const settle = () => evaluate('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(resolve, 60))))');
   // Chromium adds the drag and no-drag boxes up in tree order, open dialogs
@@ -104,10 +112,16 @@ module.exports = async function windowChromeChecks({ evaluate, waitFor, win, sho
       // Just left of the Windows caption buttons, where the strip ends.
       gapDrag: targets.gap ? __dragAt(Math.min(targets.gap.right, areaRight) - 10, Math.min(6, targets.gap.bottom / 2)) : false };
   })()`);
-  const sidebar = async shown => {
-    if (await evaluate("!document.querySelector('#terminalWorkspace').classList.contains('sidebar-hidden')") !== shown) await evaluate(`document.querySelector('${shown ? '.wb-sidebar-show' : '.wb-sidebar-hide'}').click()`);
-    await settle();
-  };
+  // After a change made in the page (a class, a language) one drawn frame shows it all, observers of sizes
+  // included; after a new window size `settle` waits longer. One round trip, for a runner that draws slowly.
+  const DRAWN = 'await new Promise(resolve => requestAnimationFrame(() => setTimeout(resolve)));';
+  const sidebar = shown => evaluate(`(async () => {
+    if (document.querySelector('#terminalWorkspace').classList.contains('sidebar-hidden') !== ${shown}) return;
+    document.querySelector('${shown ? '.wb-sidebar-show' : '.wb-sidebar-hide'}').click(); ${DRAWN}
+  })()`);
+  // Both states at every size, beginning with the one that is there: a change resizes the terminals.
+  let open = true;
+  const bothStates = () => { open = !open; return [!open, open]; };
   const verify = (state, shown, label) => {
     const { targets: t, area } = state, why = `${label}: ${JSON.stringify(state)}`;
     assert.equal(Boolean(t.hide), shown, why); assert.equal(Boolean(t.show), !shown, why);
@@ -139,7 +153,7 @@ module.exports = async function windowChromeChecks({ evaluate, waitFor, win, sho
     win.setContentSize(width, height);
     // A small screen may not take the widest window in full; what it gives is checked as it is.
     await waitFor(width === 1600 ? 'innerWidth > 1400' : `innerWidth === ${width}`, `width ${width}`); await settle();
-    for (const shown of [true, false]) {
+    for (const shown of bothStates()) {
       await sidebar(shown); verify(await read(), shown, `${width}x${height} ${shown ? 'open' : 'hidden'}`);
       await shot(`${width}-${shown ? 'open' : 'hidden'}`);
     }
@@ -147,7 +161,7 @@ module.exports = async function windowChromeChecks({ evaluate, waitFor, win, sho
   for (const zoom of [0.5, 1.5, 2]) {
     win.setContentSize(1200, 900); win.webContents.setZoomFactor(zoom);
     await waitFor(`innerWidth === ${Math.round(1200 / zoom)}`, `zoom ${zoom}`); await settle();
-    for (const shown of [true, false]) { await sidebar(shown); verify(await read(), shown, `zoom ${zoom} ${shown ? 'open' : 'hidden'}`); }
+    for (const shown of bothStates()) { await sidebar(shown); verify(await read(), shown, `zoom ${zoom} ${shown ? 'open' : 'hidden'}`); }
   }
   win.webContents.setZoomFactor(1); win.setContentSize(1450, 900);
   await waitFor('innerWidth === 1450', 'size restored');
@@ -156,10 +170,9 @@ module.exports = async function windowChromeChecks({ evaluate, waitFor, win, sho
   const locale = await evaluate('WhiteboxI18n.getLocale()');
   await sidebar(true);
   for (const width of [1200, 850, 640, 360]) {
-    win.setContentSize(width, 700); await waitFor(`innerWidth === ${width}`, `settings entry at ${width}`);
+    win.setContentSize(width, 700); await waitFor(`innerWidth === ${width}`, `settings entry at ${width}`); await settle();
     for (const language of ['ko', 'en', 'zh-CN']) {
-      await evaluate(`(() => { const select = document.querySelector('#wbLanguage'); select.value = '${language}'; select.dispatchEvent(new Event('change', { bubbles: true })); })()`);
-      await settle();
+      await evaluate(`(async () => { const select = document.querySelector('#wbLanguage'); select.value = '${language}'; select.dispatchEvent(new Event('change', { bubbles: true })); ${DRAWN} })()`);
       const entry = await evaluate(`(() => {
         const button = document.querySelector('[data-action=settings]'), span = button.querySelector('span'), range = document.createRange(); range.selectNodeContents(span);
         const text = range.getBoundingClientRect(), box = button.getBoundingClientRect(), theme = document.querySelector('[data-theme-toggle]').getBoundingClientRect();
@@ -179,8 +192,8 @@ module.exports = async function windowChromeChecks({ evaluate, waitFor, win, sho
   for (const [name, buttons] of [['windows', 32], ['none', 0]]) {
     await evaluate(`(() => { const root = document.querySelector('#terminalWorkspace'); root.style.setProperty('--wb-buttons-left', '0px'); root.style.setProperty('--wb-buttons-height', '${buttons}px'); const strip = document.querySelector('.window-drag'); strip.style.height = '${buttons}px'; strip.style.width = '${buttons ? 'calc(100vw - 138px)' : '100vw'}'; })()`);
     for (const width of [1200, 640, 360]) {
-      win.setContentSize(width, 700); await waitFor(`innerWidth === ${width}`, `${name} ${width}`);
-      for (const shown of [true, false]) {
+      win.setContentSize(width, 700); await waitFor(`innerWidth === ${width}`, `${name} ${width}`); await settle();
+      for (const shown of bothStates()) {
         await sidebar(shown);
         const right = buttons ? width - 138 : width, state = await read(right); state.area = { left: 0, right, height: buttons };
         verify(state, shown, `${name} ${width} ${shown ? 'open' : 'hidden'}`);
@@ -200,7 +213,7 @@ module.exports = async function windowChromeChecks({ evaluate, waitFor, win, sho
   await evaluate('document.activeElement.click()');
   assert.equal(await evaluate("document.activeElement.getAttribute('aria-label')"), await evaluate("WhiteboxWorkspaceI18n.t('사이드바 접기')"));
 
-  await checkMotion({ evaluate, win });
+  await motion();
 
   // A terminal keeps the Tab key, so the view switch has to come before it.
   for (const [shown, from] of [[true, '[data-theme-toggle]'], [false, '.wb-sidebar-show']]) {
@@ -237,5 +250,4 @@ module.exports = async function windowChromeChecks({ evaluate, waitFor, win, sho
     assert.equal(await evaluate("document.querySelector('#wbReviewList').open"), false, 'and closes it');
     assert.equal(await evaluate('__dragAt(900, 8)'), true, 'then the strip moves the window again');
   }
-  console.log('PASS no title bar or top bar: moved controls, window buttons, drag strip, zoom, widths 360-1600, motion of the moved buttons');
-};
+}
