@@ -414,12 +414,18 @@
     delete root.dataset.motionSpread; // the page itself is in the picture that is taken now
     try { own.transition = document.startViewTransition(() => { root.dataset.motionSpread = ''; paint(); }); } catch { change(); return null; }
     spreading = own;
-    // The look never depends on a frame that does not come (a hidden or covered window).
+    // The look never depends on a frame that does not come (a hidden or covered window):
+    // after four quarters of a second in a row without one it changes without the circle.
+    // A page that is only busy (much output) still draws, or its timer comes late once: it
+    // keeps the circle, and has twice that time.
+    let empty = 0, waited = 0, late = 0, drawn = 0;
     const now = () => { if (own.hole) return; paint(); own.transition.skipTransition(); };
-    const late = setTimeout(now, 1000);
+    const saw = () => { empty = 0; drawn = requestAnimationFrame(saw); };
+    const waiting = () => { if (own.hole) return; if (++empty > 3 || ++waited > 7) now(); else late = setTimeout(waiting, 250); };
+    late = setTimeout(waiting, 250); drawn = requestAnimationFrame(saw);
     document.addEventListener('visibilitychange', now);
     const end = () => {
-      clearTimeout(late); document.removeEventListener('visibilitychange', now);
+      clearTimeout(late); cancelAnimationFrame(drawn); document.removeEventListener('visibilitychange', now);
       paint();
       own.hole?.cancel(); // it holds its last frame, and would be kept for ever
       if (spreading === own) { spreading = null; delete root.dataset.motionSpread; }

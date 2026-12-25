@@ -17,7 +17,7 @@ module.exports = async function themeChecks({ run, media, assert, win, manager }
 
   // However slow the computer draws, the circle is there to be looked at: it stands still from its first
   // moment (hold), and the guard that gives up the circle after a second is put off. The guard has its own check below.
-  await theme(`window.themeTimer = window.setTimeout; window.setTimeout = (call, ms, ...rest) => window.themeTimer.call(window, call, call.name === 'now' && ms === 1000 ? 60000 : ms, ...rest);
+  await theme(`window.themeTimer = window.setTimeout; window.setTimeout = (call, ms, ...rest) => window.themeTimer.call(window, call, call.name === 'waiting' ? 60000 : ms, ...rest);
     root.animate = function(...args) { const item = Element.prototype.animate.apply(this, args); if (window.themeHold !== undefined && args[1]?.pseudoElement === '::view-transition-old(root)') { item.pause(); item.currentTime = window.themeHold; } return item; };`);
   await theme(`window.themeErrors = []; window.addEventListener('unhandledrejection', window.themeWatch = event => { themeErrors.push(String(event.reason)); });
     WhiteboxTheme.setTheme('dark'); await over(); $('.wb-sidebar-bottom [data-action=settings]').click(); await rest($('#wbSettings'));`);
@@ -61,11 +61,18 @@ module.exports = async function themeChecks({ run, media, assert, win, manager }
       } finally { delete document.startViewTransition; }
       Object.defineProperty(document, 'hidden', { configurable: true, value: true }); try { WhiteboxTheme.setTheme('dark'); seen.push(root.dataset.theme); } finally { delete document.hidden; }
       return seen;`), ['light', 'dark', 'light', 'dark', 'light', 'dark']);
-    // A browser that never gets to draw the picture: the look is there after a second, and the next change works.
-    const late = await theme(`const start = performance.now(), timer = window.setTimeout; let end; window.setTimeout = window.themeTimer; const never = new Promise(() => {}), finished = new Promise(resolve => { end = resolve; });
-      document.startViewTransition = () => ({ updateCallbackDone: never, ready: never, finished, skipTransition: () => end() }); try { WhiteboxTheme.setTheme('light'); } finally { delete document.startViewTransition; window.setTimeout = timer; }
-      const first = root.dataset.theme; await until(() => root.dataset.theme === 'light', 'the look without a picture'); const after = performance.now() - start; await over(); WhiteboxTheme.setTheme('dark'); await over(); return [first, after, root.dataset.theme];`);
-    assert(late[0] === 'dark' && late[1] >= 990 && late[2] === 'dark', JSON.stringify(late));
+    // A browser that never gets to draw the picture: the look is there after a second without any frame, after two while
+    // frames still come, and the next change works.
+    const late = frames => theme(`const start = performance.now(), timer = window.setTimeout, draw = window.requestAnimationFrame; let end; window.setTimeout = window.themeTimer; if (!${frames}) window.requestAnimationFrame = () => 0;
+      const never = new Promise(() => {}), finished = new Promise(resolve => { end = resolve; }), first = root.dataset.theme, other = first === 'dark' ? 'light' : 'dark';
+      document.startViewTransition = () => ({ updateCallbackDone: never, ready: never, finished, skipTransition: () => end() }); try { WhiteboxTheme.setTheme(other); } finally { delete document.startViewTransition; }
+      const same = root.dataset.theme === first; try { await until(() => root.dataset.theme === other, 'the look without a picture'); } finally { window.setTimeout = timer; window.requestAnimationFrame = draw; }
+      const after = performance.now() - start; await over(); WhiteboxTheme.setTheme('dark'); await over(); return [same, after, root.dataset.theme];`);
+    const without = await late(false), drawing = await late(true);
+    assert(without[0] && without[1] >= 990 && without[2] === 'dark', JSON.stringify(without));
+    assert(drawing[0] && drawing[1] >= 1990 && drawing[2] === 'dark', JSON.stringify(drawing));
+    // A page that stands still for longer than that in the moment of the press (much output) keeps its circle.
+    assert.deepEqual(await theme(`const timer = window.setTimeout; window.setTimeout = window.themeTimer; try { hold(100); WhiteboxTheme.setTheme('light'); const end = performance.now() + 1300; while (performance.now() < end); const item = await holding(100); const seen = [root.dataset.theme]; item.play(); await over(); return [...seen, root.dataset.theme]; } finally { window.setTimeout = timer; delete window.themeHold; WhiteboxTheme.setTheme('dark'); await over(); }`), ['light', 'light'], 'a busy page keeps the circle');
     // The system changes its appearance: from the middle of the window. The same look by another choice plays nothing.
     await theme(`WhiteboxTheme.setTheme('system'); await over();`);
     const system = await run(`return WhiteboxTheme.getTheme();`), other = system === 'dark' ? 'light' : 'dark';
