@@ -63,6 +63,7 @@ const { AttentionNotifier } = require('./src/attentionNotifier');
 const { ProviderVisibilityStore } = require('./src/providerVisibilityStore');
 const { AttentionPopupManager } = require('./src/attentionPopupManager');
 const { applicationMenuTemplate, closeFocusedWindow } = require('./src/appMenu');
+const { mainWindowChrome, syncMainWindowChrome } = require('./src/mainWindowChrome');
 const { TrayPopover } = require('./src/trayPopover');
 const { attentionProject } = require('./src/attentionProject');
 const { AttentionPopupPreferenceStore } = require('./src/attentionPopupPreferenceStore');
@@ -458,7 +459,10 @@ function setAppearanceTheme(value) {
   } catch (error) {
     reportRecoverableError('appearance-save', error);
   }
-  if (mainWindow && !mainWindow.isDestroyed()) mainWindow.setBackgroundColor(appearanceBackground(theme));
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.setBackgroundColor(appearanceBackground(theme));
+    syncMainWindowChrome(mainWindow, process.platform, theme);
+  }
   terminalWindowsInstance?.syncAppearance();
   return { theme };
 }
@@ -704,6 +708,7 @@ function createWindow() {
     title: 'Whitebox · AI 작업 도우미',
     icon: brandWindowIcon.isEmpty() ? BRAND_ICON_PATH : brandWindowIcon,
     backgroundColor: appearanceBackground(readAppearanceTheme()),
+    ...mainWindowChrome(process.platform, readAppearanceTheme()),
     show: false,
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
