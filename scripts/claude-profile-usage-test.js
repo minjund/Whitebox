@@ -252,18 +252,34 @@ module.exports = async function claudeProfileUsageTest() {
     { // A slow profile does not hold back the others; at most three requests at once.
       const world = await fixture();
       for (const name of ['', 'a', 'b', 'c', 'd', 'e']) await world.signIn(name);
-      let release, active = 0, most = 0;
-      const held = new Promise(resolve => { release = resolve; });
+      // Waits for what must happen, not for a time: a busy computer is slower.
+      let release, overlap, active = 0, most = 0;
+      const held = new Promise(resolve => { release = resolve; }), three = new Promise(resolve => { overlap = resolve; });
       const usage = world.open({ answerMs: 150, fetchImpl: async (url, { headers }) => {
         most = Math.max(most, ++active);
-        try { if (headers.authorization.endsWith('-a')) await held; else await new Promise(resolve => setTimeout(resolve, 5)); return usageReply(10); } finally { active -= 1; }
+        if (active === 3) overlap();
+        try {
+          await three;
+          // Time for a fourth request to start, if one could.
+          await new Promise(resolve => setTimeout(resolve, 5));
+          if (headers.authorization.endsWith('-a')) await held;
+          return usageReply(10);
+        } finally { active -= 1; }
       } });
-      let result = await usage.collect();
+      const until = async done => {
+        for (const end = Date.now() + 20_000; ;) {
+          const result = await usage.collect();
+          if (done(result) || Date.now() > end) return result;
+          await new Promise(resolve => setTimeout(resolve, 10));
+        }
+      };
+      const others = result => result.profiles.filter(item => item.name !== 'a');
+      let result = await until(value => others(value).length === 5 && others(value).every(item => !item.loading) && pick(value, 'a'));
       assert.deepEqual([pick(result, 'a').loading, pick(result, 'a').available, result.profilesLoading], [true, false, true]);
-      assert(result.profiles.filter(item => item.name !== 'a').every(item => item.available && !item.loading), 'the others are complete');
+      assert.equal(others(result).length, 5); assert(others(result).every(item => item.available && !item.loading), 'the others are complete');
       assert.equal(most, 3);
-      release(); await new Promise(resolve => setTimeout(resolve, 20));
-      result = await usage.collect();
+      release();
+      result = await until(value => !value.profilesLoading);
       assert.deepEqual([pick(result, 'a').loading, pick(result, 'a').available, result.profilesLoading], [false, true, false], 'it finishes in the background');
     }
 
