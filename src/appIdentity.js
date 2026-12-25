@@ -51,15 +51,19 @@ function resolveAppIdentity(options = {}) {
 /**
  * The data folder to use, given the one Electron currently reports. Installed
  * apps keep it unchanged. The dev app keeps an explicitly chosen folder too,
- * but never one of the installed app's folders.
+ * but never one of the installed app's folders, also not through a linked path.
  */
 function resolveUserDataPath(identity, options = {}) {
   const pathModule = options.pathModule || path;
   const { appDataPath, userDataPath } = options;
   if (!identity.isDev) return userDataPath;
-  const current = pathModule.resolve(userDataPath);
-  const installed = pathModule.dirname(current).toLowerCase() === pathModule.resolve(appDataPath).toLowerCase()
-    && INSTALLED_USER_DATA_NAMES.has(pathModule.basename(current).toLowerCase());
+  const real = value => {
+    try { return (options.fileSystem || fs).realpathSync(value); } catch { return pathModule.resolve(value); }
+  };
+  const parent = real(appDataPath).toLowerCase();
+  const installed = [pathModule.resolve(userDataPath), real(userDataPath)].some(candidate => (
+    real(pathModule.dirname(candidate)).toLowerCase() === parent
+    && INSTALLED_USER_DATA_NAMES.has(pathModule.basename(candidate).toLowerCase())));
   return installed ? pathModule.join(appDataPath, identity.dataFolderName) : userDataPath;
 }
 

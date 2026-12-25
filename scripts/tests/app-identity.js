@@ -114,6 +114,12 @@ function registerAppIdentityTests({ test }) {
     for (const explicit of [path.join(root, 'profile', 'Whitebox'), path.join(appDataPath, 'custom')]) {
       assert.equal(select(explicit), explicit);
     }
+    if (process.platform === 'win32') return;
+    fs.mkdirSync(path.join(appDataPath, 'Whitebox'), { recursive: true });
+    fs.symlinkSync(appDataPath, path.join(root, 'linked-parent'));
+    fs.symlinkSync(path.join(appDataPath, 'Whitebox'), path.join(root, 'linked-profile'));
+    assert.equal(select(path.join(root, 'linked-parent', 'Whitebox')), devPath);
+    assert.equal(select(path.join(root, 'linked-profile')), devPath);
   }));
 
   test('설치된 앱의 데이터 폴더는 어떤 경로든 바꾸지 않는다', () => withRoot('', root => {
