@@ -54,8 +54,9 @@ function registerAppSharedStateTests({ test }) {
 
   test('개발 앱 프로필은 옛 프로필을 찾지 않아 이전과 보호 잠금이 생기지 않는다', () => {
     const appDataPath = '/data';
+    const devPath = path.join(appDataPath, 'Whitebox Dev');
     assert.deepEqual(devUserData(identities.dev, { appDataPath, userDataPath: '/data/Whitebox' }), {
-      path: '/data/Whitebox Dev', currentPath: '/data/Whitebox Dev', runtimePath: '/data/Whitebox Dev', source: 'dev', legacyPath: '', errors: [],
+      path: devPath, currentPath: devPath, runtimePath: devPath, source: 'dev', legacyPath: '', errors: [],
     });
     assert.equal(devUserData(identities.dev, { appDataPath, userDataPath: '/tmp/run' }).path, '/tmp/run');
   });
@@ -91,12 +92,14 @@ function registerAppSharedStateTests({ test }) {
       manager.create({ type: 'agent', provider: 'claude', cwd: os.tmpdir(), sessionBackend: 'managed-tmux' });
       return spawned[0];
     };
+    // Windows names the variable Path.
+    const firstPathEntry = env => env[Object.keys(env).find(key => key.toUpperCase() === 'PATH')].split(path.delimiter)[0];
     const installed = start({});
     assert.equal(installed.args[installed.args.indexOf('-L') + 1], 'whitebox');
-    assert.equal(installed.env.PATH.split(path.delimiter)[0], path.join(os.homedir(), '.whitebox', 'bin'));
+    assert.equal(firstPathEntry(installed.env), path.join(os.homedir(), '.whitebox', 'bin'));
     const dev = start(shared('dev').terminalHost);
     assert.equal(dev.args[dev.args.indexOf('-L') + 1], 'whitebox-dev');
-    assert.equal(dev.env.PATH.split(path.delimiter)[0], path.join(path.resolve('/data/profile'), '.whitebox', 'bin'));
+    assert.equal(firstPathEntry(dev.env), path.join(shared('dev').terminalHost.launcherHome, '.whitebox', 'bin'));
   });
 
   test('실행기 파일은 본 앱에서 그대로이고 개발 앱에서는 개발 앱으로만 연결된다', () => withFolder(folder => {
@@ -129,7 +132,8 @@ function registerAppSharedStateTests({ test }) {
     assert.ok(env.includes(`WHITEBOX_PANEL_DIRECTORY=${path.join(dev.home, 'terminal-collaboration')}\n`));
   }));
 
-  const main = fs.readFileSync(path.join(projectRoot, 'main.js'), 'utf8');
+  // A Windows checkout may have CRLF line endings.
+  const main = fs.readFileSync(path.join(projectRoot, 'main.js'), 'utf8').replace(/\r\n/g, '\n');
   const updateSource = `${main.match(/^async function updateInstallPlan\(\) \{[\s\S]*?^\}/m)[0]}
     (async () => { let updateManager;
     ${main.slice(main.indexOf('  const installPlan = await updateInstallPlan();\n  let updateCurrentVersion'), main.indexOf("  updateManager.on('state', sendUpdateState);"))}
