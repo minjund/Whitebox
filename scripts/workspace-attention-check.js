@@ -137,7 +137,9 @@ app.whenReady().then(async () => {
     // Click the actual popup button, then inspect the byte read by the PTY fixture.
     const current = [...popups.windows.values()][0];
     stage('click approval and verify PTY byte');
-    await current.window.webContents.executeJavaScript(`document.querySelector('.terminal-actions .popup-button').click()`, true);
+    // The click closes this popup, and a closed window may never answer the
+    // call. Do not wait for it; the byte and the closed popup below prove it.
+    current.window.webContents.executeJavaScript(`document.querySelector('.terminal-actions .popup-button').click()`, true).catch(() => {});
     await waitFor(() => manager.get(first.id, true).replay.includes('APPROVAL_RECEIVED:79'), 'approval byte delivered');
     await waitFor(() => resolutions.length === 1 && popups.windows.size === 0, 'resolved popup removed');
     assert.equal(manager.get(second.id, true).replay.includes('APPROVAL_RECEIVED'), false, 'other shell untouched');
