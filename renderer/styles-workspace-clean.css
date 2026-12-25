@@ -238,13 +238,15 @@
    popup has to reach the page to close it. */
 #terminalWorkspace :is(dialog,.wb-background-popover,.wb-color-picker){-webkit-app-region:no-drag}
 body:has(.wb-review-popup[open],.wb-background-popover:not([hidden]),.wb-color-picker:not([hidden])) :is(.window-drag,.wb-brand){-webkit-app-region:no-drag}
-/* Status row: where you are on the left, the view switch at the right end. */
-.wb-status{height:36px;min-height:36px;gap:12px;padding-bottom:8px;container-type:inline-size}
+/* Status row: where you are on the left, the view switch at the right end. It is
+   the last row on screen but comes before the terminals in the page: a terminal
+   keeps the Tab key, so nothing after one can be reached with it. */
+.wb-status{order:1;height:36px;min-height:36px;gap:12px;padding-bottom:8px;container-type:inline-size}
 .wb-breadcrumbs{display:flex;align-items:center;gap:7px;min-width:0;font-size:11px;color:var(--clean-muted)}
 .wb-breadcrumbs>:is(#wbBreadcrumbProject,strong){min-width:0;overflow:hidden;text-overflow:ellipsis}.wb-breadcrumbs>#wbBreadcrumbProject{flex-shrink:3}
-.wb-breadcrumbs strong{color:var(--clean-text);font-weight:450}.wb-breadcrumbs>.wb-icon{flex:none;width:14px;height:14px}.wb-slash{opacity:.55}
+.wb-breadcrumbs strong{flex-shrink:0;max-width:65%;color:var(--clean-text);font-weight:450}.wb-breadcrumbs>.wb-icon{flex:none;width:14px;height:14px}.wb-slash{opacity:.55}
 .wb-status>#wbTerminalStatus{flex:none}.wb-status>#wbConnection{flex-shrink:4;min-width:0}
-@container (max-width:360px){.wb-breadcrumbs>:is(.wb-icon,#wbBreadcrumbProject,.wb-slash),.wb-status>#wbConnection:has(i){display:none}.wb-status>.wb-mode-switch{margin-left:auto}}
+@container (max-width:360px){.wb-breadcrumbs strong{flex-shrink:1;max-width:none}.wb-breadcrumbs>:is(.wb-icon,#wbBreadcrumbProject,.wb-slash),.wb-status>#wbConnection:has(i){display:none}.wb-status>.wb-mode-switch{margin-left:auto}}
 @container (max-width:225px){#terminalWorkspace .wb-brand{padding-left:16px;padding-right:12px}.wb-brand>span{display:none}.wb-brand>button{margin-left:auto}}
 @container (max-width:200px){#terminalWorkspace .wb-brand{gap:7px;padding-left:12px;padding-right:8px}#terminalWorkspace .wb-brand strong{font-size:17px}}
 @media(max-width:640px){.wb-status{padding-left:12px;padding-right:12px;gap:7px}}

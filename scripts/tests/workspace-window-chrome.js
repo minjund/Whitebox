@@ -124,6 +124,22 @@ module.exports = async function windowChromeChecks({ evaluate, waitFor, win, sho
   await evaluate('document.activeElement.click()');
   assert.equal(await evaluate("document.activeElement.getAttribute('aria-label')"), await evaluate("WhiteboxWorkspaceI18n.t('사이드바 접기')"));
 
+  // A terminal keeps the Tab key, so the view switch has to come before it.
+  for (const [shown, from] of [[true, '[data-theme-toggle]'], [false, '.wb-sidebar-show']]) {
+    await sidebar(shown);
+    await evaluate(`document.querySelector('${from}').focus()`);
+    const seen = [];
+    // The update badge may come in between.
+    while (seen.length < 3 && seen.at(-1) !== 'terminal') {
+      for (const type of ['keyDown', 'keyUp']) win.webContents.sendInputEvent({ type, keyCode: 'Tab' });
+      await settle();
+      seen.push(await evaluate("document.activeElement.dataset.workspaceMode || document.activeElement.id || document.activeElement.className"));
+    }
+    assert.equal(seen.at(-1), 'terminal', `Tab reaches the view switch with the sidebar ${shown ? 'open' : 'hidden'}: ${seen}`);
+  }
+  await sidebar(true);
+  assert.equal(await evaluate("document.querySelector('.wb-status').getBoundingClientRect().top >= document.querySelector('#wbCanvas').getBoundingClientRect().bottom"), true, 'the status row is drawn below the terminals');
+
   // The path can always be read in full, however short the row cuts it.
   const path = await evaluate(`(() => { const p = document.querySelector('#wbBreadcrumbProject'), l = document.querySelector('#wbBreadcrumbLeaf'); return { want: p.textContent + ' / ' + l.textContent, got: [p.title, l.title] }; })()`);
   assert.deepEqual(path.got, [path.want, path.want]);
