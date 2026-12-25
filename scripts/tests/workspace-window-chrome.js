@@ -37,19 +37,23 @@ module.exports = async function windowChromeChecks({ evaluate, waitFor, win, sho
     }
     return region === 'drag';
   }; true`);
-  const read = () => evaluate(`(() => {
+  // right: where the strip ends in a layout made up below; otherwise env() says.
+  const read = right => evaluate(`(() => {
     const root = document.querySelector('#terminalWorkspace');
     const box = selector => { const node = root.querySelector(selector), r = node?.getBoundingClientRect(); return r && r.width && r.height ? { left: r.left, top: r.top, right: r.right, bottom: r.bottom, x: r.left + r.width / 2, y: r.top + r.height / 2 } : null; };
     const env = document.createElement('div');
     env.style.cssText = 'position:fixed;left:env(titlebar-area-x,0px);width:env(titlebar-area-width,100%);height:env(titlebar-area-height,0px)';
     document.body.append(env); const area = env.getBoundingClientRect(); env.remove();
+    const areaRight = ${right ?? 'area.right'};
     const targets = Object.fromEntries(Object.entries({ hide: '.wb-sidebar-hide', show: '.wb-sidebar-show', theme: '[data-theme-toggle]', mode: '.wb-mode-switch', terminalMode: '[data-workspace-mode=terminal]', chatMode: '[data-workspace-mode=chat]',
       leaf: '#wbBreadcrumbLeaf', brand: '.wb-brand img', canvas: '#wbCanvas', status: '.wb-status', gap: '.wb-top-gap', main: '.wb-main', settings: '[data-action=settings]' }).map(([key, selector]) => [key, box(selector)]));
     return { targets, area: { left: area.left, right: area.right, height: area.height }, width: innerWidth, height: innerHeight,
+      stripEnd: document.querySelector('.window-drag').getBoundingClientRect().right,
       overflow: document.documentElement.scrollWidth > innerWidth,
       dragged: Object.entries(targets).filter(([key, r]) => r && !['gap', 'main', 'brand', 'status'].includes(key) && __dragAt(r.x, r.y)).map(([key]) => key),
       covered: ['hide', 'show', 'theme', 'terminalMode', 'chatMode'].filter(key => { const r = targets[key]; if (!r) return false; const hit = document.elementFromPoint(r.x, r.y); return !hit?.closest('button'); }),
-      gapDrag: targets.gap ? __dragAt(targets.gap.right - 200 > targets.gap.left ? targets.gap.right - 200 : targets.gap.right - 10, Math.min(6, targets.gap.bottom / 2)) : false };
+      // Just left of the Windows caption buttons, where the strip ends.
+      gapDrag: targets.gap ? __dragAt(Math.min(targets.gap.right, areaRight) - 10, Math.min(6, targets.gap.bottom / 2)) : false };
   })()`);
   const sidebar = async shown => {
     if (await evaluate("!document.querySelector('#terminalWorkspace').classList.contains('sidebar-hidden')") !== shown) await evaluate(`document.querySelector('${shown ? '.wb-sidebar-show' : '.wb-sidebar-hide'}').click()`);
@@ -73,6 +77,7 @@ module.exports = async function windowChromeChecks({ evaluate, waitFor, win, sho
         assert(t[key].top >= area.height - .5 || (t[key].left >= area.left - .5 && t[key].right <= area.right + .5), `${key} clears the window buttons: ${why}`);
       }
     }
+    if (area.height) assert(state.stripEnd <= area.right + 1, `the strip stops at the caption buttons: ${why}`);
     if (t.show) assert(t.show.bottom <= t.canvas.top + .5, `the button that shows the sidebar does not cover a terminal: ${why}`);
   };
 
@@ -83,7 +88,8 @@ module.exports = async function windowChromeChecks({ evaluate, waitFor, win, sho
 
   for (const [width, height] of [[1600, 900], [1200, 700], [850, 900], [640, 900], [360, 520]]) {
     win.setContentSize(width, height);
-    await waitFor(`innerWidth === ${width}`, `width ${width}`);
+    // A small screen may not take the widest window in full; what it gives is checked as it is.
+    await waitFor(width === 1600 ? 'innerWidth > 1400' : `innerWidth === ${width}`, `width ${width}`); await settle();
     for (const shown of [true, false]) {
       await sidebar(shown); verify(await read(), shown, `${width}x${height} ${shown ? 'open' : 'hidden'}`);
       await shot(`${width}-${shown ? 'open' : 'hidden'}`);
@@ -122,12 +128,12 @@ module.exports = async function windowChromeChecks({ evaluate, waitFor, win, sho
   // page the values env() has there: Windows (top right) and no buttons over the
   // page at all (macOS full screen, a Linux frame).
   for (const [name, buttons] of [['windows', 32], ['none', 0]]) {
-    await evaluate(`(() => { const root = document.querySelector('#terminalWorkspace'); root.style.setProperty('--wb-buttons-left', '0px'); root.style.setProperty('--wb-buttons-height', '${buttons}px'); document.querySelector('.window-drag').style.height = '${buttons}px'; })()`);
+    await evaluate(`(() => { const root = document.querySelector('#terminalWorkspace'); root.style.setProperty('--wb-buttons-left', '0px'); root.style.setProperty('--wb-buttons-height', '${buttons}px'); const strip = document.querySelector('.window-drag'); strip.style.height = '${buttons}px'; strip.style.width = '${buttons ? 'calc(100vw - 138px)' : '100vw'}'; })()`);
     for (const width of [1200, 640, 360]) {
       win.setContentSize(width, 700); await waitFor(`innerWidth === ${width}`, `${name} ${width}`);
       for (const shown of [true, false]) {
         await sidebar(shown);
-        const state = await read(); state.area = { left: 0, right: buttons ? width - 138 : width, height: buttons };
+        const right = buttons ? width - 138 : width, state = await read(right); state.area = { left: 0, right, height: buttons };
         verify(state, shown, `${name} ${width} ${shown ? 'open' : 'hidden'}`);
         assert(state.targets.brand === null || state.targets.brand.top < 32, 'without macOS buttons the logo keeps the top of the sidebar');
         if (!buttons) assert.equal(await evaluate('__dragAt(innerWidth - 20, 4)'), false, 'a window with its own frame (or full screen) keeps no drag strip');
