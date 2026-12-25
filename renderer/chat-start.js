@@ -12,7 +12,10 @@ window.WhiteboxChatStart = function createChatStart(context) {
   let known = null, checkedAt = 0, checking = false, sending = false;
   let picked = 'claude', folderKey = '';
   let models = {}; // provider -> the model id chosen last; none = the AI's own default
-  let options = {}; // provider -> { effort, ultracode, speed, codeMode } chosen last
+  let options = {}; // provider -> { effort, ultracode, codeMode } chosen last
+  // Speeds that use more are for the next message only: provider -> { speed, model },
+  // `model` being the one picked before Claude's Fast took its own. Never saved.
+  let faster = {};
 
   const node = document.createElement('section');
   node.className = 'wb-chat wb-chat-start';
@@ -59,29 +62,41 @@ window.WhiteboxChatStart = function createChatStart(context) {
   // Everything a start asks for beside the AI: only what this AI and model have now
   // (main refuses anything else), so a remembered choice can wait without being sent.
   function choiceFor(id) {
-    const model = modelFor(id), has = abilities(id, model), saved = options[id] || {};
-    return { model, effort: has.efforts.includes(saved.effort) && saved.effort !== has.defaultEffort ? saved.effort : '', ultracode: Boolean(has.ultracode && saved.ultracode), speed: has.speeds.some(item => item.id === saved.speed) ? saved.speed : '', codeMode: Boolean(has.codeMode && saved.codeMode) };
+    const model = modelFor(id), has = abilities(id, model), saved = options[id] || {}, wanted = faster[id]?.speed || '';
+    return { model, effort: has.efforts.includes(saved.effort) && saved.effort !== has.defaultEffort ? saved.effort : '', ultracode: Boolean(has.ultracode && saved.ultracode), speed: has.speeds.some(item => item.id === wanted) ? wanted : '', codeMode: Boolean(has.codeMode && saved.codeMode) };
   }
-  function keep(id, { model, ...rest }) {
+  function keep(id, { model, speed, ...rest }) {
     models = { ...models, [id]: model }; options = { ...options, [id]: rest };
-    context.savePicked(picked, models, options);
+    faster = { ...faster, [id]: speed ? { ...faster[id], speed } : null };
+    savePicked();
+  }
+  // The model Fast took is not the one to come back to.
+  function savePicked() { context.savePicked(picked, Object.fromEntries(Object.entries(models).map(([id, model]) => [id, faster[id]?.model ?? model])), options); }
+  // Fast is turned off, or its message is on its way: the next one asks for its speed again.
+  function forgetSpeed(id) {
+    if (faster[id]?.model !== undefined) models = { ...models, [id]: faster[id].model };
+    faster = { ...faster, [id]: null };
   }
   // A new model keeps only the level and speed it has itself; those left behind do not come back.
   function change(name, value) {
     const id = current();
-    if (name === 'model') { models = { ...models, [id]: value }; keep(id, choiceFor(id)); }
+    if (name === 'model') { models = { ...models, [id]: value }; if (faster[id]) faster = { ...faster, [id]: { speed: faster[id].speed } }; keep(id, choiceFor(id)); }
     else keep(id, { ...choiceFor(id), [name]: value });
     draw();
   }
-  // Claude's Fast runs on some models only; its button goes to the first of those, as Claude's own /fast does.
-  function toggleFast() {
-    const id = current(), choice = choiceFor(id), own = abilities(id).speeds[0];
-    if (own) { change('speed', choice.speed ? '' : own.id); return; }
-    const model = modelsOf(id).find(item => abilities(id, item.id).speeds.length);
-    if (!model) return;
-    models = { ...models, [id]: model.id };
-    change('speed', abilities(id).speeds[0].id);
+  // Claude's Fast runs on some models only: the picked one, or else the first of those, as Claude's own /fast does.
+  function fastWay(id) {
+    const own = abilities(id).speeds[0], model = own ? null : modelsOf(id).find(item => abilities(id, item.id).speeds.length);
+    return { model, speed: own || model && abilities(id, model.id).speeds[0] };
   }
+  function turnFastOn() {
+    const id = current(), { model, speed } = fastWay(id);
+    if (!speed) return;
+    if (model) { faster = { ...faster, [id]: { speed: speed.id, model: modelFor(id) } }; models = { ...models, [id]: model.id }; }
+    change('speed', speed.id);
+  }
+  // Money beside the plan, in the same words before it is turned on and after.
+  const fastCost = speed => speed.runsOn ? t('Fast는 {model}로 실행되고, 요금제와 별도로 추가 사용량 요금이 들어요.').replace('{model}', speed.runsOn) : t('Fast는 요금제와 별도로 추가 사용량 요금이 들어요.');
 
   const MENUS = {
     model(page) {
@@ -102,13 +117,18 @@ window.WhiteboxChatStart = function createChatStart(context) {
       const id = current();
       return { label: t('속도'), value: choiceFor(id).speed, pick: next => change('speed', next), rows: parts.speedRows(abilities(id).speeds) };
     },
+    // Turning it on costs money, so it is said and asked first, as in a running chat.
+    fast() {
+      const { speed } = fastWay(current());
+      return { label: 'Fast', value: null, rows: speed ? [{ id: speed.id, name: t('Fast 켜기'), note: speed.extraCost ? fastCost(speed) : '', action: true }] : [], pick: turnFastOn };
+    },
     folder() {
       return { label: t('작업 폴더'), value: folderKey, pick: pickFolder,
         rows: [...context.folders().map(item => ({ id: item.id, name: item.name, note: item.cwd, path: true })), { id: '+', name: t('다른 폴더 고르기…'), divided: true }] };
     },
   };
   const controls = parts.attach({ node, input: composer.input, menus: MENUS, press(name) {
-    if (name === 'fast') toggleFast();
+    if (name === 'fast' && choiceFor(current()).speed) { forgetSpeed(current()); savePicked(); draw(); } // Off at once; on opens its menu.
     else if (name === 'codeMode') change('codeMode', !choiceFor(current()).codeMode);
     else return false;
     return true;
@@ -127,7 +147,7 @@ window.WhiteboxChatStart = function createChatStart(context) {
     controls.draw('codeMode', { shown: has.codeMode, text: t('코드 모드'), title: `${t('코드 모드')} (${t('실험 기능')}) · ${t('Claude가 코드를 써서 여러 작업을 한 번에 처리해요.')}`, changed: choice.codeMode });
     // Money beside the plan is said on the screen itself, not only in a menu.
     cost.hidden = !speed?.extraCost;
-    cost.textContent = cost.hidden ? '' : speed.runsOn ? t('Fast는 {model}로 실행되고, 요금제와 별도로 추가 사용량 요금이 들어요.').replace('{model}', speed.runsOn) : t('Fast는 요금제와 별도로 추가 사용량 요금이 들어요.');
+    cost.textContent = cost.hidden ? '' : fastCost(speed);
     controls.redraw();
   }
 
@@ -197,7 +217,7 @@ window.WhiteboxChatStart = function createChatStart(context) {
     controls.close(); composer.clearText(); composer.clearFiles();
     log.innerHTML = `<div class="wb-chat-column"><div class="wb-chat-msg is-user is-pending" data-state="starting"><div class="wb-chat-bubble">${esc(message).replace(/\n/gu, '<br>')}</div><div class="wb-chat-status">${esc(preparing(provider))}</div></div></div>`;
     log.dataset.provider = provider; body.hidden = true; log.hidden = false;
-    try { await context.start(draft); }
+    try { await context.start(draft); forgetSpeed(provider); }
     catch (failure) { giveBack(draft, failure.say || String(failure.message || failure)); }
     finally { sending = false; body.hidden = false; log.hidden = true; log.innerHTML = ''; draw(); }
   }
@@ -205,10 +225,11 @@ window.WhiteboxChatStart = function createChatStart(context) {
   // model and options, unless another message is being written here already.
   function giveBack(draft, message) {
     if (draft.choice && !composer.text() && !composer.files().length) {
-      const { model = '', effort = '', ultracode = false, speed = '', codeMode = false } = draft.choice, sent = { model, effort, ultracode, speed, codeMode };
+      const { model = '', effort = '', ultracode = false, speed = '', codeMode = false } = draft.choice, sent = { model, effort, ultracode, speed, codeMode }, before = modelFor(draft.provider);
       if (draft.provider !== current()) picked = draft.provider;
+      if (speed && before !== model && !faster[draft.provider]) faster = { ...faster, [draft.provider]: { speed, model: before } };
       if (JSON.stringify(sent) !== JSON.stringify(choiceFor(draft.provider))) keep(draft.provider, sent);
-      else context.savePicked(picked, models, options);
+      else savePicked();
       draw();
     }
     composer.restoreText(draft.text); composer.restoreFiles(draft.files || []);
@@ -216,7 +237,7 @@ window.WhiteboxChatStart = function createChatStart(context) {
   }
 
   node.addEventListener('change', event => {
-    if (event.target.name === 'wbStartProvider') { picked = event.target.value; context.savePicked(picked, models, options); draw(); composer.input.focus(); }
+    if (event.target.name === 'wbStartProvider') { picked = event.target.value; savePicked(); draw(); composer.input.focus(); }
   });
   node.addEventListener('keydown', event => { if (event.key === 'Escape' && !event.isComposing && !sending) context.leave(); });
   node.addEventListener('click', event => { if (event.target.closest('[data-start-recheck]')) check(true); });
@@ -230,7 +251,7 @@ window.WhiteboxChatStart = function createChatStart(context) {
       if (PROVIDERS.some(item => item[0] === value)) picked = value;
       models = Object.fromEntries(PROVIDERS.map(([id]) => [id, saved?.[id]]).filter(([, model]) => typeof model === 'string' && model));
       options = Object.fromEntries(PROVIDERS.map(([id]) => [id, savedOptions?.[id]]).filter(([, item]) => item && typeof item === 'object')
-        .map(([id, item]) => [id, { effort: typeof item.effort === 'string' ? item.effort : '', ultracode: item.ultracode === true, speed: typeof item.speed === 'string' ? item.speed : '', codeMode: item.codeMode === true }]));
+        .map(([id, item]) => [id, { effort: typeof item.effort === 'string' ? item.effort : '', ultracode: item.ultracode === true, codeMode: item.codeMode === true }]));
       draw();
     },
     // Drawn into the canvas; the typed text stays between showings.

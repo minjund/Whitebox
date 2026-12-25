@@ -72,6 +72,32 @@ const separated = provider.providerArgs('claude', ['--', 'prompt'], server, comm
 assert.ok(separated.indexOf('--settings') < separated.indexOf('--'));
 assert.ok(!provider.providerArgs('codex', [], server, command).some(arg => arg.includes('hooks')));
 
+// Windows has no provider adapter: a new chat's settings file brings the hooks (src/chatStart.js).
+const windows = provider.windowsGuardSettings("C:\\Users\\O'Brien 두해\\Whitebox.exe", 'C:\\app\\bin\\terminal-guard-hook.cmd').hooks;
+assert.deepEqual([windows.PreToolUse[0].matcher, windows.PreToolUse[0].hooks[0].command], ['Bash|PowerShell',
+  `powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command "& 'C:/app/bin/terminal-guard-hook.cmd' 'C:/Users/O''Brien 두해/Whitebox.exe'; exit 0"`]);
+assert.ok(windows.SessionStart && windows.UserPromptSubmit);
+for (const odd of ['C:\\a$b\\x.exe', 'C:\\a`b\\x.exe']) assert.deepEqual(provider.windowsGuardSettings(odd), {}, 'a path a shell would change is not used');
+assert.match(fs.readFileSync(path.join(__dirname, '..', 'bin', 'terminal-guard-hook.cmd'), 'latin1'), /^@echo off\r\n[\s\S]*"%~1" "%~dp0terminal-guard-hook\.js"[^\r\n]*\r\nexit \/b 0\r\n$/u);
+// On Windows the line itself is run, by both shells Claude may use, with the real Electron.
+if (process.platform === 'win32') {
+  const { spawnSync } = require('child_process');
+  const line = provider.windowsGuardSettings(require('electron')).hooks.UserPromptSubmit[0].hooks[0].command;
+  const bash = [process.env.CLAUDE_CODE_GIT_BASH_PATH, 'C:\\Program Files\\Git\\bin\\bash.exe'].find(file => file && fs.existsSync(file));
+  assert.ok(bash, 'Git Bash is on this computer');
+  for (const [shell, args] of [[bash, ['-c', line]], ['powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', line]]]) {
+    const ask = input => {
+      const result = spawnSync(shell, args, { input: JSON.stringify(input), env: { ...process.env, WHITEBOX_SURFACE_ID: 's' }, encoding: 'utf8', timeout: 60000 });
+      assert.equal(result.status, 0, `${shell}: ${result.error || ''} ${result.stderr}`);
+      return JSON.parse(result.stdout).hookSpecificOutput;
+    };
+    const started = Date.now();
+    assert.equal(ask(pre).permissionDecision, 'deny', shell);
+    assert.equal(ask({ hook_event_name: 'UserPromptSubmit', prompt: '이 함수 고쳐 줘' }).additionalContext, guard.LANGUAGE_GUIDANCE.ko, `${shell}: Korean in and out`);
+    console.log(`Windows guard hook through ${path.basename(shell)}: ok, ${Math.round((Date.now() - started) / 2)} ms a run`);
+  }
+}
+
 // Codex: reviewed hooks in hooks.json + trusted hashes in config.toml.
 const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'wb-guard-'));
 try {

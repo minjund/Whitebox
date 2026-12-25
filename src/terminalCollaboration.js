@@ -318,7 +318,7 @@ class TerminalCollaboration {
     if (!frame || frame.creationId !== member.creationId || this.now() - frame.at > 10000 || !immediate && frame.outputSequence !== live.outputSequence) throw Object.assign(new Error('터미널의 최신 입력 상태를 확인한 후 다시 시도해 주세요.'), { code: 'TERMINAL_FRAME_STALE' });
     return { member, live, child, frame };
   }
-  async send(groupId, id, message, deliveryId, expected = null, submit = true, immediate = false) {
+  async send(groupId, id, message, deliveryId, expected = null, submit = true, immediate = false, redrawing = false) {
     const target = await this.target(groupId, id, immediate);
     if (expected?.targetCreationId && (expected.targetCreationId !== target.live.creationId || expected.targetProviderPid !== target.child.pid || expected.targetProvider !== target.child.provider)) throw new Error('목록 조회 이후 상대 AI 세션이 바뀌었습니다. list를 다시 조회해 주세요.');
     if (target.frame.inputDraft || immediate && require('../renderer/terminal-prompt').detectChatPrompt(target.frame.text)
@@ -334,7 +334,9 @@ class TerminalCollaboration {
     // the AI reads the file, and an Enter arriving meanwhile is dropped: the
     // message then sat in the input box. Enter follows once the image is in.
     const image = submit && IMAGE_PATH_LINE.test(message);
-    await this.manager().write(id, `\x1b[200~${message}\x1b[201~${submit && !image ? '\r' : ''}`, { deliveryId, ...(immediate ? {} : { expectedOutputSequence: target.frame.outputSequence }) });
+    const text = `\x1b[200~${message}\x1b[201~${submit && !image ? '\r' : ''}`;
+    if (redrawing) await this.writeToEmptyBox(target, text, deliveryId);
+    else await this.manager().write(id, text, { deliveryId, ...(immediate ? {} : { expectedOutputSequence: target.frame.outputSequence }) });
     if (image) {
       await new Promise(resolve => setTimeout(resolve, this.imageSettleMs ?? 1500));
       // Without this Enter the message is still in the input box: not "never sent".
@@ -342,6 +344,20 @@ class TerminalCollaboration {
       catch (error) { throw Object.assign(error, { pasted: true }); }
     }
     return { baseline: native.requestId || '', stamp: completionStamp(target.frame.text, target.child.provider), provider: target.child.provider, providerPid: target.child.pid, creationId: target.member.creationId, pid: target.member.pid };
+  }
+  // The first message of a chat whose screen never stops redrawing (Codex's snow): the
+  // panel's frame is always a little old, so the terminal itself is read here, and the
+  // write is refused by the terminal when anything came after that. A question, a menu
+  // or text in the box stops it; nothing was written then.
+  async writeToEmptyBox({ member, live, child }, text, deliveryId) {
+    const run = { id: member.id, provider: child.provider, creationId: member.creationId, pid: live.pid, view: null };
+    const until = performance.now() + (this.emptyBoxMs ?? 3000);
+    for (let count = 0; ; count += 1) {
+      const view = await this.settings.look(run);
+      if (!view.idle || view.question || view.menu || view.box.draft) throw new Error('AI의 입력창이 비어 있지 않아 메시지를 넣지 않았습니다.');
+      try { return await this.manager().write(run.id, text, { deliveryId: `${deliveryId}:${count}`, expectedOutputSequence: view.sequence }); }
+      catch (error) { if (error.code !== 'TERMINAL_PROMPT_STALE' || performance.now() > until) throw error; }
+    }
   }
   chatSend(payload) { return this.serialize(() => this.chatSendNow(payload), 'chatSend'); }
   // `starting`: the new chat this message opens (src/chatStart.js). Its job is
@@ -396,7 +412,7 @@ class TerminalCollaboration {
       await new Promise(resolve => setTimeout(resolve, this.interruptSettleMs ?? 800));
     }
     let uncertain = false;
-    try { Object.assign(job, await this.send(groupId, targetId, message, `chat:${id}`, payload, true, immediate), { state: 'running' }); }
+    try { Object.assign(job, await this.send(groupId, targetId, message, `chat:${id}`, payload, true, immediate, Boolean(starting) && immediate), { state: 'running' }); }
     catch (error) {
       uncertain = error.deliveryState === 'unknown' || error.pasted === true;
       Object.assign(job, { state: error.deliveryState === 'unknown' ? 'interrupted' : 'failed', error: String(error.message || error) });

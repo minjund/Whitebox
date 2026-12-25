@@ -49,7 +49,7 @@ module.exports = async function chatLocaleChecks({ evaluate, waitFor, win, fixtu
   const pick = async (name, value) => { await evaluate(`${control(name)}.click()`); await evaluate(`${startNode}.querySelector('.wb-chat-menu [data-chat-row="${value}"]').click()`); };
   await evaluate(`${startNode}.querySelector('input[value=claude]').click()`);
   await pick('model', 'opus'); await pick('effort', 'high');
-  await evaluate(`${control('fast')}.click(); ${control('codeMode')}.click(); true`);
+  await evaluate(`${control('fast')}.click(); document.querySelector('.wb-chat-start .wb-chat-menu [data-chat-row=fast]').click(); ${control('codeMode')}.click(); true`);
   await attach(startNode, Array.from({ length: 11 }, (_, index) => `file-${index}.txt`));
   assert.equal(await evaluate(`${startNode}.querySelector('.wb-start-error').hidden || ${startNode}.querySelector('.wb-start-cost').hidden`), false, 'an error and the cost are on the screen');
   await evaluate(`(() => { const box = ${startNode}.querySelector('textarea'); box.focus(); box.value = 'TYPED TEXT'; box.setSelectionRange(2, 5); return true; })()`);

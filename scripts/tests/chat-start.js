@@ -12,7 +12,7 @@ const { spawnSync } = require('child_process');
 const { startupBlock, commandMissing, launchCommand, codeModeState } = require('../../src/chatStart');
 const { claudeOptions, codexOptions, hasCodeMode } = require('../../src/chatOptions');
 const { modelsFrom } = require('../../src/chatModels');
-const { providerArgs, FAST_SETTINGS, startSettings } = require('../../bin/panel-provider');
+const { providerArgs, FAST_SETTINGS, startSettings, windowsGuardSettings } = require('../../bin/panel-provider');
 const { EARLIER_MODELS, earlierModelSettings, hasEarlierModels } = require('../../src/claudeEarlierModels');
 const { inputReady } = require('../../src/terminalReviewTurns');
 const { claudeDetail } = require('../../src/terminalConversation');
@@ -155,7 +155,7 @@ function registerChatStartTests({ test }) {
     const snow = n => SCREENS.codex.replace('› Ask', n % 2 ? '›⠁Ask' : '› Ask').replace('\n\n  gpt', `${' '.repeat(n % 5)}  ⠈   ⠂\n  ⠠ ${' '.repeat(n % 3)} ⠄\n  gpt`);
     const sync = w.sync; let n = 0;
     // The dots move on while the window reads the screen: it is always one drawing behind.
-    w.app.manager().get = async id => { const session = w.sessions.get(id); return session ? { ...session, outputSequence: session.outputSequence + 1 } : null; };
+    w.app.manager().get = async (id, full) => { const session = w.sessions.get(id); return session ? { ...session, outputSequence: session.outputSequence + 1, ...(full ? { cols: 100, rows: 30, replay: snow(n).replace(/\n/gu, '\r\n') } : {}) } : null; };
     for (; n < 12; n++) { w.show(terminal.id, snow(n)); await sync(); }
     assert.equal(w.job(request.id).state, 'running'); assert.equal(w.job(request.id).midTurn, false); assert.equal(w.writes.length, 1);
     // Words that change are not decoration.
@@ -163,6 +163,31 @@ function registerChatStartTests({ test }) {
     busy.app.manager().get = async id => { const session = busy.sessions.get(id); return session ? { ...session, outputSequence: session.outputSequence + 1 } : null; };
     for (let i = 0; i < 12; i++) { busy.show(started.terminal.id, SCREENS.codex.replace('(v0.179.0)', `loading ${i}`)); await busy.sync(); }
     assert.equal(busy.writes.length, 0);
+  });
+
+  scenario('on a screen that never stops redrawing the first message goes only into the box seen right before it', async directory => {
+    // What the terminal itself holds when it is read for the write; the panel's frame is older.
+    const run = async (now, refuse) => {
+      const w = world(directory), request = w.request('codex'), { terminal } = await w.launch(request);
+      w.app.emptyBoxMs = 40; let sequence = 1000, asked = 0;
+      w.app.manager().get = async (id, replay) => { const session = w.sessions.get(id); return session && { ...session, cols: 100, rows: 30, outputSequence: ++sequence, ...(replay ? { replay: now(++asked).replace(/\n/gu, '\r\n') } : {}) }; };
+      w.refuse = () => refuse?.() ? Object.assign(new Error('moved on'), { code: 'TERMINAL_PROMPT_STALE', deliveryState: 'rejected' }) : null;
+      for (let i = 0; i < 12; i++) { w.show(terminal.id, SCREENS.codex); await w.sync(); }
+      return { w, request, sequence: () => sequence };
+    };
+    const sent = await run(() => SCREENS.codex);
+    assert.equal(sent.w.job(sent.request.id).state, 'running'); assert.equal(sent.w.writes.length, 1);
+    assert.ok(Number.isSafeInteger(sent.w.writes[0].options.expectedOutputSequence), 'tied to the screen that was read');
+    let refusals = 0; const later = await run(() => SCREENS.codex, () => refusals++ < 2);
+    assert.equal(later.w.writes.length, 1, 'read again when output came in between'); assert.equal(new Set(later.w.writes.map(item => item.options.deliveryId)).size, 1);
+    // A question, or words in the box, that came after the panel's last frame.
+    for (const screen of [SCREENS.codexTrust, SCREENS.codexUpdate, SCREENS.codexLogin, SCREENS.codex.replace('Ask Codex to do anything', 'half typed'), 'loading']) {
+      const held = await run(() => screen); assert.equal(held.w.writes.length, 0, screen); assert.equal(held.w.job(held.request.id).operation, 'chat-start', 'still waiting');
+    }
+    // One that never lets a write in gives the message back in the end.
+    const never = await run(() => SCREENS.codex, () => true);
+    for (let i = 0; i < 60 && never.w.job(never.request.id).state !== 'failed'; i++) { never.w.show(never.w.job(never.request.id).targetId, SCREENS.codex); await never.w.sync(5000); }
+    assert.deepEqual([never.w.job(never.request.id).state, never.w.job(never.request.id).returnText, never.w.writes.length], ['failed', true, 0]);
   });
 
   scenario('a missing CLI, no start, an exit, a closed terminal and a time limit are told apart', async directory => {
@@ -289,7 +314,10 @@ function registerChatStartTests({ test }) {
       for (const change of [{ effort: 'low' }, { speed: 'other' }, { codeMode: !choice.codeMode }]) assert.equal((await w.app.chatStart({ ...request, ...change })).code, 'ID_CONFLICT');
     }
     // Windows has no provider adapter, so the file holds the earlier models too.
-    const { fastMode, modelPicker } = JSON.parse(fs.readFileSync(path.join(directory, 'claude-fast.settings.json'), 'utf8'));
+    const { fastMode, modelPicker, hooks } = JSON.parse(fs.readFileSync(path.join(directory, 'claude-fast.settings.json'), 'utf8'));
+    // Nor does anything else bring the terminal guard and the reply language there: every chat's file has them.
+    for (const name of ['claude', 'claude-fast', 'claude-fast-ultracode']) assert.deepEqual(JSON.parse(fs.readFileSync(path.join(directory, `${name}.settings.json`), 'utf8')).hooks, windowsGuardSettings().hooks, name);
+    assert.deepEqual(Object.keys(hooks), ['PreToolUse', 'SessionStart', 'UserPromptSubmit']);
     assert.equal(fastMode, true); assert.deepEqual(modelPicker, earlierModelSettings({ HOME: directory, CLAUDE_CONFIG_DIR: directory }).modelPicker);
     assert.ok(windowsClaude.every(hasEarlierModels) && !hasEarlierModels('claude --settings /Users/me/my.json'));
     // Two of the same request while the list is being read make one terminal.
@@ -500,6 +528,13 @@ function registerChatStartTests({ test }) {
     let installed = false;
     const later = make({ shellCommands: async () => ({ path: '/user', claude: installed ? 'claude () {' : '', codex: '' }) });
     assert.equal(await later.problem('claude'), 'not-installed'); installed = true; assert.equal(await later.problem('claude'), '', 'checked again before refusing');
+    // The person's startup files are not run every minute for a CLI that is missing.
+    let asked = 0, clock = 1e9, answer = { path: '/user', claude: '', codex: '' };
+    const quiet = make({ now: () => clock, shellCommands: async () => { asked++; return answer; } });
+    for (let i = 0; i < 20; i++) { await quiet.list(); clock += 61_000; } assert.equal(asked, 1);
+    clock += 30 * 60_000; await quiet.list(); assert.equal(asked, 2, 'looked up again now and then');
+    clock += 61_000; answer = { path: '/user', claude: 'claude () {', codex: '' };
+    const [, fresh] = await Promise.all([quiet.list(), quiet.list({ refresh: true })]); assert.deepEqual([fresh[0].reason, asked], ['ready', 3], 'at once when asked to, also during another look');
     if (process.platform !== 'win32') {
       const commands = await loginShellCommands('/bin/sh', { env: { PATH: '/usr/bin:/bin', HOME: os.tmpdir() } });
       assert.equal(commands.claude, ''); assert.match(commands.path, /\/bin/);

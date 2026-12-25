@@ -142,19 +142,23 @@ async function run({ evaluate, waitFor, manager, win, fixture, reload }) {
   await choose('model', 'gpt-b');
   assert.deepEqual(await controls(), { model: 'GPT B', effort: '추론 낮음', speed: '속도' });
   await choose('effort', 'ultra'); await choose('speed', 'priority');
-  // Claude: Fast is on or off and belongs to Opus; off keeps Opus. Nothing above its cost line moves.
+  // Claude: Fast is on or off and belongs to Opus. Nothing above its cost line moves.
   await pick('claude');
   assert.deepEqual(await controls(), { codeMode: '코드 모드', model: '기본 모델', effort: '추론 보통', fast: 'Fast' }, 'one AI\'s choices are not the other\'s');
   await choose('model', 'sonnet');
   const top = () => evaluate(`document.querySelector('${start} h2').getBoundingClientRect().top + ':' + document.querySelector('${start} form').getBoundingClientRect().top`);
   const still = await top();
+  // It costs money, so a press asks first and says so; two presses change nothing.
   await press('fast');
+  assert.deepEqual([await costly('fast'), await evaluate(`${menu}.querySelector('[data-chat-row=fast]').innerText.replace(/\\s*\\n\\s*/g, ' | ')`)], [false, 'Fast 켜기 | Fast는 Opus 5.5로 실행되고, 요금제와 별도로 추가 사용량 요금이 들어요.'], 'one press does not turn it on');
+  await press('fast'); assert.deepEqual([(await controls()).model, await costly('fast')], ['Sonnet', false]);
+  await choose('fast', 'fast');
   assert.deepEqual([(await controls()).model, await costly('fast'), await evaluate(`${control('fast')}.getAttribute('aria-pressed')`)], ['Opus 5.5', true, 'true'], 'Fast names the model it runs on');
   assert.match(await evaluate(`document.querySelector('${start} .wb-start-cost').innerText`), /Opus 5\.5로 실행되고.*추가 사용량 요금/u);
   assert.equal(await top(), still, 'the cost line moves nothing above it');
   await press('fast');
-  assert.deepEqual([(await controls()).model, await costly('fast'), await evaluate(`document.querySelector('${start} .wb-start-cost').hidden`)], ['Opus', false, true], 'off keeps Opus');
-  await press('fast'); await choose('model', 'haiku');
+  assert.deepEqual([(await controls()).model, await costly('fast'), await evaluate(`document.querySelector('${start} .wb-start-cost').hidden`)], ['Sonnet', false, true], 'off at once, and back to the model from before');
+  await choose('fast', 'fast'); await choose('model', 'haiku');
   assert.deepEqual([await costly('fast'), 'effort' in await controls()], [false, false], 'Haiku has neither');
   await choose('model', 'opus');
   assert.equal(await costly('fast'), false, 'Fast does not come back by itself');
@@ -163,7 +167,7 @@ async function run({ evaluate, waitFor, manager, win, fixture, reload }) {
   fixture.setProviders([{ ...READY[0], defaultModel: { id: 'opus', label: 'Opus 5.6' }, speeds: [FAST] }, { ...READY[1], defaultModel: { id: '', label: 'GPT Z' } }]);
   await reload(); await pick('claude'); await shown('model', 'Opus 5.6');
   assert.deepEqual(await rows('model'), [['sonnet', 'Sonnet'], ['', 'Opus 5.6 기본'], ['haiku', 'Haiku']]);
-  await press('fast'); assert.deepEqual([(await controls()).model, await costly('fast')], ['Opus 5.5', true], 'Fast from the default'); await press('fast');
+  await choose('fast', 'fast'); assert.deepEqual([(await controls()).model, await costly('fast')], ['Opus 5.5', true], 'Fast from the default'); await press('fast');
   await pick('codex'); assert.deepEqual((await rows('model'))[0], ['', 'GPT Z 기본'], 'one outside the list comes first');
   fixture.setProviders(READY);
   await reload(`localStorage.setItem('whitebox:workspace:v2', ${json(JSON.stringify(keepOpus))})`); await pick('claude'); await shown('model', 'Opus');
@@ -175,10 +179,10 @@ async function run({ evaluate, waitFor, manager, win, fixture, reload }) {
   await pick('codex');
   await settle(50);
   assert.deepEqual((await saved()).chatModels, { claude: 'opus', codex: 'gpt-b' }, 'each AI keeps its own model');
-  assert.deepEqual((await saved()).chatOptions, { claude: { effort: 'high', ultracode: true, speed: '', codeMode: true }, codex: { effort: 'ultra', ultracode: false, speed: 'priority', codeMode: false } }, 'and its own options');
+  assert.deepEqual((await saved()).chatOptions, { claude: { effort: 'high', ultracode: true, codeMode: true }, codex: { effort: 'ultra', ultracode: false, codeMode: false } }, 'and its own options, but never the speed');
   await reload();
   await shown('effort', 'Ultra');
-  assert.deepEqual(await controls(), { model: 'GPT B', effort: 'Ultra', speed: 'Fast' }, 'a reload keeps them');
+  assert.deepEqual(await controls(), { model: 'GPT B', effort: 'Ultra', speed: '속도' }, 'a reload keeps them, at the standard speed');
   await pick('claude');
   assert.deepEqual([(await controls()).effort, await evaluate(`${control('codeMode')}.getAttribute('aria-pressed')`)], ['추론 높음 · Ultracode', 'true']);
   await pick('codex');
@@ -188,12 +192,12 @@ async function run({ evaluate, waitFor, manager, win, fixture, reload }) {
   await press('model'); await waitFor(`${menu}.innerText.includes('불러오지 못했어요')`, 'an unreadable list says so'); await key(menu, 'Escape');
   assert.deepEqual(await controls(), { model: 'gpt-b' }, 'and keeps the model alone');
   codexModels([MODELS.codex[0]]); await reload(); await shown('effort', '추론 강도');
-  assert.deepEqual(await controls(), { model: '기본 모델', effort: '추론 강도', speed: 'Fast' }, 'a model no longer offered is the default, without its level');
+  assert.deepEqual(await controls(), { model: '기본 모델', effort: '추론 강도', speed: '속도' }, 'a model no longer offered is the default, without its level');
   // Saved values that are not ours are ignored.
   fixture.setProviders(READY);
-  await reload(`(() => { const key = 'whitebox:workspace:v2', saved = JSON.parse(localStorage.getItem(key)); saved.chatOptions = { claude: 'x', codex: { effort: 7, speed: true, fast: true } }; localStorage.setItem(key, JSON.stringify(saved)); })()`);
+  await reload(`(() => { const key = 'whitebox:workspace:v2', saved = JSON.parse(localStorage.getItem(key)); saved.chatOptions = { claude: { speed: 'fast' }, codex: { effort: 7, speed: 'priority', fast: true } }; localStorage.setItem(key, JSON.stringify(saved)); })()`);
   await shown('effort', '추론 낮음');
-  assert.deepEqual(await controls(), { model: 'GPT B', effort: '추론 낮음', speed: '속도' }, 'invalid options are the defaults');
+  assert.deepEqual(await controls(), { model: 'GPT B', effort: '추론 낮음', speed: '속도' }, 'invalid options are the defaults, and a speed saved by an earlier version is not used');
   await choose('effort', 'ultra'); await choose('speed', 'priority');
   await pick('claude'); await choose('effort', 'high'); await press('codeMode'); await pick('codex');
 
@@ -269,7 +273,8 @@ async function run({ evaluate, waitFor, manager, win, fixture, reload }) {
   await evaluate('document.querySelector("#wbSpaces [data-add-panel-terminal]").click()');
   await waitFor(visible(start), 'the panel\'s start screen');
   // The defaults send nothing extra.
-  await choose('model', ''); await choose('effort', ''); await choose('speed', '');
+  assert.deepEqual(await controls(), { model: 'GPT B', effort: 'Ultra', speed: '속도' }, 'the speed of the last chat is not carried over');
+  await choose('model', ''); await choose('effort', '');
   await type('나란히'); await enter();
   await waitFor('document.querySelectorAll("#wbCanvas .wb-pane").length === 2 && document.querySelectorAll("#wbCanvas .wb-pane.is-chat").length === 1', 'the new chat opens beside the panel\'s terminal');
   fixture.jobs.get(fixture.starts.at(-1).id).start.codeModeState = 'unavailable';

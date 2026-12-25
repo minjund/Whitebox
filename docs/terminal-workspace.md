@@ -167,7 +167,8 @@ owns the start (`src/chatStart.js`); the window calls `terminalCollaboration`:
 
 - `chat-providers` lists Claude and Codex with `available` and `reason`
   (`ready`, `not-installed`, `hidden`, `unknown`). A CLI the app cannot see is
-  looked up once more in the login shell (`src/chatProviders.js`). `models`
+  looked up once more in the login shell (`src/chatProviders.js`), whose answer is
+  kept for 30 minutes unless a new look is asked for. `models`
   (`[{ id, label }]`) are the names to offer, `[]` when they cannot be read.
   `efforts`, `defaultEffort` (`''` when it cannot be told) and `speeds` (beyond
   the standard one, `[]` for none: `{ id, label, times }` with `moreUsage` for
@@ -201,9 +202,15 @@ settings are not touched, and a value the list does not have is `INVALID_REQUEST
 - Speed: Codex `-c service_tier=`, with the ids its model list has (`priority`
   is Fast). Claude's `fast` exists on Opus 5.5 only, so it
   is `--model claude-opus-5-5 --settings '{"fastMode": true}'`; it draws from
-  usage credits. The provider adapter joins that one setting with the terminal
-  guard hooks. On Windows the setting is a file, because Windows PowerShell
-  drops the quotes.
+  usage credits. The start screen asks before Fast is turned on, as a running chat
+  does, and never keeps a speed: it is for the next message only. The provider
+  adapter joins that one setting with the terminal guard hooks. On Windows the
+  setting is a file, because Windows PowerShell drops the quotes.
+- Terminal guard and reply language: the provider adapter's (see "Terminal guard
+  hook"). Windows has no adapter, so there the settings file of every new Claude chat has
+  the hooks. One line works in Git Bash and in PowerShell and runs
+  `bin/terminal-guard-hook.cmd`; a guard that cannot run never blocks Claude. A
+  `claude` typed by hand on Windows has no guard.
 - Code Mode: `CLAUDE_CODE_EXPERIMENTAL_CODE_MODE=1` in front of the command.
   Claude asks once whether to turn it on (`needs-user`, `question`); Whitebox
   never answers. After a yes Claude runs itself again as its own child, and that
@@ -217,7 +224,10 @@ The refresh result's
 `jobs` carry the state: `creating`, `opening`, `launching`, `preparing`,
 `needs-user` (`blocked.kind`: `trust`, `login`, `update`, `question`,
 `unknown`), `failed` (`code`), `stopped`. The message is sent as one guarded
-paste after the AI's own empty input box is seen on two screens; the job then
+paste after the AI's own empty input box is seen on two screens. When decoration
+keeps redrawing the screen, the terminal itself is read right before the write, and
+the write is refused if anything came after that; it is tried again, and in the end
+the message is given back. The job then
 becomes the ordinary `chat` job of the same `id`. It is never typed into a
 question or put on a command line. `returnText: true` means it was certainly
 not sent; `DELIVERY_UNKNOWN` means it may have been, and nothing repeats it. An
@@ -266,7 +276,8 @@ Every key follows a look at the terminal's own output, drawn again in the main
 process, and is refused by the terminal host if new output came since. Enter is
 given to a command only when the AI's command list shows it and the input box
 holds exactly it: Codex sends an unknown command with arguments to the model as a
-message. Codex commands therefore never get arguments, and number keys, which
+message. Codex commands therefore never get arguments, a speed is typed only as one of the
+commands known here (`/fast`, `/ultrafast`), never by the name in Codex's list, and number keys, which
 save a level as the default, are never used. On any other screen Whitebox closes
 its own menu with Escape, takes its own text back and reports the failure.
 

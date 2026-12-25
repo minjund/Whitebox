@@ -11,7 +11,8 @@ const { claudeModels } = require('./chatModels');
 const { claudeModelLabel } = require('./terminalConversation');
 
 const CHAT_START_PROVIDERS = ['claude', 'codex'];
-const CACHE_MS = 60_000, MODELS_MS = 10 * 60_000;
+// Asking the login shell runs the person's startup files, so its answer is kept longer.
+const CACHE_MS = 60_000, SHELL_MS = 30 * 60_000, MODELS_MS = 10 * 60_000;
 const SHELL_TIMEOUT_MS = 8_000;
 const MARK = id => `__whitebox_${id}__`;
 
@@ -52,9 +53,10 @@ class ChatProviders {
     shell = () => require('./terminalManager').resolvePosixShell(), shellCommands = loginShellCommands,
     models = () => require('./terminalReviewSettings').reviewModelCatalog(), options = chatStartOptions, version = cliVersion, claudeList = claudeModels } = {}) {
     Object.assign(this, { models, options, version, claudeList, isVisible, platform, env, now, resolve, probe, shell, shellCommands });
-    this.cached = null; this.checking = null; this.claude = null; this.named = null;
+    this.cached = null; this.asked = null; this.checking = null; this.claude = null; this.named = null;
   }
-  async check() {
+  // `refresh`: the person asked to look again, or a chat is about to start without it.
+  async check(refresh = false) {
     if (this.platform === 'win32') {
       const found = this.probe();
       this.claude = { file: found.claude || '' };
@@ -68,8 +70,12 @@ class ChatProviders {
     };
     const result = Object.fromEntries(CHAT_START_PROVIDERS.map(id => [id, on(id, this.env.PATH) ? 'ready' : '']));
     if (Object.values(result).every(Boolean)) return result;
-    let commands = null;
-    try { commands = await this.shellCommands(this.shell(), { env: this.env }); } catch { /* Reported as unknown. */ }
+    if (refresh || !this.asked || this.now() - this.asked.at >= SHELL_MS) {
+      let answer = null;
+      try { answer = await this.shellCommands(this.shell(), { env: this.env }); } catch { /* Reported as unknown. */ }
+      this.asked = answer && { at: this.now(), answer };
+    }
+    const commands = this.asked?.answer;
     for (const id of CHAT_START_PROVIDERS) if (!result[id]) {
       if (!commands) result[id] = 'unknown';
       // A path may be Whitebox's own launcher, which exists without the CLI;
@@ -81,7 +87,9 @@ class ChatProviders {
   // `late`: what was known last is enough, and is looked up again meanwhile.
   async states(refresh = false, late = false) {
     if (!refresh && this.cached && this.now() - this.cached.at < CACHE_MS) return this.cached.value;
-    this.checking ??= this.check().then(value => { this.cached = { at: this.now(), value }; return value; }).finally(() => { this.checking = null; });
+    // A look that began before this one may answer with what the shell said long ago.
+    if (refresh && this.checking) await this.checking.catch(() => {});
+    this.checking ??= this.check(refresh).then(value => { this.cached = { at: this.now(), value }; return value; }).finally(() => { this.checking = null; });
     if (late && this.cached) { this.checking.catch(() => {}); return this.cached.value; }
     return this.checking;
   }

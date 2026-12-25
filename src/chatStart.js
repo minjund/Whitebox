@@ -14,7 +14,7 @@ const { detectChatPrompt, stripTerminalControls } = require('../renderer/termina
 const { CHAT_START_PROVIDERS } = require('./chatProviders');
 const { normalizeReviewSettings } = require('./terminalReviewSettings');
 const { CLAUDE_FAST } = require('./chatOptions');
-const { startSettings } = require('../bin/panel-provider');
+const { startSettings, windowsGuardSettings } = require('../bin/panel-provider');
 const { earlierModelSettings } = require('./claudeEarlierModels');
 
 const MAX_CHARS = 60000;
@@ -39,7 +39,8 @@ const MAX_STEP_MS = 5_000;
 // before it reads from it.
 const READY_SETTLE_MS = 800;
 // A ready screen whose words have not changed for this long takes the message
-// even while something decorative keeps redrawing on it.
+// even while something decorative keeps redrawing on it: the terminal is then read
+// once more right before the write, which is tied to that very screen.
 const STILL_MS = 3_000;
 
 const ERRORS = {
@@ -298,9 +299,12 @@ class ChatStarts {
     clock.waited = 0; this.setState(job, 'launching');
     let sent = null, reason = '';
     try {
-      // Elsewhere the provider adapter adds the earlier models; Windows has none.
-      const windows = this.platform === 'win32' && job.provider === 'claude', name = ['claude', job.start.speed === 'fast' && 'fast', job.start.ultracode && 'ultracode'].filter(Boolean).join('-');
-      const settings = windows ? { ...JSON.parse(startSettings(job.start) || '{}'), ...earlierModelSettings() } : {};
+      // Elsewhere the provider adapter adds the terminal guard, the reply language and
+      // the earlier models; Windows has no adapter, so there this file brings them.
+      const windows = this.platform === 'win32' && job.provider === 'claude', earlier = windows ? earlierModelSettings() : {};
+      // The name says whether the earlier models are in it (hasEarlierModels).
+      const name = [earlier.modelPicker ? 'claude' : 'claude-own-models', job.start.speed === 'fast' && 'fast', job.start.ultracode && 'ultracode'].filter(Boolean).join('-');
+      const settings = windows ? { ...JSON.parse(startSettings(job.start) || '{}'), ...earlier, ...windowsGuardSettings() } : {};
       const settingsFile = Object.keys(settings).length ? path.join(this.collaboration.directory, `${name}.settings.json`) : '';
       if (settingsFile) fs.writeFileSync(settingsFile, JSON.stringify(settings));
       sent = await this.collaboration.manager().command(live.id, launchCommand(job.provider, job.start, { platform: this.platform, settingsFile }), { deliveryId: `chat-start:${job.id}` });

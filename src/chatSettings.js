@@ -20,6 +20,10 @@ const { undecorated } = require('./chatStart');
 const PROVIDERS = ['claude', 'codex'];
 const LEVELS = ['low', 'medium', 'high', 'xhigh', 'max'];
 const CODEX_LEVELS = { none: 'None', minimal: 'Minimal', low: 'Low', medium: 'Medium', high: 'High', xhigh: 'Extra high', persistent: 'Persistent', max: 'Max', ultra: 'Ultra' };
+// Codex's command for each speed it can list. The names in its list come from a file and
+// are only shown: one that says "new" or "quit" is never typed.
+const CODEX_SPEED_COMMANDS = { priority: 'fast', ultrafast: 'ultrafast' };
+const speedCommand = id => Object.hasOwn(CODEX_SPEED_COMMANDS, id) ? CODEX_SPEED_COMMANDS[id] : '';
 const MAX_REPLAY = 512 * 1024, LOG_TAIL = 1024 * 1024, MAX_RECEIPTS = 256;
 // The AIs draw an answer to a key within a few ms, so the looks are close together.
 const POLL_MS = 20, RETRY_MS = 240, ESCAPE_MS = 120, TOTAL_MS = 20_000, CLOSE_MS = 5_000;
@@ -275,15 +279,17 @@ class ChatSettings {
     }
     // Claude names its model in the banner it drew at the start only; its log is newer.
     const name = run.provider === 'claude' ? mine.model && mine.modelAt >= log.modelAt ? mine.model : log.model || onScreen.model : onScreen.model || this.models.get(run.key) || log.model;
-    const lists = await this.providers.running(run.provider, name, { earlier: run.child.earlierModels === true });
+    const lists = { ...await this.providers.running(run.provider, name, { earlier: run.child.earlierModels === true }) }, listed = lists.speeds || [];
     const justSet = mine.effort && mine.at >= log.at && this.collaboration.now() - mine.at < LAG_MS ? mine.effort : '';
     let speed = null;
     if (run.provider === 'claude') speed = onScreen.speed;
     else if (onScreen.found) {
-      const tier = lists.speeds.find(item => onScreen.words.some(word => word === item.label.toLowerCase() || word === item.id));
+      const tier = listed.find(item => onScreen.words.some(word => word === item.label.toLowerCase() || word === item.id));
       // A word this account's list does not explain is not called standard.
       speed = tier ? tier.id : onScreen.words.length ? null : '';
     } else if (typeof mine.speed === 'string') speed = mine.speed;
+    // A speed there is no known command for is named while it is on, and not offered.
+    if (run.provider === 'codex') lists.speeds = listed.filter(item => speedCommand(item.id) || item.id === speed);
     return { view, native, lists, effort: justSet || onScreen.effort || remembered || onScreen.header || '', ultracode: onScreen.ultracode === true, speed, known: onScreen.found };
   }
   async read(payload) {
@@ -483,8 +489,9 @@ class ChatSettings {
     if (speed === value) return;
     if (run.provider === 'claude') return void await this.claudeCommand(run, 'fast', value ? 'on' : 'off', now => now.speed === value);
     const tier = lists.speeds.find(item => item.id === (value || speed)), said = /Service tier set to ([a-z][a-z0-9_-]*)/gu;
-    const before = count(flat(run.state.view.lines), said);
-    await this.command(run, tier.label.toLowerCase());
+    const before = count(flat(run.state.view.lines), said), command = speedCommand(tier?.id);
+    if (!command) throw new Stop('UNSUPPORTED');
+    await this.command(run, command);
     await this.when(run, view => {
       if (!view.idle) return false;
       const now = codexState(view), all = [...flat(view.lines).matchAll(said)];

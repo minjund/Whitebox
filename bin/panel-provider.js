@@ -51,9 +51,9 @@ function resolveProvider(provider, env = process.env, directory = path.join(requ
   throw new Error(`${provider} executable was not found outside the Whitebox adapter directory`);
 }
 // Session-scoped Claude hooks that keep terminal operations inside Whitebox.
-function guardSettings(command) {
+function guardSettings(command, tools = 'Bash') {
   const handler = [{ type: 'command', command, timeout: 30 }];
-  return { hooks: { PreToolUse: [{ matcher: 'Bash', hooks: handler }], SessionStart: [{ hooks: handler }], UserPromptSubmit: [{ hooks: handler }] } };
+  return { hooks: { PreToolUse: [{ matcher: tools, hooks: handler }], SessionStart: [{ hooks: handler }], UserPromptSubmit: [{ hooks: handler }] } };
 }
 // The settings Whitebox itself passes to Claude, for a new chat with fast mode or
 // Ultracode (src/chatStart.js), exactly as they are typed. '' for neither.
@@ -61,6 +61,16 @@ const startSettings = ({ speed = '', ultracode = false } = {}) => speed === 'fas
 const FAST_SETTINGS = startSettings({ speed: 'fast' }), OWN_SETTINGS = [FAST_SETTINGS, startSettings({ ultracode: true }), startSettings({ speed: 'fast', ultracode: true })];
 function guardHookCommand(runtime = process.execPath) {
   return `ELECTRON_RUN_AS_NODE=1 ${quote(runtime)} ${quote(path.join(__dirname, 'terminal-guard-hook.js'))} --whitebox-terminal-guard`;
+}
+// The same guard for a new chat on Windows, where no adapter stands before Claude
+// (src/chatStart.js puts it in the chat's settings file). Claude runs a hook there in
+// Git Bash, or in PowerShell without it: this line means the same in both. The .cmd
+// makes PowerShell wait for Electron, a window program. {} for a path that a shell
+// would read as something else.
+function windowsGuardSettings(runtime = process.execPath, script = path.join(__dirname, 'terminal-guard-hook.cmd').replace(/([\\/])app\.asar([\\/])/iu, '$1app.asar.unpacked$2')) {
+  if (/["$`]/u.test(runtime + script)) return {};
+  const [file, electron] = [script, runtime].map(value => `'${value.replace(/\\/gu, '/').replace(/'/gu, "''")}'`);
+  return guardSettings(`powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command "& ${file} ${electron}; exit 0"`, 'Bash|PowerShell');
 }
 function providerArgs(provider, args, server, guardCommand = '', extra = {}) {
   // Utilities, nested providers and one-shot calls are not interactive panel peers.
@@ -107,4 +117,4 @@ async function main(provider, args, options = {}) {
   return child;
 }
 if (require.main === module) main(process.argv[2], process.argv.slice(3)).catch(error => { process.stderr.write(`${error.message}\n`); process.exitCode = 1; });
-module.exports = { install, workspaceOptions, createWorkspaceTerminal, resolveProvider, providerArgs, FAST_SETTINGS, startSettings, guardSettings, guardHookCommand, main };
+module.exports = { install, workspaceOptions, createWorkspaceTerminal, resolveProvider, providerArgs, FAST_SETTINGS, startSettings, guardSettings, windowsGuardSettings, guardHookCommand, main };

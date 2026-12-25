@@ -165,7 +165,7 @@ const OPTIONS = {
 const NAMED = CLAUDE_MODELS.map(([row, label], at) => ({ id: at ? row.toLowerCase() : 'default', label, row, efforts: LEVELS })).concat(EARLIER.map(([label]) => ({ id: `claude-${label.toLowerCase().replace(/[ .]/gu, '-')}`, label, row: label, efforts: LEVELS, earlier: true, usual: 'high' })));
 const CODEX_MODELS = ['GPT-6.3-Astra', 'GPT-6.2-Sol', 'GPT-6.1 Terra'].map(label => ({ id: label.toLowerCase().replace(/ /gu, '-'), label }));
 const CLAUDE = { darwin: '/bin/claude', win32: 'C:\\Users\\me\\.local\\bin\\claude.exe' };
-function world(directory, ai, { log = '', native = {}, platform = 'darwin', claude = CLAUDE[platform] } = {}) {
+function world(directory, ai, { log = '', native = {}, platform = 'darwin', claude = CLAUDE[platform], options = OPTIONS } = {}) {
   const session = { id: 'terminal:1', creationId: 'workspace:one', pid: 100, status: 'running', cols: ai.cols, rows: 40, title: 'zsh' };
   const live = full => ({ ...session, outputSequence: ai.sequence, ...(full ? { replay: ai.replay() } : {}) });
   // Time passes only while the code waits, so a slow computer changes nothing.
@@ -183,7 +183,7 @@ function world(directory, ai, { log = '', native = {}, platform = 'darwin', clau
   w.app = new TerminalCollaboration({ directory, manager: () => manager, enableControl: false, now: w.now,
     activity: { observe: async (members, frames) => { await w.refresh; w.seen = frames.get(session.id)?.text; return new Map(); } }, completion: { observe: async () => w.native },
     monitor: { scan: () => ({ available: true, processes: w.processes }) },
-    chatProviders: new ChatProviders({ platform, options: async () => OPTIONS, models: async () => ({ codex: CODEX_MODELS }), claudeList: async () => NAMED, env: {}, resolve: () => claude, probe: () => ({ claude, codex: 'C:\\npm\\codex.cmd' }), version: async () => '2.1.357 (Claude Code)' }) });
+    chatProviders: new ChatProviders({ platform, options: async () => options, models: async () => ({ codex: CODEX_MODELS }), claudeList: async () => NAMED, env: {}, resolve: () => claude, probe: () => ({ claude, codex: 'C:\\npm\\codex.cmd' }), version: async () => '2.1.357 (Claude Code)' }) });
   w.app.settings.clock = () => w.time;
   w.app.settings.pause = async (ms = 20) => { w.time += ms; await new Promise(setImmediate); };
   w.sync = () => w.app.sync({ groups: [{ id: 'panel', cwd: '/', members: [live(false)] }], frames: [{ id: session.id, creationId: session.creationId, outputSequence: ai.sequence, inputDraft: '', text: w.drawn() }] });
@@ -383,6 +383,20 @@ function registerChatSettingsTests({ test }) {
   });
 
   // An unknown command would go to the model as a message.
+  scenario('a Codex speed is typed by its own command only, whatever its name says', async directory => {
+    const named = tiers => ({ ...OPTIONS, codex: { ...OPTIONS.codex, models: { 'gpt-6.3-astra': { ...OPTIONS.codex.models['gpt-6.3-astra'], speeds: tiers.map(([id, label]) => ({ id, label, times: '', moreUsage: true })) } } } });
+    for (const label of ['New', 'Compact', 'Quit', 'Fast']) {
+      const w = await open(directory, new Codex(), { options: named([['turbo', label], ['constructor', label], ['priority', 'Fast']]) });
+      assert.deepEqual((await w.read()).speeds.map(item => item.id), ['priority'], 'one with no known command is not offered');
+      assert.equal((await w.set('speed', 'turbo')).code, 'INVALID_REQUEST'); assert.deepEqual(w.ai.keys, []); w.clean();
+    }
+    // Fast under another name is still /fast; one that is on already is named, and not turned off by a guess.
+    const other = await open(directory, new Codex(), { options: named([['priority', 'Quit']]) });
+    await other.set('speed', 'priority'); assert.equal(other.ai.keys[0], '/fast');
+    const on = await open(directory, new Codex({ fast: true }), { options: named([['turbo', 'Fast']]) });
+    assert.deepEqual([(await on.read()).speed, (await on.read()).speeds.length, (await on.set('speed', '')).code], ['turbo', 1, 'UNSUPPORTED']); assert.deepEqual(on.ai.keys, []);
+  });
+
   for (const [AI, name, value] of [[Codex, 'speed', 'priority'], [Codex, 'effort', 'high'], [Claude, 'speed', 'fast'], [Claude, 'effort', 'high'], [Claude, 'ultracode', 'on']]) scenario(`a command ${AI.name} does not list is not submitted (${value})`, async directory => {
     const w = await open(directory, new AI({ listed: false }));
     const result = await w.set(name, value);
