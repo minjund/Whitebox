@@ -1627,8 +1627,10 @@
     const banner = $('#wbError');
     if (!banner.hidden && banner.dataset.terminalId && banner.dataset.terminalId !== activeId()) motion.appear(banner, false);
   }
+  // The new-chat start screen is up, also while its first message opens the terminal.
+  const startScreen = () => Boolean(composing || pendingCreation?.launch) || viewMode === 'chat' && !canvasLayout() && !tab()?.pending;
   // What the canvas shows instead of terminals, if anything.
-  const emptyScreen = () => tab()?.pending ? 'creating' : canvasLayout() ? '' : space()?.canvasHidden ? 'hidden' : 'empty';
+  const emptyScreen = () => choosing && !composing && !pendingCreation && !sessions.size ? 'choice' : startScreen() ? 'start' : tab()?.pending ? 'creating' : canvasLayout() ? '' : space()?.canvasHidden ? 'hidden' : 'empty';
   // `held`: a divider is under the pointer, so nothing may slide.
   function renderLayout(focus = true, held = false) {
     motion.panes($('#wbCanvas'), { screen: emptyScreen, still: held }, () => drawLayout(focus));
@@ -1647,7 +1649,7 @@
     // A chat or terminal that begins any other way answers the first-run choice too.
     if (choosing && (composing || pendingCreation || sessions.size)) choosing = false;
     // The start screen stays in place across redraws: moving it would cut the typing in it.
-    const starting = Boolean(composing || pendingCreation?.launch) || viewMode === 'chat' && !view && !current?.pending;
+    const starting = startScreen();
     const screen = choosing ? firstRun.node : chatStart.node;
     const kept = starting && screen.parentElement === $('#wbCanvas');
     for (const child of [...$('#wbCanvas').childNodes]) if (!kept || child !== screen) child.remove();

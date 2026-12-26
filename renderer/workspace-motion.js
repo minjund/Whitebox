@@ -193,11 +193,43 @@ window.WhiteboxWorkspaceMotion = function createWorkspaceMotion({ root, ready })
     const first = split.firstElementChild === node;
     return split.classList.contains('wb-split-row') ? first ? 'left' : 'right' : first ? 'above' : 'below';
   }
+  // The first message of a new chat (chat-start.js): the message and the message box
+  // go from where they are on the start screen to their places in the new chat.
+  function sentFrom(canvas) {
+    const start = canvas.querySelector('.wb-chat-start.is-sending'), place = selector => start?.querySelector(selector)?.getBoundingClientRect();
+    return start && { bubble: place('.wb-chat-bubble'), box: place('form') };
+  }
+  function carry(pane, sent) {
+    const chat = pane.querySelector(':scope > .wb-chat:not([hidden])'), log = chat?.querySelector('.wb-chat-log'), bubble = log?.querySelector('.is-pending .wb-chat-bubble')?.getBoundingClientRect(), form = chat?.querySelector('.wb-chat-composer'), box = form?.getBoundingClientRect();
+    if (!sent?.bubble?.width || !bubble?.width || !box?.width) return false;
+    const way = (x, y) => [{ translate: `${x}px ${y}px` }, { translate: '0px 0px' }];
+    // The log itself, not the bubble in it: that is written again meanwhile.
+    // Over the box, which is drawn after it, and without its own background, which would hide the box.
+    const over = { zIndex: 1, backgroundColor: 'transparent' };
+    calmly([M.play(log, [over, over], STEP), M.play(log, way(sent.bubble.right - bubble.right, sent.bubble.top - bubble.top), STEP), M.play(form, way(sent.box.left + sent.box.width / 2 - box.left - box.width / 2, sent.box.top - box.top), STEP),
+      M.play(pane, [{ borderColor: 'transparent', boxShadow: 'none' }, {}], STEP), M.enter(pane.querySelector(':scope > header'), { from: 'none', duration: 'slow' })]);
+    return true;
+  }
+  // Starting the first terminal keeps the page busy for some 0.3 s, and a motion begun
+  // before that would be over unseen: it stays at its first picture until frames come
+  // again. Only the picture waits, and never longer than the timer.
+  function calmly(animations) {
+    const list = animations.filter(Boolean);
+    if (!list.length) return;
+    let last = performance.now(), calm = 0, begun = false;
+    const begin = () => { if (begun) return; begun = true; clearTimeout(late); for (const item of list) if (item.playState === 'paused') item.play(); };
+    const late = setTimeout(begin, 600);
+    const look = () => { const now = performance.now(); calm = now - last < 40 ? calm + 1 : 0; last = now; if (calm > 1) begin(); else if (!begun) requestAnimationFrame(look); };
+    for (const item of list) item.pause();
+    requestAnimationFrame(look);
+  }
   function stop(id) { sliding.get(id)?.animation.cancel(); sliding.delete(id); }
   // `still`: the panes are being held (a divider), so they only take their places.
   function panes(canvas, { screen, still = false }, write) {
     const quiet = still || composing || !ready() || M.reduced();
-    const before = quiet ? null : panePlaces(canvas), known = onCanvas;
+    const before = quiet ? null : panePlaces(canvas), known = onCanvas, sent = quiet ? null : sentFrom(canvas);
+    // The first-run choice was made: its picture goes while the next screen comes.
+    if (!quiet && screenWas === 'choice' && screen() !== 'choice') M.leave(canvas.querySelector('.wb-first-run-body'));
     write();
     composing = false; // putting the pane back ends it, sometimes without an event; one that goes on says so
     const nodes = [...canvas.querySelectorAll('.wb-pane')];
@@ -209,7 +241,7 @@ window.WhiteboxWorkspaceMotion = function createWorkspaceMotion({ root, ready })
       for (const id of [...sliding.keys()]) if (!after.has(id) || sliding.get(id).node !== after.get(id).node) stop(id);
       for (const [id, now] of after) {
         const was = before.get(id);
-        if (!was) { if (!known.has(id)) play.push([id, now.node, true, () => stays ? M.enter(now.node, { from: sideOf(now.node) }) : M.enter(now.node, { from: 'none', duration: 'fast' })]); continue; }
+        if (!was) { if (!known.has(id) && !carry(now.node, sent)) play.push([id, now.node, true, () => stays ? M.enter(now.node, { from: sideOf(now.node) }) : M.enter(now.node, { from: 'none', duration: 'fast' })]); continue; }
         // Same place and size: what is running goes on.
         if (Math.abs(was.x - now.x) + Math.abs(was.y - now.y) < 1 && Math.abs(was.w - now.w) + Math.abs(was.h - now.h) < 1) continue;
         const x = was.x + was.dx - now.x, y = was.y + was.dy - now.y;
@@ -224,7 +256,7 @@ window.WhiteboxWorkspaceMotion = function createWorkspaceMotion({ root, ready })
         if (animation && !enter && !grow) for (let split = node.parentElement; split && split !== canvas; split = split.parentElement) M.play(split, [{ overflow: 'visible' }, { overflow: 'visible' }], { duration: 'slow' });
       }
       // An empty or waiting screen comes in once, not with every render.
-      if (screenNow && screenNow !== screenWas) M.stagger(canvas.firstElementChild?.children || [], { from: 'none' });
+      if (screenNow && screenNow !== screenWas) M.stagger((canvas.querySelector(':scope > .wb-chat-start > .wb-start-body') || canvas.firstElementChild)?.children || [], { from: 'none' });
     }
     screenWas = screenNow;
     for (const mark of canvas.querySelectorAll('.wb-creating, .wb-pane > header .wb-pane-state[data-state=working]')) M.keepBeat(mark);
