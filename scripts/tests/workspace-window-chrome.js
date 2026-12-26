@@ -17,6 +17,7 @@ function checkOptions() {
   assert.equal(mainWindowChrome('darwin', 'dark').titleBarStyle, 'hidden');
   assert.deepEqual(mainWindowChrome('linux', 'dark'), {}, 'Linux keeps the frame its desktop draws');
   for (const platform of ['win32', 'darwin', 'linux']) assert.equal('frame' in mainWindowChrome(platform, 'dark'), false, 'the native window stays');
+  assert.equal(windows.titleBarOverlay.height, 32, 'Windows caption buttons keep their usual height');
   const painted = [];
   const window = { setTitleBarOverlay: value => painted.push(value.color) };
   for (const platform of ['win32', 'darwin', 'linux']) syncMainWindowChrome(window, platform, 'light');
@@ -117,6 +118,8 @@ async function checkWindow({ evaluate, waitFor, win, shot, motion }) {
   // Both states at every size, beginning with the one that is there: a change resizes the terminals.
   let open = true;
   const bothStates = () => { open = !open; return [!open, open]; };
+  // The middle of the macOS window buttons, which are 14 px high; none where they are not drawn.
+  const lights = process.platform === 'darwin' ? win.getWindowButtonPosition().y + 7 : null;
   const verify = (state, shown, label) => {
     const { targets: t, area } = state, why = `${label}: ${JSON.stringify(state)}`;
     assert.equal(Boolean(t.hide), shown, why); assert.equal(Boolean(t.show), !shown, why);
@@ -125,6 +128,13 @@ async function checkWindow({ evaluate, waitFor, win, shot, motion }) {
     assert(t.terminalMode.left >= t.main.left && t.terminalMode.right <= t.chatMode.left + .5 && t.mode.right <= t.theme.left + .5 && t.theme.right <= state.width + .5, `view switch, then light/dark, not cut off: ${why}`);
     assert(t.leaf.left >= (t.show?.right ?? t.main.left) && t.leaf.right <= t.mode.left + .5, `path ends before the view switch: ${why}`);
     for (const key of ['show', 'leaf', 'mode', 'theme']) if (t[key]) assert(t[key].top >= t.gap.top - .5 && t[key].bottom <= t.canvas.top + .5, `${key} is above the terminals: ${why}`);
+    // One line with room above it, wherever the window buttons are; a zoomed page keeps to their middle first.
+    if (!label.startsWith('zoom')) {
+      for (const key of ['show', 'mode', 'theme']) if (t[key]) assert(t[key].top >= 11, `${key} has room above it: ${why}`);
+      for (const key of ['show', 'leaf', 'mode']) if (t[key]) assert(Math.abs(t[key].y - t.theme.y) <= 1, `${key} is on one line with light/dark: ${why}`);
+      if (area.left && lights) assert(Math.abs(t.theme.y - lights) <= 1, `one line with the window buttons, ${lights}: ${why}`);
+      assert(t.canvas.top - t.theme.bottom >= 10, `room between the top row and the terminals: ${why}`);
+    }
     assert(t.status.top >= t.canvas.bottom - .5 && t.status.bottom <= state.height + .5, `the status row is below them: ${why}`);
     assert(!state.overflow, `no sideways scroll: ${why}`);
     assert.deepEqual(state.dragged, [], `no control lies under a drag region: ${why}`);

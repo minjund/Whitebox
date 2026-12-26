@@ -1,8 +1,8 @@
 # Motion
 
 How Whitebox moves, and every place where it does or deliberately does not.
-Motion explains a change that already happened. It is calm, short (120-240 ms,
-only light ↔ dark takes 440), never bounces, and never makes the program wait.
+Motion explains a change that already happened. It is calm, short (120-240 ms;
+only the sidebar slide takes 360 and light ↔ dark 440), never bounces, and never makes the program wait.
 
 Shared files:
 
@@ -31,10 +31,12 @@ that use it. How each page gets them:
 | `--motion-fast` | 120 ms | 0 | Leaving, hover, pressed, small marks |
 | `--motion-base` | 180 ms | 0 | Arriving, expanding |
 | `--motion-slow` | 240 ms | 0 | Moving to another place, whole screens |
+| `--motion-glide` | 360 ms | 0 | Only the sidebar with everything beside it (SIDE-21, WS-07). 230 px for most of the window: in 240 ms on the usual curve 85% of the way is over in 130 ms, up to 18% in one frame, and it looks like a jump. Here no 60 Hz frame takes 10% |
 | `--motion-spread` | 440 ms | 0 | Only light ↔ dark: the new look spreads over the window |
 | `--motion-ease-out` | `cubic-bezier(.25,.9,.3,1)` | same | Arriving, colours |
 | `--motion-ease-in` | `cubic-bezier(.4,0,1,1)` | same | Leaving |
 | `--motion-ease-move` | `cubic-bezier(.3,0,.2,1)` | same | From one place to another |
+| `--motion-ease-glide` | `cubic-bezier(.35,.1,.4,1)` | same | The same, more even, only with `--motion-glide` |
 | `--motion-shift` | 6 px | 0 | How far an arriving item travels |
 | `--motion-press` | .97 | 1 | `scale` of a pressed button |
 | `--motion-press-wide` | .985 | 1 | The same for something wide: a row, a tab |
@@ -272,7 +274,7 @@ CHAT = chat-motion, COMP = companion-motion. "Rebuilt" = written again with
 | SIDE-18 | "확인할 답" row: empty ↔ some | Stays, class; none | Colour, fast; the number rolls | WS | done |
 | SIDE-19 | "3일간 안 쓴 세션 정리" row: empty, some, disabled | Stays, class; none | Colour, fast; the number rolls, as does the one of the trash | WS | done |
 | SIDE-20 | Project's "새 패널" / trash on hover | `visibility` after 350 ms | Keep the wait, also with reduced motion. No fade: a half-visible button is still a target | WS | done |
-| SIDE-21 | Sidebar hidden / shown (button in its header, button in the top row, ⌘K) | Class, grid changes at once | The sidebar and everything beside it slide as one piece, edge to edge (240 ms, move); showing is the same way back, and a second press turns where it is. The grid settles first, so a terminal gets its final size once. Each pane goes with its left side; its right side is drawn under it on a way of its own, so nothing opens at the end of the window or between two panes, and the buttons there are a picture meanwhile. What stands in the middle (new chat) goes half as far. Where a small window gives its message box another width, the box goes with its left side and the rest with its middle. Hidden counts at once: `interactivity: inert`, focus and the button that brings it back, which stands still. The sidebar itself is drawn until it is outside (`display` in the animation), however long it is, and over everything beside it (`z-index`), so no background covers it inside its edge. Not while composing text | WS | done |
+| SIDE-21 | Sidebar hidden / shown (button in its header, button in the top row, ⌘K) | Class, grid changes at once | The sidebar and everything beside it slide as one piece, edge to edge (360 ms, glide; judge it at its real speed); showing is the same way back, and a second press turns where it is. The grid settles first, so a terminal gets its final size once. Each pane goes with its left side; its right side is drawn under it on a way of its own, so nothing opens at the end of the window or between two panes, and the buttons there are a picture meanwhile. The browser may draw a clip a frame or two late, so 60 px of the right side lie under the pane. What stands in the middle (new chat) goes half as far. Where a small window gives its message box another width, the box goes with its left side and the rest with its middle. Hidden counts at once: `interactivity: inert`, focus and the button that brings it back, which stands still. The sidebar itself is drawn until it is outside (`display` in the animation), however long it is, and over everything beside it (`z-index`), so no background covers it inside its edge. Not while composing text | WS | done |
 | SIDE-22 | "업데이트 있음" badge | `hidden` | Fades in once when it appears, its picture fades when it goes | WS | done |
 | SIDE-23 | "새 그룹" and "새 패널" rows while dragging | Class on the root | Still: they are drop targets and must not move under the pointer; their colour as the target fades (DRAG-04) | WS | still |
 | SIDE-24 | Counts, names, "↗" own-window mark, tooltips | Text | Still: a name is read, not watched, and changes only when the person renames it. Numbers: SIDE-08, 16-19. The browser draws the tooltips | WS | still |
@@ -300,7 +302,7 @@ CHAT = chat-motion, COMP = companion-motion. "Rebuilt" = written again with
 | WS-04 | Pane hidden, trashed, pulled out | None | Gone at once, without a picture: a terminal is never pictured. The rest takes its final size in the same step, once; a pane that grew opens from its old place to the new one (`clip-path`, slow). A pane that keeps its size slides (WS-05) | WS | done |
 | WS-05 | Panes change place (drag, arrange, back from a window) | None | Slide to the new place at the final size; one that grew around its old place opens (WS-04), any other size is simply there. Places count from the corner of `#wbCanvas`, so the canvas may move as a whole. Not while composing text or holding a divider | WS | done |
 | WS-06 | Another terminal, group or project shown | None | Panes that were not on screen fade in, fast; ready for typing at once | WS | done |
-| WS-07 | "넓게 보기" and back | None | The wide pane opens from its old place (WS-04) while the canvas goes with the sidebar (SIDE-21), and its buttons go as a picture from their old place to the new one; its terminal takes its final size once (rule 7). Back: the panes are arranged first, then all of them slide with the sidebar, touching it and the end of the window, and the others fade in on the way | WS | done |
+| WS-07 | "넓게 보기" and back | None | The wide pane opens from its old place (WS-04) while the canvas goes with the sidebar (SIDE-21, the same length and curve), and its buttons go as a picture from their old place to the new one; its terminal takes its final size once (rule 7). Back: the panes are arranged first, then all of them slide with the sidebar, touching it and the end of the window, and the others fade in on the way | WS | done |
 | WS-08 | Selected pane: ring and header colour | Stays, class; none | Colour, fast | WS | done |
 | WS-09 | Pane title, tokens, project name, header buttons shown / hidden | Text, `hidden` | Still: titles and tokens change by themselves while a program works, and buttons must not move under the pointer | WS | still |
 | WS-10 | Pane state mark | Written again when any header value changes, so the spinner starts over | Spinner keeps its beat; a new mark fades in | WS | done |

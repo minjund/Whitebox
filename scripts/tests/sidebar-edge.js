@@ -28,7 +28,7 @@ module.exports = async function sidebarStaysWhole({ evaluate, win, name }) {
     for (const look of ['light', 'dark']) {
       await run(`document.documentElement.dataset.theme = '${look}'; await wait(400);`);
       const whole = await run('return end();'), rest = await column(whole);
-      const steps = [['hiding', 'return hold(70);'], ['turned to showing', 'return hold(60);'], ['turned to hiding', 'return hold(60);'], ['hiding, later', 'for (const item of root.getAnimations({ subtree: true })) if (item.playState === "paused") item.currentTime = 130; return right();'], ['showing', 'await end(); return hold(110);']];
+      const steps = [['hiding', 'return hold(105);'], ['turned to showing', 'return hold(90);'], ['turned to hiding', 'return hold(90);'], ['hiding, later', 'for (const item of root.getAnimations({ subtree: true })) if (item.playState === "paused") item.currentTime = 195; return right();'], ['showing', 'await end(); return hold(165);']];
       for (const [step, body] of steps) {
         const edge = await run(body);
         assert(edge > INSIDE * 2 && edge < whole - 2, `${name}, ${look}, ${step}: held on its way: ${edge} of ${whole}`);
