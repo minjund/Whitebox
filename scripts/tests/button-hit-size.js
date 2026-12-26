@@ -5,7 +5,7 @@ const assert = require('node:assert/strict');
 // M on their own. Their hover fill is that square, with the picture in the middle.
 const SIZES = {
   22: ['.wb-side-heading>button', '.wb-space-row>.wb-remove-project', '.wb-panel-head>.wb-panel-color-button', '.wb-instance-row>.wb-trash-instance', '.wb-group-row>.wb-group-more', '.wb-error>button', '.wb-pane>header>button'],
-  28: ['.wb-brand>button', '.wb-settings-row>.wb-theme-button', '.wb-top-gap>.wb-sidebar-show', 'dialog header>button', '#wbFontDecrease>button', '#wbFontIncrease>button'],
+  28: ['.wb-brand>button', '.wb-top-actions>.wb-theme-button', '.wb-top-line>.wb-sidebar-show', 'dialog header>button', '#wbFontDecrease>button', '#wbFontIncrease>button'],
 };
 
 // Measures every such button that is laid out now; `required` names the ones that must be there.

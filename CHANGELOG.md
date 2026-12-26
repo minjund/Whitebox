@@ -3,6 +3,12 @@
 Notable user-facing changes are documented here. Release tags and generated
 GitHub release notes remain the authoritative version history.
 
+## 2.27.0 - 2026-12-27
+
+- The workspace path, Terminal / Chat switch, and light/dark button are at the top of the main window. The theme button stays visible when the sidebar is hidden. (#265)
+- The sidebar slides together with the workspace. Chat starts, menus and changing pane layouts have transitions that respect reduced motion. (#265)
+- Workspace icon buttons share two square sizes and keep their icons centered. (#268)
+
 ## 2.26.0 - 2026-12-26
 
 - On first launch, choose chat or terminal view. Start Claude or Codex chats with a first message and choose the model, reasoning effort and speed from the chat interface. (#254)

@@ -1036,7 +1036,7 @@ app.whenReady().then(async () => {
     })`);
     assert.ok(chips.length === 2 && chips.every(chip => chip.first && chip.beforeTitle && chip.initial?.length === 1 && chip.hue === chip.sidebarHue && chip.bold && chip.width > 30), JSON.stringify(chips));
     fs.writeFileSync(path.join(os.tmpdir(), 'whitebox-project-chip.png'), (await win.webContents.capturePage()).toPNG());
-    await require('./tests/button-hit-size')(evaluate, ['.wb-side-heading>button', '.wb-space-row>.wb-remove-project', '.wb-panel-head>.wb-panel-color-button', '.wb-instance-row>.wb-trash-instance', '.wb-pane>header>button', '.wb-brand>button', '.wb-settings-row>.wb-theme-button'], 'workspace');
+    await require('./tests/button-hit-size')(evaluate, ['.wb-side-heading>button', '.wb-space-row>.wb-remove-project', '.wb-panel-head>.wb-panel-color-button', '.wb-instance-row>.wb-trash-instance', '.wb-pane>header>button', '.wb-brand>button', '.wb-top-actions>.wb-theme-button'], 'workspace');
     // Hovering a project row shows "+ 새 패널" and the trash button beside each other where its
     // count was, never on top of it; the bottom "새 패널" row is gone until a terminal is dragged.
     {
