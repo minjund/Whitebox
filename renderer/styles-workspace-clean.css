@@ -223,17 +223,15 @@
 [data-theme=light] #terminalWorkspace :is(.wb-drag-ghost,.wb-drag-ghost-screen){background-color:#fff}
 [data-theme=light] #terminalWorkspace .wb-drag-ghost>header{background:#f2f4f0;color:#3d463a}
 
-/* No title bar and no top bar. The OS draws its window buttons over the page:
+/* No title bar. The OS draws its window buttons over the page:
    macOS at the top of the sidebar, Windows at the top right. env() is their
    place in page pixels (it follows zoom); it is absent when nothing is drawn
    there (full screen, or a window with its own frame). */
-#terminalWorkspace{--wb-buttons-height:env(titlebar-area-height,0px);--wb-buttons-left:env(titlebar-area-x,0px);--wb-lights:min(var(--wb-buttons-left),var(--wb-buttons-height))}
+#terminalWorkspace{--wb-buttons-height:env(titlebar-area-height,0px);--wb-buttons-left:env(titlebar-area-x,0px);--wb-buttons-right:max(0px,calc(100vw - env(titlebar-area-x,0px) - env(titlebar-area-width,100vw)));--wb-lights:min(var(--wb-buttons-left),var(--wb-buttons-height))}
 #terminalWorkspace .wb-sidebar{padding-top:var(--wb-lights)}
 #terminalWorkspace .wb-brand{height:max(50px,calc(var(--wb-brand-height,72px) - var(--wb-lights)));min-height:0;padding-top:max(6px,calc(20px - var(--wb-lights)));padding-right:16px}
 #terminalWorkspace .wb-brand>button,#terminalWorkspace .wb-sidebar-show,#terminalWorkspace .wb-theme-button{flex:none;width:28px;height:28px;min-height:28px;padding:5px;display:inline-flex;align-items:center;justify-content:center;color:var(--clean-muted)}
 :is(.wb-brand>button,.wb-sidebar-show,.wb-theme-button) .wb-icon{width:17px;height:17px}
-#terminalWorkspace :is(.wb-brand>button,.wb-sidebar-show){-webkit-app-region:no-drag}
-.wb-settings-row{min-width:0;display:flex;align-items:center;gap:4px}.wb-settings-row>[data-action=settings]{flex:1;display:flex;align-items:center;min-width:0}.wb-settings-row>[data-action=settings]>.wb-icon{flex:none}.wb-settings-row>[data-action=settings]>span{min-width:0;word-break:keep-all;overflow-wrap:anywhere}
 /* macOS draws the buttons of an inactive window for the system's appearance:
    on a dark system they all but vanish on the light theme. Three grey dots
    under them (a little smaller, so an active window's colours cover them) keep
@@ -242,27 +240,35 @@
 @media (prefers-color-scheme:dark){[data-theme=light] #terminalWorkspace::before{content:'';position:absolute;left:0;top:0;width:var(--wb-buttons-left);height:var(--wb-lights);pointer-events:none;
   --wb-dot:#b4bbb0 0 calc(var(--wb-lights)*.17),transparent calc(var(--wb-lights)*.19);
   background:radial-gradient(circle at 23.9% 50%,var(--wb-dot)),radial-gradient(circle at 50% 50%,var(--wb-dot)),radial-gradient(circle at 76.1% 50%,var(--wb-dot));z-index:1}}
-/* The gap above the terminals only moves the window; while the sidebar is
-   hidden it also holds the button that brings it back, beside macOS' buttons. */
-.wb-top-gap{flex:none;display:flex;align-items:center;height:max(var(--wb-buttons-height),21px)}
-#terminalWorkspace.sidebar-hidden .wb-top-gap{height:max(var(--wb-buttons-height),32px)}
-#terminalWorkspace .wb-sidebar-show{display:none;margin-left:max(12px,var(--wb-buttons-left))}
+.wb-sidebar-bottom>[data-action=settings]{min-width:0;display:flex;align-items:center;gap:3px}.wb-sidebar-bottom>[data-action=settings]>.wb-icon{flex:none}.wb-sidebar-bottom>[data-action=settings]>span{min-width:0;word-break:keep-all;overflow-wrap:anywhere}
+/* The top row, beside the window buttons: where you are, the view switch and
+   light/dark. Its middle is the middle of the window buttons, whose places are
+   kept free, as wide as the OS says they are. Where too little is left beside
+   the ones at the right, they get a line of their own above (wrap-reverse). */
+.wb-top-row{flex:none;display:flex;flex-wrap:wrap-reverse;padding-bottom:10px;--wb-top-line:max(28px,var(--wb-buttons-height),calc(44px - var(--wb-buttons-height)*10))}
+.wb-window-lights,.wb-window-captions{flex:none;height:var(--wb-buttons-height)}
+.wb-window-captions{width:var(--wb-buttons-right);margin-left:auto}
+#terminalWorkspace:is(.sidebar-hidden,.terminal-expanded) .wb-window-lights{width:var(--wb-buttons-left)}
+.wb-top-line{position:relative;flex:1 1 178px;min-width:0;box-sizing:border-box;height:var(--wb-top-line);padding:0 24px;display:flex;align-items:center;gap:12px;container-type:inline-size}
+/* What moves the window here, below the strip of the page too. */
+.wb-top-drag{position:absolute;inset:0 0 auto;height:min(100% + 10px,calc(var(--wb-buttons-height)*10));-webkit-app-region:drag}
+.wb-breadcrumbs{position:relative;display:flex;align-items:center;gap:7px;min-width:0;font-size:12px;color:var(--clean-muted)}
+.wb-breadcrumbs>:is(#wbBreadcrumbProject,strong){min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.wb-breadcrumbs>#wbBreadcrumbProject{flex-shrink:3}
+.wb-breadcrumbs strong{flex-shrink:0;max-width:65%;color:var(--clean-text);font-weight:450}.wb-breadcrumbs>.wb-icon{flex:none;width:14px;height:14px}.wb-slash{opacity:.55}
+.wb-top-actions{position:relative;flex:none;display:flex;align-items:center;gap:8px;margin-left:auto}
+#terminalWorkspace .wb-sidebar-show{display:none;position:relative;margin-left:-6px}
 #terminalWorkspace.sidebar-hidden:not(.terminal-expanded) .wb-sidebar-show{display:inline-flex}
+#terminalWorkspace :is(.wb-brand>button,.wb-top-row button,.wb-breadcrumbs>span,.wb-breadcrumbs>strong){-webkit-app-region:no-drag}
+@media(max-width:1200px){.wb-top-line{padding:0 20px}}
+@media(max-width:850px){.wb-top-line{padding:0 16px}}
+@media(max-width:640px){.wb-top-line{padding:0 12px;gap:8px}}
+@container (max-width:360px){.wb-breadcrumbs strong{flex-shrink:1;max-width:none}.wb-breadcrumbs>:is(.wb-icon,#wbBreadcrumbProject,.wb-slash){display:none}.wb-top-actions{gap:4px}}
 /* A drag region takes every click over it, whatever is drawn on top: what opens
    over the strip opts out, and so does the strip while a click beside an open
    popup has to reach the page to close it. */
 #terminalWorkspace :is(dialog,.wb-background-popover,.wb-color-picker){-webkit-app-region:no-drag}
-body:has(.wb-review-popup[open],.wb-background-popover:not([hidden]),.wb-color-picker:not([hidden]),.wb-chat-menu:popover-open) :is(.window-drag,.wb-brand){-webkit-app-region:no-drag}
-/* Status row: where you are on the left, the view switch at the right end. It is
-   the last row on screen but comes before the terminals in the page: a terminal
-   keeps the Tab key, so nothing after one can be reached with it. */
-.wb-status{order:1;height:36px;min-height:36px;gap:12px;padding-bottom:8px;container-type:inline-size}
-.wb-breadcrumbs{display:flex;align-items:center;gap:7px;min-width:0;font-size:11px;color:var(--clean-muted)}
-.wb-breadcrumbs>:is(#wbBreadcrumbProject,strong){min-width:0;overflow:hidden;text-overflow:ellipsis}.wb-breadcrumbs>#wbBreadcrumbProject{flex-shrink:3}
-.wb-breadcrumbs strong{flex-shrink:0;max-width:65%;color:var(--clean-text);font-weight:450}.wb-breadcrumbs>.wb-icon{flex:none;width:14px;height:14px}.wb-slash{opacity:.55}
-.wb-status>#wbTerminalStatus{flex:none}.wb-status>#wbConnection{flex-shrink:4;min-width:0}
-@container (max-width:360px){.wb-breadcrumbs strong{flex-shrink:1;max-width:none}.wb-breadcrumbs>:is(.wb-icon,#wbBreadcrumbProject,.wb-slash),.wb-status>#wbConnection:has(i){display:none}.wb-status>.wb-mode-switch{margin-left:auto}}
+body:has(.wb-review-popup[open],.wb-background-popover:not([hidden]),.wb-color-picker:not([hidden]),.wb-chat-menu:popover-open) :is(.window-drag,.wb-brand,.wb-top-drag){-webkit-app-region:no-drag}
+/* Status row: the selected terminal, the connection and, where there is room, the keys. */
+.wb-status>#wbTerminalStatus{flex:none}.wb-status>#wbTerminalStatus:empty{display:none}.wb-status>#wbConnection{min-width:0}
 @container (max-width:225px){#terminalWorkspace .wb-brand{padding-left:16px;padding-right:12px}.wb-brand>span{display:none}.wb-brand>button{margin-left:auto}}
 @container (max-width:200px){#terminalWorkspace .wb-brand{gap:7px;padding-left:12px;padding-right:8px}#terminalWorkspace .wb-brand strong{font-size:17px}}
-@media(max-width:640px){.wb-status{padding-left:12px;padding-right:12px;gap:7px}}
-@container (max-width:240px){#terminalWorkspace .wb-status .wb-mode-switch button{padding:0 5px}.wb-status>#wbTerminalStatus:has(.wb-terminal-state){display:none}}

@@ -113,15 +113,15 @@
       <nav id="wbInstances" aria-label="독립 패널"></nav>
       </div>
       <p class="wb-panel-help">터미널을 끌어 패널에 넣거나 새 패널로 꺼내세요. 숨겨진 터미널도 계속 실행됩니다.</p>
-      <div class="wb-sidebar-bottom"><button type="button" id="wbStaleCleanup" class="wb-stale-row is-empty" data-action="clean-stale">${icon('trash')}<span>3일간 안 쓴 세션 정리</span><b id="wbStaleCount">0</b></button><button data-action="trash">${icon('trash')} <span>휴지통</span><small id="wbTrashCount">0</small></button><hr class="wb-sidebar-separator"/><div class="wb-settings-row"><button data-action="settings">${icon('settings')} <span>설정 · 단축키</span></button><button data-theme-toggle class="wb-theme-button"><span class="wb-theme-moon">${icon('moon')}</span><span class="wb-theme-sun">${icon('sun')}</span></button></div><div class="wb-version-row"><small id="wbVersion"></small><button id="wbUpdateBadge" data-action="update-settings" hidden></button></div></div>
+      <div class="wb-sidebar-bottom"><button type="button" id="wbStaleCleanup" class="wb-stale-row is-empty" data-action="clean-stale">${icon('trash')}<span>3일간 안 쓴 세션 정리</span><b id="wbStaleCount">0</b></button><button data-action="trash">${icon('trash')} <span>휴지통</span><small id="wbTrashCount">0</small></button><hr class="wb-sidebar-separator"/><button data-action="settings">${icon('settings')} <span>설정 · 단축키</span></button><div class="wb-version-row"><small id="wbVersion"></small><button id="wbUpdateBadge" data-action="update-settings" hidden></button></div></div>
     </aside>
     <main class="wb-main">
-      <div class="wb-top-gap"><button type="button" class="wb-sidebar-show" data-action="toggle-sidebar" aria-label="사이드바 펼치기">${icon('panel')}</button></div>
-      <footer class="wb-status"><div class="wb-breadcrumbs"><span id="wbBreadcrumbPanel" class="wb-crumb-panel" aria-hidden="true" hidden></span>${icon('folder')}<span id="wbBreadcrumbProject"></span><span class="wb-slash">/</span><strong id="wbBreadcrumbLeaf">작업 공간</strong></div><span id="wbTerminalStatus"></span><span id="wbConnection"><i></i>터미널 연결 중</span><span class="wb-status-keys"><span id="wbNewHint">⌘/Ctrl T 터미널 추가</span> <b>·</b> ⌘/Ctrl D 분할</span><div class="wb-mode-switch" role="group" aria-label="작업 모드"><button data-workspace-mode="terminal" aria-pressed="true">터미널</button><button data-workspace-mode="chat" aria-pressed="false">채팅</button></div></footer>
+      <header class="wb-top-row"><i class="wb-window-lights" aria-hidden="true"></i><div class="wb-top-line"><i class="wb-top-drag" aria-hidden="true"></i><button type="button" class="wb-sidebar-show" data-action="toggle-sidebar" aria-label="사이드바 펼치기">${icon('panel')}</button><div class="wb-breadcrumbs"><span id="wbBreadcrumbPanel" class="wb-crumb-panel" aria-hidden="true" hidden></span>${icon('folder')}<span id="wbBreadcrumbProject"></span><span class="wb-slash">/</span><strong id="wbBreadcrumbLeaf">작업 공간</strong></div><div class="wb-top-actions"><div class="wb-mode-switch" role="group" aria-label="작업 모드"><button data-workspace-mode="terminal" aria-pressed="true">터미널</button><button data-workspace-mode="chat" aria-pressed="false">채팅</button></div><button data-theme-toggle class="wb-theme-button"><span class="wb-theme-moon">${icon('moon')}</span><span class="wb-theme-sun">${icon('sun')}</span></button></div></div><i class="wb-window-captions" aria-hidden="true"></i></header>
       <div id="wbTabs" role="tablist" aria-label="이 패널의 터미널" hidden></div>
       <div id="wbError" class="wb-error" role="alert" hidden></div>
       <div id="wbCollaborationStatus" class="wb-collaboration-status" aria-live="polite" hidden></div>
       <section id="wbCanvas" aria-label="터미널 작업 공간"></section>
+      <footer class="wb-status"><span id="wbTerminalStatus"></span><span id="wbConnection"><i></i>터미널 연결 중</span><span class="wb-status-keys"><span id="wbNewHint">⌘/Ctrl T 터미널 추가</span> <b>·</b> ⌘/Ctrl D 분할</span></footer>
     </main>
     <div id="wbParking" hidden></div>
     <dialog id="wbArrange" class="motion-pop"><form method="dialog"><header><h2>패널 분리 · 화면 배치</h2><button aria-label="닫기">${icon('close')}</button></header><p>패널을 분리해도 같은 화면에서 함께 봅니다. 다른 패널은 테두리 색으로 구분합니다.</p><label>함께 볼 패널<select id="wbMoveTarget"></select></label><label>배치<select id="wbMoveDirection"><option value="right">오른쪽에 배치</option><option value="down">아래에 배치</option><option value="left">왼쪽에 배치</option><option value="up">위에 배치</option></select></label><div class="wb-dialog-actions"><button type="button" data-action="detach-panel">패널 분리</button><button type="button" data-action="join-panel">같은 패널로 묶기</button><button value="cancel">취소</button><button type="button" data-action="move-terminal">분할 배치</button></div></form></dialog>
@@ -200,7 +200,7 @@
     save: () => save(), report: (message, id) => report(new Error(message), 'chat', id),
     choosing: () => choosing, appMode: () => viewMode, setAppMode: value => { viewMode = value; renderModeWords(); },
     modeChanged: (mode, shown) => {
-      if (choosing) { startWith(mode); return true; } // The switch in the status row is the same choice.
+      if (choosing) { startWith(mode); return true; } // The switch at the top is the same choice.
       // Nothing on screen can be a chat: a new one starts here. Terminal mode leaves that screen.
       if (mode === 'chat' && !shown) { beginChat(); return true; }
       if (mode === 'terminal' && (composing || !canvasLayout())) { composing = null; renderLayout(); return true; }
@@ -776,7 +776,7 @@
       badge.title = value.label;
     }
     const crumbPanel = $('#wbBreadcrumbPanel'), active = activeId(), activePanel = active && panelFor(active);
-    // Path in the status row: [panel colour] project / selected terminal. A narrow
+    // Path in the top row: [panel colour] project / selected terminal. A narrow
     // row cuts it short, so its tooltip always has all of it.
     crumbPanel.hidden = !activePanel;
     if (activePanel) crumbPanel.style.setProperty('--wb-panel-color', panelColor(activePanel));

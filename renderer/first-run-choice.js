@@ -1,7 +1,7 @@
 'use strict';
 // The very first screen: start in the chat view or the terminal view. It is
 // shown once, in the canvas, until one is picked (terminal-workspace.js owns
-// the mode and what is saved); the switch in the status row changes it later.
+// the mode and what is saved); the switch at the top changes it later.
 (() => {
   // LoadToAgent 1.6 and Whitebox 1.7 wrote this at every start and this app never
   // does, so it marks a profile from before the workspace had its own key.
@@ -24,7 +24,7 @@
           <strong id="wbFirstRunTerminal">터미널 화면</strong>
           <span id="wbFirstRunTerminalText">셸을 열고 명령어를 직접 입력해요. claude, codex도 여기서 실행해요.</span></button>
       </div>
-      <p id="wbFirstRunNote">나중에 아래쪽의 ‘터미널 / 채팅’ 버튼으로 언제든 바꿀 수 있어요.</p></div>`;
+      <p id="wbFirstRunNote">나중에 위쪽의 ‘터미널 / 채팅’ 버튼으로 언제든 바꿀 수 있어요.</p></div>`;
     node.addEventListener('click', event => {
       const card = event.target.closest('[data-first-run]');
       if (card) choose(card.dataset.firstRun);

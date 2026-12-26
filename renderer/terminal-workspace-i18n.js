@@ -384,7 +384,7 @@
   ["메시지를 써서 Claude나 Codex에게 일을 맡겨요. 답변도 대화로 보여요.", "Write a message to give Claude or Codex a task. Answers appear as a conversation.", "发消息把任务交给 Claude 或 Codex，回答也以对话形式显示。"],
   ["터미널 화면", "Terminal view", "终端界面"],
   ["셸을 열고 명령어를 직접 입력해요. claude, codex도 여기서 실행해요.", "Open a shell and type commands yourself. Run claude or codex here too.", "打开 Shell，自己输入命令。claude、codex 也在这里运行。"],
-  ["나중에 아래쪽의 ‘터미널 / 채팅’ 버튼으로 언제든 바꿀 수 있어요.", "You can switch any time with the Terminal / Chat buttons at the bottom.", "之后可随时用底部的“终端 / 聊天”按钮切换。"],
+  ["나중에 위쪽의 ‘터미널 / 채팅’ 버튼으로 언제든 바꿀 수 있어요.", "You can switch any time with the Terminal / Chat buttons at the top.", "之后可随时用顶部的“终端 / 聊天”按钮切换。"],
   ["보기 방식", "View", "查看方式"],
   ["채팅으로 보기", "Show as chat", "以聊天查看"],
   ["터미널로 보기", "Show terminal", "查看终端"],

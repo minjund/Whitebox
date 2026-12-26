@@ -1,7 +1,7 @@
 'use strict';
-// The main window without an OS title bar or a top bar: where the old bar's
-// controls went, that the window can still be moved, and that neither the
-// window buttons nor the drag strip cover anything that is clicked.
+// The main window without an OS title bar: the top row with the path, the view
+// switch and light/dark, that the window can still be moved, and that neither
+// the window buttons nor the drag strip cover anything that is clicked.
 // Real windows on this platform; the Windows and Linux options are checked as
 // values only (the caption buttons themselves need Windows).
 const assert = require('node:assert/strict');
@@ -23,8 +23,8 @@ function checkOptions() {
   assert.deepEqual(painted, ['#fafbf9'], 'a theme change repaints the Windows caption buttons and nothing else');
 }
 
-// With the motion of the workspace (docs/MOTION.md): the sidebar and the light/dark
-// buttons moved, what they set off has to start from their new place.
+// With the motion of the workspace (docs/MOTION.md): what the sidebar and the
+// light/dark buttons set off has to start from where they are.
 async function checkMotion({ evaluate, cdp, media }) {
   const run = body => evaluate(`(async () => {
     ${page}
@@ -52,7 +52,7 @@ async function checkMotion({ evaluate, cdp, media }) {
   assert.equal((await click('.wb-sidebar-show', true)).scale, '0.97');
   assert.equal(await run(`await rest($('.wb-sidebar')); return getComputedStyle($('.wb-sidebar')).display !== 'none';`), true);
 
-  // The new look spreads from the light/dark button, now at the bottom of the sidebar. However late the
+  // The new look spreads from the light/dark button, at the right of the top row. However late the
   // browser has its picture of the old look, the circle is there to be looked at: the guard that gives it
   // up after a second or two is put off, as in workspace-motion-theme.js, which checks the guard itself.
   await run(`window.themeWas = WhiteboxTheme.getPreference(); window.themeTimer = window.setTimeout; window.setTimeout = (call, ms, ...rest) => window.themeTimer.call(window, call, call.name === 'waiting' ? 60000 : ms, ...rest);
@@ -79,7 +79,7 @@ module.exports = async function windowChromeChecks({ evaluate, waitFor, win, tim
     await cdp.sendCommand('Emulation.setEmulatedMedia', { features: [] }).catch(() => {});
     if (!attached) cdp.detach();
   }
-  console.log('PASS no title bar or top bar: moved controls, window buttons, drag strip, zoom, widths 360-1600, motion of the moved buttons');
+  console.log('PASS no title bar: top row, window buttons, drag strip, zoom, widths 360-1600, motion of the moved buttons');
 };
 
 async function checkWindow({ evaluate, waitFor, win, shot, motion }) {
@@ -95,21 +95,24 @@ async function checkWindow({ evaluate, waitFor, win, shot, motion }) {
     document.body.append(env); const area = env.getBoundingClientRect(); env.remove();
     const areaRight = ${right ?? 'area.right'};
     const targets = Object.fromEntries(Object.entries({ hide: '.wb-sidebar-hide', show: '.wb-sidebar-show', theme: '[data-theme-toggle]', mode: '.wb-mode-switch', terminalMode: '[data-workspace-mode=terminal]', chatMode: '[data-workspace-mode=chat]',
-      leaf: '#wbBreadcrumbLeaf', brand: '.wb-brand img', canvas: '#wbCanvas', status: '.wb-status', gap: '.wb-top-gap', main: '.wb-main', settings: '[data-action=settings]' }).map(([key, selector]) => [key, box(selector)]));
+      leaf: '#wbBreadcrumbLeaf', brand: '.wb-brand img', canvas: '#wbCanvas', status: '.wb-status', gap: '.wb-top-row', line: '.wb-top-line', main: '.wb-main', settings: '[data-action=settings]' }).map(([key, selector]) => [key, box(selector)]));
     return { targets, area: { left: area.left, right: area.right, height: area.height }, width: innerWidth, height: innerHeight,
       stripEnd: document.querySelector('.window-drag').getBoundingClientRect().right,
       overflow: document.documentElement.scrollWidth > innerWidth,
-      dragged: Object.entries(targets).filter(([key, r]) => r && !['gap', 'main', 'brand', 'status'].includes(key) && __dragAt(r.x, r.y)).map(([key]) => key),
+      dragged: Object.entries(targets).filter(([key, r]) => r && !['gap', 'line', 'main', 'brand', 'status'].includes(key) && __dragAt(r.x, r.y)).map(([key]) => key),
       covered: ['hide', 'show', 'theme', 'terminalMode', 'chatMode'].filter(key => { const r = targets[key]; if (!r) return false; const hit = document.elementFromPoint(r.x, r.y); return !hit?.closest('button'); }),
       // Just left of the Windows caption buttons, where the strip ends.
-      gapDrag: targets.gap ? __dragAt(Math.min(targets.gap.right, areaRight) - 10, Math.min(6, targets.gap.bottom / 2)) : false };
+      gapDrag: targets.gap ? __dragAt(Math.min(targets.gap.right, areaRight) - 10, Math.min(6, targets.gap.bottom / 2)) : false,
+      // The free place between the path and the view switch, and the lower edge of the row.
+      rowDrag: targets.leaf && targets.mode ? [[(targets.leaf.right + targets.mode.left) / 2, targets.mode.y], [targets.line.x, targets.gap.bottom - 2]].map(([x, y]) => __dragAt(x, y)) : [],
+      inStatus: root.querySelectorAll('.wb-status :is(button, .wb-breadcrumbs, .wb-mode-switch)').length, inSidebar: root.querySelectorAll('.wb-sidebar [data-theme-toggle]').length };
   })()`);
   // After a change made in the page (a class, a language) one drawn frame shows it all, observers of sizes
   // included; after a new window size `settle` waits longer. One round trip, for a runner that draws slowly.
   const DRAWN = 'await new Promise(resolve => requestAnimationFrame(() => setTimeout(resolve)));';
   const sidebar = shown => evaluate(`(async () => {
     if (document.querySelector('#terminalWorkspace').classList.contains('sidebar-hidden') !== ${shown}) return;
-    document.querySelector('${shown ? '.wb-sidebar-show' : '.wb-sidebar-hide'}').click(); ${DRAWN}
+    document.querySelector('${shown ? '.wb-sidebar-show' : '.wb-sidebar-hide'}').click(); ${DRAWN} ${DRAWN} // a container query that reaches the view switch is laid out one frame later
   })()`);
   // Both states at every size, beginning with the one that is there: a change resizes the terminals.
   let open = true;
@@ -117,18 +120,20 @@ async function checkWindow({ evaluate, waitFor, win, shot, motion }) {
   const verify = (state, shown, label) => {
     const { targets: t, area } = state, why = `${label}: ${JSON.stringify(state)}`;
     assert.equal(Boolean(t.hide), shown, why); assert.equal(Boolean(t.show), !shown, why);
-    assert.equal(Boolean(t.theme), shown, why);
-    assert(t.mode && t.leaf, `path and view switch stay: ${why}`);
-    assert(t.mode.right <= state.width + .5 && t.mode.left >= t.status.left, `view switch is not cut off: ${why}`);
-    assert(t.leaf.right <= t.mode.left + .5, `path ends before the view switch: ${why}`);
-    assert(t.mode.bottom <= state.height + .5, why);
+    assert(t.mode && t.leaf && t.theme, `path, view switch and light/dark stay: ${why}`);
+    assert.deepEqual([state.inStatus, state.inSidebar], [0, 0], `nothing of the top row is at the bottom: ${why}`);
+    assert(t.terminalMode.left >= t.main.left && t.terminalMode.right <= t.chatMode.left + .5 && t.mode.right <= t.theme.left + .5 && t.theme.right <= state.width + .5, `view switch, then light/dark, not cut off: ${why}`);
+    assert(t.leaf.left >= (t.show?.right ?? t.main.left) && t.leaf.right <= t.mode.left + .5, `path ends before the view switch: ${why}`);
+    for (const key of ['show', 'leaf', 'mode', 'theme']) if (t[key]) assert(t[key].top >= t.gap.top - .5 && t[key].bottom <= t.canvas.top + .5, `${key} is above the terminals: ${why}`);
+    assert(t.status.top >= t.canvas.bottom - .5 && t.status.bottom <= state.height + .5, `the status row is below them: ${why}`);
     assert(!state.overflow, `no sideways scroll: ${why}`);
     assert.deepEqual(state.dragged, [], `no control lies under a drag region: ${why}`);
     assert.deepEqual(state.covered, [], `every control receives its click: ${why}`);
     if (area.height) {
       assert(state.gapDrag, `the window can be moved above the terminals: ${why}`);
       assert(t.canvas.top >= area.height - .5, `terminals start below the window buttons: ${why}`);
-      for (const key of ['hide', 'show', 'brand']) if (t[key]) {
+      assert.deepEqual(state.rowDrag, [true, true], `the free parts of the top row move the window: ${why}`);
+      for (const key of ['hide', 'show', 'brand', 'leaf', 'mode', 'theme']) if (t[key]) {
         assert(t[key].top >= area.height - .5 || (t[key].left >= area.left - .5 && t[key].right <= area.right + .5), `${key} clears the window buttons: ${why}`);
       }
     }
@@ -136,9 +141,8 @@ async function checkWindow({ evaluate, waitFor, win, shot, motion }) {
     if (t.show) assert(t.show.bottom <= t.canvas.top + .5, `the button that shows the sidebar does not cover a terminal: ${why}`);
   };
 
-  assert.equal(await evaluate('document.querySelector("header.wb-topbar, .wb-topbar")'), null, 'the top bar is gone');
   assert.equal(await evaluate('document.querySelector(".window-drag").parentElement === document.body'), true, 'the drag strip belongs to the page, not to the script-built workspace');
-  assert.equal(await evaluate('document.querySelector(".wb-status").closest("[aria-live]") === null && !document.querySelector(".wb-status [aria-live]")'), true, 'a path change is not announced');
+  assert.equal(await evaluate('!document.querySelector(".wb-top-row, .wb-status").closest("[aria-live]") && !document.querySelector(".wb-top-row [aria-live], .wb-status [aria-live]")'), true, 'a path change is not announced');
   if (process.platform === 'darwin') assert((await read()).area.left > 40, 'macOS reports the place of its window buttons');
 
   for (const [width, height] of [[1600, 900], [1200, 700], [850, 900], [640, 900], [360, 520]]) {
@@ -167,11 +171,10 @@ async function checkWindow({ evaluate, waitFor, win, shot, motion }) {
       await evaluate(`(async () => { const select = document.querySelector('#wbLanguage'); select.value = '${language}'; select.dispatchEvent(new Event('change', { bubbles: true })); ${DRAWN} })()`);
       const entry = await evaluate(`(() => {
         const button = document.querySelector('[data-action=settings]'), span = button.querySelector('span'), range = document.createRange(); range.selectNodeContents(span);
-        const text = range.getBoundingClientRect(), box = button.getBoundingClientRect(), theme = document.querySelector('[data-theme-toggle]').getBoundingClientRect();
-        return { label: span.textContent, whole: text.left >= box.left && text.right <= box.right + .5 && text.top >= box.top - .5 && text.bottom <= box.bottom + .5 && span.scrollWidth <= span.clientWidth + 1 && getComputedStyle(span).textOverflow !== 'ellipsis',
-          theme: [theme.width, theme.height], apart: box.right <= theme.left + .5 };
+        const text = range.getBoundingClientRect(), box = button.getBoundingClientRect();
+        return { label: span.textContent, whole: text.left >= box.left && text.right <= box.right + .5 && text.top >= box.top - .5 && text.bottom <= box.bottom + .5 && span.scrollWidth <= span.clientWidth + 1 && getComputedStyle(span).textOverflow !== 'ellipsis' };
       })()`);
-      assert(entry.whole && entry.apart && entry.theme[0] >= 28 && entry.theme[1] >= 28, `settings entry at ${width} in ${language}: ${JSON.stringify(entry)}`);
+      assert(entry.whole, `settings entry at ${width} in ${language}: ${JSON.stringify(entry)}`);
       await shot(`settings-${width}-${language}`);
     }
   }
@@ -182,7 +185,7 @@ async function checkWindow({ evaluate, waitFor, win, shot, motion }) {
   // page the values env() has there: Windows (top right) and no buttons over the
   // page at all (macOS full screen, a Linux frame).
   for (const [name, buttons] of [['windows', 32], ['none', 0]]) {
-    await evaluate(`(() => { const root = document.querySelector('#terminalWorkspace'); root.style.setProperty('--wb-buttons-left', '0px'); root.style.setProperty('--wb-buttons-height', '${buttons}px'); const strip = document.querySelector('.window-drag'); strip.style.height = '${buttons}px'; strip.style.width = '${buttons ? 'calc(100vw - 138px)' : '100vw'}'; })()`);
+    await evaluate(`(() => { const root = document.querySelector('#terminalWorkspace'); root.style.setProperty('--wb-buttons-left', '0px'); root.style.setProperty('--wb-buttons-right', '${buttons ? 138 : 0}px'); root.style.setProperty('--wb-buttons-height', '${buttons}px'); const strip = document.querySelector('.window-drag'); strip.style.height = '${buttons}px'; strip.style.width = '${buttons ? 'calc(100vw - 138px)' : '100vw'}'; })()`);
     for (const width of [1200, 640, 360]) {
       win.setContentSize(width, 700); await waitFor(`innerWidth === ${width}`, `${name} ${width}`); await settle();
       for (const shown of bothStates()) {
@@ -207,27 +210,26 @@ async function checkWindow({ evaluate, waitFor, win, shot, motion }) {
 
   await motion();
 
-  // A terminal keeps the Tab key, so the view switch has to come before it.
-  for (const [shown, from] of [[true, '[data-theme-toggle]'], [false, '.wb-sidebar-show']]) {
+  // A terminal keeps the Tab key, so the top row has to come before it.
+  for (const [shown, from] of [[true, '[data-action=settings]'], [false, '.wb-sidebar-show']]) {
     await sidebar(shown);
     await evaluate(`document.querySelector('${from}').focus()`);
     const seen = [];
     // The update badge may come in between.
-    while (seen.length < 3 && seen.at(-1) !== 'terminal') {
+    while (seen.length < 5 && !String(seen.at(-1)).includes('wb-theme-button')) {
       for (const type of ['keyDown', 'keyUp']) win.webContents.sendInputEvent({ type, keyCode: 'Tab' });
       await settle();
       seen.push(await evaluate("document.activeElement.dataset.workspaceMode || document.activeElement.id || document.activeElement.className"));
     }
-    assert.equal(seen.at(-1), 'terminal', `Tab reaches the view switch with the sidebar ${shown ? 'open' : 'hidden'}: ${seen}`);
+    assert(seen.includes('terminal') && String(seen.at(-1)).includes('wb-theme-button'), `Tab reaches the view switch, then light/dark, with the sidebar ${shown ? 'open' : 'hidden'}: ${seen}`);
   }
   await sidebar(true);
-  assert.equal(await evaluate("document.querySelector('.wb-status').getBoundingClientRect().top >= document.querySelector('#wbCanvas').getBoundingClientRect().bottom"), true, 'the status row is drawn below the terminals');
 
   // The path can always be read in full, however short the row cuts it.
   const path = await evaluate(`(() => { const p = document.querySelector('#wbBreadcrumbProject'), l = document.querySelector('#wbBreadcrumbLeaf'); return { want: p.textContent + ' / ' + l.textContent, got: [p.title, l.title] }; })()`);
   assert.deepEqual(path.got, [path.want, path.want]);
 
-  // The new-chat screen takes the place of the terminals: below the strip, and the status row stays as it was.
+  // The new-chat screen takes the place of the terminals: below the top row, which stays as it was.
   await evaluate("document.querySelector('[data-workspace-mode=chat]').click()");
   await waitFor("document.querySelector('#wbCanvas .wb-chat-start')", 'the new-chat screen');
   for (const width of [1200, 360]) {
@@ -240,7 +242,7 @@ async function checkWindow({ evaluate, waitFor, win, shot, motion }) {
     }
   }
   assert.equal(await evaluate("document.querySelector('#wbBreadcrumbLeaf').textContent"), await evaluate("WhiteboxWorkspaceI18n.t('새 채팅')"), 'the path names the new chat');
-  assert.deepEqual(await evaluate("[...document.querySelectorAll('.wb-status [data-workspace-mode]')].map(node => [node.dataset.workspaceMode, node.disabled, node.getAttribute('aria-pressed')])"), [['terminal', false, 'false'], ['chat', false, 'true']]);
+  assert.deepEqual(await evaluate("[...document.querySelectorAll('.wb-top-row [data-workspace-mode]')].map(node => [node.dataset.workspaceMode, node.disabled, node.getAttribute('aria-pressed')])"), [['terminal', false, 'false'], ['chat', false, 'true']]);
   await sidebar(true); win.setContentSize(1450, 900); await waitFor('innerWidth === 1450', 'size restored');
   await evaluate("document.querySelector('[data-workspace-mode=terminal]').click()");
   await waitFor("!document.querySelector('#wbCanvas .wb-chat-start') && document.querySelector('#wbCanvas .wb-pane')", 'back to the terminals');
