@@ -69,8 +69,8 @@ const IDLE_UNMATCHED_JOB_ERROR = '상대 AI가 입력을 기다리고 있지만 
 // Local CLI requests are scoped to the explicit renderer workspace roster.
 // No cwd guessing, global terminal discovery, shell input, or screen clicking.
 class TerminalCollaboration {
-  constructor({ manager, directory, createTerminal = options => manager().create(options), onTerminalClosed = () => {}, monitor = new ProcessMonitor({ scanTtlMs: 1500 }), completion = new TerminalReviewCompletion(), activity = null, backgroundSnapshot = () => null, now = Date.now, enableControl = true, viewers = null, onSlow = () => {}, onLog = () => {}, chatProviders = null, isProviderVisible = () => true }) {
-    Object.assign(this, { manager, directory, monitor, completion, now, viewers, onSlow });
+  constructor({ manager, directory, createTerminal = options => manager().create(options), onTerminalClosed = () => {}, monitor = new ProcessMonitor({ scanTtlMs: 1500 }), completion = new TerminalReviewCompletion(), activity = null, backgroundSnapshot = () => null, now = Date.now, enableControl = true, viewers = null, onSlow = () => {}, onLog = () => {}, chatProviders = null, isProviderVisible = () => true, accounts = null }) {
+    Object.assign(this, { manager, directory, monitor, completion, now, viewers, onSlow, accounts });
     // The operation now holding the queue, so a stale roster can say what it waits on.
     this.running = null;
     this.createTerminal = createTerminal;
@@ -424,7 +424,13 @@ class TerminalCollaboration {
   // the panels go on refreshing meanwhile.
   chatStart(payload) { return this.starts.start(payload); }
   chatStartCancel(payload) { return this.serialize(async () => this.starts.cancel(payload?.id), 'chatStartCancel'); }
-  async chatProviders(payload) { return { providers: await this.providers.list({ refresh: payload?.refresh === true }) }; }
+  // One of this computer's Claude accounts by its id (src/claudeAccounts.js), or null.
+  async claudeAccount(id) { return id && this.accounts ? this.accounts.get(id) : null; }
+  // `account`: the one the answer is for; '' when that one is not here.
+  async chatProviders(payload) {
+    const account = await this.claudeAccount(payload?.account);
+    return { providers: await this.providers.list({ refresh: payload?.refresh === true, account }), account: account?.id || '' };
+  }
   // The running chat's effort, speed and Ultracode (src/chatSettings.js).
   chatSettings(payload) { return this.settings.read(payload); }
   chatSetting(payload) { return this.settings.set(payload); }

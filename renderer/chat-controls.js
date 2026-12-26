@@ -7,6 +7,7 @@ window.WhiteboxChatControls = function createChatControls({ t, esc }) {
   const ICONS = {
     down: svg('<path d="M6 9l6 6 6-6"/>', 12), next: svg('<path d="M9 6l6 6-6 6"/>', 14), back: svg('<path d="M15 6l-6 6 6 6"/>', 14), check: svg('<path d="M5 12.5l4.5 4.5L19 7.5"/>'),
     model: svg('<path d="M12 3l8 4.5v9L12 21l-8-4.5v-9L12 3z"/><path d="M4 7.5l8 4.5 8-4.5M12 12v9"/>'),
+    account: svg('<circle cx="12" cy="8.5" r="3.5"/><path d="M5 20c.8-3.6 3.5-5.5 7-5.5s6.2 1.9 7 5.5"/>'),
     effort: svg('<path d="M4 17a8 8 0 1 1 16 0"/><path d="M12 17l4-5"/>'),
     speed: svg('<path d="M13 3L5 14h6l-1 7 8-11h-6l1-7z"/>'), code: svg('<path d="M8 8l-4 4 4 4M16 8l4 4-4 4"/>'),
   };
@@ -14,7 +15,7 @@ window.WhiteboxChatControls = function createChatControls({ t, esc }) {
   // menu or a switch when it is only on or off.
   const html = (name, icon, menu = true) => `<button type="button" class="wb-chat-control" data-chat-control="${name}"${menu ? ' aria-haspopup="menu" aria-expanded="false"' : ' aria-pressed="false"'} hidden>${icon}<span></span>${menu ? ICONS.down : '<b class="wb-chat-switch" aria-hidden="true"></b>'}</button>`;
   // Claude has one fast mode, on or off; Codex lists its speeds.
-  const rowHtml = () => `${html('model', ICONS.model)}${html('effort', ICONS.effort)}${html('speed', ICONS.speed)}${html('fast', ICONS.speed, false)}`;
+  const rowHtml = () => `${html('account', ICONS.account)}${html('model', ICONS.model)}${html('effort', ICONS.effort)}${html('speed', ICONS.speed)}${html('fast', ICONS.speed, false)}`;
 
   // ---- Words. Levels are translated; the products' own ways of working keep their names.
   // Ultracode is on or off beside the level; Codex's ultra and persistent are levels of its own.

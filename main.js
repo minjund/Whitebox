@@ -3099,6 +3099,7 @@ function registerIpcHandlers() {
       onSlow: ({ ms, steps }) => reportRecoverableError('collaboration-slow', new Error(`panel refresh took ${ms}ms: ${steps.join(', ')}`)),
       onLog: entry => terminalLogHistory().remember(entry),
       isProviderVisible,
+      accounts: new (require('./src/claudeAccounts').ClaudeAccounts)({ usage: () => require('./src/providerUsage').claudeProfileUsage(userFile('provider-usage.json')) }),
       createTerminal: options => require('./bin/panel-provider').createWorkspaceTerminal(terminalManager, options, path.join(bridgeHome, '.whitebox', 'bin')),
       onTerminalClosed: terminal => {
         terminalReview?.forget(terminal.id);

@@ -1,0 +1,134 @@
+'use strict';
+// The Claude account a new chat runs on (src/claudeAccounts.js, src/chatStart.js,
+// src/chatProviders.js). Temporary homes and a stub `claude`; no real login.
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { randomUUID } = require('node:crypto');
+const { spawnSync } = require('node:child_process');
+const { ClaudeAccounts, accountCommand, accountEnv } = require('../../src/claudeAccounts');
+const { ClaudeProfileUsage, readClaudeLogin } = require('../../src/claudeProfileUsage');
+const { claudeProfileId } = require('../../src/claudeHomes');
+const { ChatProviders } = require('../../src/chatProviders');
+const { chatStartOptions } = require('../../src/chatOptions');
+const { launchCommand, commandMissing } = require('../../src/chatStart');
+const { earlierModelSettings } = require('../../src/claudeEarlierModels');
+const { TerminalCollaboration } = require('../../src/terminalCollaboration');
+
+const STUB = '#!/bin/sh\nprintf "%s|%s|" "${CLAUDE_CONFIG_DIR-unset}" "${CLAUDE_SECURESTORAGE_CONFIG_DIR-unset}"; for a in "$@"; do printf "<%s>" "$a"; done\n';
+// A home with a default account, a second one and one that was signed out.
+function accountsHome(root) {
+  const home = path.join(root, 'home'), dirs = { standard: path.join(home, '.claude'), work: path.join(home, '.claude-work'), out: path.join(home, '.claude-out') };
+  for (const [name, dir] of Object.entries(dirs)) {
+    fs.mkdirSync(path.join(dir, 'projects'), { recursive: true });
+    const until = name === 'out' ? 1 : Date.now() + 9e6;
+    fs.writeFileSync(path.join(dir, '.credentials.json'), JSON.stringify({ claudeAiOauth: { accessToken: 'fake', refreshToken: 'fake', accountUuid: name, expiresAt: until, refreshTokenExpiresAt: until } }));
+  }
+  const usage = new ClaudeProfileUsage({ home, env: {}, readLogin: args => readClaudeLogin({ ...args, platform: 'linux' }), fetchImpl: async () => ({ ok: false, status: 429 }) });
+  return { home, dirs, ids: Object.fromEntries(Object.entries(dirs).map(([name, dir]) => [name, claudeProfileId(dir)])), accounts: new ClaudeAccounts({ usage: () => usage }) };
+}
+
+function registerChatAccountTests({ test }) {
+  const scenario = (name, action) => test(`Claude account: ${name}`, async () => {
+    const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'whitebox-chat-account-')));
+    try { await action(root); } finally { fs.rmSync(root, { recursive: true, force: true }); }
+  });
+
+  scenario('the folder reaches that one command only, in every shell', async root => {
+    const bin = path.join(root, 'bin'); fs.mkdirSync(bin);
+    fs.writeFileSync(path.join(bin, 'claude'), STUB, { mode: 0o755 });
+    const odd = path.join(root, `.claude-a b'c"d\\e $HOME \`x\``), choice = { model: 'opus[1m]', effort: 'high', codeMode: true };
+    const args = '<--model><opus[1m]><--effort><high>', env = { ...process.env, PATH: `${bin}:${process.env.PATH}`, CLAUDE_CONFIG_DIR: '/before', CLAUDE_SECURESTORAGE_CONFIG_DIR: '/before-too' };
+    let ran = 0;
+    if (process.platform !== 'win32') for (const [shell, ...flags] of [['zsh', '-f'], ['bash', '--norc'], ['sh'], ['fish', '--no-config'], ['pwsh', '-NoProfile']]) {
+      const pwsh = shell === 'pwsh', platform = pwsh ? 'win32' : 'linux';
+      const after = pwsh ? 'Write-Host -NoNewline "[$env:CLAUDE_CONFIG_DIR|$env:CLAUDE_SECURESTORAGE_CONFIG_DIR]"' : 'printf "[%s|%s]" "$CLAUDE_CONFIG_DIR" "$CLAUDE_SECURESTORAGE_CONFIG_DIR"';
+      for (const [account, folder] of [[{ dir: odd, isDefault: false }, odd], [{ dir: path.join(root, '.claude'), isDefault: true }, 'unset']]) {
+        const result = spawnSync(shell, [...flags, pwsh ? '-Command' : '-c', `${accountCommand(account, launchCommand('claude', choice, { platform }), platform)}; ${after}`], { cwd: root, encoding: 'utf8', timeout: 20000, env });
+        if (['ENOENT', 'EACCES'].includes(result.error?.code)) continue; // Not on this computer.
+        assert.equal(result.stdout.replace(/\n/gu, ''), `${folder}|unset|${args}[/before|/before-too]`, `${shell}: ${result.stderr}`); ran++;
+      }
+    }
+    if (process.platform !== 'win32') assert.ok(ran >= 4, 'at least two shells were checked');
+    // The text for PowerShell, where a typographic quote ends a string too. The default account has no folder set.
+    const windows = accountCommand({ dir: "C:\\Users\\O'Neil \u2019A\\.claude-b", isDefault: false }, 'claude', 'win32');
+    assert.match(windows, /CLAUDE_CONFIG_DIR = 'C:\\Users\\O''Neil \u2019\u2019A\\\.claude-b';.*; claude \} finally \{ \$env:CLAUDE_CONFIG_DIR, \$env:CLAUDE_SECURESTORAGE_CONFIG_DIR = \$before \} \}$/u);
+    assert.match(accountCommand({ dir: 'C:\\Users\\a\\.claude', isDefault: true }, 'claude', 'win32'), /CLAUDE_CONFIG_DIR = \$null;/u);
+    assert.throws(() => accountCommand({ dir: '/a\nrm -rf b', isDefault: false }, 'claude', 'linux'), /실행할 수 없어요/u);
+    const inner = accountEnv({ dir: '/x/.claude-b', isDefault: false }, { PATH: '/bin', CLAUDE_CONFIG_DIR: '/before', CLAUDE_SECURESTORAGE_CONFIG_DIR: '/s' });
+    assert.deepEqual(inner, { PATH: '/bin', CLAUDE_CONFIG_DIR: '/x/.claude-b' });
+    assert.deepEqual(accountEnv({ dir: '/x/.claude', isDefault: true }, { PATH: '/bin', CLAUDE_CONFIG_DIR: '/before' }), { PATH: '/bin' });
+    for (const text of ['env: claude: No such file or directory', "env: 'claude': No such file or directory"]) assert.equal(commandMissing(text, 'claude'), true);
+  });
+
+  scenario('only known ids are accepted, and a signed-out one is told apart from a missing one', async root => {
+    const { accounts, dirs, ids } = accountsHome(root);
+    assert.deepEqual(await accounts.get(ids.work), { id: ids.work, dir: dirs.work, isDefault: false, name: 'work', signedIn: true });
+    assert.deepEqual([(await accounts.get(ids.standard)).isDefault, (await accounts.get(ids.out)).signedIn], [true, false]);
+    for (const bad of [dirs.work, '../work', '', null, {}, ids.work.toUpperCase() + 'x', '0'.repeat(12)]) assert.equal(await accounts.get(bad), null);
+    fs.rmSync(dirs.work, { recursive: true });
+    assert.equal(await accounts.get(ids.work), null, 'its folder is gone');
+  });
+
+  scenario('the model and option lists are those of the chosen account', async root => {
+    const { accounts, dirs, ids } = accountsHome(root), asked = [];
+    fs.writeFileSync(path.join(dirs.work, 'settings.json'), JSON.stringify({ model: 'haiku' }));
+    fs.writeFileSync(path.join(dirs.standard, 'settings.json'), JSON.stringify({ model: 'opus' }));
+    const named = [{ id: 'default', label: 'Opus 5.6' }, { id: 'opus', label: 'Opus 5.6', efforts: ['low', 'high'] }, { id: 'haiku', label: 'Haiku 5.5', efforts: [] }];
+    const list = new ChatProviders({ platform: 'darwin', env: { PATH: '/app', CLAUDE_CONFIG_DIR: '/before' }, resolve: id => `/app/${id}`, version: async () => '2.1.357', options: chatStartOptions,
+      claudeList: async (_file, env) => { asked.push(env.CLAUDE_CONFIG_DIR); return named; } });
+    const work = await accounts.get(ids.work), standard = await accounts.get(ids.standard);
+    const claude = async account => (await list.list({ account })).find(item => item.id === 'claude');
+    assert.equal((await claude(work)).defaultModel.id, 'haiku'); assert.equal((await claude(standard)).defaultModel.id, 'opus');
+    await claude(work);
+    assert.deepEqual(asked, [dirs.work, undefined], 'each account is asked once, on its own folder');
+    assert.equal(await list.accepts('claude', { effort: 'high', account: work }), false, 'its default model has no levels');
+    assert.equal(await list.accepts('claude', { effort: 'high', account: standard }), true);
+  });
+
+  // The start itself, up to the command typed into the shell.
+  function world(root, home, platform = 'darwin') {
+    const live = { id: 'terminal:new', creationId: '', pid: 100, status: 'running', outputSequence: 1 }, commands = [], created = [];
+    const app = new TerminalCollaboration({ directory: path.join(root, 'state'), enableControl: false, accounts: home.accounts,
+      manager: () => ({ list: () => created.length ? [live] : [], get: async id => id === live.id && created.length ? live : null, command: async (_id, command) => { commands.push(command); return { ok: true, deliveryState: 'accepted' }; } }),
+      activity: { observe: async () => new Map() }, completion: { observe: async () => ({ available: false }) }, monitor: { scan: () => ({ available: true, processes: [] }) },
+      chatProviders: { problem: async () => '', list: async () => [], accepts: async () => true },
+      createTerminal: async options => { created.push(options); live.creationId = options.creationId; return live; } });
+    app.starts.platform = platform;
+    const sync = () => app.sync({ groups: [{ id: 'panel', cwd: '/', members: created.length ? [live] : [] }], frames: [] });
+    const request = extra => ({ id: randomUUID(), provider: 'claude', cwd: root, message: '안녕', ...extra });
+    return { app, commands, created, sync, request };
+  }
+  scenario('a new chat starts on the chosen account; without one the command is unchanged', async root => {
+    const home = accountsHome(root);
+    for (const [account, before] of [[home.ids.work, ` env -u CLAUDE_SECURESTORAGE_CONFIG_DIR CLAUDE_CONFIG_DIR='${home.dirs.work}' claude`], [home.ids.standard, ' env -u CLAUDE_SECURESTORAGE_CONFIG_DIR -u CLAUDE_CONFIG_DIR claude'], [undefined, 'claude']]) {
+      const w = world(path.join(root, randomUUID()), home), request = { ...w.request({ account, model: 'opus' }), cwd: root };
+      assert.equal((await w.app.chatStart(request)).ok, true); await w.sync();
+      assert.deepEqual(w.commands, [`${before} --model 'opus'`]);
+      assert.equal((await w.app.chatStart(request)).ok, true, 'the same request again is the same start');
+      assert.equal((await w.app.chatStart({ ...request, account: home.ids.out })).code, 'ID_CONFLICT', 'but not on another account');
+      assert.equal(w.created.length, 1);
+    }
+    // Windows: its settings file has the earlier models only where that account has none of its own.
+    fs.writeFileSync(path.join(home.dirs.work, 'settings.json'), JSON.stringify({ modelPicker: { options: [] } }));
+    const w = world(path.join(root, 'windows'), home, 'win32');
+    await w.app.chatStart({ ...w.request({ account: home.ids.work }), cwd: root }); await w.sync();
+    assert.match(w.commands[0], /^& \{ .*; claude --settings '.*claude-own-models\.settings\.json' \} finally \{/u);
+    assert.deepEqual(earlierModelSettings(accountEnv({ dir: home.dirs.work, isDefault: false }, {})), {});
+  });
+  scenario('a signed-out, unknown or vanished account starts nothing and gives the words back', async root => {
+    const home = accountsHome(root), w = world(root, home);
+    for (const [extra, code] of [[{ account: home.ids.out }, 'ACCOUNT_LOGIN'], [{ account: '0'.repeat(12) }, 'ACCOUNT_NOT_FOUND'], [{ account: home.dirs.work }, 'ACCOUNT_NOT_FOUND'], [{ account: home.ids.work, provider: 'codex' }, 'INVALID_REQUEST']]) {
+      const result = await w.app.chatStart(w.request(extra));
+      assert.deepEqual([result.ok, result.code, result.returnText], [false, code, true]);
+    }
+    assert.equal(w.created.length, 0, 'no terminal was made');
+    const request = w.request({ account: home.ids.work });
+    await w.app.chatStart(request); fs.rmSync(home.dirs.work, { recursive: true }); await w.sync();
+    const job = w.app.jobs.get(request.id);
+    assert.deepEqual([w.commands.length, job.state, job.code, job.returnText], [0, 'failed', 'ACCOUNT_NOT_FOUND', true], 'gone before the command was typed');
+  });
+}
+
+module.exports = { registerChatAccountTests, accountsHome, STUB };

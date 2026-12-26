@@ -16,6 +16,7 @@ const { normalizeReviewSettings } = require('./terminalReviewSettings');
 const { CLAUDE_FAST } = require('./chatOptions');
 const { startSettings, windowsGuardSettings } = require('../bin/panel-provider');
 const { earlierModelSettings } = require('./claudeEarlierModels');
+const { accountCommand, accountEnv } = require('./claudeAccounts');
 
 const MAX_CHARS = 60000;
 // How long the new terminal may take to appear in a panel.
@@ -48,6 +49,8 @@ const ERRORS = {
   ID_CONFLICT: '새 채팅 식별자가 다른 요청에 사용되었습니다.',
   PROVIDER_HIDDEN: '설정에서 숨긴 AI는 실행할 수 없습니다.',
   PROVIDER_NOT_FOUND: '이 컴퓨터에서 선택한 AI를 찾지 못했습니다. 설치한 뒤 다시 시도해 주세요.',
+  ACCOUNT_NOT_FOUND: '선택한 Claude 계정을 이 컴퓨터에서 찾지 못했습니다.',
+  ACCOUNT_LOGIN: '선택한 Claude 계정은 다시 로그인해야 합니다.',
   CWD_INVALID: '작업 폴더를 찾지 못했습니다.',
   TERMINAL_CREATE_FAILED: '새 터미널을 만들지 못했습니다.',
   NOT_ADOPTED: '새 터미널의 패널 연결을 확인하지 못해 AI를 실행하지 않았습니다.',
@@ -99,7 +102,7 @@ function startupBlock(frame, provider) {
 // The shell's or Whitebox's launcher's own words for a missing command.
 function commandMissing(text, provider) {
   const flat = tail(text, 30).replace(/\s+/gu, ' ');
-  return new RegExp(`command not found: ${provider}\\b|\\b${provider}: (?:command )?not found|Unknown command: '?${provider}\\b|${provider} executable was not found outside|['‘"]${provider}['’"][^.]{0,40}(?:is not recognized|인식되지)`, 'iu').test(flat);
+  return new RegExp(`command not found: ${provider}\\b|\\b${provider}: (?:command )?not found|Unknown command: '?${provider}\\b|\\benv: ['‘]?${provider}['’]?: No such file|${provider} executable was not found outside|['‘"]${provider}['’"][^.]{0,40}(?:is not recognized|인식되지)`, 'iu').test(flat);
 }
 
 // The model the person picked: '' for the CLI's own default, null when it is
@@ -165,19 +168,25 @@ class ChatStarts {
     const absent = value => value === undefined || value === null || value === false || value === '';
     const effort = absent(payload.effort) ? '' : payload.effort, speed = absent(payload.speed) ? '' : payload.speed, codeMode = payload.codeMode === true, ultracode = payload.ultracode === true;
     if (model === null || typeof effort !== 'string' || typeof speed !== 'string' || !absent(payload.codeMode) && !codeMode || !absent(payload.ultracode) && !ultracode) return refuse('INVALID_REQUEST');
-    if (!collaboration.jobs.has(id) && (effort || speed || ultracode || codeMode)
-      && !await this.providers.accepts(provider, { model, effort, speed, ultracode, codeMode })) return refuse('INVALID_REQUEST');
+    // The Claude account it runs on; none asked for: whatever `claude` uses by itself.
+    const accountId = absent(payload.account) ? '' : payload.account;
+    if (accountId && provider !== 'claude') return refuse('INVALID_REQUEST');
+    if (!collaboration.jobs.has(id)) {
+      const account = accountId ? await collaboration.claudeAccount(accountId) : null;
+      if (accountId && !account?.signedIn) return refuse(account ? 'ACCOUNT_LOGIN' : 'ACCOUNT_NOT_FOUND');
+      if ((effort || speed || ultracode || codeMode) && !await this.providers.accepts(provider, { model, effort, speed, ultracode, codeMode, account })) return refuse('INVALID_REQUEST');
+    }
     // Read after that wait: the same request may have come twice meanwhile.
     const known = collaboration.jobs.get(id);
     if (known) {
       if (!known.start || known.request !== message || known.provider !== provider || known.start.cwd !== cwd || (known.start.model || '') !== model
-        || (known.start.effort || '') !== effort || (known.start.speed || '') !== speed || Boolean(known.start.ultracode) !== ultracode || Boolean(known.start.codeMode) !== codeMode) return refuse('ID_CONFLICT');
+        || (known.start.effort || '') !== effort || (known.start.speed || '') !== speed || Boolean(known.start.ultracode) !== ultracode || Boolean(known.start.codeMode) !== codeMode || (known.start.account || '') !== accountId) return refuse('ID_CONFLICT');
       return this.creating.get(id) || this.result(known);
     }
     if (typeof cwd !== 'string' || !path.isAbsolute(cwd) || !fs.statSync(cwd, { throwIfNoEntry: false })?.isDirectory()) return refuse('CWD_INVALID');
     // Recorded before anything is awaited: the same id never makes a second terminal.
     const job = { id, operation: 'chat-start', sourceId: '', targetId: '', groupId: '', provider, request: message, state: 'creating',
-      createdAt: collaboration.now(), start: { cwd, model, effort, speed, ultracode, codeMode, creationId: `workspace:chat:${id}` } };
+      createdAt: collaboration.now(), start: { cwd, model, effort, speed, ultracode, codeMode, ...(accountId ? { account: accountId } : {}), creationId: `workspace:chat:${id}` } };
     collaboration.jobs.set(id, job); collaboration.save(job);
     const created = this.create(job, payload).finally(() => this.creating.delete(id));
     this.creating.set(id, created);
@@ -298,16 +307,19 @@ class ChatStarts {
     // Saved before the command is typed: a restart never types it again.
     clock.waited = 0; this.setState(job, 'launching');
     let sent = null, reason = '';
+    const account = job.start.account ? await this.collaboration.claudeAccount(job.start.account) : null;
+    if (job.start.account && !account) return this.end(job, 'failed', 'ACCOUNT_NOT_FOUND');
     try {
       // Elsewhere the provider adapter adds the terminal guard, the reply language and
       // the earlier models; Windows has no adapter, so there this file brings them.
-      const windows = this.platform === 'win32' && job.provider === 'claude', earlier = windows ? earlierModelSettings() : {};
+      const windows = this.platform === 'win32' && job.provider === 'claude', earlier = windows ? earlierModelSettings(account ? accountEnv(account) : process.env) : {};
       // The name says whether the earlier models are in it (hasEarlierModels).
       const name = [earlier.modelPicker ? 'claude' : 'claude-own-models', job.start.speed === 'fast' && 'fast', job.start.ultracode && 'ultracode'].filter(Boolean).join('-');
       const settings = windows ? { ...JSON.parse(startSettings(job.start) || '{}'), ...earlier, ...windowsGuardSettings() } : {};
       const settingsFile = Object.keys(settings).length ? path.join(this.collaboration.directory, `${name}.settings.json`) : '';
       if (settingsFile) fs.writeFileSync(settingsFile, JSON.stringify(settings));
-      sent = await this.collaboration.manager().command(live.id, launchCommand(job.provider, job.start, { platform: this.platform, settingsFile }), { deliveryId: `chat-start:${job.id}` });
+      const command = launchCommand(job.provider, job.start, { platform: this.platform, settingsFile });
+      sent = await this.collaboration.manager().command(live.id, account ? accountCommand(account, command, this.platform) : command, { deliveryId: `chat-start:${job.id}` });
     } catch (error) { reason = String(error?.message || error); }
     if (!sent || sent.ok === false || sent.deliveryState === 'unknown') this.end(job, 'failed', 'LAUNCH_FAILED', reason);
   }

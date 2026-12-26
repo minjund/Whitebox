@@ -9,6 +9,7 @@ const { PROVIDERS } = require('./providerRegistry');
 const { CLAUDE_FAST, CLAUDE_FAST_SPEED, NONE, chatStartOptions, cliVersion, hasCodeMode, hasUltracode } = require('./chatOptions');
 const { claudeModels } = require('./chatModels');
 const { claudeModelLabel } = require('./terminalConversation');
+const { accountEnv } = require('./claudeAccounts');
 
 const CHAT_START_PROVIDERS = ['claude', 'codex'];
 // Asking the login shell runs the person's startup files, so its answer is kept longer.
@@ -53,7 +54,7 @@ class ChatProviders {
     shell = () => require('./terminalManager').resolvePosixShell(), shellCommands = loginShellCommands,
     models = () => require('./terminalReviewSettings').reviewModelCatalog(), options = chatStartOptions, version = cliVersion, claudeList = claudeModels } = {}) {
     Object.assign(this, { models, options, version, claudeList, isVisible, platform, env, now, resolve, probe, shell, shellCommands });
-    this.cached = null; this.asked = null; this.checking = null; this.claude = null; this.named = null;
+    this.cached = null; this.asked = null; this.checking = null; this.claude = null; this.named = new Map();
   }
   // `refresh`: the person asked to look again, or a chat is about to start without it.
   async check(refresh = false) {
@@ -111,19 +112,23 @@ class ChatProviders {
     return claude.version;
   }
   // Claude's own list, asked again now and then: an update brings new models. []
-  // when it did not answer; that is not kept as long.
-  async claudeNamed() {
-    const { claude, env } = this.askable() || {};
+  // when it did not answer; that is not kept as long. Each account has its own.
+  async claudeNamed(account = null) {
+    const { claude, env } = this.askable() || {}, key = account?.id || '';
     if (!claude) return [];
-    if (this.named?.file !== claude.file || this.now() >= this.named.until) {
-      const named = { file: claude.file, until: this.now() + MODELS_MS }, before = this.named?.file === claude.file ? this.named.list : null;
-      named.list = Promise.resolve().then(() => this.claudeList(claude.file, env)).catch(() => []).then(list => { if (!list.length) named.until = this.now() + CACHE_MS; return list; });
-      this.named = named;
+    const last = this.named.get(key)?.file === claude.file ? this.named.get(key) : null;
+    if (!last || this.now() >= last.until) {
+      const named = { file: claude.file, until: this.now() + MODELS_MS }, before = last?.list;
+      named.list = Promise.resolve().then(() => this.claudeList(claude.file, account ? accountEnv(account, env) : env)).catch(() => []).then(list => { if (!list.length) named.until = this.now() + CACHE_MS; return list; });
+      this.named.set(key, named);
       // The list from before does until the new one is here.
       const old = await before;
       if (old?.length) return old;
     }
-    return this.named.list;
+    return this.named.get(key).list;
+  }
+  startOptions(account) {
+    return Promise.resolve().then(() => this.options(account && { dir: account.dir, env: accountEnv(account, this.env) })).catch(() => ({}));
   }
   // The model a chat runs with when none is picked: { id, label }, `id` '' when
   // it is not one of the listed ones, `label` '' when it is not known.
@@ -134,9 +139,10 @@ class ChatProviders {
     const found = wanted && models.find(same) || label && models.find(item => item.label === label);
     return { id: found?.id || '', label };
   }
-  async list({ refresh = false, late = false } = {}) {
-    const [states, models, options] = await Promise.all([this.states(refresh === true, late), this.modelLists(), Promise.resolve().then(() => this.options()).catch(() => ({}))]);
-    const [version, named] = await Promise.all([this.claudeVersion(), this.claudeNamed()]), codeMode = hasCodeMode(version), newEnough = hasUltracode(version);
+  // `account`: the Claude account these are for (src/claudeAccounts.js); null for the usual one.
+  async list({ refresh = false, late = false, account = null } = {}) {
+    const [states, models, options] = await Promise.all([this.states(refresh === true, late), this.modelLists(), this.startOptions(account)]);
+    const [version, named] = await Promise.all([this.claudeVersion(), this.claudeNamed(account)]), codeMode = hasCodeMode(version), newEnough = hasUltracode(version);
     const choices = (id, value) => {
       const listed = entry(value);
       return { ...listed, ultracode: id === 'claude' && newEnough && listed.efforts.includes('xhigh') };
@@ -163,8 +169,8 @@ class ChatProviders {
   // shows ("Opus 5.6", "GPT-6.1 Terra"). A speed changed in a running chat is
   // saved for new sessions by both AIs.
   // `earlier`: this chat's own menu has the earlier models too.
-  async running(id, model, { earlier = false } = {}) {
-    const [all, listed] = await Promise.all([Promise.resolve().then(() => this.options()).catch(() => ({})), this.list({ late: true })]);
+  async running(id, model, { earlier = false, account = null } = {}) {
+    const [all, listed] = await Promise.all([this.startOptions(account), this.list({ late: true, account })]);
     const options = all[id], name = String(model || '').toLowerCase(), slug = name.replace(/\s+/gu, '-'), { models } = listed.find(item => item.id === id);
     const now = models.find(item => [item.label.toLowerCase(), item.id.toLowerCase()].some(value => value === name || value === slug));
     const saved = value => ({ ...value, model: now?.id || '', modelName: now?.label || String(model || ''), models: models.filter(item => earlier || !item.earlier || item === now), speeds: value.speeds.map(speed => ({ ...speed, saved: true })) });
@@ -176,8 +182,8 @@ class ChatProviders {
     return saved({ ...known, speeds: [CLAUDE_FAST_SPEED] });
   }
   // Whether the provider, or the picked model, lists what was asked for.
-  async accepts(id, { model = '', effort = '', speed = '', ultracode = false, codeMode = false }) {
-    const provider = (await this.list()).find(item => item.id === id);
+  async accepts(id, { model = '', effort = '', speed = '', ultracode = false, codeMode = false, account = null }) {
+    const provider = (await this.list({ account })).find(item => item.id === id);
     const chosen = model ? provider?.models.find(item => item.id === model) : provider;
     return Boolean(provider) && (!codeMode || provider.codeMode) && (!ultracode || Boolean(chosen?.ultracode)) && (!effort || Boolean(chosen?.efforts.includes(effort))) && (!speed || Boolean(chosen?.speeds.some(item => item.id === speed)));
   }

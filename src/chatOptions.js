@@ -91,8 +91,9 @@ async function codexOptions(home = process.env.CODEX_HOME || path.join(os.homedi
   return { ...(own ? strip(own) : shared), configured, models: Object.fromEntries(Object.entries(models).map(([id, entry]) => [id, strip(entry)])) };
 }
 
-async function chatStartOptions() {
-  const [claude, codex] = await Promise.all([claudeOptions(), codexOptions()]);
+// `account`: the Claude account to read them for ({ dir, env }), if not the usual one.
+async function chatStartOptions(account = null) {
+  const [claude, codex] = await Promise.all([account ? claudeOptions(account.dir, account.env) : claudeOptions(), codexOptions()]);
   return { claude, codex };
 }
 

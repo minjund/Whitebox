@@ -53,7 +53,7 @@
   // The app's own mode (the top 터미널/채팅 switch): what a new start opens and
   // how an AI terminal is shown until its own button says otherwise.
   let choosing = false; // The first-run choice (first-run-choice.js) is still open.
-  let viewMode = 'terminal', chatProvider = '', chatModels = {}, chatOptions = {};
+  let viewMode = 'terminal', chatAccount = '', chatProvider = '', chatModels = {}, chatOptions = {};
   // The start screen a person opened: where its new chat goes ({ ownerId, panelId, axis }).
   let composing = null;
   let standalone = { id: 'standalone', standalone: true, name: t('독립 패널'), cwd: '.', tabs: [], activeTab: '', nextNumber: 1 };
@@ -229,7 +229,8 @@
     addFolder: async () => { const found = await addProject(); if (found) beginChat({ ownerId: found.id }); return found?.id; },
     // Escape goes back to what the start screen covers, if anything.
     leave: () => { const before = composing; composing = null; if (!before) return; if (canvasLayout()) renderLayout(); else composing = before; },
-    savePicked: (provider, models, options) => { chatProvider = provider; chatModels = models; chatOptions = options; save(); },
+    savePicked: (provider, models, options, account) => { chatProvider = provider; chatModels = models; chatOptions = options; chatAccount = account; save(); },
+    signIn: (profileId, name) => openSignInTerminal(profileId, name),
     start: draft => {
       const owner = owners().find(item => item.id === draft.folder) || standalone, place = composing?.ownerId === owner.id ? composing : null;
       return createTerminal(place?.axis || '', owner, place?.panelId || owner.activeTab, { launch: draft });
@@ -519,7 +520,7 @@
       const tabs = owner.tabs.filter(panel => !panel.pending);
       return { ...owner, tabs, activeTab: tabs.some(panel => panel.id === owner.activeTab) ? owner.activeTab : tabs[0]?.id || '' };
     };
-    try { localStorage.setItem(KEY, JSON.stringify({ version: 2, viewMode, ...(choosing ? { startChoice: 'pending' } : {}), chatProvider, chatModels, chatOptions, chatModes: chat.serialize(), chatStarts: chat.serializeStarts(), groups: groups.serialize(), spaces: spaces.map(storedOwner), standalone: storedOwner(standalone), trash, selectedSpace, pinnedPanels, fontSize, fontFamily, uiFont, handledCollaborations: [...handledCollaborations].slice(-200), outside: Object.fromEntries(outside), reviewHistory: [...reviewHistory.values()], terminalUsageHistory: [...terminalUsageHistory.values()], lastUsed: [...lastUsed.values()] })); }
+    try { localStorage.setItem(KEY, JSON.stringify({ version: 2, viewMode, ...(choosing ? { startChoice: 'pending' } : {}), chatProvider, chatModels, chatOptions, ...(chatAccount ? { chatAccount } : {}), chatModes: chat.serialize(), chatStarts: chat.serializeStarts(), groups: groups.serialize(), spaces: spaces.map(storedOwner), standalone: storedOwner(standalone), trash, selectedSpace, pinnedPanels, fontSize, fontFamily, uiFont, handledCollaborations: [...handledCollaborations].slice(-200), outside: Object.fromEntries(outside), reviewHistory: [...reviewHistory.values()], terminalUsageHistory: [...terminalUsageHistory.values()], lastUsed: [...lastUsed.values()] })); }
     catch (error) { report(error); }
   }
   function savedReview(session) {
@@ -1810,7 +1811,7 @@
     // Only what was chosen is sent; the rest is the AI's own default.
     const chosen = Object.fromEntries(Object.entries(launch.choice || {}).filter(([, value]) => value));
     let result;
-    try { result = await api.terminalCollaboration({ operation: 'chat-start', id: launch.id, provider: launch.provider, ...chosen, cwd: owner.cwd, message: launch.message, cols: 100, rows: 30 }); }
+    try { result = await api.terminalCollaboration({ operation: 'chat-start', id: launch.id, provider: launch.provider, ...chosen, ...(launch.account ? { account: launch.account } : {}), cwd: owner.cwd, message: launch.message, cols: 100, rows: 30 }); }
     catch (error) { chat.endStart(launch.id); throw error; }
     if (result?.ok && result.terminal) return result.terminal;
     chat.endStart(launch.id);
@@ -2820,7 +2821,7 @@
     choosing = firstRun.wanted({ fresh, saved, sessions: sessions.size, workspaces: bootstrap.workspaces?.length });
     chatProvider = typeof saved.chatProvider === 'string' ? saved.chatProvider : '';
     chatModels = saved.chatModels && typeof saved.chatModels === 'object' ? saved.chatModels : {};
-    chatOptions = saved.chatOptions && typeof saved.chatOptions === 'object' ? saved.chatOptions : {}; chatStart.setPicked(chatProvider, chatModels, chatOptions);
+    chatOptions = saved.chatOptions && typeof saved.chatOptions === 'object' ? saved.chatOptions : {}; chatAccount = typeof saved.chatAccount === 'string' ? saved.chatAccount : ''; chatStart.setPicked(chatProvider, chatModels, chatOptions, chatAccount);
     renderModeWords();
     chat.restore(saved.chatModes); chat.restoreStarts(saved.chatStarts);
     groups.restore(saved.groups);

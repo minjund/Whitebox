@@ -33,7 +33,8 @@ app.whenReady().then(async () => {
   const manager = new TerminalManager({ storeFile: path.join(profile, 'terminals.json') });
   const activityReader = new (require('../src/terminalActivity').TerminalActivity)();
   const firstRunOnly = process.argv.includes('--first-run-only');
-  const startFixture = firstRunOnly || process.argv.includes('--chat-start-only') ? require('./tests/chat-start-screen').createFixture({ manager, profile }) : null;
+  const accountOnly = process.argv.includes('--chat-account-only');
+  const startFixture = firstRunOnly || accountOnly || process.argv.includes('--chat-start-only') ? require('./tests/chat-start-screen').createFixture({ manager, profile }) : null;
   // The language check covers the chat screens too, with the same fixture behind them.
   const localeFixture = process.argv.includes('--locale-only') ? require('./tests/chat-start-screen').createFixture({ manager, profile }) : null;
   // --usage-only is the second half of --chat-only, for working on the usage views.
@@ -325,6 +326,7 @@ app.whenReady().then(async () => {
       await reload();
       if (firstRunOnly) await require('./tests/first-run-choice').run({ evaluate, waitFor, manager, win, reload, setWorkspaces: value => { workspaces = value; },
         creation: { hold: value => { delayCreation = value; if (!value) releaseCreation?.(); }, reject: value => { rejectCreation = value; } } });
+      else if (accountOnly) await require('./tests/chat-account-screen').run({ evaluate, waitFor, manager, win, fixture: startFixture, reload, setUsage: value => { usageAnswer = value; }, signIn: signInFixture });
       else await require('./tests/chat-start-screen').run({ evaluate, waitFor, manager, win, fixture: startFixture, reload });
       clearTimeout(deadline); await manager.dispose(); win.destroy(); app.exit(0); return;
     }
@@ -355,7 +357,7 @@ app.whenReady().then(async () => {
         const started = require('node:child_process').spawn(process.execPath, [__filename, only], { stdio: 'inherit' });
         started.once('error', () => resolve(1)); started.once('exit', code => resolve(code ?? 1));
       });
-      app.exit(await again('--chat-start-only') || await again('--first-run-only')); return;
+      app.exit(await again('--chat-start-only') || await again('--first-run-only') || await again('--chat-account-only')); return;
     }
     if (process.argv.includes('--groups-only')) {
       await require('./tests/workspace-groups')({ evaluate, waitFor, win, manager });

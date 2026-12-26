@@ -478,6 +478,7 @@
 #terminalWorkspace .wb-chat-control:is([data-chat-control=model], [data-chat-control=effort], [data-chat-control=speed]) > svg:first-child { display:none; }
 /* A long model name gives way first; the short values stay whole. */
 #terminalWorkspace .is-rich .wb-chat-control:not([data-chat-control=model]) { flex:none; }
+#terminalWorkspace .is-rich .wb-chat-control[data-chat-control=account] { flex:0 1 auto; max-width:150px; }
 #terminalWorkspace .is-rich .wb-chat-send { flex:none; margin-left:4px; }
 @container wb-chat-box (max-width:480px) {
   #terminalWorkspace .wb-chat-control i { display:none; }

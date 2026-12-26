@@ -18,6 +18,8 @@ const LOCAL_MS = 30_000;
 // How long a sign-in Whitebox opened a terminal for is looked out for.
 const LOGIN_WAIT_MS = 15 * 60_000;
 const ANSWER_MS = 900;
+// The longest a chat waits to know whether an account is signed in.
+const ACCOUNT_MS = 2_500;
 const MAX_REQUESTS = 3;
 const MAX_LOGIN_READS = 4;
 const USAGE_URL = 'https://api.anthropic.com/api/oauth/usage';
@@ -270,6 +272,19 @@ class ClaudeProfileUsage {
         state.checkAt = state.needsLogin && this.now() < state.loginUntil ? 0 : this.now() + LOCAL_MS;
       });
     return state.running;
+  }
+
+  // One profile and whether Claude can run on it: null when its folder is gone.
+  // A login that could not be read is not called signed out.
+  async account(id) {
+    const profile = this.profiles().find(item => item.id === id);
+    if (!profile) return null;
+    const { state } = profile, looking = state.running || this.refresh(profile);
+    // The login is read first and its limits after it: only the login matters here.
+    let timer;
+    if (looking) await Promise.race([looking, new Promise(resolve => { timer = setTimeout(resolve, ACCOUNT_MS); })]);
+    clearTimeout(timer);
+    return { id, dir: profile.dir, isDefault: profile.isDefault, name: profile.name, signedIn: state.login !== 'missing' && !state.needsLogin };
   }
 
   // The folder of a profile that needs signing in again, as its login is now.
