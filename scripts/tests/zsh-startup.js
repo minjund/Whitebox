@@ -12,8 +12,11 @@ const { zshStartupDirectory, ensureZshStartup, zshStartupEnvironment } = require
 
 if (process.platform === 'win32' || !fs.existsSync('/bin/zsh')) { console.log('SKIP zsh startup: no /bin/zsh'); process.exit(0); }
 
+const homes = [];
+process.on('exit', () => { for (const home of homes) try { fs.rmSync(home, { recursive: true, force: true }); } catch {} });
 function fakeHome() {
   const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'wb-zsh-')));
+  homes.push(home);
   const bin = path.join(home, '.whitebox', 'bin'), local = path.join(home, '.local', 'bin');
   for (const dir of [bin, local]) fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(path.join(bin, 'claude'), '#!/bin/sh\necho whitebox\n', { mode: 0o755 });
