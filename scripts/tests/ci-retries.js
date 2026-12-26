@@ -155,18 +155,34 @@ function registerCiRetryTests({ test, temp, root }) {
     assert(step, 'the Mac build has its packaging step');
     const script = step[1].replace(/^ {10}/gm, '');
     const busy = 'dmgbuild.core.DMGError: Unable to detach device cleanly: hdiutil: couldn\'t eject "disk2" - Resource busy';
-    // Each build leaves a file of its own; the stub prints its message and ends with its code.
+    // Use functions in the test shell so the runner never has to execute files from its temp directory.
     const build = results => {
-      const directory = fs.mkdtempSync(path.join(temp, 'package-mac-')), bin = path.join(directory, 'bin');
-      fs.mkdirSync(bin);
-      const stub = (name, body) => fs.writeFileSync(path.join(bin, name), `#!/bin/bash\n${body}\n`, { mode: 0o755 });
-      for (const name of ['sudo', 'hdiutil', 'sleep']) stub(name, 'exit 0');
+      const directory = fs.mkdtempSync(path.join(temp, 'package-mac-'));
       results.forEach(([code, text], index) => fs.writeFileSync(path.join(directory, `result-${index + 1}`), `${code}\n${text}\n`));
-      stub('npm', `n=$(( $(cat ../count 2>/dev/null || echo 0) + 1 )); echo $n > ../count; mkdir -p release; touch release/build-$n\nf=../result-$n; [ -f "$f" ] || f=../result-${results.length}\ntail -n +2 "$f"; exit "$(head -1 "$f")"`);
+      const fixture = `
+        sudo() { return 0; }
+        hdiutil() { return 0; }
+        sleep() { return 0; }
+        npm() {
+          n=$(( $(cat ../count 2>/dev/null || echo 0) + 1 ))
+          echo "$n" > ../count
+          mkdir -p release
+          touch "release/build-$n"
+          f=../result-$n
+          [ -f "$f" ] || f=../result-${results.length}
+          tail -n +2 "$f"
+          return "$(head -1 "$f")"
+        }
+      `;
       const work = path.join(directory, 'work');
       fs.mkdirSync(work);
-      const result = spawnSync('bash', ['-c', script], { cwd: work, encoding: 'utf8', env: { PATH: `${bin}:/usr/bin:/bin`, RUNNER_TEMP: directory } });
-      return { code: result.status, builds: Number(fs.readFileSync(path.join(directory, 'count'), 'utf8')), files: fs.readdirSync(path.join(work, 'release')) };
+      const result = spawnSync('/bin/bash', ['--noprofile', '--norc', '-c', fixture + script], {
+        cwd: work, encoding: 'utf8', env: { PATH: '/usr/bin:/bin', RUNNER_TEMP: directory },
+      });
+      assert.ifError(result.error);
+      const countFile = path.join(directory, 'count');
+      assert(fs.existsSync(countFile), `Packaging fixture never ran (status ${result.status}): ${result.stderr || result.stdout}`);
+      return { code: result.status, builds: Number(fs.readFileSync(countFile, 'utf8')), files: fs.readdirSync(path.join(work, 'release')) };
     };
     assert.deepEqual(build([[0, 'done']]), { code: 0, builds: 1, files: ['build-1'] });
     assert.deepEqual(build([[1, busy], [0, 'done']]), { code: 0, builds: 2, files: ['build-2'] }, 'nothing of the failed build is left');
