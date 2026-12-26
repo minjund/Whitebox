@@ -252,7 +252,7 @@
    over the strip opts out, and so does the strip while a click beside an open
    popup has to reach the page to close it. */
 #terminalWorkspace :is(dialog,.wb-background-popover,.wb-color-picker){-webkit-app-region:no-drag}
-body:has(.wb-review-popup[open],.wb-background-popover:not([hidden]),.wb-color-picker:not([hidden])) :is(.window-drag,.wb-brand){-webkit-app-region:no-drag}
+body:has(.wb-review-popup[open],.wb-background-popover:not([hidden]),.wb-color-picker:not([hidden]),.wb-chat-menu:popover-open) :is(.window-drag,.wb-brand){-webkit-app-region:no-drag}
 /* Status row: where you are on the left, the view switch at the right end. It is
    the last row on screen but comes before the terminals in the page: a terminal
    keeps the Tab key, so nothing after one can be reached with it. */
