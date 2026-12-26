@@ -7,6 +7,9 @@ module.exports = async function dialogChecks({ run, media, assert, win }) {
   assert.deepEqual(await run(`const seen = [], dialog = $('#wbSettings'), opener = $('.wb-sidebar-bottom [data-action=settings]'); opener.focus(); opener.click(); seen.push(dialog.open, halfway(dialog)); await rest(dialog); seen.push(look(dialog));
     const box = dialog.getBoundingClientRect(), hit = () => dialog.contains(document.elementFromPoint(box.x + 20, box.y + 20)); seen.push(hit());
     $('#wbSettingsDone button').click(); seen.push(dialog.open, document.activeElement === opener, hit(), halfway(dialog)); await rest(dialog); seen.push(look(dialog)); return seen;`), [true, 'part', 'full', true, false, true, false, 'part', 'gone'], 'settings open and close');
+  // The words and icons of its buttons come with it, not a second time by themselves.
+  assert.deepEqual(await run(`$('.wb-sidebar-bottom [data-action=settings]').click(); const parts = all('#wbSettings .ui-buttonc[data-ready] :is(.ui-buttonc__label, .ui-buttonc__icon)'), names = [...new Set(parts.map(node => getComputedStyle(node).animationName))];
+    $('#wbSettingsDone button').click(); await rest($('#wbSettings')); return [parts.length > 0, names];`), [true, ['none']], 'settings buttons');
   assert.deepEqual(await run(`return ['#wbArrange', '#wbSettings', '#wbRemoveProject', '#wbTrash', '#wbReviewList', '#wbStaleSessions', '#wbEmptyTrash', '#wbClose', '#wbBackgroundPopover'].filter(item => !$(item).classList.contains('motion-pop'));`), []);
 
   // The phone page: read every 5 seconds, written only when it differs.

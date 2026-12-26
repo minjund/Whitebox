@@ -81,6 +81,21 @@ async function run({ evaluate, waitFor, manager, win, reload, creation, setWorks
   await shown('a project added before the choice changes nothing');
   setWorkspaces([]);
 
+  // How it moves: the first picture stands still; the choice goes as a picture and the next screen comes in part after part, or at once with less motion.
+  const { debugger: cdp } = win.webContents;
+  cdp.attach('1.3');
+  for (const [value, expected] of [['no-preference', [0, 1, true]], ['reduce', [0, 0, false]]]) {
+    await cdp.sendCommand('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value }] });
+    for (const mode of ['chat', 'terminal']) {
+      await fresh();
+      const seen = await evaluate(`(() => { const canvas = document.querySelector('#wbCanvas'), own = () => [...canvas.querySelectorAll('*')].filter(node => node.getAnimations().some(item => !item.transitionProperty && item.effect.getTiming().iterations !== Infinity)).length;
+        const seen = [own()]; ${card(mode)}.click(); seen.push([...document.body.children].filter(item => item.shadowRoot && item.inert).length, own() > 1); return seen; })()`);
+      assert.deepEqual(seen, expected, `${mode}, ${value}: ${JSON.stringify(seen)}`);
+      await idle();
+    }
+  }
+  await cdp.sendCommand('Emulation.setEmulatedMedia', { features: [] }); cdp.detach();
+
   // Chat, by keyboard. The next run does not ask.
   await fresh();
   win.webContents.focus();

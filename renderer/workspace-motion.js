@@ -25,9 +25,21 @@ window.WhiteboxWorkspaceMotion = function createWorkspaceMotion({ root, ready })
   const chevrons = new Map(); // project id -> its turning chevron
   // project id -> its rows being uncovered: in step with the projects below, which slide down over them.
   const opening = new Map();
-  const COVERED = 'inset(-10px -20px 100% -20px)', OPEN = 'inset(-10px -20px 0% -20px)', STEP = { duration: 'slow', easing: 'move' };
+  const COVERED = 'inset(-10px -20px 100% -20px)', OPEN = 'inset(-10px -20px 0% -20px)', STEP = { duration: 'slow', easing: 'move' }, LEAD = 17;
   // project id -> the picture of its rows being covered again, the same way back
   const closing = new Map();
+  // A list that grew shows its new rows only as far as what is below it has moved
+  // down, or the texts of both would lie on each other. `by`: px still covered.
+  const cover = by => `inset(-10px -20px ${by}px -20px)`;
+  const covered = animation => (animation?.playState === 'running' ? parseFloat(getComputedStyle(animation.effect.target).clipPath.split(' ')[2]) || 0 : 0);
+  const growing = new Map(); // project, panel or node -> Animation
+  function uncover(key, node, by) {
+    growing.get(key)?.cancel(); growing.delete(key);
+    const animation = by >= 1 && M.play(node, [{ clipPath: cover(by) }, { clipPath: cover(0) }], STEP);
+    if (animation) growing.set(key, animation);
+  }
+  const GROWS = '.wb-project-terminals, .wb-panel-group', rowsIn = node => node.querySelectorAll('.wb-panel-group, .wb-instance-row').length;
+  const growKey = node => (node.dataset.dropPanel ? `panel:${node.dataset.dropPanel}` : `project:${node.dataset.projectTerminals}`);
   const clipOf = animation => (animation?.playState === 'running' ? getComputedStyle(animation.effect.target).clipPath : '');
   const COUNTS = '.wb-panel-count, .wb-meta-count, .wb-background-badge span';
   // `closes`: project id => it will be closed after this write.
@@ -37,10 +49,20 @@ window.WhiteboxWorkspaceMotion = function createWorkspaceMotion({ root, ready })
     for (const button of toggles()) {
       const id = button.dataset.toggleProject, open = button.getAttribute('aria-expanded') === 'true', turning = chevrons.get(id)?.playState === 'running';
       const rows = open && !quiet && ready() && closes(id) && button.closest('.wb-project').querySelector('.wb-project-terminals');
-      if (rows) closing.set(id, M.leave(rows, { ...STEP, frames: [{ clipPath: clipOf(opening.get(id)) || OPEN }, { clipPath: COVERED }] }));
+      if (rows) {
+        const picture = M.leave(rows, { ...STEP, frames: [{ clipPath: clipOf(opening.get(id)) || OPEN }, { clipPath: COVERED }] });
+        // What slides up is drawn up to a frame ahead of the edge that covers the rows: the edge starts that much earlier.
+        if (picture) picture.currentTime = LEAD;
+        closing.set(id, picture);
+      }
       before.set(id, { open, frames: opening.get(id)?.effect.getKeyframes().map(({ clipPath }) => ({ clipPath })),
         uncovered: opening.get(id)?.playState === 'running' ? opening.get(id).currentTime : null,
         turned: turning ? parseFloat(getComputedStyle(button.querySelector('.wb-icon')).rotate) || 0 : 0 });
+    }
+    const heights = new Map();
+    if (!quiet && ready()) for (const node of container.querySelectorAll(GROWS)) {
+      const height = node.offsetHeight, rest = covered(growing.get(growKey(node)));
+      if (height) heights.set(growKey(node), { height: height - rest, rows: rowsIn(node), rest });
     }
     chevrons.clear(); opening.clear();
     redraw(container, 'sidebar', { items: ITEMS, key: sidebarKey, from: small, quiet, values: COUNTS,
@@ -59,6 +81,11 @@ window.WhiteboxWorkspaceMotion = function createWorkspaceMotion({ root, ready })
       const animation = angle && M.play(button.querySelector('.wb-icon'), [{ rotate: `${angle}deg` }, { rotate: '0deg' }]);
       if (animation) chevrons.set(id, animation);
     }
+    for (const node of container.querySelectorAll(GROWS)) {
+      const key = growKey(node), was = heights.get(key);
+      // Only rows that came, or are still on their way: a mark that makes a row taller covers nothing.
+      if (was && !opening.has(node.dataset.projectTerminals) && (was.rest || rowsIn(node) > was.rows)) uncover(key, node, node.offsetHeight - was.height);
+    }
   }
   // The lists show which terminal and group is selected. The class is there at
   // once; the light behind the terminal's row comes from the row before, those of
@@ -66,7 +93,7 @@ window.WhiteboxWorkspaceMotion = function createWorkspaceMotion({ root, ready })
   // Parts that stay in the page around a list that grows or shrinks move along
   // with it, in step with its own rows. `from` is the part that keeps its place.
   const along = new Map(); // node -> Animation
-  function moveAlong(nodes, from, still, write) {
+  function moveAlong(nodes, from, still, write, grown = from) {
     const place = node => node.getBoundingClientRect().top - (from ? from.getBoundingClientRect().top : 0);
     const was = still ? null : nodes.map(node => (node.getClientRects().length ? place(node) : null));
     write();
@@ -77,6 +104,7 @@ window.WhiteboxWorkspaceMotion = function createWorkspaceMotion({ root, ready })
       const animation = Math.abs(moved[index]) >= 1 && M.play(node, [{ translate: `0px ${moved[index]}px` }, { translate: '0px 0px' }], STEP);
       if (animation) along.set(node, animation);
     });
+    if (grown) uncover(grown, grown, -Math.min(0, ...moved));
   }
   const selected = new Map(); // selector -> id of the last selected one
   function selection(container, { quiet = false } = {}, write) {
@@ -103,7 +131,7 @@ window.WhiteboxWorkspaceMotion = function createWorkspaceMotion({ root, ready })
     // Below it, the projects make room.
     moveAlong([root.querySelector('.wb-sidebar-scroll')], null, !ready(), () => M.travel(section, { selected: '.wb-group-row.active', scope: 'groups', quiet: !ready() }, () => {
       redraw(section, 'groups', { items: '[data-group-row], .wb-group-menu, .wb-side-heading', key: groupKey, leave: true, values: '.wb-side-heading small, .wb-group-copy small' }, write);
-    }));
+    }), section);
     for (const row of section.querySelectorAll('.wb-group-row.is-born')) {
       const passed = Date.now() - bornAt(row.dataset.groupRow);
       for (const animation of row.getAnimations({ subtree: true })) {
@@ -218,19 +246,35 @@ window.WhiteboxWorkspaceMotion = function createWorkspaceMotion({ root, ready })
   // (a terminal is drawn once, at the size it ends up with).
   const sliding = new Map(); // terminal id -> { node, animation, enter }
   let onCanvas = new Set(), screenWas = '', composing = false;
-  for (const type of ['compositionstart', 'compositionupdate']) root.addEventListener(type, () => { composing = true; settle(); }, true);
+  for (const type of ['compositionstart', 'compositionupdate']) root.addEventListener(type, () => { composing = true; settle(); for (const [id, item] of sliding) if (item.grow) stop(id); }, true);
   root.addEventListener('compositionend', () => { composing = false; }, true);
+  // Places count from the canvas's own corner: with the sidebar the whole canvas moves (SIDE-21), and that is no change of a pane.
   function panePlaces(canvas) {
-    const result = new Map();
+    const result = new Map(), at = canvas.getBoundingClientRect();
     for (const node of canvas.querySelectorAll('.wb-pane')) {
       const id = node.dataset.terminalId, rect = node.getBoundingClientRect();
       if (!rect.width) continue;
       const running = sliding.get(id)?.animation.playState === 'running';
       const [dx = 0, dy = 0] = running ? (getComputedStyle(node).translate.match(/-?[\d.]+/gu) || []).map(Number) : [];
-      result.set(id, { node, dx, dy, x: rect.left - dx, y: rect.top - dy, w: rect.width, h: rect.height });
+      result.set(id, { node, dx, dy, x: rect.left - at.left - dx, y: rect.top - at.top - dy, w: rect.width, h: rect.height, seen: seen(node, running && sliding.get(id).grow, { x: rect.left - at.left, y: rect.top - at.top, w: rect.width, h: rect.height }) });
     }
     return result;
   }
+  // The part of a pane that is to be seen.
+  function seen(node, clipped, box) {
+    const cut = clipped ? (getComputedStyle(node).clipPath.match(/-?[\d.]+(?=px)/gu) || []).map(Number) : [];
+    const [top = 0, right = top, bottom = top, left = right] = cut, most = value => Math.max(0, value);
+    return { left: box.x + most(left), top: box.y + most(top), right: box.x + box.w - most(right), bottom: box.y + box.h - most(bottom), full: box };
+  }
+  // A pane that got bigger opens from its old place to its new one. Its terminal has
+  // the final size from the start, and is only uncovered: nothing is stretched.
+  function growth(was, now) {
+    const { x, y, w, h } = now.seen.full, edge = value => (value > 1 ? value : -RING);
+    const cut = [was.seen.top - y, x + w - was.seen.right, y + h - was.seen.bottom, was.seen.left - x];
+    if (cut.some(value => value < -1) || !cut.some(value => value > 1)) return null;
+    return [{ clipPath: `inset(${cut.map(value => `${edge(value)}px`).join(' ')})` }, { clipPath: `inset(${-RING}px ${-RING}px ${-RING}px ${-RING}px)` }];
+  }
+  const RING = 2; // the ring of the selected pane lies outside of it
   const near = (one, other) => Math.abs(one - other) <= Math.max(one, other) * .2;
   function sideOf(node) {
     const split = node.parentElement;
@@ -238,11 +282,43 @@ window.WhiteboxWorkspaceMotion = function createWorkspaceMotion({ root, ready })
     const first = split.firstElementChild === node;
     return split.classList.contains('wb-split-row') ? first ? 'left' : 'right' : first ? 'above' : 'below';
   }
+  // The first message of a new chat (chat-start.js): the message and the message box
+  // go from where they are on the start screen to their places in the new chat.
+  function sentFrom(canvas) {
+    const start = canvas.querySelector('.wb-chat-start.is-sending'), place = selector => start?.querySelector(selector)?.getBoundingClientRect();
+    return start && { bubble: place('.wb-chat-bubble'), box: place('form') };
+  }
+  function carry(pane, sent) {
+    const chat = pane.querySelector(':scope > .wb-chat:not([hidden])'), log = chat?.querySelector('.wb-chat-log'), bubble = log?.querySelector('.is-pending .wb-chat-bubble')?.getBoundingClientRect(), form = chat?.querySelector('.wb-chat-composer'), box = form?.getBoundingClientRect();
+    if (!sent?.bubble?.width || !bubble?.width || !box?.width) return false;
+    const way = (x, y) => [{ translate: `${x}px ${y}px` }, { translate: '0px 0px' }];
+    // The log itself, not the bubble in it: that is written again meanwhile.
+    // Over the box, which is drawn after it, and without its own background, which would hide the box.
+    const over = { zIndex: 1, backgroundColor: 'transparent' };
+    calmly([M.play(log, [over, over], STEP), M.play(log, way(sent.bubble.right - bubble.right, sent.bubble.top - bubble.top), STEP), M.play(form, way(sent.box.left + sent.box.width / 2 - box.left - box.width / 2, sent.box.top - box.top), STEP),
+      M.play(pane, [{ borderColor: 'transparent', boxShadow: 'none' }, {}], STEP), M.enter(pane.querySelector(':scope > header'), { from: 'none', duration: 'slow' })]);
+    return true;
+  }
+  // Starting the first terminal keeps the page busy for some 0.3 s, and a motion begun
+  // before that would be over unseen: it stays at its first picture until frames come
+  // again. Only the picture waits, and never longer than the timer.
+  function calmly(animations) {
+    const list = animations.filter(Boolean);
+    if (!list.length) return;
+    let last = performance.now(), calm = 0, begun = false;
+    const begin = () => { if (begun) return; begun = true; clearTimeout(late); for (const item of list) if (item.playState === 'paused') item.play(); };
+    const late = setTimeout(begin, 600);
+    const look = () => { const now = performance.now(); calm = now - last < 40 ? calm + 1 : 0; last = now; if (calm > 1) begin(); else if (!begun) requestAnimationFrame(look); };
+    for (const item of list) item.pause();
+    requestAnimationFrame(look);
+  }
   function stop(id) { sliding.get(id)?.animation.cancel(); sliding.delete(id); }
   // `still`: the panes are being held (a divider), so they only take their places.
   function panes(canvas, { screen, still = false }, write) {
     const quiet = still || composing || !ready() || M.reduced();
-    const before = quiet ? null : panePlaces(canvas), known = onCanvas;
+    const before = quiet ? null : panePlaces(canvas), known = onCanvas, sent = quiet ? null : sentFrom(canvas);
+    // The first-run choice was made: its picture goes while the next screen comes.
+    if (!quiet && screenWas === 'choice' && screen() !== 'choice') M.leave(canvas.querySelector('.wb-first-run-body'));
     write();
     composing = false; // putting the pane back ends it, sometimes without an event; one that goes on says so
     const nodes = [...canvas.querySelectorAll('.wb-pane')];
@@ -254,20 +330,22 @@ window.WhiteboxWorkspaceMotion = function createWorkspaceMotion({ root, ready })
       for (const id of [...sliding.keys()]) if (!after.has(id) || sliding.get(id).node !== after.get(id).node) stop(id);
       for (const [id, now] of after) {
         const was = before.get(id);
-        if (!was) { if (!known.has(id)) play.push([id, now.node, true, () => stays ? M.enter(now.node, { from: sideOf(now.node) }) : M.enter(now.node, { from: 'none', duration: 'fast' })]); continue; }
-        if (Math.abs(was.x - now.x) + Math.abs(was.y - now.y) < 1) continue; // same place: what is running goes on
+        if (!was) { if (!known.has(id) && !carry(now.node, sent)) play.push([id, now.node, true, () => stays ? M.enter(now.node, { from: sideOf(now.node) }) : M.enter(now.node, { from: 'none', duration: 'fast' })]); continue; }
+        // Same place and size: what is running goes on.
+        if (Math.abs(was.x - now.x) + Math.abs(was.y - now.y) < 1 && Math.abs(was.w - now.w) + Math.abs(was.h - now.h) < 1) continue;
         const x = was.x + was.dx - now.x, y = was.y + was.dy - now.y;
         stop(id);
         if (near(was.w, now.w) && near(was.h, now.h)) play.push([id, now.node, false, () => M.play(now.node, [{ translate: `${x}px ${y}px` }, { translate: '0px 0px' }], { duration: 'slow', easing: 'move' })]);
+        else { const frames = growth(was, now); if (frames) play.push([id, now.node, false, () => M.play(now.node, frames, STEP), true]); }
       }
-      for (const [id, node, enter, start] of play) {
+      for (const [id, node, enter, start, grow] of play) {
         const animation = start();
-        if (animation) sliding.set(id, { node, animation, enter });
+        if (animation) sliding.set(id, { node, animation, enter, grow });
         // The splits cut off what is outside them; not while a pane passes from one to another.
-        if (animation && !enter) for (let split = node.parentElement; split && split !== canvas; split = split.parentElement) M.play(split, [{ overflow: 'visible' }, { overflow: 'visible' }], { duration: 'slow' });
+        if (animation && !enter && !grow) for (let split = node.parentElement; split && split !== canvas; split = split.parentElement) M.play(split, [{ overflow: 'visible' }, { overflow: 'visible' }], { duration: 'slow' });
       }
       // An empty or waiting screen comes in once, not with every render.
-      if (screenNow && screenNow !== screenWas) M.stagger(canvas.firstElementChild?.children || [], { from: 'none' });
+      if (screenNow && screenNow !== screenWas) M.stagger((canvas.querySelector(':scope > .wb-chat-start > .wb-start-body') || canvas.firstElementChild)?.children || [], { from: 'none' });
     }
     screenWas = screenNow;
     for (const mark of canvas.querySelectorAll('.wb-creating, .wb-pane > header .wb-pane-state[data-state=working]')) M.keepBeat(mark);
