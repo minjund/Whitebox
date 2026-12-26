@@ -44,8 +44,8 @@ module.exports = async function startMotionChecks({ evaluate, waitFor, manager, 
     // The fixture with projects starts in the chat; the choice itself is asked in first-run-choice.js.
     // Another AI: the light slides, a control that only this one has comes in, the same choice again plays nothing.
     const pick = `const radio = name => $('.wb-start-providers input[value=' + name + ']'), light = () => $('.wb-start-providers').getAnimations({ subtree: true }).filter(item => item.effect.pseudoElement === '::before' && item.transitionProperty === 'translate').length, came = () => all('.wb-chat-start [data-chat-control]:not([hidden])').filter(own).length;`;
-    await run(`${pick} radio('claude').click(); await wait(400);`);
-    const picked = await run(`${pick} radio('codex').click(); getComputedStyle($('.wb-start-providers'), '::before').translate; const seen = [light(), came() > 0, document.activeElement === $('.wb-chat-start textarea')]; await wait(400); seen.push(getComputedStyle($('.wb-start-providers'), '::before').translate); radio('codex').click(); seen.push(light(), came()); return seen;`);
+    await run(`${pick} radio('claude').click(); await rest($('.wb-chat-start'));`);
+    const picked = await run(`${pick} radio('codex').click(); getComputedStyle($('.wb-start-providers'), '::before').translate; const seen = [light(), came() > 0, document.activeElement === $('.wb-chat-start textarea')]; await rest($('.wb-chat-start')); seen.push(getComputedStyle($('.wb-start-providers'), '::before').translate); radio('codex').click(); seen.push(light(), came()); return seen;`);
     assert.deepEqual(picked, [1, true, true, '100%', 0, 0], `choosing an AI: ${JSON.stringify(picked)}`);
 
     // A menu comes in; closed, it is gone at once for keys, clicks and focus, and its picture fades.
