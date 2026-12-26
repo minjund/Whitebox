@@ -283,6 +283,17 @@ module.exports = async function groupChecks({ evaluate, waitFor, win, manager })
   // 9. "3일간 안 쓴 세션 정리" (above the trash) moves terminals unused for 3 days to the trash, after asking.
   const total = await evaluate(`WhiteboxWorkspace.getState().spaces.concat(WhiteboxWorkspace.getState().standalone).flatMap(owner => owner.tabs).flatMap(panel => JSON.stringify(panel.layout).match(/"id":"[^"]+"/gu) || []).length`);
   const keep = await activeId();
+  // A shell that is still starting counts as working, and a working terminal is
+  // in use "now": seen after the clock below has moved, that is days ahead, and
+  // it would never count as unused. So first all of them stay quiet for longer
+  // than the time between two looks at them (2.5 s).
+  const deadline = Date.now() + 60000;
+  for (let quietSince = 0; !quietSince || Date.now() - quietSince < 3000;) {
+    const working = await evaluate(`[...document.querySelectorAll('.wb-instance-row .wb-terminal-state')].filter(node => ['working', 'waiting', 'starting', 'stopping'].includes(node.dataset.state)).length`);
+    quietSince = working ? 0 : quietSince || Date.now();
+    assert(Date.now() < deadline, `${working} terminals are still working`);
+    await new Promise(resolve => setTimeout(resolve, 100));
+  }
   await evaluate('window.realNow = Date.now; Date.now = () => realNow() + 2 * 24 * 60 * 60 * 1000; true');
     assert.equal(await evaluate(`document.querySelector('#wbStaleCount').textContent`), '0', 'two days unused is not stale yet');
     await evaluate('Date.now = () => realNow() + 4 * 24 * 60 * 60 * 1000; true');
