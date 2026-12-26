@@ -45,7 +45,9 @@ const { spawn } = require('child_process');
     for (const file of left()) fs.rmSync(file);
     const running = await main('claude',['--append-system-prompt','two  words','--mcp-config','{"key":"secret"}','--agents=[{"a":1}]','--settings','{"fastMode": true}'],{env,directory:managed,spawn:mockSpawn,control:async()=>({surface_id:'terminal:test'})});
     const [record] = left(), exitCode = process.exitCode;
-    assert.equal(path.basename(record), `${process.pid}.launch.json`); assert.equal(fs.statSync(record).mode & 0o777, 0o600);
+    assert.equal(path.basename(record), `${process.pid}.launch.json`);
+    // Windows has no file modes; the folder itself is the user's own there.
+    if (process.platform !== 'win32') assert.equal(fs.statSync(record).mode & 0o777, 0o600);
     assert.deepEqual(JSON.parse(fs.readFileSync(record, 'utf8')).args, ['--append-system-prompt','two  words','--mcp-config','{}','--agents={}','--settings','{"fastMode": true}']);
     running.emit('exit', 0); process.exitCode = exitCode; assert.deepEqual(left(), []);
     let called;
