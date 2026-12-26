@@ -1771,6 +1771,8 @@ app.whenReady().then(async () => {
         for(const target of newIds) {
           await evaluate(`WhiteboxWorkspace.selectPane('${target}'); if(!document.querySelector('#terminalWorkspace').classList.contains('terminal-expanded')) document.querySelector('[data-expand-terminal="${target}"]').click()`);
           await waitFor(`WhiteboxTerminal.readTerminal(${JSON.stringify(target)}).replace(/\\s+/g,'').includes('AskCodextodoanything')`,'provider input prompt');
+          // Expanding resizes the terminal and the provider redraws; an older frame is refused as stale.
+          await checkFittedPanes();
           await evaluate('WhiteboxWorkspace.captureReviews(true)');
           let stableSequence=null, stableSince=Date.now(), ready=false;
           for(let attempt=0;attempt<100;attempt++) {
