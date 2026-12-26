@@ -82,10 +82,16 @@ const { applySourcePluginEnabled } = require('./src/sourcePlugins/settingsActiva
 const { summaryForSessions } = require('./src/sourcePlugins/snapshotProjection');
 const { normalizeSourceSession } = require('./src/sourcePlugins/contracts');
 const { ASIDE_MANIFEST } = require('./src/sourcePlugins/bundled');
-const { WINDOWS_APP_USER_MODEL_ID, registerWindowsShellIdentity } = require('./src/windowsShellIdentity');
+const { registerWindowsShellIdentity } = require('./src/windowsShellIdentity');
+const { resolveAppIdentity } = require('./src/appIdentity');
+const { devUserData, leaveParentWhitebox, resolveSharedState } = require('./src/appSharedState');
+const { installDevAppearance, devTitle } = require('./src/devAppearance');
 const packageMetadata = require('./package.json');
-const pendingUpdateRelaunch = readUpdateRelaunchRequest(process.env);
-const pendingUpdateProfile = process.env[PROFILE_PATH_ENV];
+// Whether this is the installed app or the development app run from a checkout.
+const APP_IDENTITY = resolveAppIdentity({ isPackaged: app.isPackaged, appRoot: __dirname });
+// A relaunch request belongs to an update of the installed app, never to the dev app.
+const pendingUpdateRelaunch = APP_IDENTITY.isDev ? null : readUpdateRelaunchRequest(process.env);
+const pendingUpdateProfile = APP_IDENTITY.isDev ? '' : process.env[PROFILE_PATH_ENV];
 delete process.env[PROFILE_PATH_ENV];
 delete process.env[READY_PATH_ENV];
 delete process.env[READY_TOKEN_ENV];
@@ -93,9 +99,8 @@ delete process.env[LEGACY_READY_PATH_ENV];
 delete process.env[LEGACY_READY_TOKEN_ENV];
 
 const PRODUCT_NAME = 'Whitebox';
-const BRAND_ICON_PATH = path.join(__dirname, 'build', 'icon.png');
-const BRAND_WINDOWS_ICON_PATH = path.join(__dirname, 'build', 'icon.ico');
-const BRAND_WINDOW_ICON_PATH = process.platform === 'win32' ? BRAND_WINDOWS_ICON_PATH : BRAND_ICON_PATH;
+const { png: BRAND_ICON_PATH, ico: BRAND_WINDOWS_ICON_PATH, window: BRAND_WINDOW_ICON_PATH } = APP_IDENTITY.icons;
+installDevAppearance({ app, identity: APP_IDENTITY, report: error => reportRecoverableError('dev-appearance', error) });
 const DEFAULT_LOCALE = 'en';
 const MONITOR_INTERVAL_MS = 2_000;
 const WSL_DISTRO_CACHE_MS = 60_000;
@@ -103,10 +108,12 @@ const ALLOW_UNSIGNED_WINDOWS_UPDATES = packageMetadata.whitebox?.distributionCha
   && packageMetadata.whitebox?.allowUnsignedWindowsUpdates === true;
 const ALLOW_UNSIGNED_MAC_UPDATES = packageMetadata.whitebox?.distributionChannel === 'internal'
   && packageMetadata.whitebox?.allowUnsignedMacUpdates === true;
-app.setName(PRODUCT_NAME);
+leaveParentWhitebox(APP_IDENTITY, { env: process.env, home: os.homedir() });
+// Electron derives the data folder and the instance lock from this name.
+app.setName(APP_IDENTITY.displayName);
 // Preserve the executable identity used by macOS LaunchServices and the Dock.
-if (process.platform !== 'darwin') process.title = PRODUCT_NAME;
-if (process.platform === 'win32') app.setAppUserModelId(WINDOWS_APP_USER_MODEL_ID);
+if (process.platform !== 'darwin') process.title = APP_IDENTITY.displayName;
+if (process.platform === 'win32') app.setAppUserModelId(APP_IDENTITY.windowsAppUserModelId);
 const scopedUpdateProfile = applyScopedUpdateRelaunchProfile({
   app, request: pendingUpdateRelaunch, profilePath: pendingUpdateProfile,
   platform: process.platform,
@@ -118,7 +125,9 @@ if (!scopedUpdateProfile.applied) applyWindowsUpdateRelaunchProfile({
   productName: PRODUCT_NAME,
   request: pendingUpdateRelaunch,
 });
-const brandUserData = selectBrandUserData({ userDataPath: app.getPath('userData') });
+const brandUserData = APP_IDENTITY.isDev
+  ? devUserData(APP_IDENTITY, { appDataPath: app.getPath('appData'), userDataPath: app.getPath('userData') })
+  : selectBrandUserData({ userDataPath: app.getPath('userData') });
 for (const selectionError of brandUserData.errors) {
   reportRecoverableError(`brand-user-data:${selectionError.operation}:${selectionError.path}`, new Error(selectionError.message));
 }
@@ -405,7 +414,8 @@ let lastSnapshot = {
 };
 
 const isolatedTestInstance = process.env.WHITEBOX_TEST_INSTANCE === '1';
-const bridgeHome = process.env.WHITEBOX_BRIDGE_HOME || process.env.LOADTOAGENT_BRIDGE_HOME || os.homedir();
+const SHARED_STATE = resolveSharedState(APP_IDENTITY, { env: process.env, home: os.homedir(), userDataPath: runtimeUserDataPath });
+const { bridgeHome } = SHARED_STATE;
 const singleInstance = isolatedTestInstance || app.requestSingleInstanceLock();
 let interimProfileGuardRequest = null;
 if (!singleInstance) app.quit();
@@ -477,13 +487,13 @@ function writeBridgeLauncher({ directory, command, script }) {
   if (process.platform === 'win32') {
     const launcher = path.join(directory, `${command}.cmd`);
     const sourceMarker = app.isPackaged ? '' : 'set "WHITEBOX_SOURCE_LAUNCHER=1"\r\n';
-    const content = `@echo off\r\n${sourceMarker}set "ELECTRON_RUN_AS_NODE=1"\r\n"${process.execPath}" "${script}" %*\r\n`;
+    const content = `@echo off\r\n${sourceMarker}${SHARED_STATE.launcherPrefix}set "ELECTRON_RUN_AS_NODE=1"\r\n"${process.execPath}" "${script}" %*\r\n`;
     fs.writeFileSync(launcher, content, 'utf8');
     return launcher;
   }
   const launcher = path.join(directory, command);
   const sourceMarker = app.isPackaged ? '' : 'WHITEBOX_SOURCE_LAUNCHER=1 ';
-  const content = `#!/bin/sh\n${sourceMarker}ELECTRON_RUN_AS_NODE=1 exec ${shellQuote(process.execPath)} ${shellQuote(script)} "$@"\n`;
+  const content = `#!/bin/sh\n${sourceMarker}${SHARED_STATE.launcherPrefix}ELECTRON_RUN_AS_NODE=1 exec ${shellQuote(process.execPath)} ${shellQuote(script)} "$@"\n`;
   fs.writeFileSync(launcher, content, { encoding: 'utf8', mode: 0o755 });
   fs.chmodSync(launcher, 0o755);
   return launcher;
@@ -497,7 +507,7 @@ function installBridgeLauncher(home = bridgeHome) {
   const launcher = writeBridgeLauncher({ directory, command: 'whitebox', script });
   require('./bin/panel-provider').install({ directory, runtime: process.execPath, script: path.join(path.dirname(script), 'panel-provider.js') });
   // Codex has no per-session hook flag; the guard is a no-op outside Whitebox PTYs.
-  try {
+  if (SHARED_STATE.installsCliHooks) try {
     require('./src/terminalGuardHookInstaller').installCodexTerminalGuard({ home, nodeExecutable: process.execPath, scriptPath: path.join(path.dirname(script), 'terminal-guard-hook.js') });
   } catch (error) { reportRecoverableError('terminal-guard-hook:codex', error); }
   return {
@@ -728,11 +738,11 @@ function createWindow() {
       ? `"${process.execPath}"`
       : `"${process.execPath}" "${app.getAppPath()}"`;
     mainWindow.setAppDetails({
-      appId: WINDOWS_APP_USER_MODEL_ID,
+      appId: APP_IDENTITY.windowsAppUserModelId,
       appIconPath: app.isPackaged ? process.execPath : BRAND_WINDOWS_ICON_PATH,
       appIconIndex: 0,
       relaunchCommand,
-      relaunchDisplayName: PRODUCT_NAME,
+      relaunchDisplayName: APP_IDENTITY.displayName,
     });
   }
   mainWindow.loadFile(path.join(__dirname, 'renderer', 'index.html'));
@@ -928,7 +938,7 @@ function toggleTrayPopover(bounds, position) {
 function updateBackgroundTrayMenu() {
   if (!backgroundTray) return;
   const count = backgroundWorkloadCount();
-  backgroundTray.setToolTip(mainText('trayTooltip', { count }));
+  backgroundTray.setToolTip(devTitle(APP_IDENTITY, mainText('trayTooltip', { count })));
   if (trayUsesPopover()) trayPopover?.refresh();
   else backgroundTray.setContextMenu(backgroundTrayMenu());
 }
@@ -1165,7 +1175,7 @@ function startPhoneWeb() {
     root: __dirname,
     store: new PhoneWebStore(userFile('phone-web.json')),
     push,
-    port: Number(process.env.WHITEBOX_PHONE_WEB_PORT) || PORT,
+    port: Number(process.env.WHITEBOX_PHONE_WEB_PORT) || SHARED_STATE.phonePort || PORT,
     bindHost: loopback,
     log: error => reportRecoverableError('phone-web', error),
   });
@@ -2037,6 +2047,10 @@ function handleAttentionPopupOpenMain(_request, callback = {}) {
 
 async function syncAttentionHookInstallation(enabled) {
   if (!attentionHookInstaller || !attentionHookServer) return;
+  if (!SHARED_STATE.installsCliHooks) {
+    attentionHookStatus = { status: 'warning', detail: '개발 앱은 AI 설정에 알림 연결을 설치하지 않습니다. 본 앱의 연결은 그대로 둡니다.' };
+    return;
+  }
   try {
     const result = enabled
       ? attentionHookInstaller.sync(true, attentionHookIdentity || await attentionHookServer.start())
@@ -2254,7 +2268,8 @@ function currentInstallType() {
 
 async function updateInstallPlan() {
   const sourceInstallType = currentInstallType();
-  const desktopAppPath = await findInstalledDesktopApp({
+  // The dev app must never replace the installed app with an update.
+  const desktopAppPath = APP_IDENTITY.isDev ? '' : await findInstalledDesktopApp({
     platform: process.platform,
     installType: sourceInstallType,
     appPath: process.execPath,
@@ -2622,6 +2637,7 @@ async function setupRuntime() {
   const terminalHostFile = userFile('terminal-host.json');
   terminalManager = demoCapture
     ? new TerminalManager({
+      ...SHARED_STATE.terminalHost,
       storeFile: terminalStoreFile,
       onPersistenceError: (operation, error) => reportRecoverableError(`terminal-sessions:${operation}`, error),
     })
@@ -2637,6 +2653,7 @@ async function setupRuntime() {
         storeFile: terminalStoreFile,
         discoveryFile: terminalHostFile,
         bridgeHome,
+        ...SHARED_STATE.terminalHost,
       }),
     });
   if (!demoCapture) {
@@ -2677,7 +2694,7 @@ async function setupRuntime() {
   const installPlan = await updateInstallPlan();
   let updateCurrentVersion = app.getVersion();
   let updateCurrentVersionKnown = true;
-  let updateBlockedReason = '';
+  let updateBlockedReason = APP_IDENTITY.isDev ? '개발 앱은 업데이트하지 않습니다. 소스 코드를 직접 갱신하세요.' : '';
   if (installPlan.installMode === 'automatic' && ['source', 'npm'].includes(installPlan.sourceInstallType)) {
     try {
       const installedVersion = await readDesktopAppVersion({
@@ -3235,7 +3252,8 @@ app.whenReady().then(async () => {
       enabled: process.env.WHITEBOX_TEST_INSTANCE !== '1',
       executable: process.execPath,
       iconUri: app.isPackaged ? process.execPath : BRAND_WINDOWS_ICON_PATH,
-      displayName: PRODUCT_NAME,
+      appId: APP_IDENTITY.windowsAppUserModelId,
+      displayName: APP_IDENTITY.displayName,
     });
   } catch (error) {
     reportRecoverableError('windows-shell-identity', error);

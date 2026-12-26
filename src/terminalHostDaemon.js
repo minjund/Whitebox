@@ -166,6 +166,9 @@ function parseConfig(argv = process.argv.slice(2)) {
     storeFile: path.resolve(parsed.storeFile),
     discoveryFile: path.resolve(parsed.discoveryFile),
     bridgeHome: path.resolve(parsed.bridgeHome),
+    // Only the dev app sets these; see src/appSharedState.js.
+    ...(parsed.launcherHome ? { launcherHome: path.resolve(parsed.launcherHome) } : {}),
+    ...(parsed.tmuxSocket ? { tmuxSocket: String(parsed.tmuxSocket) } : {}),
   };
 }
 
@@ -225,6 +228,8 @@ async function run(config = parseConfig()) {
     });
     manager = new TerminalManager({
       storeFile: config.storeFile,
+      launcherHome: config.launcherHome,
+      tmuxSocket: config.tmuxSocket,
       deferPersistedSessionReconciliation: true,
       agentProviders: sharedCodexAgentProviders(codexAppServer),
     });
