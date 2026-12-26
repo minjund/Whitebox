@@ -7,7 +7,7 @@ const { execFileSync } = require('node:child_process');
 const crypto = require('node:crypto');
 const asar = require('@electron/asar');
 const { openInspectedApp, clickPackagedUpdate } = require('./packaged-update-button');
-const { downloadOfficialFile } = require('./official-download');
+const { copyFromDmg, downloadOfficialFile } = require('./official-download');
 
 if (process.platform !== 'darwin') throw new Error('Packaged macOS update button test requires macOS');
 const version = require('../package.json').version;
@@ -331,9 +331,7 @@ function ownedExecutablePids() {
   assert.equal(sourceBytes.length,pinned.size);
   assert.equal(crypto.createHash('sha256').update(sourceBytes).digest('hex'),pinned.sha256);
   const mount = path.join(root,'source-mount');
-  execFileSync('/usr/bin/hdiutil',['attach',sourceDmg,'-nobrowse','-readonly','-mountpoint',mount]);
-  try {execFileSync('/usr/bin/ditto',[path.join(mount,'Whitebox.app'),app]);}
-  finally {execFileSync('/usr/bin/hdiutil',['detach',mount]);}
+  copyFromDmg(sourceDmg,mount,'Whitebox.app',app);
   const sourceMetadata=JSON.parse(asar.extractFile(path.join(app,'Contents','Resources','app.asar'),'package.json'));
   assert.equal(sourceMetadata.version,sourceVersion);
   console.log('PASS pinned official macOS v'+sourceVersion+' app.asar: '+sourceUrl+' '+pinned.size+' '+pinned.sha256);

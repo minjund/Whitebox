@@ -6,7 +6,7 @@ const { spawnSync } = require('node:child_process');
 const { MAX_LIMIT_WAITS, MAX_TOTAL_WAIT_MS, SHORT_WAITS_MS, fetchRetryingForbidden } = require('../github-api-retry');
 const { checkUpdateCompatibilityCohorts, readCohortManifest } = require('../check-update-compatibility-cohorts');
 const { fetchRelease } = require('../check-legacy-update-channel');
-const { downloadOfficialFile } = require('../official-download');
+const { DETACH_PAUSES_MS, copyFromDmg, downloadOfficialFile } = require('../official-download');
 const { classifyNameStatus } = require('../updater-review-scope');
 
 // Answers with each status in turn (the last one repeats) and records the waits.
@@ -23,6 +23,61 @@ function api(statuses, { headers = {}, body = '{}', now = 1_000_000 } = {}) {
 }
 
 function registerCiRetryTests({ test, temp, root }) {
+  test('DMG는 바쁠 때만 정해진 횟수까지 장치 이름으로 다시 분리하고, 강제로 떼지 않으며, 복사 오류를 가리지 않는다', () => {
+    const busy = { status: 16, stderr: 'hdiutil: couldn\'t eject "disk2" - Resource busy' };
+    const attached = { status: 0, stdout: '/dev/disk2          \tGUID_partition_scheme\n/dev/disk3s1        \tApple_APFS\t/m\n' };
+    const copy = ({ attach = attached, ditto = { status: 0 }, detach = [{ status: 0 }] } = {}) => {
+      const seen = { calls: [], waits: [], logs: [], error: null };
+      let detaches = 0;
+      try {
+        copyFromDmg('/a.dmg', '/m', 'Whitebox.app', '/t', { sleep: ms => seen.waits.push(ms), log: line => seen.logs.push(line), run: (file, args) => {
+          seen.calls.push([path.posix.basename(file), ...args]);
+          if (args[0] === 'attach') return attach;
+          if (args[0] !== 'detach') return ditto;
+          detaches += 1;
+          return detach[Math.min(detaches, detach.length) - 1];
+        } });
+      } catch (error) { seen.error = error; }
+      const detached = seen.calls.filter(call => call[1] === 'detach');
+      assert(detached.every(call => call.length === 3 && call[2] === '/dev/disk2'), 'the disk is named by its device, without -force');
+      return { ...seen, detaches: detached.length };
+    };
+
+    const fine = copy();
+    assert.equal(fine.error, null);
+    assert.deepEqual(fine.calls, [['hdiutil', 'attach', '/a.dmg', '-nobrowse', '-readonly', '-mountpoint', '/m'],
+      ['ditto', path.join('/m', 'Whitebox.app'), '/t'], ['hdiutil', 'detach', '/dev/disk2']]);
+
+    const later = copy({ detach: [busy, busy, { status: 0 }] });
+    assert.equal(later.error, null);
+    assert.equal(later.detaches, 3);
+    assert.deepEqual(later.waits, DETACH_PAUSES_MS.slice(0, 2));
+
+    const worded = copy({ detach: [{ ...busy, status: 1 }, { status: 0 }] });
+    assert.equal(worded.error, null, 'the message counts as well as the exit code');
+    assert.equal(worded.detaches, 2);
+
+    const never = copy({ detach: [busy] });
+    assert.match(never.error.message, /DMG detach failed \(exit 16\).*Resource busy/, 'busy to the end is a failure');
+    assert.equal(never.detaches, DETACH_PAUSES_MS.length + 1);
+
+    const other = copy({ detach: [{ status: 1, stderr: 'hdiutil: detach failed - No such file or directory' }, { status: 0 }] });
+    assert.match(other.error.message, /DMG detach failed \(exit 1\)/);
+    assert.equal(other.detaches, 1, 'another error is not tried again');
+    const stopped = copy({ detach: [{ status: null, error: new Error('spawn failed') }, { status: 0 }] });
+    assert.equal(stopped.error.message, 'spawn failed');
+    assert.equal(stopped.detaches, 1);
+
+    const noCopy = copy({ ditto: { status: 1, stderr: 'ditto: No space left' }, detach: [busy] });
+    assert.match(noCopy.error.message, /Copy from DMG failed.*No space left/, 'the first error is the one reported');
+    assert.equal(noCopy.detaches, DETACH_PAUSES_MS.length + 1, 'a failed copy still detaches the disk');
+    assert.match(noCopy.logs.at(-1), /DMG detach failed/);
+
+    const noAttach = copy({ attach: { status: 1, stderr: 'hdiutil: attach failed' } });
+    assert.match(noAttach.error.message, /DMG attach failed/);
+    assert.equal(noAttach.calls.length, 1);
+  });
+
   test('공개 latest 조회는 성공하면 한 번만 부르고, 403일 때만 인증 없이 정해진 횟수까지 다시 부른다', async () => {
     const manifest = readCohortManifest();
     const fixed = manifest.previousFixed;
