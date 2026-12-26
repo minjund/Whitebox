@@ -341,8 +341,12 @@ window.WhiteboxWorkspaceMotion = function createWorkspaceMotion({ root, ready })
     const way = (x, y) => [{ translate: `${x}px ${y}px` }, { translate: '0px 0px' }];
     // The log itself, not the bubble in it: that is written again meanwhile.
     // Over the box, which is drawn after it, and without its own background, which would hide the box.
-    const over = { zIndex: 1, backgroundColor: 'transparent' };
-    calmly([M.play(log, [over, over], STEP), M.play(log, way(sent.bubble.right - bubble.right, sent.bubble.top - bubble.top), STEP), M.play(form, way(sent.box.left + sent.box.width / 2 - box.left - box.width / 2, sent.box.top - box.top), STEP),
+    const drawn = { zIndex: 1, backgroundColor: 'transparent' }, over = M.play(log, [drawn, drawn], STEP), going = M.play(log, way(sent.bubble.right - bubble.right, sent.bubble.top - bubble.top), STEP);
+    // Of two animations begun together one can end a frame earlier, so this one lasts until the other has ended.
+    over?.effect.updateTiming({ iterations: Infinity });
+    const arrived = () => over?.cancel();
+    if (going) going.finished.then(arrived, arrived); else arrived();
+    calmly([over, going, M.play(form, way(sent.box.left + sent.box.width / 2 - box.left - box.width / 2, sent.box.top - box.top), STEP),
       M.play(pane, [{ borderColor: 'transparent', boxShadow: 'none' }, {}], STEP), M.enter(pane.querySelector(':scope > header'), { from: 'none', duration: 'slow' })]);
     return true;
   }
