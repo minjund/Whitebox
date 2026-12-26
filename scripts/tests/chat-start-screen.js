@@ -92,6 +92,9 @@ async function run({ evaluate, waitFor, manager, win, fixture, reload }) {
   await waitFor(visible(start), 'chat is chosen with no terminal on screen');
   await settle(50);
   assert.equal((await saved()).viewMode, 'chat', 'the mode is saved');
+  // An attached picture opens large here too; Escape closes it without leaving the screen.
+  await require('./chat-image-preview')({ evaluate, waitFor, win, root: start });
+  assert.equal(await evaluate(visible(start)), true);
 
   // An AI that is not installed cannot be picked and says why.
   fixture.setProviders([{ id: 'claude', label: 'Claude', available: true, reason: 'ready' }, { id: 'codex', label: 'Codex', available: false, reason: 'not-installed' }]);

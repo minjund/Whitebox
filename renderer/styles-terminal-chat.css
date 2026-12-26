@@ -313,11 +313,22 @@
   box-shadow:0 0 0 1px var(--chat-line); color:var(--chat-text); font-size:12px; }
 #terminalWorkspace .wb-chat-file.is-image { width:64px; padding:0; overflow:hidden; }
 #terminalWorkspace .wb-chat-file img { display:block; width:100%; height:100%; object-fit:cover; }
+#terminalWorkspace .wb-chat-open { display:block; width:100%; height:100%; padding:0; border:0; border-radius:inherit; background:transparent; cursor:zoom-in; }
+#terminalWorkspace .wb-chat-open:focus-visible { outline:2px solid var(--chat-text); outline-offset:-2px; }
+/* The attached picture, large. The dialog is the picture's own size, within the window. */
+#terminalWorkspace dialog.wb-image-viewer { width:fit-content; min-width:min(240px, calc(100vw - 32px)); min-height:120px; max-width:calc(100vw - 32px); max-height:calc(100vh - 32px); padding:44px 12px 12px; overflow:hidden;
+  background:var(--clean-surface, var(--wb-panel)); color:var(--clean-text, var(--wb-text)); border:1px solid var(--clean-line, var(--wb-line)); border-radius:14px; }
+#terminalWorkspace dialog.wb-image-viewer::backdrop { background:#000a; }
+#terminalWorkspace .wb-image-viewer canvas { display:block; margin:0 auto; max-width:calc(100vw - 58px); max-height:calc(100vh - 90px); }
+#terminalWorkspace .wb-image-viewer [hidden] { display:none; }
+#terminalWorkspace .wb-image-viewer p { margin:16px 0; text-align:center; }
+#terminalWorkspace .wb-image-viewer button { position:absolute; top:8px; right:8px; display:grid; place-items:center; width:28px; min-width:28px; height:28px; min-height:28px; padding:0; border:0; border-radius:8px; background:transparent; color:inherit; cursor:pointer; }
+#terminalWorkspace .wb-image-viewer button:hover { background:color-mix(in srgb, currentColor 12%, transparent); }
 #terminalWorkspace .wb-chat-file i { display:grid; place-items:center; width:28px; height:34px; border-radius:6px; background:var(--chat-s3); color:var(--chat-muted); font:600 9px/1 var(--font-sans); font-style:normal; }
 #terminalWorkspace .wb-chat-file span { display:flex; flex-direction:column; gap:2px; max-width:180px; }
 #terminalWorkspace .wb-chat-file b { overflow:hidden; font-weight:500; text-overflow:ellipsis; white-space:nowrap; }
 #terminalWorkspace .wb-chat-file small { color:var(--chat-muted); font-size:11px; }
-#terminalWorkspace .wb-chat-file button { position:absolute; top:4px; right:4px; display:grid; place-items:center; width:18px; min-width:18px; height:18px; min-height:18px; padding:0; border:0; border-radius:9px;
+#terminalWorkspace .wb-chat-file button:not(.wb-chat-open) { position:absolute; top:4px; right:4px; display:grid; place-items:center; width:18px; min-width:18px; height:18px; min-height:18px; padding:0; border:0; border-radius:9px;
   background:rgba(0,0,0,.62); color:#f2f2f2; font-size:12px; line-height:1; cursor:pointer; }
 #terminalWorkspace .wb-chat-bar { display:flex; align-items:center; gap:4px; padding:6px 8px 8px; }
 #terminalWorkspace .wb-chat-tool { display:grid; place-items:center; width:32px; min-width:32px; height:32px; min-height:32px; padding:0; border:1px solid transparent; border-radius:10px; background:transparent; color:var(--chat-muted); cursor:pointer; }
