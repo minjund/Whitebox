@@ -29,13 +29,17 @@ const json = file => fs.readFileSync(file, 'utf8').trim().split('\n').map(line =
 const manager = Object.assign(new TerminalManager({ storeFile: path.join(base, 'terminals.json') }), { rawWriteDeliverySupported: () => true });
 const monitor = new ProcessMonitor({ scanTtlMs: 150 });
 
-async function world(name, { odd = {}, claude = 'claude', message = '첫 질문', folder = "work it's" } = {}) {
+async function world(name, { odd = {}, claude = 'claude', message = '첫 질문', folder = "work it's", shell = '' } = {}) {
   const root = path.join(base, name.replace(/\W+/gu, '-')), home = stubApp({ root, manager, monitor }), cwd = path.join(root, folder);
   fs.mkdirSync(cwd, { recursive: true });
   for (const [account, value] of Object.entries(odd)) home.set(account, value);
   const w = { root, ...home, cwd, restart: () => Object.assign(w, home.make()) };
   w.restart();
-  const terminal = await manager.create({ type: 'shell', cwd, creationId: `workspace:${randomUUID()}`, cols: 100, rows: 32 });
+  const usual = process.env.SHELL;
+  if (shell) process.env.SHELL = shell;
+  const creating = manager.create({ type: 'shell', cwd, creationId: `workspace:${randomUUID()}`, cols: 100, rows: 32 });
+  if (shell) { if (usual === undefined) delete process.env.SHELL; else process.env.SHELL = usual; }
+  const terminal = await creating;
   const command = text => manager.command(terminal.id, text, { deliveryId: randomUUID() });
   await command(` export HOME='${home.home}' PATH='${home.bin}':"$PATH"; clear`);
   w.command = command; w.terminal = terminal;
@@ -286,14 +290,19 @@ const scenarios = {
     await w.ready(); assert.equal(w.member.providerPid, pid); await w.ask('계속할게요');
   },
   async 'a Claude that does not start leads back to the first account, without bypassed permissions'() {
-    const w = await world('crash', { odd: { work: { crashes: true } }, claude: 'claude --dangerously-skip-permissions --effort low --append-system-prompt be nice' });
-    assert.deepEqual((await w.plan('work')).dropped, [{ kind: 'flag', name: '--append-system-prompt' }, { kind: 'bypass', name: '' }]);
-    const [first] = w.transcripts('standard'), sessionId = path.basename(first, '.jsonl');
-    assert.equal((await w.change('work')).ok, true); await w.over('returned');
-    assert.ok(['LAUNCH_FAILED', 'AI_EXITED'].includes(w.state().code), 'seen for a moment or not at all');
-    assert.deepEqual(w.runs().at(-1).args, ['--model', 'opus', '--effort', 'low', '--resume', sessionId, '--permission-mode', 'default']);
-    assert.equal(w.runs().at(-1).dir, null);
-    await w.ready(); await w.ask('그대로 이어요'); assert.equal(w.transcripts().length, 1, 'the same conversation');
+    // One shell says on the screen that it reads a line; the bash of macOS does not.
+    await Promise.all(['/bin/bash', '/bin/zsh'].filter(file => fs.existsSync(file)).map(async shell => {
+      const w = await world(`crash-${path.basename(shell)}`, { shell, odd: { work: { crashes: true } }, claude: 'claude --dangerously-skip-permissions --effort low --append-system-prompt be nice' });
+      const { pid } = await manager.get(w.terminal.id, false), running = (await monitor.scanAsync(true)).activityRows.find(row => row.pid === pid);
+      assert.ok(String(running.name).endsWith(path.basename(shell)), `${running.name} is the shell of this one`);
+      assert.deepEqual((await w.plan('work')).dropped, [{ kind: 'flag', name: '--append-system-prompt' }, { kind: 'bypass', name: '' }]);
+      const [first] = w.transcripts('standard'), sessionId = path.basename(first, '.jsonl');
+      assert.equal((await w.change('work')).ok, true); await w.over('returned');
+      assert.ok(['LAUNCH_FAILED', 'AI_EXITED'].includes(w.state().code), 'seen for a moment or not at all');
+      assert.deepEqual(w.runs().at(-1).args, ['--model', 'opus', '--effort', 'low', '--resume', sessionId, '--permission-mode', 'default']);
+      assert.equal(w.runs().at(-1).dir, null);
+      await w.ready(); await w.ask('그대로 이어요'); assert.equal(w.transcripts().length, 1, 'the same conversation');
+    }));
   },
   async 'neither account starts: the terminal stays, and the first one can be opened again'() {
     const w = await world('both', { odd: { work: { crashes: true } } });

@@ -467,7 +467,11 @@ class AccountSwitches {
       clock.missing += clock.step;
       return clock.missing >= EXIT_MS ? this.fail(record, record.asked ? 'DECLINED' : 'AI_EXITED') : undefined;
     }
-    clock.shellBack = frame?.bracketedPaste === true ? clock.shellBack + clock.step : 0;
+    // zsh and newer bashes say on the screen that they read a line. The bash of macOS,
+    // sh and dash do not; there the terminal is the shell's own again.
+    const shell = Array.isArray(snapshot.activityRows) && snapshot.activityRows.find(row => row.pid === record.pid);
+    const back = frame?.bracketedPaste === true || Boolean(shell) && Number.isFinite(shell.foreground) && shell.foreground === shell.pgid;
+    clock.shellBack = back ? clock.shellBack + clock.step : 0;
     return frame && commandMissing(frame.text, 'claude') || clock.shellBack >= SHELL_BACK_MS || clock.waited > LAUNCH_MS ? this.fail(record, 'LAUNCH_FAILED') : undefined;
   }
 }
