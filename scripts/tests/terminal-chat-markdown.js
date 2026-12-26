@@ -1,6 +1,6 @@
 'use strict';
 // Chat pane text: escaped Markdown with nested lists, numbering kept across
-// blank lines, quotes, rules, https links only; Paseo-style turns and work labels.
+// blank lines, quotes, rules, web links (http and https) only; Paseo-style turns and work labels.
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -10,7 +10,7 @@ const esc = value => String(value ?? '').replace(/[&<>"']/gu, c => ({ '&': '&amp
 const root = { addEventListener() {}, querySelectorAll: () => [], querySelector: () => null };
 const sandbox = { window: {}, setInterval() {}, requestAnimationFrame() {}, crypto: { randomUUID: () => 'x' } };
 vm.createContext(sandbox);
-for (const file of ['chat-render.js', 'terminal-chat.js']) vm.runInContext(fs.readFileSync(path.join(__dirname, '../../renderer', file), 'utf8'), sandbox);
+for (const file of ['chat-render.js', 'usage-gauges.js', 'terminal-chat.js']) vm.runInContext(fs.readFileSync(path.join(__dirname, '../../renderer', file), 'utf8'), sandbox);
 const chat = sandbox.window.WhiteboxTerminalChat({ root, api: {}, t: value => value, esc, session: () => null, member: () => null, panes: () => new Map(), visibleIds: () => [] });
 
 const nested = chat.markdown('- 원인\n  - 하위 항목\n  - https://github.com/minjund/Whitebox/pull/191\n- 다음');
@@ -18,7 +18,8 @@ assert.equal(nested, '<ul><li>원인<ul><li>하위 항목</li><li><a href="https
 assert.equal(chat.markdown('1. 첫째\n\n2. 둘째'), '<ol><li>첫째</li><li>둘째</li></ol>', 'a blank line between items keeps one numbered list');
 assert.equal(chat.markdown('설명\n\n3. 셋째'), '<p>설명</p><ol start="3"><li>셋째</li></ol>', 'a list that starts later keeps its number');
 assert.equal(chat.markdown('> 인용\n\n---'), '<blockquote>인용</blockquote><hr>');
-assert.equal(chat.markdown('[링크](javascript:void) http://a.test `https://b.test`'), '<p>링크 http://a.test <code>https://b.test</code></p>', 'only https links become links; code stays code');
+assert.equal(chat.markdown('[링크](javascript:void) http://a.test `https://b.test` `npm run dev`'), '<p>링크 <a href="http://a.test" data-chat-link>http://a.test</a> <a href="https://b.test" data-chat-link><code>https://b.test</code></a> <code>npm run dev</code></p>', 'web addresses (http too: a local dev server) become links, in backticks too; other schemes and code stay text');
+assert.equal(chat.markdown('`http://localhost:5173/`'), '<p><a href="http://localhost:5173/" data-chat-link><code>http://localhost:5173/</code></a></p>');
 assert.equal(chat.markdown('<img src=x onerror=alert(1)>'), '<p>&lt;img src=x onerror=alert(1)&gt;</p>', 'HTML is escaped');
 assert.equal(chat.markdown('| a | b |\n|---|---|\n| 1 | 2 |'), '<div class="wb-chat-table"><table><tr><th>a</th><th>b</th></tr><tr><td>1</td><td>2</td></tr></table></div>');
 
@@ -86,4 +87,31 @@ assert.equal(render.turnHtml('layout', turns[0], false, '<b>').includes('<b>'), 
     assert.equal(cleanUserText('The user sent a new message while you were working:\n이것도 해줘\n\nThis is how Claude Code surfaces messages the user sends mid-turn — within the running turn.'), '이것도 해줘', 'newer Claude wraps it in the next user row: only the message is shown');
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 }
-console.log('PASS chat Markdown and turns: nested lists, kept numbering, quotes and rules, https-only links, escaped HTML, tables, Paseo-style turns, work labels and tool details, messenger bubbles, mid-turn messages from the Claude log');
+// What the AI says while it works is a note; its answer is not.
+const step = (id, role, text) => ({ id, role, text, title: role === 'tool' ? 'Bash' : '' });
+const notesIn = html => (html.match(/is-note/gu) || []).length;
+const steps = [step('n1', 'assistant', '로그를 볼게요'), step('x1', 'tool', 'ls'), step('n2', 'assistant', '원인을 찾았어요'), step('x2', 'tool', 'pwd')];
+assert.equal(notesIn(render.turnHtml('notes', { user: turns[0].user, rows: steps }, true, 'Claude')), 2, 'while it works every line with a step after it is a note');
+const answering = render.turnHtml('notes', { user: turns[0].user, rows: [...steps, step('a', 'assistant', '고쳤어요')] }, true, 'Claude');
+assert.equal(notesIn(answering), 2); assert(/is-answer[^>]*>.*고쳤어요/u.test(answering), 'the last words stand apart as the answer');
+// A finished turn keeps what the AI said on the way (2026-12-07: they were cut when the answer came).
+const finished = render.turnHtml('notes', { user: turns[0].user, rows: [...steps, step('a', 'assistant', '고쳤어요')] }, false, 'Claude');
+assert.equal(notesIn(finished), 2); assert(finished.includes('로그를 볼게요') && finished.includes('원인을 찾았어요') && /is-answer[^>]*>.*고쳤어요/u.test(finished), 'a finished turn keeps its notes, the answer stands apart');
+assert(!finished.includes('is-turn'), 'no fold over the whole turn');
+const longNote = render.turnHtml('notes', { user: turns[0].user, rows: [step('long', 'assistant', '가'.repeat(200)), step('x3', 'tool', 'ls')] }, true, 'Claude');
+assert(longNote.includes('가'.repeat(200)) && !longNote.includes('is-clamped') && !longNote.includes('data-chat-toggle="note:long"'), 'a long note shows whole');
+// A message sent from the chat stays until the conversation shows it, however long Claude holds it.
+const sentAt = Date.now() - 20 * 60 * 1000, item = more => ({ state: 'sent', text: '이것도 해줘', at: sentAt, sentAt, job: { midTurn: true, state: 'running' }, ...more });
+assert.equal(chat.gone(item(), { waiting: [] }, []), false, 'its delivery still runs after 20 minutes');
+assert.equal(chat.gone(item({ job: { midTurn: false, state: 'completed' } }), { waiting: [{ text: '이것도  해줘' }] }, []), false, 'Claude still holds it');
+assert.equal(chat.gone(item({ job: { midTurn: false, state: 'completed' } }), { waiting: [] }, []), true, 'finished and nowhere left');
+assert.equal(chat.gone(item(), { waiting: [] }, [{ text: '이것도 해줘', timestamp: new Date().toISOString() }]), true, 'shown in the conversation');
+assert.equal(chat.gone(item({ text: '봐줘\n/Users/me/a.png' }), { waiting: [] }, []), true, 'an image is recorded in other words');
+assert.equal(chat.gone(item({ state: 'failed' }), { waiting: [] }, []), false);
+// 2026-12-07: a send reported as failed that reached the AI anyway showed twice (and "다시 보내기" sent it again).
+const shownNow = [{ text: '이것도 해줘', timestamp: new Date().toISOString() }];
+assert.equal(chat.gone(item({ state: 'failed', tried: true }), { waiting: [] }, shownNow), true, 'a failed send the conversation shows was delivered');
+assert.equal(chat.gone(item({ state: 'failed', tried: true }), { waiting: [{ text: '이것도 해줘' }] }, []), true, 'a failed send the AI holds was delivered');
+assert.equal(chat.gone(item({ state: 'failed', tried: true }), { waiting: [] }, []), false, 'a failed send shown nowhere stays to be sent again');
+assert.equal(chat.gone(item({ state: 'failed' }), { waiting: [] }, shownNow), false, 'one never tried (the AI changed) is not taken for delivered');
+console.log('PASS chat Markdown and turns: nested lists, kept numbering, quotes and rules, web-only links, escaped HTML, tables, Paseo-style turns, work labels and tool details, messenger bubbles, mid-turn messages from the Claude log');

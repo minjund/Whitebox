@@ -100,6 +100,19 @@ function registerClaudeAgentTerminationTests({ test, temp, jsonl }) {
     assert.equal(parent.status, 'running');
     assert.equal(parent.collaboration.metrics.currentlyRunning, 1);
   });
+
+  // Claude 2.1.346: a helper that stops while its own background shell still
+  // runs reports "completed" with this summary; it finishes in a later one.
+  test('Claude 도움 AI가 자기 백그라운드 일을 기다리는 completed 알림은 끝난 것으로 보지 않는다', () => {
+    const note = (status, summary) => `<task-notification><task-id>waiter</task-id><status>${status}</status><summary>${summary}</summary></task-notification>`;
+    const waiting = note('completed', 'Agent "sleep" is waiting on its own background work') + '<note>This agent stopped with background work of its own still running.</note>';
+    const answer = seconds => row('assistant', seconds, [{ type: 'text', text: '기다리는 중입니다.' }], 'end_turn');
+    const parent = parseParent('waiting-own-work', [...launches(['waiter']), { type: 'queue-operation', operation: 'enqueue', timestamp: at(10), content: waiting }, answer(12)]);
+    assert.deepEqual(parent.collaboration.spawns.map(record => record.status), ['running']);
+    const done = parseParent('waiting-own-work-done', [...launches(['waiter']), { type: 'queue-operation', operation: 'enqueue', timestamp: at(10), content: waiting }, answer(12),
+      { type: 'queue-operation', operation: 'enqueue', timestamp: at(20), content: note('completed', 'Agent "sleep" finished') }, answer(22)]);
+    assert.deepEqual(done.collaboration.spawns.map(record => record.status), ['completed']);
+  });
 }
 
 module.exports = { registerClaudeAgentTerminationTests };

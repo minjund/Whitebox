@@ -18,6 +18,19 @@ const SLOW_SYNC_MS = 2000;
 const NEW_TERMINAL_ADOPT_MS = 90000;
 // These CLIs take a message typed while they work at their next gap.
 const MID_TURN_PROVIDERS = ['claude', 'codex'];
+// A chat message goes in as one bracketed paste; the terminal takes 128K
+// characters at a time. Longer than the transcript's 8000-character record is
+// fine: sameRequest matches such a request by its start.
+const CHAT_MAX_CHARS = 60000;
+// A line that is only an image file's absolute path (a chat attachment).
+const IMAGE_PATH_LINE = /^(?:\/|[A-Za-z]:\\)[^\n]*\.(?:png|jpe?g|gif|webp)$/imu;
+// Claude shows this in its input box while a message typed mid-turn still waits
+// for the turn's next gap; it is gone once the turn has taken the message in.
+const CLAUDE_QUEUED_HINT = /Press up to edit queued messages/u;
+function claudeHasQueued(frame, now) {
+  if (!frame || now - frame.at > 10000) return false;
+  return CLAUDE_QUEUED_HINT.test(String(frame.text || '').split('\n').slice(-30).join('\n'));
+}
 // Claude records a bracketed paste wrapped in <pasted_content id="…"> tags and
 // the parser bounds request text at 8000 characters. Compare what was typed.
 const typedText = value => String(value || '').replace(/<\/?pasted_content(?:\s+id="[^"]*")?\s*>/gu, '').replace(/\s+/gu, ' ').trim();
@@ -61,8 +74,9 @@ class TerminalCollaboration {
     this.createTerminal = createTerminal;
     this.onTerminalClosed = onTerminalClosed;
     this.activity = activity || new (require('./terminalActivity').TerminalActivity)({ completion, now, backgroundSnapshot, onLog });
+    this.activityAt = new Map();
     this.control = enableControl ? new (require('./terminalPanelControl').TerminalPanelControl)(this) : null;
-    this.groups = new Map(); this.frames = new Map(); this.jobs = new Map(); this.connected = new Map(); this.chatPromptReceipts = new Set(); this.settledJobs = new Map(); this.pinnedJobIds = new Set(); this.queue = Promise.resolve(); this.restoredConnections = []; this.accessSnapshots = new Map();
+    this.groups = new Map(); this.frames = new Map(); this.jobs = new Map(); this.connected = new Map(); this.chatPromptReceipts = new Set(); this.continuedLogins = new Set(); this.settledJobs = new Map(); this.pinnedJobIds = new Set(); this.queue = Promise.resolve(); this.restoredConnections = []; this.accessSnapshots = new Map();
     fs.mkdirSync(directory, { recursive: true, mode: 0o700 });
     this.helper = path.join(directory, 'panel-agent.cjs');
     fs.copyFileSync(path.join(__dirname, '../bin/panel-agent.js'), this.helper);
@@ -155,7 +169,8 @@ class TerminalCollaboration {
           title: String(member.title || live?.title || '').slice(0, 120), status: live?.status || 'removed' });
         if (live && live.creationId === member.creationId && live.pid === member.pid && live.status === 'running') members.push({ id: live.id, creationId: live.creationId, pid: live.pid, outputSequence: live.outputSequence, title: String(member.title || live.title).slice(0, 120) });
       }
-      this.groups.set(group.id, { id: group.id, name: String(group.name || '').slice(0, 120), cwd: group.cwd, members, surfaces });
+      this.groups.set(group.id, { id: group.id, name: String(group.name || '').slice(0, 120), cwd: group.cwd, members, surfaces,
+        project: String(group.project || '').slice(0, 120), projectId: String(group.projectId || '').slice(0, 120), panelName: String(group.panelName || '').slice(0, 120) });
     }
     const currentMembers = new Map([...this.groups.values()].flatMap(group => group.members).map(member => [member.id, member]));
     for (const [id, frame] of this.frames) {
@@ -193,6 +208,11 @@ class TerminalCollaboration {
       member.ready = Boolean(child && frame && frame.creationId === member.creationId && frame.outputSequence === member.outputSequence
         && this.now() - frame.at <= 10000 && !frame.inputDraft && inputReady(frame.readinessText ?? frame.text, child.provider));
       member.activity = activity.get(member.id);
+      // When it was observed (kept apart from the stored roster): the phone does
+      // not take an old observation as now.
+      this.activityAt.set(member.id, this.now());
+      if (child?.provider === 'claude' && member.outputSequence === frame?.outputSequence) await this.continueLogin(member, child, frame);
+      if (['claude', 'codex'].includes(child?.provider) && frame && member.outputSequence === frame.outputSequence) await this.continueStart(group, member, child, frame);
     }
     for (const [id, connection] of this.connected) {
       const group = [...this.groups.values()].find(group => group.members.some(member => member.id === id));
@@ -231,6 +251,9 @@ class TerminalCollaboration {
       const matches = job?.operation === 'chat' && job.targetId === member.id
         && job.expectedCreationId === request.targetCreationId && job.expectedProviderPid === request.targetProviderPid
         && job.expectedProvider === request.targetProvider;
+      // One scan that misses the AI is not a changed session: poll() ends a job whose
+      // AI stays missing past its grace. Only a different AI process ends it here.
+      if (!member.providerPid) { if (matches) jobs.set(request.id, job); continue; }
       const sameProcess = member.providerPid === request.targetProviderPid && member.provider === request.targetProvider;
       jobs.set(request.id, matches && sameProcess ? job : { id: request.id, operation: 'chat', state: 'interrupted',
         error: sameProcess ? '전송 기록을 확인하지 못했습니다. 터미널에서 확인해 주세요. 자동으로 재전송하지 않았습니다.'
@@ -281,7 +304,7 @@ class TerminalCollaboration {
   async send(groupId, id, message, deliveryId, expected = null, submit = true, immediate = false) {
     const target = await this.target(groupId, id, immediate);
     if (expected?.targetCreationId && (expected.targetCreationId !== target.live.creationId || expected.targetProviderPid !== target.child.pid || expected.targetProvider !== target.child.provider)) throw new Error('목록 조회 이후 상대 AI 세션이 바뀌었습니다. list를 다시 조회해 주세요.');
-    if (target.frame.inputDraft || immediate && require('../renderer/terminal-prompt').detectPendingPrompt(target.frame.text)
+    if (target.frame.inputDraft || immediate && require('../renderer/terminal-prompt').detectChatPrompt(target.frame.text)
       || !immediate && !inputReady(target.frame.readinessText ?? target.frame.text, target.child.provider)) throw new Error('상대가 작업 중이거나 입력 중인 글이 있습니다. 입력창이 비어 있고 답변이 끝났을 때 다시 요청해 주세요.');
     const native = await this.completion.observe(target.child);
     if (!immediate && native.available && native.state === 'working') throw new Error('상대 AI가 아직 작업 중입니다.');
@@ -290,14 +313,22 @@ class TerminalCollaboration {
       || exactProcess(live, await scanProcesses(this.monitor))?.pid !== target.child.pid) throw new Error('터미널 실행 세션이 바뀌었습니다.');
     if (!this.manager().rawWriteDeliverySupported?.()) throw new Error('현재 터미널 호스트는 안전한 협업 전달을 지원하지 않습니다.');
     // One guarded write prevents an intervening draft between paste and Enter.
-    await this.manager().write(id, `\x1b[200~${message}\x1b[201~${submit ? '\r' : ''}`, { deliveryId, ...(immediate ? {} : { expectedOutputSequence: target.frame.outputSequence }) });
+    // A pasted image path is turned into an attached image ("[Image #1]") while
+    // the AI reads the file, and an Enter arriving meanwhile is dropped: the
+    // message then sat in the input box. Enter follows once the image is in.
+    const image = submit && IMAGE_PATH_LINE.test(message);
+    await this.manager().write(id, `\x1b[200~${message}\x1b[201~${submit && !image ? '\r' : ''}`, { deliveryId, ...(immediate ? {} : { expectedOutputSequence: target.frame.outputSequence }) });
+    if (image) {
+      await new Promise(resolve => setTimeout(resolve, this.imageSettleMs ?? 1500));
+      await this.manager().write(id, '\r', { deliveryId: `${deliveryId}:enter` });
+    }
     return { baseline: native.requestId || '', stamp: completionStamp(target.frame.text, target.child.provider), provider: target.child.provider, providerPid: target.child.pid, creationId: target.member.creationId, pid: target.member.pid };
   }
   chatSend(payload) {
     return this.serialize(async () => {
       const { id, groupId, targetId, message, targetCreationId, targetProviderPid, targetProvider } = payload || {};
       if (!/^[a-f0-9-]{36}$/u.test(id || '') || !safeId(groupId) || !safeId(targetId)
-        || typeof message !== 'string' || !message.trim() || message.length > 8000 || /[\x00-\x08\x0b-\x1f\x7f]/u.test(message)
+        || typeof message !== 'string' || !message.trim() || message.length > CHAT_MAX_CHARS || /[\x00-\x08\x0b-\x1f\x7f]/u.test(message)
         || typeof targetCreationId !== 'string' || !Number.isSafeInteger(targetProviderPid) || targetProviderPid <= 0
         || !CHAT_PROVIDERS.includes(targetProvider)) throw new Error('올바른 채팅 요청과 실행 세션이 필요합니다.');
       const existing = this.jobs.get(id);
@@ -317,7 +348,7 @@ class TerminalCollaboration {
       catch (error) { if (['TERMINAL_FRAME_STALE', 'AI_PROCESS_MISSING'].includes(error.code)) return { deferred: true, reason: 'screen' }; throw error; }
       if (target.live.creationId !== targetCreationId || target.child.pid !== targetProviderPid || target.child.provider !== targetProvider) throw new Error('채팅을 작성한 AI 세션이 바뀌었습니다.');
       if (target.frame.inputDraft) return { deferred: true, reason: 'draft' };
-      if (require('../renderer/terminal-prompt').detectPendingPrompt(target.frame.text)) return { deferred: true, reason: 'prompt' };
+      if (require('../renderer/terminal-prompt').detectChatPrompt(target.frame.text)) return { deferred: true, reason: 'prompt' };
       const native = await this.completion.observe(target.child);
       const running = [...this.jobs.values()].filter(job => job.targetId === targetId && job.operation === 'chat' && ['sending', 'running'].includes(job.state));
       // While Claude or Codex works, a message typed into it is taken in at the
@@ -350,19 +381,102 @@ class TerminalCollaboration {
   chatRespond(payload) {
     return this.serialize(async () => {
       const { groupId, targetId, targetCreationId, targetProviderPid, targetProvider, fingerprint, choiceId } = payload || {};
-      const target = await this.target(groupId, targetId);
+      // A dialog can keep redrawing (Claude's permission prompt does), so the frame must be
+      // fresh, not unchanged; the same question on it is the guard.
+      const target = await this.target(groupId, targetId, true);
       if (target.live.creationId !== targetCreationId || target.child.pid !== targetProviderPid || target.child.provider !== targetProvider) throw new Error('승인을 요청한 AI 세션이 바뀌었습니다.');
-      const prompt = require('../renderer/terminal-prompt').detectPendingPrompt(target.frame.text);
+      const prompt = require('../renderer/terminal-prompt').detectChatPrompt(target.frame.text);
       const choice = prompt?.fingerprint === fingerprint && prompt.choices?.find(item => item.id === choiceId);
       if (!choice) throw new Error('승인 요청이 바뀌었거나 처리되었습니다.');
-      const receipt = JSON.stringify([targetId, targetCreationId, targetProviderPid, fingerprint]);
+      // The same dialog can come again (/login twice): for a drawn dialog the
+      // answer is unique to this drawing of it, so only a repeat before it
+      // changes is refused.
+      const drawn = prompt.kind === 'codex-edit-approval' ? '' : String(target.frame.outputSequence);
+      const receipt = JSON.stringify([targetId, targetCreationId, targetProviderPid, fingerprint, drawn]);
       if (this.chatPromptReceipts.has(receipt)) throw new Error('이미 응답한 승인 요청입니다. 터미널을 확인해 주세요.');
       this.chatPromptReceipts.add(receipt);
       if (this.chatPromptReceipts.size > MAX_CHAT_PROMPT_RECEIPTS) this.chatPromptReceipts.delete(this.chatPromptReceipts.values().next().value);
-      const deliveryId = `chat-approval:${require('crypto').createHash('sha256').update(JSON.stringify([targetId, targetCreationId, targetProviderPid, fingerprint, choiceId])).digest('hex')}`;
-      await this.manager().respond(targetId, choice.key, { deliveryId, expectedOutputSequence: target.frame.outputSequence });
+      const deliveryId = `chat-approval:${require('crypto').createHash('sha256').update(JSON.stringify([targetId, targetCreationId, targetProviderPid, fingerprint, choiceId, drawn])).digest('hex')}`;
+      if (prompt.kind === 'menu') {
+        // Arrows first; Enter only once a fresh frame shows the mark on that row.
+        if (choice.steps) await this.manager().write(targetId, (choice.steps > 0 ? '\x1b[B' : '\x1b[A').repeat(Math.abs(choice.steps)), { deliveryId, expectedOutputSequence: target.live.outputSequence });
+        this.choosing = this.confirmMenu(targetId, fingerprint, choiceId, deliveryId, choice.steps ? this.now() : 0).catch(() => false);
+        return { ok: true };
+      }
+      await this.manager().respond(targetId, choice.key, { deliveryId, expectedOutputSequence: target.live.outputSequence });
       return { ok: true, requiresText: choice.requiresText === true };
     }, 'chatRespond');
+  }
+  // Claude's "Login successful. Press Enter to continue" waits on an Enter that
+  // says nothing: a chat message was held behind it and never went in. It is
+  // given once per drawing of that screen, only while the screen is current.
+  async continueLogin(member, child, frame) {
+    if (require('../renderer/terminal-prompt').detectChatPrompt(frame.text)?.kind !== 'continue') return;
+    const receipt = JSON.stringify([member.id, member.creationId, child.pid, frame.outputSequence]);
+    if (this.continuedLogins.has(receipt)) return;
+    this.continuedLogins.add(receipt);
+    if (this.continuedLogins.size > MAX_CHAT_PROMPT_RECEIPTS) this.continuedLogins.delete(this.continuedLogins.values().next().value);
+    await this.manager().respond(member.id, 'Enter', { deliveryId: `chat-continue:${randomUUID()}`, expectedOutputSequence: frame.outputSequence }).catch(() => {});
+  }
+  // A Claude or Codex just started in the panel's own folder asks to trust it
+  // first (src/startupTrust.js): answered "trust" once per AI process, only
+  // when that process works in the panel's folder.
+  async continueStart(group, member, child, frame) {
+    const { startupTrust, processCwd, samePath, START_TRUST_MS } = require('./startupTrust');
+    const plan = startupTrust(frame.text, child.provider);
+    if (!plan || !group?.cwd) return;
+    const started = Date.parse(child.startedAt);
+    if (!(Number.isFinite(started) && this.now() - started >= 0 && this.now() - started < START_TRUST_MS)) return;
+    const receipt = JSON.stringify(['trust', member.id, member.creationId, child.pid]);
+    if (this.continuedLogins.has(receipt)) return;
+    const cwd = await (this.processCwd || processCwd)(child.pid);
+    if (!samePath(cwd, group.cwd)) return;
+    this.continuedLogins.add(receipt);
+    if (this.continuedLogins.size > MAX_CHAT_PROMPT_RECEIPTS) this.continuedLogins.delete(this.continuedLogins.values().next().value);
+    const deliveryId = `start-trust:${randomUUID()}`;
+    if (plan.kind === 'enter') {
+      await this.manager().respond(member.id, 'Enter', { deliveryId, expectedOutputSequence: frame.outputSequence }).catch(() => {});
+      return;
+    }
+    if (plan.steps) {
+      const sent = await this.manager().write(member.id, (plan.steps > 0 ? '\x1b[B' : '\x1b[A').repeat(Math.abs(plan.steps)), { deliveryId, expectedOutputSequence: frame.outputSequence }).then(() => true, () => false);
+      if (!sent) return;
+    }
+    // Enter once a later frame shows the mark on that row; not awaited (frames come through sync()).
+    this.confirmMenu(member.id, plan.fingerprint, plan.choiceId, deliveryId, plan.steps ? this.now() : 0).catch(() => false);
+  }
+  // Outside the queue: the frames it waits for arrive through sync().
+  async confirmMenu(targetId, fingerprint, choiceId, deliveryId, since) {
+    for (let attempt = 0; attempt < 20; attempt++) {
+      const frame = this.frames.get(targetId);
+      if (frame && frame.at > since) {
+        const prompt = require('../renderer/terminal-prompt').detectChatPrompt(frame.text);
+        if (prompt?.kind !== 'menu' || prompt.fingerprint !== fingerprint) return false;
+        if (prompt.choices.find(item => item.id === choiceId)?.current) {
+          const live = await this.manager().get(targetId, false);
+          await this.manager().respond(targetId, 'Enter', { deliveryId: `${deliveryId}:enter`, expectedOutputSequence: live?.outputSequence ?? frame.outputSequence });
+          return true;
+        }
+      }
+      await new Promise(resolve => setTimeout(resolve, this.menuPollMs ?? 300));
+    }
+    return false;
+  }
+  // The sign-in code typed in the chat. It goes to the terminal only: no job,
+  // file or message keeps it, and no error repeats it.
+  chatCode(payload) {
+    return this.serialize(async () => {
+      const { groupId, targetId, targetCreationId, targetProviderPid, targetProvider, code } = payload || {};
+      if (typeof code !== 'string' || !/^[\x21-\x7e]{4,2000}$/u.test(code)) throw new Error('코드를 다시 확인해 주세요.');
+      const target = await this.target(groupId, targetId);
+      if (target.live.creationId !== targetCreationId || target.child.pid !== targetProviderPid || target.child.provider !== targetProvider) throw new Error('로그인하려는 AI 세션이 바뀌었습니다.');
+      if (require('../renderer/terminal-prompt').detectChatPrompt(target.frame.text)?.kind !== 'code') throw new Error('지금은 로그인 코드를 받는 화면이 아니에요.');
+      const deliveryId = `chat-code:${randomUUID()}`;
+      await this.manager().write(targetId, `\x1b[200~${code}\x1b[201~`, { deliveryId, expectedOutputSequence: target.live.outputSequence });
+      await new Promise(resolve => setTimeout(resolve, this.codeSettleMs ?? 400));
+      await this.manager().write(targetId, '\r', { deliveryId: `${deliveryId}:enter` });
+      return { ok: true };
+    }, 'chatCode');
   }
   // The user's explicit stop for the request they sent from a chat pane. A
   // working provider redraws constantly, so this sends one Escape guarded by
@@ -380,12 +494,60 @@ class TerminalCollaboration {
       const running = [...this.jobs.values()].filter(job => job.targetId === targetId && job.operation === 'chat' && ['sending', 'running'].includes(job.state));
       const native = await this.completion.observe(child);
       if (!running.length && !(native.available && native.state === 'working') && member.activity?.state !== 'working') throw new Error('멈출 작업이 없습니다.');
+      // "멈추고 보내기" on a message sent mid-turn: the turn stops and that message
+      // stays. Claude takes a queued message right after Escape; Codex (and Claude
+      // when its turn had just ended) puts it back in its input box, where one
+      // Enter sends it. Once Claude has taken
+      // the message into its turn ("Press up to edit queued messages" is gone),
+      // that turn is the one answering it: Escape would stop it, so none is sent.
+      const keep = typeof payload.keepJobId === 'string' ? running.find(job => job.id === payload.keepJobId && job.midTurn) : null;
+      if (typeof payload.keepJobId === 'string' && targetProvider === 'claude' && !claudeHasQueued(this.frames.get(targetId), this.now())) return { ok: false, taken: true, stopped: [] };
       // Grok Build ignores Escape mid-turn; its own cancel is Ctrl+C on an empty prompt.
       if (targetProvider === 'grok') await this.manager().write(targetId, '\x03', { deliveryId: `chat-stop:${randomUUID()}` });
       else await this.manager().respond(targetId, 'Escape', { deliveryId: `chat-stop:${randomUUID()}` });
-      for (const job of running) { Object.assign(job, { state: 'stopped', error: '', finishedAt: this.now() }); this.save(job); }
-      return { ok: true, stopped: running.map(job => job.id) };
+      const stopped = running.filter(job => job !== keep);
+      for (const job of stopped) { Object.assign(job, { state: 'stopped', error: '', finishedAt: this.now() }); this.save(job); }
+      // Outside the queue: the frames it waits for arrive through sync().
+      // Claude also puts it back in the box when the turn had just ended as Escape came.
+      if (keep && ['codex', 'claude'].includes(targetProvider)) this.resubmitting = this.resubmitQueued(targetId, keep).catch(() => false);
+      return { ok: true, stopped: stopped.map(job => job.id), kept: keep ? keep.id : '' };
     }, 'chatStop');
+  }
+  // A message sent mid-turn and taken back out of the AI's queue in the chat
+  // (renderer/terminal-chat.js cancelSent): its job ends without an answer.
+  chatCancel(payload) {
+    return this.serialize(async () => {
+      const { groupId, targetId, jobId, targetCreationId, targetProviderPid, targetProvider } = payload || {};
+      if (!safeId(groupId) || !safeId(targetId) || !/^[a-f0-9-]{36}$/u.test(jobId || '') || typeof targetCreationId !== 'string'
+        || !Number.isSafeInteger(targetProviderPid) || !CHAT_PROVIDERS.includes(targetProvider)) throw new Error('올바른 취소 요청이 필요합니다.');
+      const job = this.jobs.get(jobId);
+      if (!job || job.operation !== 'chat' || job.targetId !== targetId || job.expectedCreationId !== targetCreationId
+        || job.expectedProviderPid !== targetProviderPid || job.expectedProvider !== targetProvider) throw new Error('취소할 메시지를 찾지 못했습니다.');
+      if (job.state !== 'running' || !job.midTurn) return { ok: false, job };
+      Object.assign(job, { state: 'stopped', cancelled: true, error: '', finishedAt: this.now() });
+      this.save(job);
+      return { ok: true, job };
+    }, 'chatCancel');
+  }
+  // Enter only when a fresh frame shows the kept message back in an otherwise
+  // idle input box; anything else is left for the person to see.
+  async resubmitQueued(targetId, job) {
+    const since = this.now(), start = String(job.request || '').replace(/\s+/gu, ' ').trim().slice(0, 24);
+    for (let attempt = 0; attempt < 20 && start; attempt++) {
+      await new Promise(resolve => setTimeout(resolve, this.resubmitPollMs ?? 300));
+      const frame = this.frames.get(targetId);
+      if (!frame || frame.at < since + 300) continue;
+      const lines = String(frame.readinessText ?? frame.text ?? '').split('\n');
+      let prompt = -1;
+      for (let row = 0; row < lines.length; row++) if (/^\s*[›❯]/u.test(lines[row])) prompt = row;
+      // The box runs to Claude's closing rule or Codex's next blank row.
+      const end = lines.findIndex((line, row) => row > prompt && (!line.trim() || /^\s*[─━]{8,}\s*$/u.test(line)));
+      const box = prompt >= 0 ? lines.slice(prompt, end > prompt ? end : prompt + 12).join(' ').replace(/^\s*[›❯]\s?/u, '').replace(/\s+/gu, ' ') : '';
+      if (!box.includes(start)) continue;
+      await this.manager().write(targetId, '\r', { deliveryId: `chat-resubmit:${job.id}` });
+      return true;
+    }
+    return false;
   }
   // A new Claude or Codex terminal in a panel, asked for from the phone page
   // (same Tailscale user). Same path as `whitebox new-terminal`: the panel
@@ -463,7 +625,10 @@ class TerminalCollaboration {
         // Persist the launch boundary before writing. Restart must never replay
         // a command whose acknowledgement was lost.
         job.state = 'sending'; this.save(job);
-        const result = await this.manager().command(live.id, job.provider, { deliveryId: `collaboration-launch:${job.id}` });
+        // Codex's "Update available" screen at start would hold the new session
+        // (asked from the phone or by another AI) until someone answered it.
+        const launch = job.provider === 'codex' ? 'codex -c check_for_update_on_startup=false' : job.provider;
+        const result = await this.manager().command(live.id, launch, { deliveryId: `collaboration-launch:${job.id}` });
         if (result?.ok === false || result?.deliveryState === 'unknown') throw Object.assign(new Error('AI 실행 명령의 전달 상태를 확인하지 못했습니다.'), { deliveryState: result.deliveryState });
         Object.assign(job, { state: 'completed', answer: `새 터미널 ${live.id}에서 ${job.provider} 실행을 요청했습니다. list-panels에서 ready를 확인한 다음 ask 하세요.` });
       } catch (error) { Object.assign(job, { state: error.deliveryState === 'unknown' ? 'interrupted' : 'failed', error: String(error.message || error) }); }
@@ -506,7 +671,7 @@ class TerminalCollaboration {
         // Esc in the terminal ends this exact turn without an answer.
         const abortedHere = native.available && native.state === 'interrupted' && native.requestId && native.requestId !== job.baseline
           && native.requestAt >= job.sentAt - 2000 && sameRequest(native.request, job.request);
-        const prompt = require('../renderer/terminal-prompt').detectPendingPrompt(target.frame.text);
+        const prompt = require('../renderer/terminal-prompt').detectChatPrompt(target.frame.text);
         // Work in progress or a question for the user keeps the job alive, however long it runs.
         const working = native.available && native.state === 'working' || !screenReady || Boolean(prompt);
         const idle = !working && (!native.available || native.inputWaiting !== false);

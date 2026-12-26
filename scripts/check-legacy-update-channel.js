@@ -7,6 +7,7 @@ const {
   validateLegacyUpdatePath,
 } = require('./legacy-update-compatibility');
 const { assertReleaseAssetSelections } = require('./release-asset-contract');
+const { fetchRetryingForbidden } = require('./github-api-retry');
 
 const BRIDGE_V1623_MAX_CHECK_BYTES = 2 * 1024 * 1024;
 
@@ -40,19 +41,23 @@ async function readBoundedReleaseJson(response, url) {
   }
 }
 
-async function fetchRelease(fetchImpl, url, token) {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 30_000);
+async function fetchRelease(fetchImpl, url, token, retry) {
+  let timer = null;
   try {
-    const response = await fetchImpl(url, {
-      headers: {
-        Accept: 'application/vnd.github+json',
-        'X-GitHub-Api-Version': '2022-11-28',
-        'User-Agent': 'Whitebox-legacy-update-channel-check',
-        ...(token ? { Authorization: `Bearer ${token}` } : {}),
-      },
-      signal: controller.signal,
-    });
+    const response = await fetchRetryingForbidden(() => {
+      clearTimeout(timer);
+      const controller = new AbortController();
+      timer = setTimeout(() => controller.abort(), 30_000);
+      return fetchImpl(url, {
+        headers: {
+          Accept: 'application/vnd.github+json',
+          'X-GitHub-Api-Version': '2022-11-28',
+          'User-Agent': 'Whitebox-legacy-update-channel-check',
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
+        signal: controller.signal,
+      });
+    }, retry);
     if (!response.ok) throw new Error(`GitHub release API failed (${response.status}): ${url}`);
     return await readBoundedReleaseJson(response, url);
   } finally {
@@ -91,7 +96,7 @@ async function checkLegacyUpdateChannel(options = {}) {
     let release = null;
     const attempts = waitForBridge ? 7 : 1;
     for (let attempt = 1; attempt <= attempts; attempt += 1) {
-      release = await fetchRelease(fetchImpl, options.legacyApiUrl || LEGACY_RELEASE_API, '');
+      release = await fetchRelease(fetchImpl, options.legacyApiUrl || LEGACY_RELEASE_API, '', options.retry);
       if (!waitForBridge || release.tag_name === `v${LEGACY_UPDATE_BRIDGE_VERSION}` || attempt === attempts) break;
       await new Promise(resolve => setTimeout(resolve, retryDelayMs));
     }
@@ -105,6 +110,7 @@ async function checkLegacyUpdateChannel(options = {}) {
         fetchImpl,
         options.currentApiUrl || CURRENT_RELEASE_API,
         '',
+        options.retry,
       );
       if (!expectedCurrentTag || release.tag_name === expectedCurrentTag || attempt === attempts) break;
       await new Promise(resolve => setTimeout(resolve, retryDelayMs));

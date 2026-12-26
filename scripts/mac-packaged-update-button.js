@@ -7,6 +7,7 @@ const { execFileSync } = require('node:child_process');
 const crypto = require('node:crypto');
 const asar = require('@electron/asar');
 const { openInspectedApp, clickPackagedUpdate } = require('./packaged-update-button');
+const { downloadOfficialFile } = require('./official-download');
 
 if (process.platform !== 'darwin') throw new Error('Packaged macOS update button test requires macOS');
 const version = require('../package.json').version;
@@ -109,6 +110,90 @@ function ownedExecutablePids() {
     '2.9.3': process.arch === 'arm64'
       ? {size:125795770,sha256:'7fdf0ecb0eecfc10a4f58ad32ed72d4a52cd9372e26710c63cd371a00d79c3b0'}
       : {size:129594029,sha256:'744be2929cd76a68bd1c1999507d83f2bbed505eb822d18490c675c49abc0833'},
+    '2.9.4': process.arch === 'arm64'
+      ? {size:125804342,sha256:'4b92a3692966240a373346c7d8c9efdbf02d063dd3d83b291f9c8ed943e8430f'}
+      : {size:129593016,sha256:'e2ed7b90f6e219a6d948d0d7ecdd8fe1c8676930d37a149fd8fe56ad82ba7543'},
+    '2.12.0': process.arch === 'arm64'
+      ? {size:125815567,sha256:'78965b61ef2cc6a5e00b35bb7c53582892dd7544dca2e4a169b9baee50f7bc7c'}
+      : {size:129612085,sha256:'ce198b6dcec9063f5ca4a879f972d6bff6002d9fa62157df3487f06d84fab5b4'},
+    '2.12.1': process.arch === 'arm64'
+      ? {size:125815078,sha256:'8a7fdd3bfe3d3335fa1e24466c8f47ce4ecdc1887433d35d5277422a230227a4'}
+      : {size:129614454,sha256:'959367ad8e95b357849566452f5c21966fe1285765e91c7283e007790fc50e72'},
+    '2.13.0': process.arch === 'arm64'
+      ? {size:125834939,sha256:'2f897f38427bc2460a7faf6b97a1e401e39d359cef2e2a94cb370e9aa0a81118'}
+      : {size:129626112,sha256:'bc247f04141333af59a632e1141ede18309e60f7f08fff801916f2aef00b4f1d'},
+    '2.13.1': process.arch === 'arm64'
+      ? {size:125846127,sha256:'cb677a7bf36687d905567b295f7018de5389c941b9f9c19bedc1f6992c39f927'}
+      : {size:129629803,sha256:'911b731440d686a20413d0c5d12aa01ff9f982734bf80e1786c705dc14886bc3'},
+    '2.13.2': process.arch === 'arm64'
+      ? {size:125847572,sha256:'9528e65bcee2064456dd0dbec7f570b3737be72bb3e7f857635d7dfda85081da'}
+      : {size:129628760,sha256:'e7fac0a6eada1785a7432db986d2942cb046282b74545ac0223139bc6414a03d'},
+    '2.13.3': process.arch === 'arm64'
+      ? {size:125846616,sha256:'52de05a85cbc9fa348204bf48a9c4e5286a7af00251d6e45b69e4070f0b9b818'}
+      : {size:129630262,sha256:'9ade7c80b509a6bb9e455bad98f6ad46fe3c7215e02ac4286f6c43f5c3635e47'},
+    '2.13.4': process.arch === 'arm64'
+      ? {size:125847007,sha256:'e0d06a486d2bf7d75cbe201291b129a392bef90b7321789b68040bd5c89bcd5e'}
+      : {size:129630894,sha256:'259bfef099498e537cedf4c4afcecf6abbb4673b38172e01734ace8dc6771910'},
+    '2.13.6': process.arch === 'arm64'
+      ? {size:125847239,sha256:'1bfdfda2b98c9abfd6b07b20de8c3618c9696b07811e18673c9efa25587ca40a'}
+      : {size:129631200,sha256:'9e5905f13cb28a4fa016d4618d241eb993190bec0a5915338306f11a4e3d9808'},
+    '2.13.7': process.arch === 'arm64'
+      ? {size:125852367,sha256:'c47206f6fe6fa51f45864bf21b33a03587af19329f122d7e98f6c30b1ed9d705'}
+      : {size:129628950,sha256:'36ca8575c78bb7c51934871d71831a5da03a6c88818b237cbb0537c628cb21d0'},
+    '2.14.0': process.arch === 'arm64'
+      ? {size:125846606,sha256:'4abdf98ed82650ae9cea438d474d9c13c4a79f410d076380c9be67b0949c5eeb'}
+      : {size:129619744,sha256:'fcc5d2edf8466217dc6b1d770156959ed04820271dae7909e5bb75af9f5a8bdd'},
+    '2.15.0': process.arch === 'arm64'
+      ? {size:125844445,sha256:'247eb923dcdcd6a6d325e15136dd1d58ad40e53be9a5aeea03ae70a60e7354fe'}
+      : {size:129623711,sha256:'b41cc76dc99576058d6c3c1abae02350b15a961de739a4a90181ddd792c75f0c'},
+    '2.16.0': process.arch === 'arm64'
+      ? {size:125839975,sha256:'f37e5966e88cca6094ff4108cb1b1328359a67f2aafdb29b22f9b2bf32b9966b'}
+      : {size:129626060,sha256:'601e539cb1be6e776161ad979c4ebc7df5acfe6168820265d8d8ea84d80ca15c'},
+    '2.17.0': process.arch === 'arm64'
+      ? {size:125831120,sha256:'a6d0937e10c833afcf01dda4e0fd53079505bd364fbdd89b2977863d24d34451'}
+      : {size:129638435,sha256:'31b4338657580c86077524aac04f767b23d6b73c1ca63e90670cfe1cbbf96706'},
+    '2.17.1': process.arch === 'arm64'
+      ? {size:125832159,sha256:'96f587fdf43ccae0dacceff913e83b6280bbc12274dcec153c34eb4964f3f320'}
+      : {size:129639271,sha256:'84ecf15ea11a749f19520312513a9f1d971eb071ab3c28c33e76d4b6fdef04e9'},
+    '2.18.0': process.arch === 'arm64'
+      ? {size:125833804,sha256:'ee7784833fb47a69060752ced67220ba6101952abe8430c3a6c2c44d3a0366be'}
+      : {size:129634651,sha256:'2d2266d467ec497baa305e9da6a22b68e581bac83d9b0de5fac517753093e3c3'},
+    '2.19.0': process.arch === 'arm64'
+      ? {size:125833717,sha256:'ac0b3eedf4e46509e31f3012b90bfd2a381b8f0b983ed18e54d1ca6b2bea1339'}
+      : {size:129645294,sha256:'3f7953ca7b52af680f51ab40bdacef8ea2ccf5a8e22e2c35e06691fb6bc00e6a'},
+    '2.19.1': process.arch === 'arm64'
+      ? {size:125867151,sha256:'2a6acce229388a47b5d6f0719ffaa6da7c85074d6bf29dc548a46950d0d6c0e8'}
+      : {size:129648706,sha256:'618f1f3a319db38ff2139527e3e9fb5b59373bf2eb8d41c80ba1c14cfbfd879f'},
+    '2.20.0': process.arch === 'arm64'
+      ? {size:125861266,sha256:'960953a8634aea5b33b39b2cf4c28e9d286b8a1691348be1a9dd88f83b3f2e96'}
+      : {size:129649438,sha256:'df08d59763b083ad33951d4d95c39a6887d5c7e492c4a10fe6aae539075691b8'},
+    '2.21.0': process.arch === 'arm64'
+      ? {size:125850958,sha256:'e33c790affc2a441d9c259a80c95c8c338d1ffb3ef2cc446eeb385098762b5f1'}
+      : {size:129652456,sha256:'33d435b8074ffee4a3c6746c33aa936584fffbce55dfdef5e20d591349d7964b'},
+    '2.22.0': process.arch === 'arm64'
+      ? {size:125872974,sha256:'fea4b1fe44c4c9c047a076da05023efd858d99bf05153a573aba280c5fad26da'}
+      : {size:129656283,sha256:'3d3c932a5b5a150ec4c037fdda8efe6f61a3b464512767f6d413f660c4738928'},
+    '2.23.0': process.arch === 'arm64'
+      ? {size:125874257,sha256:'8558cfdaf7e8d2517e69c01c54a152cdda9b19ce251c799f8373f337895922c3'}
+      : {size:129662664,sha256:'ce625bd9f12b1870a1dfe9d83ebe247e4ddbd12f122a17474adde744332108ea'},
+    '2.23.1': process.arch === 'arm64'
+      ? {size:125873018,sha256:'84576c5f732591d9c53b1bd2d8041bb2c906d850dda6e9594ca88f71eb9e17a7'}
+      : {size:129659802,sha256:'962f8c0093c67aeff696694729703e0e9883b8a63560d6294800cc9a7a7422ba'},
+    '2.23.2': process.arch === 'arm64'
+      ? {size:125873270,sha256:'8813711803af26399e4c3bf3d00f9abfdad95365400e770147d5eb67ff7f3303'}
+      : {size:129659947,sha256:'1eaadf4bd2e73f1deb84bbdddfe0b2633abf677dd79ec0f6fae880e7436d0311'},
+    '2.24.0': process.arch === 'arm64'
+      ? {size:125884226,sha256:'ff3a07a9e8ea1d4fa44ae1377243a8925960b0badeef065243330db7ba64342f'}
+      : {size:129656032,sha256:'5961c3758c5be02d0a9cf08f074cdd199c049940c0dc2796a90a2cbc44b537fa'},
+    '2.25.0': process.arch === 'arm64'
+      ? {size:125932719,sha256:'5f77674d62df89a069f4eb6b145d3e7f1f6405a32536f4074e81abd6719c7c8b'}
+      : {size:129724864,sha256:'8cbed95dcfa8bf4c2ece9356f9a44aba0544e83e5b8f063ed038d506b6109063'},
+    '2.11.0': process.arch === 'arm64'
+      ? {size:125808847,sha256:'bfda580f6fa6e74badc14cc445f1d2477424249d9906eba0bd0cd469e81a9fa4'}
+      : {size:129607869,sha256:'88b0bc1f79890e54e0ec63b299fafa83c9e28bc0d3bd067f59317c1105a746ef'},
+    '2.10.0': process.arch === 'arm64'
+      ? {size:125811375,sha256:'26a05bb84e119d2f83bc8c0ce56539fc036e34486785fbc1d4ce39c25fbad682'}
+      : {size:129584220,sha256:'a76501f9ab7fad0a811308953ab4982494575437b7556ab2add1054d9e8c5e81'},
     '2.0.42': process.arch === 'arm64'
       ? {size:124752159,sha256:'4211faab5dd45921329dd887a273c83df1d2c6f9385db4d3b3e38451f39031b2'}
       : {size:128539793,sha256:'5886a8c104455a61c577b54a7b23986c3a4410fe13e6430ce47ac3de73443572'},
@@ -233,15 +318,12 @@ function ownedExecutablePids() {
   const pinned = pins[sourceVersion]; assert(pinned, 'Unsupported official Mac cohort');
   const sourceName = `Whitebox-${sourceVersion}-${process.arch}.dmg`;
   const sourceUrl = `https://github.com/minjund/Whitebox/releases/download/v${sourceVersion}/${sourceName}`;
-  const sourceDmg = path.join(root,sourceName);
   // Retry only acquisition of the immutable input, before any packaged attempt.
-  // curl retries transient transport/HTTP failures within a finite budget;
-  // missing assets and mismatched bytes still fail closed below.
-  execFileSync('/usr/bin/curl', [
-    '--fail', '--location', '--retry', '2', '--retry-delay', '1',
-    '--connect-timeout', '15', '--max-time', '90', '--retry-max-time', '180',
-    '--output', sourceDmg, sourceUrl,
-  ], { stdio: 'inherit', timeout: 240000 });
+  // mac-update-cohort-check.js has fetched it already, so that the time limit
+  // it sets here is for the packaged attempt alone. Missing assets and
+  // mismatched bytes still fail closed below.
+  const sourceDmg = process.env.WHITEBOX_MAC_SOURCE_DMG || path.join(root,sourceName);
+  if (!process.env.WHITEBOX_MAC_SOURCE_DMG) downloadOfficialFile(sourceUrl, sourceDmg);
   const sourceBytes = fs.readFileSync(sourceDmg);
   assert.equal(sourceBytes.length,pinned.size);
   assert.equal(crypto.createHash('sha256').update(sourceBytes).digest('hex'),pinned.sha256);

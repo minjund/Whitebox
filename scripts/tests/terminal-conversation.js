@@ -78,6 +78,24 @@ const tests = [
         'a repeat right after the request is collapsed; the same words after a reply are a new turn');
       assert.equal(rows[2].text.length, 600, 'tool text is bounded');
       assert.equal(rows[2].title, 'Bash');
+      // A stopped turn and a "! command" are not words the person wrote.
+      const marks = chatRows([
+        { id: 'x1', role: 'user', text: '[Request interrupted by user]' },
+        { id: 'x2', role: 'user', text: '<bash-input>echo hi</bash-input>' },
+        { id: 'x3', role: 'user', text: '<bash-stdout>hi</bash-stdout><bash-stderr></bash-stderr>' },
+        { id: 'x4', role: 'user', text: '[Request interrupted by user for tool use]' },
+      ]);
+      assert.deepEqual(marks.map(row => [row.role, row.kind || '', row.text]), [['event', 'stopped', ''], ['user', '', '! echo hi'], ['event', 'output', 'hi'], ['event', 'stopped', '']]);
+      // Claude refused a session of another account: not an answer, a note on what the next message does.
+      const refused = chatRows([
+        { id: 'r1', role: 'user', text: '시험 돌려줘' },
+        { id: 'r2', role: 'assistant', text: 'This session belongs to another account, so nothing was sent. Send a message to choose which account to use.' },
+      ]);
+      assert.deepEqual(refused.map(row => [row.role, row.kind || '']), [['user', ''], ['event', 'account']]);
+      const html = createChatRender({ t: value => value, esc: value => String(value) }).rowsHtml('t', refused.slice(1));
+      assert.match(html, /is-account/u);
+      assert.match(html, /다른 계정의 세션이라 Claude가 보내지 않았어요/u);
+      assert.match(html, /다음에 보내는 글은 쓸 계정을 고르는 데만 쓰이고 AI에는 가지 않아요/u);
     },
   },
   {

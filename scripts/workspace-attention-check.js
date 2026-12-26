@@ -73,6 +73,7 @@ app.whenReady().then(async () => {
     }
     ipcMain.handle('app:bootstrap', () => ({ versions: { app: '2.0.0' }, platform: { id: process.platform, localShell: process.platform === 'win32' ? 'powershell' : 'shell' }, workspaces: [], terminalWorkspace: { defaultCwd: profile }, attentionPopups: preference.snapshot() }));
     for (const name of ['app:set-locale', 'app:set-theme-appearance', 'app:renderer-ready', 'app:notify-attention-prompt', 'app:ack-attention-activation']) ipcMain.handle(name, () => ({ ok: true }));
+    ipcMain.handle('terminal-window:list', () => ({ open: [], saved: [] }));
     ipcMain.handle('app:sync-attention-prompts', (_event, value) => { lastPrompts = value; return sandbox.syncTerminalAttentionPrompts(value); });
     ipcMain.handle('app:set-attention-popups', (_event, value) => { const saved = preference.save(value); popups.setEnabled(saved.enabled); return saved; });
     ipcMain.handle('terminals:review-models', () => ({ claude: [], codex: [] }));

@@ -5,6 +5,7 @@ const path = require('path');
 const { TerminalManager, AGENT_PROVIDERS, normalizeCreateLaunchOptions } = require('./terminalManager');
 const { BridgeServer } = require('./bridgeServer');
 const { TerminalHostServer, acquireTerminalHostProcessLock } = require('./terminalHost');
+const { ENDPOINT_CHECK_MS } = require('./unixEndpoint');
 const { CodexAppServer } = require('./codexAppServer');
 
 function isNativeCodexLaunch(value = {}, platform = process.platform) {
@@ -181,6 +182,7 @@ async function run(config = parseConfig()) {
   let bridge = null;
   let codexAppServer = null;
   let orphanWatch = null;
+  let endpointWatch = null;
   const logFailure = (label, error) => {
     const logFile = path.join(path.dirname(config.discoveryFile), 'terminal-host.log');
     try {
@@ -191,6 +193,7 @@ async function run(config = parseConfig()) {
     if (stopping) return stopPromise;
     stopping = true;
     orphanWatch?.stop();
+    if (endpointWatch) clearInterval(endpointWatch);
     if (bridge) bridge.dispose();
     if (host) host.dispose();
     stopPromise = (async () => {
@@ -275,6 +278,18 @@ async function run(config = parseConfig()) {
     try { await bridge.start(); } catch (error) {
       logFailure('bridge', error);
     }
+    // Put back a socket file that was deleted while this host runs: clients
+    // would otherwise fail with "connect ENOENT" until the host exits.
+    endpointWatch = setInterval(() => {
+      if (stopping) return;
+      host.ensureEndpoint().then(recovered => {
+        if (recovered) logFailure('endpoint-recovered', new Error(`terminal host socket was missing: ${host.endpoint}`));
+      }, error => logFailure('endpoint-recover', error));
+      bridge.ensureEndpoint().then(recovered => {
+        if (recovered) logFailure('endpoint-recovered', new Error(`bridge socket was missing: ${bridge.endpoint}`));
+      }, error => logFailure('endpoint-recover', error));
+    }, ENDPOINT_CHECK_MS);
+    if (typeof endpointWatch.unref === 'function') endpointWatch.unref();
     return { manager, host, bridge, stop, processLock };
   } catch (error) {
     if (bridge) bridge.dispose();

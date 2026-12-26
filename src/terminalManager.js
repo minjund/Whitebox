@@ -3,6 +3,7 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const zshStartup = require('./zshStartup');
 const crypto = require('crypto');
 const { EventEmitter } = require('events');
 const { spawn: spawnChild } = require('child_process');
@@ -3858,6 +3859,12 @@ class TerminalManager extends EventEmitter {
       const panelCliDirectory = path.join(os.homedir(), '.whitebox', 'bin');
       const pathKey = Object.keys(spawnOptions.env).find(key => key.toUpperCase() === 'PATH') || 'PATH';
       spawnOptions.env[pathKey] = [panelCliDirectory, spawnOptions.env[pathKey] || ''].join(path.delimiter);
+      // zsh reads the user's startup files, which can put another claude first again;
+      // its Whitebox startup files put the launchers back afterwards (src/zshStartup.js).
+      if (this.platform !== 'win32' && session.options.type === 'shell' && !session.spec?.exactPaneProxy && zshStartup.isZsh(session.spec.file)) {
+        const directory = zshStartup.zshStartupDirectory(os.homedir());
+        if (zshStartup.ensureZshStartup(directory)) Object.assign(spawnOptions.env, zshStartup.zshStartupEnvironment(spawnOptions.env, { directory, binDirectory: panelCliDirectory }));
+      }
       spawnOptions.env.WHITEBOX_SURFACE_ID = session.id;
       if (this.storeFile) spawnOptions.env.WHITEBOX_PANEL_DIRECTORY = path.join(path.dirname(this.storeFile), 'terminal-collaboration');
       assertCodexWriterAvailable(session.options, { platform: this.platform, env: spawnOptions.env });
@@ -4258,7 +4265,7 @@ class TerminalManager extends EventEmitter {
     const key = String(choiceKey == null ? '' : choiceKey);
     const payload = key === 'Escape'
       ? '\x1b'
-      : (key === 'Enter' ? '\r' : (/^[0123456789any]$/u.test(key) ? key : ''));
+      : (key === 'Enter' ? '\r' : key === 'Tab' ? '\t' : (/^[0123456789any]$/u.test(key) ? key : ''));
     if (!payload) {
       const error = new Error('허용되지 않은 터미널 승인 응답입니다.');
       error.code = 'TERMINAL_PROMPT_RESPONSE_INVALID';

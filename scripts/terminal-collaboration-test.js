@@ -95,7 +95,7 @@ const { completedTurn, completionStamp, inputReady } = require('../src/terminalR
   assert.equal(c.jobs.get(created.id).terminal.id,'terminal:new');
   assert.equal(c.jobs.get(created.id).state,'starting','launch waits for renderer adoption');
   const adopted = payload(); adopted.groups[0].members.push(sessions.find(s=>s.id==='terminal:new'));
-  await c.sync(adopted); assert.equal(writes.at(-1).command,'codex');
+  await c.sync(adopted); assert.equal(writes.at(-1).command,'codex -c check_for_update_on_startup=false','Codex starts without its update screen');
   assert.equal(c.jobs.get(created.id).state,'completed');
   assert.equal(inputReady('› ㅎㅇ','codex'),false);
   // Newer Codex: lower-case model in the status row and a warnings note beside the shortcuts hint.

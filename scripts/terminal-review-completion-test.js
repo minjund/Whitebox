@@ -85,6 +85,11 @@ module.exports = async function completionChecks() {
     assert.equal((await reader.observe(child)).state, 'working', 'unrelated or sidechain completion cannot release the wait');
     await append([{ type: 'system', subtype: 'stop_hook_summary', sessionId, uuid: 'hook-summary', parentUuid: 'answer-6000', timestamp: stamp(7900) }, turnEnd]);
     assert.equal((await reader.observe(child)).state, 'completed', 'linked completed turn is ready even while the background server stays alive');
+    // Claude 2.1.346 stays "busy" while a helper AI it launched in the background runs.
+    await setMeta({ status: 'busy', statusUpdatedAt: start + 7000 });
+    assert.equal((await reader.observe(child)).state, 'working', 'busy with no helper AI left running is still work');
+    await append([{ ...turnEnd, uuid: 'duration-agents', timestamp: stamp(8000), pendingBackgroundAgentCount: 1 }]);
+    assert.equal((await reader.observe(child)).state, 'completed', 'a turn that ended with helper AIs left running is over while Claude stays busy');
     await setMeta({ status: 'working', statusUpdatedAt: start + 8000 });
     assert.equal((await reader.observe(child)).state, 'working', 'active inference still blocks analysis');
     await setMeta({ status: 'shell', statusUpdatedAt: start + 5000 });
@@ -113,6 +118,20 @@ module.exports = async function completionChecks() {
     await fs.appendFile(log, ' '.repeat(2 * 1024 * 1024) + '\n' + JSON.stringify(answer(100000)) + '\n');
     assert.equal((await reader.observe(child)).state, 'completed', 'a large append is rescanned within the 32 MiB cap without discarding request ownership');
     assert.equal((await reader.observe(child)).source.skippedBytes, 0);
+    // Claude's context: the last reply's whole prompt, gone after a compaction until the next reply.
+    await append([{ ...answer(100500), message: { role: 'assistant', model: 'claude-opus-5-5', stop_reason: 'end_turn', content: [{ type: 'text', text: '완료했습니다.' }], usage: { input_tokens: 2, cache_read_input_tokens: 213000, cache_creation_input_tokens: 998, output_tokens: 10 } } }]);
+    assert.deepEqual((({ used, window, percent }) => ({ used, window, percent }))((await reader.observe(child)).context), { used: 214000, window: 1000000, percent: 21.4 }, 'Claude context counts fresh, cached and newly cached input against the model window');
+    await append([{ type: 'system', subtype: 'compact_boundary', sessionId, uuid: 'compact', timestamp: stamp(100600) }]);
+    assert.equal((await reader.observe(child)).context, null, 'after a compaction the old size is not shown');
+    // A Stop hook writes its own record between the answer and stop_hook_summary.
+    await append([user('hooked', 110000), answer(111000),
+      { type: 'attachment', sessionId, uuid: 'stop-hook', parentUuid: 'answer-111000', timestamp: stamp(111100), attachment: { type: 'hook_success', hookEvent: 'Stop' } },
+      { type: 'system', subtype: 'stop_hook_summary', sessionId, uuid: 'hook-summary-2', parentUuid: 'stop-hook', timestamp: stamp(111200) },
+      { type: 'system', subtype: 'turn_duration', sessionId, uuid: 'duration-2', parentUuid: 'hook-summary-2', timestamp: stamp(111300) }]);
+    await setMeta({ status: 'shell', statusUpdatedAt: start + 111400 });
+    assert.equal((await reader.observe(child)).state, 'completed', 'a Stop hook record between the answer and the turn end keeps the chain');
+    await append([{ type: 'attachment', sessionId, uuid: 'other-attachment', parentUuid: 'unrelated', timestamp: stamp(111500), attachment: { type: 'hook_success' } }]);
+    assert.equal((await reader.observe(child)).state, 'completed', 'an unlinked hook record changes nothing');
 
     const codexLog = path.join(codexHome, 'sessions/2026/10/21/rollout-test.jsonl');
     await fs.mkdir(path.dirname(codexLog), { recursive: true });
@@ -135,6 +154,13 @@ module.exports = async function completionChecks() {
     assert.equal((await codexReader.observe(codex)).tools.items[0].status, 'returned');
     await fs.appendFile(codexLog, JSON.stringify(event('event_msg', { type: 'task_started', turn_id: 'turn-2' }, 4000)) + '\n');
     assert.equal((await codexReader.observe(codex)).state, 'working');
+    // Context and limits as Codex's own log records them.
+    await fs.appendFile(codexLog, JSON.stringify(event('event_msg', { type: 'token_count', info: { total_token_usage: { input_tokens: 90000, cached_input_tokens: 0, output_tokens: 500, reasoning_output_tokens: 0, total_tokens: 90500 },
+      last_token_usage: { input_tokens: 47500, cached_input_tokens: 0, output_tokens: 100, reasoning_output_tokens: 0, total_tokens: 47600 }, model_context_window: 475000 },
+      rate_limits: { primary: { used_percent: 12, window_minutes: 300, resets_at: 1900000000 }, secondary: { used_percent: 35, window_minutes: 10080, resets_at: 1900500000 }, plan_type: 'pro' } }, 4100)) + '\n');
+    const codexSeen = await codexReader.observe(codex);
+    assert.deepEqual([codexSeen.context.used, codexSeen.context.window, codexSeen.context.percent], [47500, 475000, 10], 'Codex context is the last prompt against its own window');
+    assert.deepEqual([codexSeen.limits.shortWindow.usedPercent, codexSeen.limits.weekly.usedPercent, codexSeen.limits.plan], [12, 35, 'pro'], 'Codex limits come from its own log');
     const ambiguous = new TerminalReviewCompletion({ codexHome, platform: 'darwin', execute: async () => ({ stdout: `n${codexLog}\nn${codexLog.replace('test', 'other')}\n` }) });
     assert.equal((await ambiguous.observe(codex)).available, false, 'ambiguous open logs cannot bind another conversation');
     // Reconnecting while an owned request is running must observe its future
@@ -159,6 +185,38 @@ module.exports = async function completionChecks() {
       assert.equal(reviews, 1, provider + ' completion after reconnect starts analysis');
       await poll(); assert.equal(reviews, 1, 'reconnected completion is analyzed exactly once');
     }
-    console.log('PASS native Claude/Codex completion: exact process/turn, no footer, IME echo, partial UTF-8, busy/tool/old-answer rejection, single analysis');
+    // /clear while a background shell (or helper AI) still runs: Claude starts a new
+    // conversation whose log holds only the /clear command, and its status stays "shell".
+    {
+      const cleared = 'b7a3f1c2-5d4e-4f6a-8b9c-0d1e2f3a4b5c';
+      const clearedLog = path.join(claudeHome, 'projects/-project', `${cleared}.jsonl`);
+      const row = (extra, at) => JSON.stringify({ sessionId: cleared, timestamp: stamp(at), ...extra }) + '\n';
+      await fs.writeFile(clearedLog, [
+        row({ type: 'attachment', uuid: 'c-hook', attachment: { type: 'hook_success', hookEvent: 'SessionStart' } }, 200000),
+        row({ type: 'user', uuid: 'c-caveat', isMeta: true, message: { role: 'user', content: '<local-command-caveat>The command below was run directly in Claude Code.</local-command-caveat>' } }, 200001),
+        row({ type: 'user', uuid: 'c-clear', message: { role: 'user', content: '<command-name>/clear</command-name>\n<command-message>clear</command-message>\n<command-args></command-args>' } }, 200002),
+        row({ type: 'system', subtype: 'local_command', uuid: 'c-local' }, 200003),
+      ].join(''));
+      for (const status of ['shell', 'busy']) {
+        await setMeta({ sessionId: cleared, status, statusUpdatedAt: start + 200004 });
+        assert.notEqual((await reader.observe(child)).state, 'working', `after /clear, nothing asked yet: a lasting "${status}" is the old conversation's background work`);
+      }
+      await fs.appendFile(clearedLog, row({ type: 'api-request' }, 200100));
+      assert.equal((await reader.observe(child)).state, 'working', 'once the AI calls its model in the new conversation it works');
+      await fs.appendFile(clearedLog, row({ type: 'user', uuid: 'c-ask', message: { role: 'user', content: [{ type: 'text', text: '다음 일' }] } }, 200200));
+      assert.equal((await reader.observe(child)).state, 'working', 'a request in the new conversation is work');
+      // Claude refuses a session of another account and writes the refusal as its reply
+      // (isApiErrorMessage, model <synthetic>) while its status stays "busy": that turn is over.
+      await fs.appendFile(clearedLog, row({ type: 'assistant', uuid: 'c-refused', isApiErrorMessage: true, apiError: 'stored_login_refused', error: 'invalid_request',
+        message: { role: 'assistant', model: '<synthetic>', stop_reason: 'stop_sequence', content: [{ type: 'text', text: 'This session belongs to another account, so nothing was sent. Send a message to choose which account to use.' }] } }, 200300));
+      const refused = await reader.observe(child);
+      assert.equal(refused.state, 'interrupted', 'an error Claude wrote as its reply ends the turn, whatever its status says');
+      assert.equal(refused.failed, true);
+      assert.equal(refused.apiError, 'stored_login_refused');
+      assert.equal(refused.evidence, '', 'the error is no answer to review');
+      await fs.appendFile(clearedLog, row({ type: 'api-request' }, 200400));
+      assert.equal((await reader.observe(child)).state, 'working', 'a retry is work again');
+    }
+    console.log('PASS native Claude/Codex completion: exact process/turn, no footer, IME echo, partial UTF-8, busy/tool/old-answer rejection, single analysis, nothing asked after /clear is not work, an error written as the reply ends the turn');
   } finally { await fs.rm(root, { recursive: true, force: true }); }
 };

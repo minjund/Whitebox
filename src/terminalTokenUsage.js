@@ -1,6 +1,8 @@
 'use strict';
 
 const { terminalReviewUsage } = require('./terminalReviewUsage');
+const { modelContextWindow } = require('./providerRegistry');
+const { codexUsageWindows } = require('./providerUsage');
 const count = value => Number.isSafeInteger(value) && value >= 0;
 const keys = ['input', 'output', 'cachedInput', 'cacheWrite', 'total'];
 // Claude repeats cumulative usage for one API request on consecutive rows, so
@@ -23,11 +25,16 @@ const observedAt = value => typeof value === 'string' && value.length <= 40 && N
 // Process-bound conversation counters only. No screen estimates, account quota,
 // review-model usage or other conversations contribute to a pane's total.
 function observeClaudeUsage(state, row, sessionId) {
+  // After a compaction the old size no longer holds; the next reply tells the new one.
+  if (row.sessionId === sessionId && row.type === 'system' && row.subtype === 'compact_boundary') delete state.claudeContext;
   if (row.sessionId !== sessionId || row.isSidechain || row.type !== 'assistant' || row.message?.role !== 'assistant') return;
   const id = row.requestId || row.message.id || row.uuid;
   if (typeof id !== 'string' || !id) return;
   state.tokenCalls ||= new Map(); state.tokenMissing ||= new Set();
   const raw = row.message.usage;
+  // The context the last reply was given: its whole prompt (fresh, cached and newly cached input).
+  const prompt = ['input_tokens', 'cache_read_input_tokens', 'cache_creation_input_tokens'].map(key => raw?.[key] ?? 0);
+  if (prompt.every(count) && prompt[0] + prompt[1] + prompt[2] > 0) state.claudeContext = { used: prompt[0] + prompt[1] + prompt[2], model: String(row.message.model || ''), observedAt: observedAt(row.timestamp) };
   const optionalValid = ['cache_read_input_tokens', 'cache_creation_input_tokens'].every(key => raw?.[key] === undefined || count(raw[key]));
   const usage = optionalValid ? terminalReviewUsage('claude', raw) : null;
   if (!usage || !keys.every(key => count(usage[key]))) {
@@ -46,6 +53,11 @@ function observeClaudeUsage(state, row, sessionId) {
 
 function observeCodexUsage(state, row) {
   if (row.type !== 'event_msg' || row.payload?.type !== 'token_count') return;
+  // The last request's prompt against the model's window, and the account's limits as Codex saw them.
+  const info = row.payload.info, last = info?.last_token_usage?.input_tokens, window = info?.model_context_window;
+  if (count(last) && count(window) && window > 0) state.codexContext = { used: last, window, observedAt: observedAt(row.timestamp) };
+  const limits = row.payload.rate_limits;
+  if (limits && typeof limits === 'object') state.codexLimits = { ...codexUsageWindows(limits), plan: String(limits.plan_type || '').slice(0, 40), observedAt: observedAt(row.timestamp) };
   const raw = row.payload.info?.total_token_usage;
   const usage = terminalReviewUsage('codex', raw);
   if (!usage || !keys.every(key => count(usage[key])) || usage.cachedInput > usage.input
@@ -62,4 +74,18 @@ function tokenUsage(state) {
   return { ...state.tokenTotal, partial: Boolean(state.tokenHistoryPartial || state.tokenMissing?.size || state.tokenMissingEvicted), observedAt: state.tokenObservedAt };
 }
 
-module.exports = { observeClaudeUsage, observeCodexUsage, tokenUsage, MAX_TRACKED_CALLS };
+// How full this conversation's context is. Claude's window is not in its log:
+// the model's catalog size, and never smaller than what was already used.
+function contextUsage(state) {
+  const value = state.codexContext || state.claudeContext;
+  if (!value) return null;
+  let window = value.window;
+  if (!window) {
+    window = modelContextWindow('claude', value.model).tokens || 200_000;
+    if (value.used > window) window = 1_000_000;
+  }
+  return { used: value.used, window, percent: Math.min(100, Math.round(value.used / window * 1000) / 10), observedAt: value.observedAt };
+}
+const limitUsage = state => state.codexLimits || null;
+
+module.exports = { observeClaudeUsage, observeCodexUsage, tokenUsage, contextUsage, limitUsage, MAX_TRACKED_CALLS };

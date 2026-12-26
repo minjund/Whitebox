@@ -10,6 +10,27 @@
 const token = document.querySelector('meta[name="wb-token"]').content;
 const $ = selector => document.querySelector(selector);
 const POLL_MS = 1500;
+// Motion (docs/MOTION.md, PHONE rows). Nothing waits for it, and without it
+// (an old stored frame, an old browser) the page is simply drawn finished.
+const M = window.WhiteboxMotion;
+const fadeIn = node => M?.enter(node, { from: 'none' });
+// Just before something is hidden or written over: a picture of it fades out
+// while the node itself goes at once. Without that, it is simply gone.
+const leave = node => M?.leave?.(node);
+// For what keeps its place in the page: it fades in when it appears and leaves at once.
+function reveal(element, on) {
+  const appeared = on && element.hidden;
+  element.hidden = !on;
+  if (appeared) fadeIn(element);
+  return appeared;
+}
+// A short line: new words fade in, the same words again do not.
+function say(element, text) {
+  if (!text && !element.hidden) leave(element);
+  const news = Boolean(text) && (element.hidden || element.textContent !== text);
+  element.textContent = text || ''; element.hidden = !text;
+  if (news) fadeIn(element);
+}
 
 const lang = (navigator.language || 'ko').toLowerCase();
 const LANG = lang.startsWith('ko') ? 'ko' : lang.startsWith('zh') ? 'zh' : 'en';
@@ -48,6 +69,11 @@ const STRINGS = {
   '앞 작업이 끝나면 보낼게요': ['Sends when the current work finishes', '当前工作结束后发送'],
   '쓰던 글이 입력창에 있어서 기다려요': ['Waiting: the AI input has unsent text', '等待中：输入框中有未发送的文字'],
   'AI의 질문에 먼저 답해 주세요': ["Answer the AI's question first", '请先回答 AI 的问题'],
+  'AI가 켜지면 보낼게요': ['Sends once the AI is up', 'AI 启动后发送'],
+  '모델': ['Model', '模型'],
+  '모델 바꾸기': ['Change model', '更换模型'],
+  '모델 바꾸기 · 지금 {model}': ['Change model · now {model}', '更换模型 · 当前 {model}'],
+  '작업이 끝나면 모델을 바꿀 수 있어요': ['You can change the model when the work is done', '工作结束后可以更换模型'],
   '터미널 상태를 확인하는 중이에요': ['Checking the terminal', '正在确认终端状态'],
   '보낼 차례를 기다려요': ['Waiting to send', '等待发送'],
   '보내는 중…': ['Sending…', '正在发送…'],
@@ -56,13 +82,25 @@ const STRINGS = {
   '다시 보내기': ['Send again', '重新发送'],
   '지우기': ['Remove', '删除'],
   'AI 세션이 바뀌어서 보내지 않았어요.': ['Not sent: the AI session changed.', '未发送：AI 会话已更改。'],
-  '메시지가 너무 길어요. 8000자 이하로 나눠 보내 주세요.': ['The message is too long. Send at most 8000 characters at a time.', '消息太长，请分成 8000 字以内发送。'],
+  '메시지가 너무 길어요. 60000자 이하로 나눠 보내 주세요.': ['The message is too long. Send at most 60000 characters at a time.', '消息太长，请分成 60000 字以内发送。'],
   '멈추지 못했어요': ['Could not stop', '未能停止'],
   '키를 보내지 못했어요': ['Could not send the key', '未能发送按键'],
+  'AI가 답을 기다려요. 아래에서 답을 고르세요.': ['The AI is waiting for you. Choose an answer below.', 'AI 正在等待回复。请在下方选择回答。'],
+  '다음 질문으로': ['Next question', '下一个问题'],
+  'AI가 묻고 있어요. 답을 고르세요.': ['The AI is asking. Choose an answer.', 'AI 正在提问。请选择回答。'],
+  '답 보내기': ['Send answer', '发送回答'],
+  '답을 보내지 못했어요': ['Could not send the answer', '未能发送回答'],
+  '아래 입력창에 답을 써서 보내세요.': ['Type your answer in the box below and send it.', '请在下方输入框中写下回答并发送。'],
   '작업을 멈추고 보내는 중…': ['Stopping the work and sending…', '正在停止工作并发送…'],
   '작업을 멈추고 보냈어요': ['Stopped the work and sent', '已停止工作并发送'],
   '작업 중에 넣었어요 · AI가 틈이 나면 읽어요': ['Sent while working · the AI reads it at its next pause', '已在工作中发送 · AI 会在下一个间隙读取'],
   '멈추고 보내기': ['Stop and send', '停止并发送'],
+  '백그라운드': ['Background', '后台'],
+  '백그라운드에서 {n}개 돌고 있어요': ['{n} running in the background', '{n} 个在后台运行'],
+  '도움 AI': ['Helper AI', '辅助 AI'],
+  '명령': ['Command', '命令'],
+  '모니터': ['Monitor', '监视'],
+  '외 {n}개': ['{n} more', '另外 {n} 个'],
   'AI에게 보낼 메시지 · / 명령·스킬': ['Message to the AI · / commands and skills', '发给 AI 的消息 · / 命令和技能'],
   '맞는 명령이나 스킬이 없어요': ['No matching command or skill', '没有匹配的命令或技能'],
   '기본 명령': ['Built-in', '内置命令'],
@@ -71,6 +109,12 @@ const STRINGS = {
   '내 명령': ['My command', '我的命令'],
   '프로젝트 명령': ['Project command', '项目命令'],
   '새 세션': ['New session', '新会话'],
+  '프로젝트 없음': ['No project', '无项目'],
+  '방금 시작': ['Just started', '刚开始'],
+  '{n}분째': ['{n} min', '{n} 分钟'],
+  '{h}시간 {m}분째': ['{h} h {m} min', '{h} 小时 {m} 分钟'],
+  '일하는 AI가 없어요': ['No AI is working', '没有正在工作的 AI'],
+  '{n}개 일하는 중': ['{n} busy', '{n} 个在工作'],
   '이 패널에 새 세션 열기': ['Open a new session in this panel', '在此面板中打开新会话'],
   '아직 Claude·Codex가 없어요.': ['No Claude or Codex here yet.', '这里还没有 Claude 或 Codex。'],
   '컴퓨터에 열린 패널이 없어요. 컴퓨터에서 패널을 먼저 만드세요.': ['No panels are open on the computer. Create one there first.', '电脑上没有打开的面板。请先在电脑上创建一个。'],
@@ -82,8 +126,24 @@ const STRINGS = {
   '알림을 켜지 못했어요': ['Could not turn on notifications', '未能开启通知'],
   '푸시 서버가 답하지 않아요. 잠시 뒤 다시 눌러 보세요.': ['The push service did not answer. Try again in a moment.', '推送服务没有响应，请稍后再试。'],
   '알림을 껐어요. 다시 누르면 켜져요.': ['Turned off. Tap again to turn on.', '已关闭。再次点按即可开启。'],
+  '파일·사진 첨부': ['Attach files or photos', '附加文件或照片'],
+  '첨부 빼기': ['remove', '移除'],
+  '파일은 한 번에 10개까지 첨부할 수 있어요.': ['Attach up to 10 files at a time.', '一次最多附加 10 个文件。'],
+  '20MB보다 큰 파일은 첨부할 수 없어요.': ['Files over 20MB cannot be attached.', '不能附加超过 20MB 的文件。'],
+  '파일을 컴퓨터로 올리는 중… {i}/{n}': ['Uploading files to the computer… {i}/{n}', '正在把文件上传到电脑… {i}/{n}'],
+  '첨부한 파일을 올리지 못했어요': ['Could not upload the attached files', '未能上传附加的文件'],
   // chat-render.js
   '파일 {n}개 편집': ['Files edited: {n}', '编辑了 {n} 个文件'],
+  '생각': ['Thinking', '思考'],
+  '생각 {n}번': ['Thought {n} times', '思考了 {n} 次'],
+  '결과': ['Result', '结果'],
+  '출력 없음': ['No output', '没有输出'],
+  '결과 (실패)': ['Result (failed)', '结果（失败）'],
+  '아직 결과가 없어요': ['No result yet', '还没有结果'],
+  '전체 내용을 불러오는 중…': ['Loading everything…', '正在加载全部内容…'],
+  '전체 내용을 불러오지 못했어요 · 다시 열어 보세요': ['Could not load everything · open it again', '无法加载全部内容 · 请重新打开'],
+  '너무 길어서 앞부분만 보여요': ['Too long; showing the start', '内容太长，只显示开头'],
+  '자': [' characters', ' 个字符'],
   '명령 {n}개 실행': ['Commands run: {n}', '运行了 {n} 条命令'],
   '파일 {n}개 읽음': ['Files read: {n}', '读取了 {n} 个文件'],
   '{n}회 검색': ['Searches: {n}', '搜索了 {n} 次'],
@@ -99,12 +159,17 @@ const STRINGS = {
 };
 const t = key => LANG === 'ko' ? key : (STRINGS[key]?.[LANG === 'en' ? 0 : 1] ?? key);
 const esc = value => String(value ?? '').replace(/[&<>"']/gu, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
-const render = window.WhiteboxChatRender({ t, esc });
+// An opened tool or thinking row reads its whole text from the computer.
+const render = window.WhiteboxChatRender({ t, esc,
+  loadDetail: (id, rowId) => api(`/api/chat/detail?${new URLSearchParams({ surface_id: id, row: rowId })}`),
+  onDetail: id => { if (current?.id === id) { lastHtml = ''; draw(); } } });
 
 function stateOf(terminal) {
   const state = String(terminal.state || '');
   if (state === 'working' || state === 'running') return { kind: 'working', label: t('작업 중') };
   if (/wait|input|question|permission|needs/.test(state)) return { kind: 'waiting', label: t('답을 기다림') };
+  // The answer is over; only work it left running on its own goes on.
+  if (Number(terminal.background) > 0 && ['idle', 'completed', 'done'].includes(state)) return { kind: 'background', label: t('백그라운드') };
   if (state === 'completed' || state === 'done') return { kind: 'done', label: t('끝남') };
   if (state === 'idle') return { kind: 'idle', label: t('쉬는 중') };
   // The computer could not tell this time; never call that idle.
@@ -165,12 +230,21 @@ async function loadComputers() {
     try { localStorage.setItem(COMPUTERS_KEY, JSON.stringify({ self, computers: computers.map(({ name, url, seen }) => ({ name, url, seen })) })); } catch {}
   }
   const nav = $('#computers');
+  const seen = new Map([...nav.querySelectorAll('.computer')].map(node => [node.dataset.name, node.className]));
+  const write = () => writeComputers(nav, computers, result, self);
+  if (!computers.length && !nav.hidden) leave(nav);
+  if (M) M.update(nav, { items: '.computer', key: node => node.dataset.name, scope: 'computers', from: 'none', leave: computers.length > 0 }, write);
+  else write();
+  for (const node of nav.querySelectorAll('.computer')) if (seen.has(node.dataset.name) && seen.get(node.dataset.name) !== node.className) fadeIn(node);
+}
+function writeComputers(nav, computers, result, self) {
   nav.replaceChildren();
   nav.hidden = !computers.length;
   if (!computers.length) return;
   // on: answering, off: not answering, null: unknown (this computer could not ask).
   const chip = (element, name, on) => {
     element.className = on === null ? 'computer is-unknown' : on ? 'computer' : 'computer is-off';
+    element.dataset.name = name;
     element.textContent = on === false ? `${name} · ${t('연결 안 됨')}` : name;
     return element;
   };
@@ -187,7 +261,7 @@ async function loadComputers() {
 
 // --- List: Claude and Codex terminals only.
 let listTimer = 0, listLoading = false;
-function notice(text) { const element = $('#notice'); element.textContent = text || ''; element.hidden = !text; }
+function notice(text) { say($('#notice'), text); }
 async function loadList() {
   if (listLoading) return;
   listLoading = true;
@@ -201,63 +275,152 @@ async function loadList() {
   } finally { listLoading = false; }
 }
 let lastPanels = [], choosing = '', creating = false;
+// Panels grouped under their project, in the computer's order (rows never
+// move on their own); a panel outside any project goes under "프로젝트 없음".
+function projectsOf(panels) {
+  const projects = [];
+  for (const panel of panels) {
+    const key = panel.projectId || `panel:${panel.id}`;
+    let project = projects.find(item => item.key === key);
+    if (!project) projects.push(project = { key, name: panel.projectId ? panel.project || t('프로젝트 없음') : panel.name || 'Panel', none: Boolean(panel.projectId) && !panel.project, panels: [] });
+    project.panels.push(panel);
+  }
+  return projects;
+}
+// How long the current turn has run, by the computer's clock.
+function elapsed(since) {
+  const minutes = Math.floor((Date.now() - Number(since)) / 60000);
+  if (!(Number(since) > 0) || minutes < 0) return '';
+  if (minutes < 1) return t('방금 시작');
+  if (minutes < 60) return t('{n}분째').replace('{n}', minutes);
+  return t('{h}시간 {m}분째').replace('{h}', Math.floor(minutes / 60)).replace('{m}', minutes % 60);
+}
+function renderSummary(panels) {
+  const summary = $('#summary'), terminals = panels.flatMap(panel => panel.terminals);
+  const working = terminals.filter(item => stateOf(item).kind === 'working').length;
+  const waiting = terminals.filter(item => stateOf(item).kind === 'waiting').length;
+  const background = terminals.filter(item => stateOf(item).kind === 'background').length;
+  summary.hidden = !terminals.length;
+  summary.classList.toggle('has-waiting', waiting > 0);
+  summary.classList.toggle('is-quiet', !working && !waiting);
+  const before = summary.textContent;
+  summary.textContent = !working && !waiting && !background ? t('일하는 AI가 없어요')
+    : [working && `${t('작업 중')} ${working}`, waiting && `${t('답을 기다림')} ${waiting}`, background && `${t('백그라운드')} ${background}`].filter(Boolean).join(' · ');
+  // Counts that really changed while the list was being looked at.
+  if (summaryVisit === listVisit) M?.value?.(summary, before);
+  summaryVisit = listVisit;
+}
+let summaryVisit = -1, introduced = false;
+// Each visit to the list is another picture: what changed while away is not played.
+let listVisit = 0, rowKinds = { visit: -1, kinds: new Map() };
+const listKey = node => node.dataset.empty ? `empty:${node.dataset.empty}` : node.dataset.surface ? `surface:${node.dataset.surface}` : node.dataset.pick ? `pick:${node.dataset.pick}`
+  : node.dataset.panel ? `panel:${node.dataset.panel}` : `project:${node.dataset.project}`;
 function renderList(panels) {
   lastPanels = panels;
+  renderSummary(panels);
   const root = $('#panels');
-  root.replaceChildren();
-  if (!panels.length) { const empty = document.createElement('p'); empty.className = 'empty'; empty.textContent = t('컴퓨터에 열린 패널이 없어요. 컴퓨터에서 패널을 먼저 만드세요.'); root.append(empty); return; }
-  for (const panel of panels) {
-    const section = document.createElement('section');
-    section.className = 'panel';
-    const head = document.createElement('div');
-    head.className = 'panel-head';
-    const heading = document.createElement('h2');
-    heading.textContent = panel.name || 'Panel';
-    const add = document.createElement('button');
-    add.type = 'button'; add.className = 'add'; add.textContent = `+ ${t('새 세션')}`;
-    add.setAttribute('aria-label', t('이 패널에 새 세션 열기'));
-    add.setAttribute('aria-expanded', String(choosing === panel.id));
-    add.addEventListener('click', () => { choosing = choosing === panel.id ? '' : panel.id; renderList(lastPanels); });
-    head.append(heading, add);
-    section.append(head);
-    if (choosing === panel.id) {
-      const pick = document.createElement('div');
-      pick.className = 'new-pick';
-      for (const provider of ['claude', 'codex']) {
-        const button = document.createElement('button');
-        button.type = 'button'; button.dataset.provider = provider;
-        button.textContent = provider === 'codex' ? 'Codex' : 'Claude';
-        button.disabled = creating;
-        button.addEventListener('click', () => newSession(panel, provider));
-        pick.append(button);
-      }
-      section.append(pick);
-    }
-    if (!panel.terminals.length) { const none = document.createElement('p'); none.className = 'panel-empty'; none.textContent = t('아직 Claude·Codex가 없어요.'); section.append(none); }
-    for (const terminal of panel.terminals) {
-      const state = stateOf(terminal);
-      const row = document.createElement('button');
-      row.type = 'button';
-      row.className = 'row';
-      row.dataset.surface = terminal.id;
-      const dot = document.createElement('span');
-      dot.className = `dot ${state.kind}`;
-      const name = document.createElement('span');
-      name.className = 'name';
-      const title = document.createElement('strong');
-      title.textContent = terminal.title || terminal.provider || terminal.id;
-      const meta = document.createElement('span');
-      meta.textContent = [terminal.provider === 'codex' ? 'Codex' : 'Claude', state.label].join(' · ');
-      name.append(title, meta);
-      const chev = document.createElement('span');
-      chev.className = 'chev';
-      chev.textContent = '›';
-      row.append(dot, name, chev);
-      row.addEventListener('click', () => openChat({ id: terminal.id, panelId: panel.id, panel: panel.name, title: title.textContent, provider: terminal.provider }));
-      section.append(row);
-    }
-    root.append(section);
+  const write = () => writeList(root, panels);
+  if (M) M.update(root, { items: '[data-project], [data-panel], [data-pick], [data-surface], [data-empty]', key: listKey, scope: listVisit,
+    // The choice of a new session arrives button by button (below), so its row only fades.
+    from: node => node.dataset.pick ? 'none' : 'above', leave: true, values: '.project-count' }, write);
+  else write();
+  // Once, when the page is opened.
+  if (!introduced) { introduced = true; M?.stagger?.(root.querySelectorAll('.project-head, .panel-head, .row, .panel-empty, .empty'), { from: 'below' }); }
+  // A terminal whose state changed shows the new mark softly.
+  const seen = rowKinds.visit === listVisit ? rowKinds.kinds : new Map();
+  const kinds = new Map(panels.flatMap(panel => panel.terminals).map(item => [item.id, stateOf(item).kind]));
+  rowKinds = { visit: listVisit, kinds };
+  for (const row of root.querySelectorAll('[data-surface]')) {
+    const id = row.dataset.surface;
+    if (seen.has(id) && seen.get(id) !== kinds.get(id)) fadeIn(row.querySelector('.chip, .state-text'));
   }
+}
+function writeList(root, panels) {
+  root.replaceChildren();
+  if (!panels.length) { const empty = document.createElement('p'); empty.className = 'empty'; empty.textContent = t('컴퓨터에 열린 패널이 없어요. 컴퓨터에서 패널을 먼저 만드세요.'); empty.dataset.empty = 'list'; root.append(empty); return; }
+  for (const project of projectsOf(panels)) {
+    const group = document.createElement('section');
+    group.className = 'project';
+    group.dataset.project = project.key;
+    const head = document.createElement('div');
+    head.className = 'project-head';
+    const name = document.createElement('h2');
+    name.textContent = project.name;
+    name.classList.toggle('is-none', project.none);
+    head.append(name);
+    const busy = project.panels.flatMap(panel => panel.terminals).filter(item => ['working', 'waiting'].includes(stateOf(item).kind));
+    if (busy.length) {
+      const count = document.createElement('span');
+      count.className = `project-count${busy.some(item => stateOf(item).kind === 'waiting') ? ' waiting' : ''}`;
+      count.textContent = t('{n}개 일하는 중').replace('{n}', busy.length);
+      head.append(count);
+    }
+    group.append(head);
+    for (const panel of project.panels) group.append(panelSection(panel, project));
+    root.append(group);
+  }
+}
+function panelSection(panel, project) {
+  const section = document.createElement('section');
+  section.className = 'panel';
+  section.dataset.panel = panel.id;
+  const head = document.createElement('div');
+  head.className = 'panel-head';
+  const heading = document.createElement('h3');
+  // The project already names it above; the panel shows its own name only.
+  heading.textContent = project.key.startsWith('panel:') ? '' : panel.panel || panel.name || 'Panel';
+  const add = document.createElement('button');
+  add.type = 'button'; add.className = 'add'; add.textContent = `+ ${t('새 세션')}`;
+  add.setAttribute('aria-label', t('이 패널에 새 세션 열기'));
+  add.setAttribute('aria-expanded', String(choosing === panel.id));
+  add.addEventListener('click', () => {
+    choosing = choosing === panel.id ? '' : panel.id;
+    renderList(lastPanels);
+    if (choosing) M?.stagger?.(document.querySelectorAll('#panels .new-pick button'), { from: 'left' });
+  });
+  head.append(heading, add);
+  section.append(head);
+  if (choosing === panel.id) {
+    const pick = document.createElement('div');
+    pick.className = 'new-pick';
+    pick.dataset.pick = panel.id;
+    for (const provider of ['claude', 'codex']) {
+      const button = document.createElement('button');
+      button.type = 'button'; button.dataset.provider = provider;
+      button.textContent = provider === 'codex' ? 'Codex' : 'Claude';
+      button.disabled = creating;
+      button.addEventListener('click', () => newSession(panel, provider));
+      pick.append(button);
+    }
+    section.append(pick);
+  }
+  if (!panel.terminals.length) { const none = document.createElement('p'); none.className = 'panel-empty'; none.textContent = t('아직 Claude·Codex가 없어요.'); none.dataset.empty = panel.id; section.append(none); }
+  const label = [project.key.startsWith('panel:') ? '' : project.name, panel.panel || panel.name].filter(Boolean).join(' · ');
+  for (const terminal of panel.terminals) {
+    const state = stateOf(terminal);
+    const row = document.createElement('button');
+    row.type = 'button';
+    row.className = `row is-${state.kind}`;
+    row.dataset.surface = terminal.id;
+    const name = document.createElement('span');
+    name.className = 'name';
+    const title = document.createElement('strong');
+    title.textContent = terminal.title || terminal.provider || terminal.id;
+    const meta = document.createElement('span');
+    meta.textContent = [terminal.provider === 'codex' ? 'Codex' : 'Claude', state.kind === 'working' ? elapsed(terminal.since) : ''].filter(Boolean).join(' · ');
+    name.append(title, meta);
+    // Working and waiting rows carry a coloured label; the rest a quiet word.
+    const status = document.createElement('span');
+    status.className = ['working', 'waiting', 'background'].includes(state.kind) ? `chip ${state.kind}` : 'state-text';
+    status.textContent = state.label;
+    const chev = document.createElement('span');
+    chev.className = 'chev';
+    chev.textContent = '›';
+    row.append(name, status, chev);
+    row.addEventListener('click', () => openChat({ id: terminal.id, panelId: panel.id, panel: label, title: title.textContent, provider: terminal.provider }));
+    section.append(row);
+  }
+  return section;
 }
 // A tapped notification names a terminal: open its chat once the list has it.
 let opening = new URLSearchParams(location.search).get('open') || '';
@@ -288,7 +451,9 @@ async function newSession(panel, provider) {
 function showList() {
   closeChat();
   $('#chat').hidden = true;
-  $('#list').hidden = false;
+  listVisit += 1;
+  // Back from a chat the list comes in from the left; the first list just is there.
+  if ($('#list').hidden) { $('#list').hidden = false; M?.enter($('#list'), { from: 'left', duration: 'slow' }); }
   loadList();
   clearInterval(listTimer);
   listTimer = setInterval(loadList, 3000);
@@ -299,12 +464,13 @@ function showList() {
 }
 
 // --- Chat
+let unreachable = false;
 let current = null, view = null, pollTimer = 0, polling = false, flushing = false, queue = [], lastHtml = '', pinned = true;
 // Looks in a row that found no AI before the chat says it is off.
 const OFF_AFTER = 3;
 let misses = 0;
 const WAIT = { working: '앞 작업이 끝나면 보낼게요', previous: '앞 작업이 끝나면 보낼게요', draft: '쓰던 글이 입력창에 있어서 기다려요',
-  prompt: 'AI의 질문에 먼저 답해 주세요', screen: '터미널 상태를 확인하는 중이에요', connection: '터미널 상태를 확인하는 중이에요' };
+  prompt: 'AI의 질문에 먼저 답해 주세요', screen: '터미널 상태를 확인하는 중이에요', connection: '터미널 상태를 확인하는 중이에요', starting: 'AI가 켜지면 보낼게요' };
 // crypto.randomUUID needs a secure context; the page is plain http until the tailnet has HTTPS.
 function uuid() {
   const bytes = crypto.getRandomValues(new Uint8Array(16));
@@ -312,13 +478,16 @@ function uuid() {
   const hex = [...bytes].map(byte => byte.toString(16).padStart(2, '0')).join('');
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 }
-const same = (a, b) => String(a || '').replace(/\s+/gu, ' ').trim() === String(b || '').replace(/\s+/gu, ' ').trim();
+const same = (a, b) => render.sameMessage(a, b);
 
 function openChat(target) {
   clearInterval(listTimer); clearInterval(computersTimer);
   current = target; view = null; queue = []; lastHtml = ''; pinned = true; misses = 0;
+  chatVisit += 1; asked = ''; unreachable = false;
+  drawn = { arrived: M?.arrivals(), moving: new Map(), place: null, ready: false, pending: new Map(), working: false, background: false, error: '' };
+  drawFiles();
   $('#list').hidden = true;
-  $('#chat').hidden = false;
+  if ($('#chat').hidden) { $('#chat').hidden = false; M?.enter($('#chat'), { from: 'right', duration: 'slow' }); }
   $('#chatTitle').textContent = target.title;
   $('#chatMeta').textContent = [target.panel, target.provider === 'codex' ? 'Codex' : 'Claude'].filter(Boolean).join(' · ');
   $('#log').innerHTML = `<div class="wb-chat-column"><p class="wb-chat-empty">${esc(t('대화를 불러오는 중…'))}</p></div>`;
@@ -340,12 +509,13 @@ async function poll() {
     const query = new URLSearchParams({ surface_id: target.id, revision: view?.revision || '', from: render.history.from(held) });
     const result = await api(`/api/chat?${query}`);
     if (current !== target) return;
+    unreachable = false;
     const running = !result.available && result.reason === 'log' && result.providerPid > 0;
     const starting = !result.available && !running && target.startedAt && Date.now() - target.startedAt < 90000;
     if (running) {
       // The AI runs but its log is not there yet (a fresh session): it can be written to.
       view = { ...(view || {}), messages: view?.messages || [], off: false, starting: false, fresh: Boolean(target.startedAt), working: result.state === 'working',
-        state: result.state, question: result.question || '', creationId: result.creationId, provider: result.provider, providerPid: result.providerPid, revision: '',
+        state: result.state, question: result.question || '', prompt: result.prompt || null, creationId: result.creationId, provider: result.provider, providerPid: result.providerPid, revision: '',
         // The computer falls back to the terminal's earlier transcripts, so no log at all means no conversation yet.
         error: '' };
       misses = 0;
@@ -360,19 +530,24 @@ async function poll() {
         error: view?.messages?.length ? '' : t('이 터미널의 대화 기록을 아직 찾지 못했어요.') };
     } else {
       misses = 0;
-      const base = { off: false, error: '', working: result.working || result.state === 'working', state: result.state, question: result.question || '',
+      const base = { off: false, error: '', working: result.working || result.state === 'working', state: result.state, question: result.question || '', prompt: result.prompt || null,
+        background: Array.isArray(result.background) ? result.background : [], backgroundCount: Number(result.backgroundCount) || 0,
+        held: Array.isArray(result.held?.questions) && typeof result.held.key === 'string' ? result.held : null,
         creationId: result.creationId, provider: result.provider, providerPid: result.providerPid, revision: result.revision };
       if (result.unchanged && view) view = { ...view, ...base };
       else {
         // Rows read back while this request was out stay.
         const history = render.history.live(view?.history || held, result);
-        view = { ...base, history, messages: render.history.messages(history) };
+        view = { ...base, history, messages: render.history.messages(history), waiting: result.waiting || [], model: typeof result.model === 'string' ? result.model.slice(0, 60) : '' };
       }
     }
-    // A sent message leaves the queue once the conversation shows it.
-    const users = (view.messages || []).filter(message => message.role === 'user');
-    queue = queue.filter(item => !(item.state === 'sent' && (users.some(message => same(message.text, item.text) && Date.parse(message.timestamp) >= item.at - 5000) || Date.now() - item.sentAt > (item.job?.midTurn ? 900000 : 120000))));
+    // A sent message leaves the queue once the conversation shows it, and so
+    // does one reported as failed that reached the AI anyway.
+    // The model chip's "/model" has done its part once the AI's menu is up (Codex does not log it).
+    queue = queue.filter(item => !(item.state === 'sent' && item.model && (view.state === 'waiting' || Date.now() - item.sentAt > 10000)));
+    queue = queue.filter(item => !(item.state === 'sent' && (shownInChat(item) || Date.now() - item.sentAt > (item.job?.midTurn ? 900000 : 120000) && !(view.waiting || []).some(row => same(row.text, item.text))) || delivered(item)));
   } catch (error) {
+    if (current === target) unreachable = true;
     if (current === target) view = { ...(view || { messages: [] }), error: view?.messages?.length ? '' : String(error.message || error) };
   } finally {
     polling = false;
@@ -380,8 +555,11 @@ async function poll() {
   if (current === target) { draw(); flush(); }
 }
 
+// The own messages and held ones in the log, in order, as logHtml last wrote them.
+let pendingShown = [];
 function logHtml() {
   const parts = [];
+  pendingShown = [];
   if (!view) parts.push(`<p class="wb-chat-empty">${esc(t('대화를 불러오는 중…'))}</p>`);
   else if (view.starting) parts.push(`<div class="wb-chat-working"><i aria-hidden="true"></i>${esc(t('{p}를 시작하는 중…').replace('{p}', current.provider === 'codex' ? 'Codex' : 'Claude'))}</div>`);
   else if (view.error) parts.push(`<p class="wb-chat-empty">${esc(view.error)}</p>`);
@@ -394,18 +572,155 @@ function logHtml() {
     const sender = (view.provider || current.provider) === 'codex' ? 'Codex' : 'Claude';
     turns.forEach((turn, index) => parts.push(render.turnHtml(current.id, turn, view.working && index === turns.length - 1, sender)));
   }
+  // Held by the AI but sent elsewhere (the computer), or before this page was reopened.
+  const own = queue.filter(item => ['sending', 'sent'].includes(item.state)).map(item => item.text);
+  for (const row of view?.working && view.waiting || []) {
+    const at = own.findIndex(text => same(text, row.text));
+    if (at >= 0) { own.splice(at, 1); continue; }
+    pendingShown.push({ key: `waiting:${row.text}`, text: row.text, state: 'waiting' });
+    parts.push(`<div class="wb-chat-msg is-user is-pending" data-state="waiting"><div class="wb-chat-bubble">${render.userTextHtml(row.text)}</div><div class="wb-chat-status">${esc(t('작업 중에 넣었어요 · AI가 틈이 나면 읽어요'))}</div></div>`);
+  }
   for (const item of queue) {
-    const status = item.state === 'sending' ? t(item.interrupt ? '작업을 멈추고 보내는 중…' : '보내는 중…')
-      : item.state === 'sent' ? t(item.job?.interrupted ? '작업을 멈추고 보냈어요' : item.job?.midTurn ? '작업 중에 넣었어요 · AI가 틈이 나면 읽어요' : '보냈어요')
-      : item.state === 'failed' ? `${t('보내지 못했어요')} · ${item.error || ''}` : t(WAIT[item.reason] || '보낼 차례를 기다려요');
-    const actions = item.state === 'failed' ? `<button type="button" data-retry="${esc(item.id)}">${esc(t('다시 보내기'))}</button><button type="button" data-discard="${esc(item.id)}">${esc(t('지우기'))}</button>`
-      : item.state === 'queued' ? `${['draft', 'prompt'].includes(item.reason) ? '' : `<button type="button" data-force="${esc(item.id)}">${esc(t('멈추고 보내기'))}</button>`}<button type="button" data-discard="${esc(item.id)}">${esc(t('취소'))}</button>` : '';
-    parts.push(`<div class="wb-chat-msg is-user is-pending" data-state="${esc(item.state)}"><div class="wb-chat-bubble"><div class="wb-chat-user-text">${esc(item.text).replace(/\n/gu, '<br>')}</div></div><div class="wb-chat-status">${esc(status)}${actions}</div></div>`);
+    // A message the computer put off is offered again at each check. Shown as
+    // "보내는 중…" for that moment, its line and buttons blinked at every check:
+    // it keeps its waiting line, and its buttons wait (disabled) for the answer.
+    const retrying = item.state === 'sending' && Boolean(item.reason) && !item.interrupt;
+    const state = retrying ? 'queued' : item.state, off = retrying ? ' disabled' : '';
+    const status = state === 'sending' ? t(item.interrupt ? '작업을 멈추고 보내는 중…' : '보내는 중…')
+      : state === 'sent' ? t(item.job?.interrupted ? '작업을 멈추고 보냈어요' : item.job?.midTurn ? '작업 중에 넣었어요 · AI가 틈이 나면 읽어요' : '보냈어요')
+      : state === 'failed' ? `${t('보내지 못했어요')} · ${item.error || ''}` : t(WAIT[item.reason] || '보낼 차례를 기다려요');
+    const actions = state === 'failed' ? `<button type="button" data-retry="${esc(item.id)}">${esc(t('다시 보내기'))}</button><button type="button" data-discard="${esc(item.id)}">${esc(t('지우기'))}</button>`
+      : state === 'queued' ? `${['draft', 'prompt', 'starting'].includes(item.reason) ? '' : `<button type="button" data-force="${esc(item.id)}"${off}>${esc(t('멈추고 보내기'))}</button>`}<button type="button" data-discard="${esc(item.id)}"${off}>${esc(t('취소'))}</button>` : '';
+    pendingShown.push({ key: item.id, text: item.text, state });
+    parts.push(`<div class="wb-chat-msg is-user is-pending" data-state="${esc(state)}"><div class="wb-chat-bubble">${render.userTextHtml(item.text)}</div><div class="wb-chat-status">${esc(status)}${actions}</div></div>`);
   }
   if (view?.working) parts.push(`<div class="wb-chat-working"><i aria-hidden="true"></i>${esc(t('작업 중'))}</div>`);
+  parts.push(backgroundHtml(view));
   return `<div class="wb-chat-column">${parts.join('')}</div>`;
 }
 
+// Work the AI left running on its own, under the conversation: the answer
+// above can be over while it goes on. Same card as the computer's chat.
+const BACKGROUND_KIND = { agent: '도움 AI', command: '명령', monitor: '모니터' };
+function backgroundHtml(view) {
+  const items = view?.off ? [] : view?.background || [];
+  if (!items.length) return '';
+  const count = Math.max(items.length, view.backgroundCount || 0);
+  const rows = items.map(item => {
+    const since = Date.parse(item.startedAt) || 0;
+    return `<li data-kind="${esc(item.kind)}"><span class="wb-chat-background-kind">${esc(t(BACKGROUND_KIND[item.kind] || '명령'))}</span><span class="wb-chat-background-label">${esc(item.label)}</span>${since ? `<time>${esc(elapsed(since))}</time>` : ''}</li>`;
+  }).join('');
+  const more = count > items.length ? `<li class="wb-chat-background-more">${esc(t('외 {n}개').replace('{n}', String(count - items.length)))}</li>` : '';
+  return `<div class="wb-chat-background" role="status"><div class="wb-chat-background-head"><i aria-hidden="true"></i><span>${esc(t('백그라운드에서 {n}개 돌고 있어요').replace('{n}', String(count)))}</span></div><ul>${rows}${more}</ul></div>`;
+}
+
+// The log is written whole on every change, so what is new is told from what
+// the last draw held. Opacity only: the reader's place and the bottom stay.
+let chatVisit = 0, asked = '', drawn = null;
+// Fades in the log, by name. `drawn.place(name)` finds the elements that show
+// that thing now.
+function startFade(name, play = fadeIn, at = 0) {
+  const running = (drawn?.place?.(name) || []).filter(Boolean)
+    .map(node => ({ node, animation: play(node) })).filter(item => item.animation);
+  if (at) for (const { animation } of running) animation.currentTime = at;
+  if (running.length) drawn.moving.set(name, { running, play });
+  else drawn?.moving.delete(name);
+}
+// A redraw in the middle of a fade replaced the element: the new one goes on
+// from where the old one was, never from the start.
+function goOnFading() {
+  for (const [name, fade] of drawn.moving) {
+    const going = fade.running.filter(item => item.animation.playState === 'running');
+    if (!going.length) { drawn.moving.delete(name); continue; }
+    if (going.every(item => item.node.isConnected)) continue;
+    const at = going[0].animation.currentTime;
+    for (const { animation } of going) animation.cancel();
+    startFade(name, fade.play, at);
+  }
+}
+// Where each thing that can fade is, in the log as just written.
+function logPlaces(column) {
+  const rows = new Map();
+  const turns = !view || view.error || view.starting ? [] : render.turnsOf(view.messages);
+  column.querySelectorAll(':scope > .wb-chat-turn, :scope > .wb-chat-divider').forEach((node, index) => {
+    const turn = turns[index];
+    if (!turn) return;
+    if (turn.divider) { rows.set(turn.divider.id, { node }); return; }
+    const key = turn.user?.id || turn.rows[0]?.id;
+    const user = node.querySelector(':scope > .wb-chat-msg.is-user, :scope > .wb-chat-compaction');
+    if (user) rows.set(key, { node: user, text: turn.user.text, from: 'right' });
+    // The first row of an answer brings the answer's bubble with it.
+    node.querySelectorAll(':scope > .wb-chat-ai > .wb-chat-ai-bubble > :not(.wb-chat-footer)')
+      .forEach((part, at) => rows.set(`${key}/${at}`, { node: at ? part : part.closest('.wb-chat-ai'), from: 'left' }));
+  });
+  const bubbles = column.querySelectorAll(':scope > .wb-chat-msg.is-pending');
+  const pending = key => bubbles[pendingShown.findIndex(item => item.key === key)];
+  const place = name => {
+    const at = name.indexOf(':'), kind = name.slice(0, at), key = name.slice(at + 1);
+    if (kind === 'row') return [rows.get(key)?.node];
+    if (kind === 'pending') return [pending(key)];
+    if (kind === 'border') return [pending(key)?.querySelector('.wb-chat-bubble')];
+    if (kind === 'line') return [column.querySelector(`:scope > .${key}`)];
+    if (kind === 'column') return [column];
+    if (kind === 'step') {
+      const cut = key.lastIndexOf('#');
+      const head = [...column.querySelectorAll('[data-chat-toggle]')].find(node => node.dataset.chatToggle === key.slice(0, cut));
+      return [head?.parentElement.querySelector(':scope > .wb-chat-rail')?.children[Number(key.slice(cut + 1))]];
+    }
+    // What an opened row shows, under its button, and the mark that turns on it.
+    const head = [...column.querySelectorAll('[data-chat-toggle]')].find(node => node.dataset.chatToggle === key);
+    if (kind === 'turn') return [head?.querySelector('.wb-chat-badge-chevron')];
+    return head ? [...head.parentElement.children].filter(node => node !== head) : [];
+  };
+  return { rows, place };
+}
+function moveLog(log, older) {
+  const was = drawn, column = log.firstElementChild;
+  if (!M || !was || !column) return;
+  M.keepBeat(log);
+  const { rows, place } = logPlaces(column);
+  was.place = place;
+  const sent = [...was.pending.values()];
+  // A message that was waiting and is now in the conversation has already arrived.
+  const already = text => sent.some(item => same(item.text, text));
+  // One still fading as it gets a new place (held by the AI, or logged) goes on there.
+  for (const [name, fade] of was.moving) {
+    if (!name.startsWith('pending:') || pendingShown.some(item => `pending:${item.key}` === name)) continue;
+    const text = was.pending.get(name.slice(8))?.text;
+    const held = pendingShown.find(item => same(item.text, text));
+    const logged = [...rows].findLast(([, row]) => row.text && same(row.text, text));
+    const next = held ? `pending:${held.key}` : logged ? `row:${logged[0]}` : '';
+    was.moving.delete(name);
+    if (next) was.moving.set(next, fade);
+  }
+  goOnFading();
+  // The conversation's own rows, once it has been read (a session made here starts with none).
+  if (view && !view.starting && (view.history || current.startedAt)) {
+    const fresh = was.arrived(current.id, [...rows.keys()]);
+    // Many at once is a picture read late (the phone slept), not messages arriving.
+    if (!older && fresh.length <= 6) for (const key of fresh) {
+      const { text, from = 'none' } = rows.get(key);
+      if (!(text && already(text))) startFade(`row:${key}`, node => M.enter(node, { from }));
+    }
+  }
+  pendingShown.forEach(item => {
+    const before = was.pending.get(item.key);
+    if (was.ready && !before && !already(item.text)) startFade(`pending:${item.key}`, node => M.enter(node, { from: 'right' }));
+    else if (before && before.state !== 'failed' && item.state === 'failed') {
+      startFade(`border:${item.key}`, bubble => M.play(bubble, [{ borderColor: 'transparent' }, { borderColor: getComputedStyle(bubble).borderColor }]));
+    }
+  });
+  const working = column.querySelector(':scope > .wb-chat-working'), background = column.querySelector(':scope > .wb-chat-background');
+  if (was.ready) {
+    if (working && !was.working) startFade('line:wb-chat-working');
+    if (background && !was.background) startFade('line:wb-chat-background');
+  }
+  // What was read takes the place of "loading".
+  if (view && !was.ready) startFade('column:');
+  const error = view?.error || '';
+  if (error && error !== was.error) startFade('line:wb-chat-empty');
+  Object.assign(was, { ready: Boolean(view), pending: new Map(pendingShown.map(item => [item.key, item])), working: Boolean(working), background: Boolean(background), error });
+}
 function draw() {
   if (!current) return;
   const log = $('#log'), html = logHtml();
@@ -414,60 +729,271 @@ function draw() {
     const fromBottom = log.scrollHeight - log.scrollTop, keep = prepend;
     prepend = false;
     log.innerHTML = html; lastHtml = html;
-    for (const preview of log.querySelectorAll('[data-chat-preview]')) {
-      const more = preview.scrollHeight > 241 || preview.classList.contains('is-open') && preview.scrollHeight > 240;
-      preview.classList.toggle('has-more', more);
-      preview.nextElementSibling.hidden = !more;
-    }
     if (keep) log.scrollTop = log.scrollHeight - fromBottom;
     else if (pinned) log.scrollTop = log.scrollHeight;
+    // A browser too old for part of this still has the finished page.
+    try { moveLog(log, keep); } catch {}
   }
   const state = view?.off ? { kind: 'idle' } : stateOf({ state: view?.working ? 'working' : view?.state });
-  $('#chatState').className = `dot ${state.kind}`;
+  // Writing the same names again does not restart the beat. Without the computer
+  // nobody knows the AI still works, so the dot stops beating.
+  $('#chatState').className = `dot ${state.kind}${unreachable ? ' is-lost' : ''}`;
   const question = $('#question');
-  question.hidden = !(view && !view.off && view.state === 'waiting' && view.question);
-  if (!question.hidden) {
-    question.querySelector('strong').textContent = t('AI가 답을 기다려요. 화면 내용을 보고 키를 눌러 답하세요.');
+  const held = view && !view.off ? view.held : null;
+  const asks = Boolean(view && !view.off && (held || view.state === 'waiting' && view.question));
+  // It arrives when it opens, and again for another question; the screen's own words changing is not one.
+  const which = !asks ? '' : held ? held.key : (view.prompt?.choices || []).map(choice => choice.label).join('|');
+  if (!asks && !question.hidden) leave(question);
+  if (!reveal(question, asks) && asked && which && asked !== which) fadeIn(question);
+  asked = which;
+  for (const part of ['pre', '.keys']) question.querySelector(part).hidden = Boolean(held);
+  drawHeld(question.querySelector('.held'), held);
+  if (held) { question.querySelector(':scope > .choices').hidden = true; question.querySelector('strong').textContent = t('AI가 묻고 있어요. 답을 고르세요.'); }
+  else if (!question.hidden) {
+    const choices = view.prompt?.choices || [];
+    question.querySelector('strong').textContent = t(choices.length ? 'AI가 답을 기다려요. 아래에서 답을 고르세요.' : 'AI가 답을 기다려요. 화면 내용을 보고 키를 눌러 답하세요.');
     const pre = question.querySelector('pre');
     if (pre.textContent !== view.question) { pre.textContent = view.question; pre.scrollTop = pre.scrollHeight; }
+    // As many number keys as the screen has numbered rows: a question can have
+    // more than three options (at least 1-3, at most 1-9).
+    const numbers = question.querySelector('.numbers'), count = numberCount(view.question);
+    if (numbers.childElementCount !== count) numbers.replaceChildren(...Array.from({ length: count }, (_, index) => {
+      const button = document.createElement('button');
+      button.type = 'button'; button.dataset.key = String(index + 1); button.textContent = String(index + 1);
+      return button;
+    }));
+    // The dialog's own rows as buttons: a menu without numbers (Claude's folder
+    // trust) cannot be answered with number keys, and Enter takes the marked row.
+    const row = question.querySelector(':scope > .choices'), drawn = `${view.prompt?.fingerprint || ''}|${choices.map(choice => `${choice.label}${choice.checked ? '*' : ''}`).join('|')}`;
+    row.hidden = !choices.length;
+    if (row.dataset.drawn !== drawn) {
+      row.dataset.drawn = drawn;
+      row.replaceChildren(...choices.map(choice => {
+        const button = document.createElement('button');
+        button.type = 'button'; button.dataset.choice = choice.id;
+        button.textContent = choice.next ? t('다음 질문으로') : typeof choice.checked === 'boolean' ? `${choice.checked ? '☑' : '☐'} ${choice.label}` : choice.label;
+        if (typeof choice.checked === 'boolean') button.setAttribute('aria-pressed', String(choice.checked));
+        return button;
+      }));
+    }
   }
-  $('#stop').hidden = !(view?.working && !view.off);
-  $('#force').hidden = $('#stop').hidden;
-  if ($('#stop').hidden) $('#stopConfirm').hidden = true;
+  const working = Boolean(view?.working && !view.off);
+  reveal($('#stop'), working);
+  reveal($('#force'), working);
+  drawModel();
+  if ($('#stop').hidden) closeStopConfirm();
   setOff(Boolean(view?.off));
+}
+// A question Whitebox's question hook holds (not on the screen yet): its
+// options as buttons, answered as in the computer's popup. One question with
+// one answer goes as soon as it is picked; otherwise "답 보내기" sends them.
+const heldPicks = new Map();        // question key -> { [question]: Set of labels }
+function drawHeld(box, held) {
+  box.hidden = !held;
+  if (!held) { delete box.dataset.drawn; return; }
+  const picks = heldPicks.get(held.key) || {};
+  const single = held.questions.length === 1 && !held.questions[0].multiSelect;
+  const drawn = JSON.stringify([held.key, held.questions.map(question => [...(picks[question.question] || [])])]);
+  if (box.dataset.drawn === drawn) return;
+  box.dataset.drawn = drawn;
+  box.replaceChildren(...held.questions.map((question, index) => {
+    const part = document.createElement('div');
+    part.className = 'held-q';
+    if (question.header) { const chip = document.createElement('span'); chip.className = 'chip'; chip.textContent = question.header; part.append(chip); }
+    const words = document.createElement('p'); words.textContent = question.question; part.append(words);
+    const options = document.createElement('div'); options.className = 'choices';
+    options.append(...question.options.map(option => {
+      const button = document.createElement('button');
+      const chosen = Boolean(picks[question.question]?.has(option.label));
+      button.type = 'button'; button.dataset.heldQ = String(index); button.dataset.heldLabel = option.label;
+      button.setAttribute('aria-pressed', String(chosen));
+      button.textContent = `${question.multiSelect ? `${chosen ? '☑' : '☐'} ` : ''}${option.label}`;
+      if (option.description && option.description !== option.label) { const small = document.createElement('small'); small.textContent = option.description; button.append(small); }
+      return button;
+    }));
+    part.append(options);
+    return part;
+  }), ...(single ? [] : [(() => {
+    const send = document.createElement('button');
+    send.type = 'button'; send.className = 'held-send'; send.dataset.heldSend = '1'; send.textContent = t('답 보내기');
+    send.disabled = !held.questions.every(question => picks[question.question]?.size);
+    return send;
+  })()]));
+}
+async function answerHeld(held) {
+  const picks = heldPicks.get(held.key) || {};
+  const answers = Object.fromEntries(held.questions.map(question => [question.question, [...(picks[question.question] || [])]]));
+  try {
+    await api('/api/chat/answer', { panel_id: current.panelId, surface_id: current.id, creation_id: view.creationId, key: held.key, answers });
+    heldPicks.delete(held.key);
+    setTimeout(poll, 600);
+  } catch (error) { alertLine(`${t('답을 보내지 못했어요')}: ${error.message}`); }
+}
+function numberCount(screen) {
+  const numbers = String(screen || '').split('\n').slice(-40).map(line => Number(/^\s*(?:[❯›>]\s*)?(\d)\.\s+\S/u.exec(line)?.[1]) || 0);
+  return Math.min(9, Math.max(3, ...numbers));
 }
 let flash = { text: '', until: 0 };
 function setOff(off) {
-  const line = $('#off'), text = off ? t('AI가 꺼져 있어요. 지난 대화만 볼 수 있어요.') : Date.now() < flash.until ? flash.text : '';
+  const line = $('#off'), text = off ? t('AI가 꺼져 있어요. 지난 대화만 볼 수 있어요.') : progress || (Date.now() < flash.until ? flash.text : '');
+  const appeared = Boolean(text) && line.hidden;
+  if (!text && !line.hidden) leave(line);
   line.hidden = !text; line.textContent = text;
-  $('#text').disabled = off; $('#send').disabled = off || !view?.providerPid; $('#force').disabled = off || !view?.providerPid;
+  if (appeared) fadeIn(line);
+  $('#text').disabled = off; $('#send').disabled = off || !(view?.providerPid || view?.starting); $('#force').disabled = off || !view?.providerPid; $('#attach').disabled = off;
 }
 
-function submit({ interrupt = false } = {}) {
-  const box = $('#text'), text = box.value.replace(/[\x00-\x08\x0b-\x0c\x0e-\x1f\x7f]/gu, '').trim();
-  if (!text || !current || !view || view.off || !view.providerPid) return;
-  if (text.length > 8000) { alertLine(t('메시지가 너무 길어요. 8000자 이하로 나눠 보내 주세요.')); return; }
+// The model chip in the chat's top bar: the model this conversation uses now (from
+// its own log). Pressing it sends "/model", so the AI's own model menu comes up as
+// the question box's choices, answered as any other: the real list, as on the computer.
+function modelBusy() {
+  return !current || !view || view.off || !view.providerPid || view.working || view.state === 'waiting' || Boolean(view.held) || queue.some(item => item.state !== 'failed');
+}
+function drawModel() {
+  const chip = $('#model');
+  reveal(chip, Boolean(view && !view.off && view.providerPid > 0));
+  if (chip.hidden) return;
+  const name = view.model || '', busy = modelBusy();
+  const label = name || t('모델'), title = busy ? t('작업이 끝나면 모델을 바꿀 수 있어요') : name ? t('모델 바꾸기 · 지금 {model}').replace('{model}', name) : t('모델 바꾸기');
+  const text = chip.querySelector('span');
+  if (text.textContent !== label) { const renamed = Boolean(text.textContent); text.textContent = label; if (renamed) fadeIn(text); }
+  chip.title = title; chip.setAttribute('aria-label', title);
+  chip.disabled = busy;
+}
+function pickModel() {
+  if (modelBusy()) return;
+  const target = { panel_id: current.panelId, surface_id: current.id, creation_id: view.creationId, provider_pid: view.providerPid, provider: view.provider };
   menu.close();
-  queue.push({ id: uuid(), text, state: 'queued', reason: '', at: Date.now(), interrupt,
-    target: { panel_id: current.panelId, surface_id: current.id, creation_id: view.creationId, provider_pid: view.providerPid, provider: view.provider } });
+  queue.push({ id: uuid(), text: '/model', state: 'queued', reason: '', at: Date.now(), interrupt: false, target, model: true });
+  pinned = true; draw(); flush();
+}
+
+async function submit({ interrupt = false } = {}) {
+  const box = $('#text');
+  let text = box.value.replace(/[\x00-\x08\x0b-\x0c\x0e-\x1f\x7f]/gu, '').trim();
+  const files = attachments.get(current?.id) || [];
+  // A session just made from the phone takes its first message while its AI
+  // starts; the message is tied to that AI once it is there (flush below).
+  if ((!text && !files.length) || uploading || !current || !view || view.off || !(view.providerPid || view.starting)) return;
+  const target = { panel_id: current.panelId, surface_id: current.id, creation_id: view.creationId || null, provider_pid: view.providerPid || null, provider: view.provider || current.provider };
+  if (files.length) {
+    // Each file is saved on the computer first; its path goes into the message,
+    // and Claude and Codex open a path given in a request (an image as an image).
+    // The text stays as typed while the files go up.
+    uploading = true; box.readOnly = true; $('#compose').classList.add('is-saving');
+    const paths = [];
+    try {
+      for (const [index, item] of files.entries()) {
+        progressLine(t('파일을 컴퓨터로 올리는 중… {i}/{n}').replace('{i}', index + 1).replace('{n}', files.length));
+        paths.push(await upload(item.file, item.name));
+      }
+    } catch (error) {
+      progressLine(''); alertLine(`${t('첨부한 파일을 올리지 못했어요')}: ${error.message || error}`); return;
+    } finally { uploading = false; box.readOnly = false; $('#compose').classList.remove('is-saving'); }
+    progressLine('');
+    // Left for another chat meanwhile: the files stay attached to this one, unsent.
+    if (current?.id !== target.surface_id) return;
+    text = [text, ...paths].filter(Boolean).join('\n');
+    attachments.delete(target.surface_id); drawFiles();
+  }
+  if (text.length > 60000) { alertLine(t('메시지가 너무 길어요. 60000자 이하로 나눠 보내 주세요.')); return; }
+  menu.close();
+  queue.push({ id: uuid(), text, state: 'queued', reason: target.provider_pid ? '' : 'starting', at: Date.now(), interrupt, target });
   box.value = ''; box.style.height = '';
   pinned = true; draw(); flush();
+}
+
+// --- Files and photos attached to the next message, per terminal.
+const MAX_FILES = 10, MAX_FILE_BYTES = 20 * 1024 * 1024;
+const attachments = new Map();
+let uploading = false;
+function addFiles(files) {
+  if (!current) return;
+  const list = attachments.get(current.id) || [];
+  for (const file of files) {
+    if (list.length >= MAX_FILES) { alertLine(t('파일은 한 번에 10개까지 첨부할 수 있어요.')); break; }
+    if (file.size > MAX_FILE_BYTES) { alertLine(`${file.name}: ${t('20MB보다 큰 파일은 첨부할 수 없어요.')}`); continue; }
+    const item = { key: uuid(), file, name: file.name || 'image.jpg', size: file.size, image: /^image\//u.test(file.type), url: '' };
+    list.push(item);
+    if (item.image) thumbnail(file).then(url => { item.url = url; drawFiles(); }).catch(() => { item.image = false; drawFiles(); });
+  }
+  attachments.set(current.id, list);
+  drawFiles();
+}
+// The page allows only data: images, so the preview is a small data: copy.
+async function thumbnail(file) {
+  const bitmap = await createImageBitmap(file);
+  const scale = Math.min(1, 128 / Math.max(bitmap.width, bitmap.height));
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.max(1, Math.round(bitmap.width * scale)); canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+  canvas.getContext('2d').drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+  bitmap.close?.();
+  return canvas.toDataURL('image/jpeg', 0.8);
+}
+const fileSize = bytes => bytes >= 1024 * 1024 ? `${(bytes / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`;
+function drawFiles() {
+  const box = $('#files'), list = (current && attachments.get(current.id)) || [];
+  const write = () => writeFiles(box, list);
+  // The last file takes the row with it.
+  if (!list.length && !box.hidden) leave(box);
+  if (M) M.update(box, { items: '.wb-chat-file', key: node => node.querySelector('[data-unattach]')?.dataset.unattach, scope: chatVisit, from: 'none', leave: list.length > 0 }, write);
+  else write();
+}
+function writeFiles(box, list) {
+  box.hidden = !list.length;
+  box.innerHTML = list.map(item => item.image
+    ? `<div class="wb-chat-file is-image">${item.url ? `<img src="${esc(item.url)}" alt="${esc(item.name)}">` : ''}<button type="button" data-unattach="${esc(item.key)}" aria-label="${esc(item.name)} ${esc(t('첨부 빼기'))}">×</button></div>`
+    : `<div class="wb-chat-file"><i>${esc((item.name.split('.').pop() || 'FILE').slice(0, 4).toUpperCase())}</i><span><b>${esc(item.name)}</b><small>${esc(fileSize(item.size))}</small></span><button type="button" data-unattach="${esc(item.key)}" aria-label="${esc(item.name)} ${esc(t('첨부 빼기'))}">×</button></div>`).join('');
+}
+// The file's own bytes, not JSON: up to 20MB, so a slow link gets minutes.
+async function upload(file, name) {
+  const response = await fetch('/api/chat/file', {
+    method: 'POST',
+    headers: { 'x-whitebox-token': token, 'content-type': file.type || 'application/octet-stream', 'x-file-name': encodeURIComponent(name) },
+    body: file, cache: 'no-store', signal: AbortSignal.timeout?.(5 * 60 * 1000)
+  });
+  const value = await response.json().catch(() => ({}));
+  if (response.status === 401) reloadOnce();
+  if (!response.ok || !value.path) throw new Error(value.error || String(response.status));
+  return value.path;
+}
+let progress = '';
+function progressLine(text) { progress = text; setOff(Boolean(view?.off)); }
+// A /clear (/new, /reset, /resume) is shown as the new-conversation line, not as
+// a message: its bubble goes when a divider newer than the one at sending comes.
+const lastDivider = messages => (messages || []).findLast(message => message.role === 'divider')?.id || '';
+const resetsConversation = text => /^\/(clear|reset|new|resume)$/iu.test(String(text || '').trim());
+function shownInChat(item) {
+  if (typeof item.divider === 'string' && resetsConversation(item.text) && lastDivider(view?.messages) && lastDivider(view?.messages) !== item.divider) return true;
+  return (view?.messages || []).some(message => message.role === 'user' && same(message.text, item.text) && Date.parse(message.timestamp) >= item.at - 5000);
+}
+// A send that failed on the way back (the phone gave up waiting) can still have
+// reached the AI: shown in the conversation or held by the AI, it was delivered.
+// Before this it showed twice, and "다시 보내기" sent it to the AI again.
+function delivered(item) {
+  return item.state === 'failed' && item.tried && (shownInChat(item) || (view?.waiting || []).some(row => same(row.text, item.text)));
 }
 async function flush() {
   const item = queue.find(entry => entry.state === 'queued');
   if (!item || flushing || !view || view.off) return;
+  if (!item.target.provider_pid) {
+    if (!view.providerPid || !view.creationId || item.target.surface_id !== current?.id) return;
+    Object.assign(item.target, { creation_id: view.creationId, provider_pid: view.providerPid, provider: view.provider || item.target.provider });
+    item.reason = '';
+  }
   if (view.creationId !== item.target.creation_id || view.providerPid !== item.target.provider_pid) {
     Object.assign(item, { state: 'failed', error: t('AI 세션이 바뀌어서 보내지 않았어요.') }); draw(); return;
   }
   if (queue.some(entry => entry.state === 'sending')) return;
-  flushing = true; item.state = 'sending'; draw();
+  flushing = true; Object.assign(item, { state: 'sending', tried: true }); draw();
   try {
     const result = await api('/api/chat/send', { id: item.id, text: item.text, interrupt: item.interrupt === true, ...item.target });
     if (result?.deferred) Object.assign(item, { state: 'queued', reason: result.reason });
-    else if (result?.ok) Object.assign(item, { state: 'sent', sentAt: Date.now(), job: { midTurn: result.job?.midTurn === true, interrupted: result.job?.interrupted === true } });
+    else if (result?.ok) Object.assign(item, { state: 'sent', sentAt: Date.now(), divider: lastDivider(view?.messages), job: { midTurn: result.job?.midTurn === true, interrupted: result.job?.interrupted === true } });
     else Object.assign(item, { state: 'failed', error: result?.job?.error || '' });
   } catch (error) {
-    Object.assign(item, { state: 'failed', error: String(error.message || error) });
+    // No answer came back: whether it went in is unknown (see the retry below).
+    Object.assign(item, { state: 'failed', error: String(error.message || error), unsure: true });
   } finally {
     flushing = false; draw();
   }
@@ -506,22 +1032,42 @@ async function loadOlder() {
   prepend = !failed;
   draw();
 }
+// The rows of an opened group come one after the other (30 ms apart, 120 ms in
+// all); anything else that opens fades in as one.
+function openRows(key) {
+  const rail = [...$('#log').querySelectorAll('[data-chat-toggle]')].find(node => node.dataset.chatToggle === key)?.parentElement.querySelector(':scope > .wb-chat-rail');
+  if (!rail) { startFade(`open:${key}`); return; }
+  const step = Math.min(30, 120 / Math.max(1, rail.children.length - 1));
+  [...rail.children].forEach((_, index) => startFade(`step:${key}#${index}`, node => M.enter(node, { from: 'none', delay: index * step })));
+}
 $('#log').addEventListener('click', event => {
   const link = event.target.closest('a[data-chat-link]');
   if (link) { event.preventDefault(); if (/^https:\/\//u.test(link.href)) window.open(link.href, '_blank', 'noopener'); return; }
   const button = event.target.closest('button');
   if (!button || !current) return;
-  if (button.dataset.chatToggle) { render.toggle(current.id, button.dataset.chatToggle); lastHtml = ''; draw(); return; }
+  if (button.dataset.chatToggle) {
+    const key = button.dataset.chatToggle;
+    render.toggle(current.id, key); lastHtml = ''; draw();
+    // What the person just opened fades in; a later redraw writes it open without motion.
+    const open = render.isOpen(current.id, key);
+    if (open) openRows(key);
+    startFade(`turn:${key}`, mark => M.play(mark, [{ rotate: open ? '-90deg' : '90deg' }, { rotate: '0deg' }], { duration: 'fast' }));
+    return;
+  }
   if (button.dataset.chatOlder !== undefined) { loadOlder(); return; }
   if (button.dataset.chatCopy !== undefined) {
     const text = render.copies.get(current.id)?.[Number(button.dataset.chatCopy)];
-    if (typeof text === 'string') { copy(text); button.dataset.copied = 'true'; setTimeout(() => delete button.dataset.copied, 1200); }
+    if (typeof text === 'string') { copy(text); button.dataset.copied = 'true'; M?.enter(button.firstElementChild, { from: 'none' }); setTimeout(() => delete button.dataset.copied, 1200); }
     return;
   }
   if (button.dataset.retry) {
     const item = queue.find(entry => entry.id === button.dataset.retry);
+    if (item && delivered(item)) { queue = queue.filter(entry => entry !== item); draw(); return; }
     if (item && view && !view.off) {
-      Object.assign(item, { id: uuid(), state: 'queued', reason: '', error: '',
+      // When no answer came back, the same id asks again: the computer answers
+      // with the delivery it already made instead of typing the message twice.
+      const again = item.unsure && view.creationId === item.target.creation_id && view.providerPid === item.target.provider_pid;
+      Object.assign(item, { id: again ? item.id : uuid(), unsure: false, state: 'queued', reason: '', error: '',
         target: { ...item.target, creation_id: view.creationId, provider_pid: view.providerPid, provider: view.provider } });
       draw(); flush();
     }
@@ -531,6 +1077,7 @@ $('#log').addEventListener('click', event => {
   if (button.dataset.discard) {
     const item = queue.find(entry => entry.id === button.dataset.discard);
     queue = queue.filter(entry => entry.id !== button.dataset.discard);
+    leave(button.closest('.wb-chat-msg'));
     if (item?.state === 'queued' && item.text) {
       const input = $('#text');
       input.value = input.value.trim() ? `${item.text}\n\n${input.value}` : item.text;
@@ -542,6 +1089,35 @@ $('#log').addEventListener('click', event => {
   }
 });
 $('#question').addEventListener('click', async event => {
+  const option = event.target.closest('button[data-held-q]'), held = view?.held;
+  if (option && held && current) {
+    const question = held.questions[Number(option.dataset.heldQ)];
+    if (!question) return;
+    const picks = heldPicks.get(held.key) || {}, chosen = picks[question.question] || new Set(), label = option.dataset.heldLabel;
+    if (question.multiSelect) { if (chosen.has(label)) chosen.delete(label); else chosen.add(label); }
+    else { chosen.clear(); chosen.add(label); }
+    picks[question.question] = chosen; heldPicks.set(held.key, picks);
+    if (held.questions.length === 1 && !question.multiSelect) { option.disabled = true; await answerHeld(held); return; }
+    const box = $('#question .held'), redraw = () => drawHeld(box, held);
+    if (M?.travel && !question.multiSelect) M.travel(box, { selected: `[data-held-q="${option.dataset.heldQ}"][aria-pressed="true"]`, scope: `${held.key}:${option.dataset.heldQ}` }, redraw);
+    else redraw();
+    return;
+  }
+  if (event.target.closest('button[data-held-send]') && held && current) { event.target.closest('button').disabled = true; await answerHeld(held); return; }
+  const pick = event.target.closest('button[data-choice]');
+  if (pick && current && view?.prompt) {
+    const row = pick.parentElement;
+    if (row.dataset.busy) return;
+    row.dataset.busy = '1'; pick.disabled = true;
+    try {
+      const result = await api('/api/chat/respond', { panel_id: current.panelId, surface_id: current.id, creation_id: view.creationId, provider_pid: view.providerPid, provider: view.provider,
+        fingerprint: view.prompt.fingerprint, choice_id: pick.dataset.choice });
+      if (result?.requiresText) { alertLine(t('아래 입력창에 답을 써서 보내세요.')); $('#text').focus(); }
+      setTimeout(poll, 600);
+    } catch (error) { alertLine(`${t('답을 보내지 못했어요')}: ${error.message}`); }
+    finally { delete row.dataset.busy; pick.disabled = false; }
+    return;
+  }
   const button = event.target.closest('button[data-key]');
   if (!button || !current) return;
   button.disabled = true;
@@ -549,15 +1125,22 @@ $('#question').addEventListener('click', async event => {
   catch (error) { alertLine(`${t('키를 보내지 못했어요')}: ${error.message}`); }
   finally { button.disabled = false; }
 });
+function closeStopConfirm() {
+  const box = $('#stopConfirm');
+  if (box.hidden) return;
+  leave(box);
+  box.hidden = true;
+}
 $('#stop').textContent = t('멈추기');
-$('#stop').addEventListener('click', () => { $('#stopConfirm').hidden = false; });
+$('#model').addEventListener('click', pickModel);
+$('#stop').addEventListener('click', () => { reveal($('#stopConfirm'), true); });
 $('#stopConfirm span').textContent = t('지금 작업을 멈출까요?');
 $('#stopConfirm [data-stop=yes]').textContent = t('멈추기');
 $('#stopConfirm [data-stop=no]').textContent = t('취소');
 $('#stopConfirm').addEventListener('click', async event => {
   const button = event.target.closest('button[data-stop]');
   if (!button) return;
-  $('#stopConfirm').hidden = true;
+  closeStopConfirm();
   if (button.dataset.stop !== 'yes' || !current || !view) return;
   try { await api('/api/chat/stop', { panel_id: current.panelId, surface_id: current.id, creation_id: view.creationId, provider_pid: view.providerPid, provider: view.provider }); setTimeout(poll, 300); }
   catch (error) { alertLine(`${t('멈추지 못했어요')}: ${error.message}`); }
@@ -568,10 +1151,20 @@ window.addEventListener('popstate', () => { if (location.hash !== '#c') showList
 $('#send').textContent = t('보내기');
 $('#force').textContent = t('멈추고 보내기');
 $('#force').addEventListener('click', () => submit({ interrupt: true }));
-$('#text').placeholder = t('AI에게 보낼 메시지 · / 명령·스킬');
+$('#text').placeholder = t('AI에게 보낼 메시지');
 $('#text').setAttribute('aria-label', t('AI에게 보낼 메시지'));
 $('#text').addEventListener('input', event => { event.target.style.height = 'auto'; event.target.style.height = `${Math.min(140, event.target.scrollHeight)}px`; });
 $('#compose').addEventListener('submit', event => { event.preventDefault(); submit(); });
+$('#attach').setAttribute('aria-label', t('파일·사진 첨부'));
+$('#attach').title = t('파일·사진 첨부');
+$('#attach').addEventListener('click', () => $('#filePick').click());
+$('#filePick').addEventListener('change', () => { addFiles([...$('#filePick').files]); $('#filePick').value = ''; });
+$('#files').addEventListener('click', event => {
+  const button = event.target.closest('button[data-unattach]');
+  if (!button || !current) return;
+  attachments.set(current.id, (attachments.get(current.id) || []).filter(item => item.key !== button.dataset.unattach));
+  drawFiles();
+});
 // "/" list of the open terminal's AI, read again after 30 s or another AI process.
 let commandCache = { key: '', at: 0, promise: null };
 function loadCommands() {
@@ -585,7 +1178,7 @@ function loadCommands() {
 }
 const menu = render.slashMenu({ input: $('#text'), box: $('#slash'), load: loadCommands });
 $('#text').addEventListener('keydown', event => { menu.keydown(event); });
-document.addEventListener('visibilitychange', () => { if (document.hidden) return; if (current) poll(); else loadList(); });
+document.addEventListener('visibilitychange', () => { if (document.hidden) return; if (current) poll(); else { listVisit += 1; loadList(); } });
 
 showList();
 
@@ -593,7 +1186,7 @@ showList();
 const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
 const ios = /iPhone|iPad|iPod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 let installPrompt = null;
-function hint(text) { $('#installHint').textContent = text || ''; $('#installHint').hidden = !text; }
+function hint(text) { say($('#installHint'), text); }
 if (isSecureContext && 'serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
 if (!standalone) {
   if (!isSecureContext) hint(t('컴퓨터의 Whitebox 설정 › 원격에서 HTTPS를 켜면 앱으로 설치할 수 있어요.'));
@@ -606,8 +1199,10 @@ const pushSupported = isSecureContext && 'serviceWorker' in navigator && 'PushMa
 let pushOn = false, pushBusy = false;
 function drawPush() {
   const button = $('#notify');
-  button.hidden = !pushSupported;
-  button.textContent = t(pushOn ? '알림 켜짐' : '알림 받기');
+  const label = t(pushOn ? '알림 켜짐' : '알림 받기'), renamed = !button.hidden && button.textContent !== label;
+  reveal(button, pushSupported);
+  button.textContent = label;
+  if (renamed) fadeIn(button);
   button.classList.toggle('on', pushOn);
   button.setAttribute('aria-pressed', String(pushOn));
   button.disabled = pushBusy;
@@ -664,7 +1259,7 @@ if (pushSupported) navigator.serviceWorker.addEventListener('message', event => 
   showList();
 });
 pushState();
-window.addEventListener('beforeinstallprompt', event => { event.preventDefault(); installPrompt = event; $('#install').hidden = false; });
+window.addEventListener('beforeinstallprompt', event => { event.preventDefault(); installPrompt = event; reveal($('#install'), true); });
 window.addEventListener('appinstalled', () => { installPrompt = null; $('#install').hidden = true; hint(''); });
 $('#install').addEventListener('click', async () => {
   if (!installPrompt) return;

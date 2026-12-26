@@ -7,6 +7,8 @@
   const layout = window.WhiteboxWorkspaceLayout;
   const esc = window.WhiteboxRendererUtils.esc;
   const { t, msg } = window.WhiteboxWorkspaceI18n;
+  // Markup drawn once is remembered so a language change can translate it in place.
+  const { mount } = window.WhiteboxWorkspaceI18n;
   const ui = window.WhiteboxWorkspaceUI;
   const KEY = 'whitebox:workspace:v2';
   const icons = {
@@ -89,12 +91,11 @@
   const acknowledgedCompletions = new Map();
   const root = document.createElement('div');
   root.id = 'terminalWorkspace';
-  root.innerHTML = msg`
+  mount(root)`
     <aside class="wb-sidebar">
       <div class="wb-brand"><img src="../build/icon.png" alt=""/><strong>whitebox</strong><span>2.0</span></div>
       <label class="wb-project-search">${icon('search')}<input id="wbProjectSearch" type="search" placeholder="프로젝트·터미널 찾기" aria-label="프로젝트·터미널 찾기" autocomplete="off"/><kbd>⌘ K</kbd></label>
       <button type="button" id="wbReviewInbox" class="wb-inbox-row" data-action="next-review">${icon('inbox')}<span>확인할 답</span><b id="wbInboxCount">0</b></button>
-      <button type="button" id="wbStaleCleanup" class="wb-inbox-row wb-stale-row is-empty" data-action="clean-stale">${icon('trash')}<span>일주일간 안 쓴 세션 정리</span><b id="wbStaleCount">0</b></button>
       <section id="wbGroups" class="wb-groups" aria-label="그룹" hidden></section>
       <div class="wb-sidebar-scroll">
       <div class="wb-side-heading"><span>프로젝트</span><small id="wbProjectCount"></small><button data-action="workspace" title="프로젝트 추가" aria-label="프로젝트 추가">${icon('plus')}</button></div>
@@ -106,7 +107,7 @@
       <nav id="wbInstances" aria-label="독립 패널"></nav>
       </div>
       <p class="wb-panel-help">터미널을 끌어 패널에 넣거나 새 패널로 꺼내세요. 숨겨진 터미널도 계속 실행됩니다.</p>
-      <div class="wb-sidebar-bottom"><button data-action="trash">${icon('trash')} <span>휴지통</span><small id="wbTrashCount">0</small></button><hr class="wb-sidebar-separator"/><button data-action="settings">${icon('settings')} <span>설정 · 단축키</span></button><div class="wb-version-row"><small id="wbVersion"></small><button id="wbUpdateBadge" data-action="update-settings" hidden></button></div></div>
+      <div class="wb-sidebar-bottom"><button type="button" id="wbStaleCleanup" class="wb-stale-row is-empty" data-action="clean-stale">${icon('trash')}<span>3일간 안 쓴 세션 정리</span><b id="wbStaleCount">0</b></button><button data-action="trash">${icon('trash')} <span>휴지통</span><small id="wbTrashCount">0</small></button><hr class="wb-sidebar-separator"/><button data-action="settings">${icon('settings')} <span>설정 · 단축키</span></button><div class="wb-version-row"><small id="wbVersion"></small><button id="wbUpdateBadge" data-action="update-settings" hidden></button></div></div>
     </aside>
     <main class="wb-main">
       <header class="wb-topbar"><div class="wb-breadcrumbs"><button data-action="toggle-sidebar" aria-label="사이드바 접기">${icon('panel')}</button><span class="wb-breadcrumb-rule"></span><span id="wbBreadcrumbPanel" class="wb-crumb-panel" aria-hidden="true" hidden></span>${icon('folder')}<span id="wbBreadcrumbProject"></span><span class="wb-slash">/</span><strong id="wbBreadcrumbLeaf">작업 공간</strong></div><div class="wb-top-actions"><div class="wb-mode-switch" role="group" aria-label="작업 모드"><button data-workspace-mode="terminal" aria-pressed="true">터미널</button><button data-workspace-mode="chat" aria-pressed="false" disabled>채팅</button></div><button data-theme-toggle class="wb-theme-button"><span class="wb-theme-moon">${icon('moon')}</span><span class="wb-theme-sun">${icon('sun')}</span></button></div></header>
@@ -117,8 +118,8 @@
       <footer class="wb-status"><span id="wbConnection"><i></i>터미널 연결 중</span><span id="wbTerminalStatus"></span><span>⌘/Ctrl T 터미널 추가 <b>·</b> ⌘/Ctrl D 분할</span></footer>
     </main>
     <div id="wbParking" hidden></div>
-    <dialog id="wbArrange"><form method="dialog"><header><h2>패널 분리 · 화면 배치</h2><button aria-label="닫기">${icon('close')}</button></header><p>패널을 분리해도 같은 화면에서 함께 봅니다. 다른 패널은 테두리 색으로 구분합니다.</p><label>함께 볼 패널<select id="wbMoveTarget"></select></label><label>배치<select id="wbMoveDirection"><option value="right">오른쪽에 배치</option><option value="down">아래에 배치</option><option value="left">왼쪽에 배치</option><option value="up">위에 배치</option></select></label><div class="wb-dialog-actions"><button type="button" data-action="detach-panel">패널 분리</button><button type="button" data-action="join-panel">같은 패널로 묶기</button><button value="cancel">취소</button><button type="button" data-action="move-terminal">분할 배치</button></div></form></dialog>
-    <dialog id="wbSettings" aria-labelledby="wbSettingsTitle"><form method="dialog" class="wb-settings-form">
+    <dialog id="wbArrange" class="motion-pop"><form method="dialog"><header><h2>패널 분리 · 화면 배치</h2><button aria-label="닫기">${icon('close')}</button></header><p>패널을 분리해도 같은 화면에서 함께 봅니다. 다른 패널은 테두리 색으로 구분합니다.</p><label>함께 볼 패널<select id="wbMoveTarget"></select></label><label>배치<select id="wbMoveDirection"><option value="right">오른쪽에 배치</option><option value="down">아래에 배치</option><option value="left">왼쪽에 배치</option><option value="up">위에 배치</option></select></label><div class="wb-dialog-actions"><button type="button" data-action="detach-panel">패널 분리</button><button type="button" data-action="join-panel">같은 패널로 묶기</button><button value="cancel">취소</button><button type="button" data-action="move-terminal">분할 배치</button></div></form></dialog>
+    <dialog id="wbSettings" class="motion-pop" aria-labelledby="wbSettingsTitle"><form method="dialog" class="wb-settings-form">
       <header class="wb-settings-header"><div class="wb-settings-heading"><span class="wb-settings-appmark">w.</span><div><h2 id="wbSettingsTitle">설정</h2><small>Whitebox</small></div></div><span id="wbSettingsClose"><button aria-label="설정 닫기">${icon('close')}</button></span></header>
       <div class="wb-settings-layout"><nav class="wb-settings-nav" aria-label="설정 항목">
         <button type="button" data-settings-section="general" aria-current="page">${icon('settings')}<span>일반</span></button>
@@ -148,27 +149,51 @@
         <div class="wb-setting-row"><label for="wbFont"><strong>글자 크기</strong><span>모든 터미널에 적용</span></label><div class="wb-font-stepper"><span id="wbFontDecrease"></span><input id="wbFont" type="number" min="11" max="24" step="1" value="14" aria-label="터미널 글자 크기"/><span>px</span><span id="wbFontIncrease"></span></div></div>
         <p class="wb-font-preview-label">미리보기</p><div id="wbFontPreview" class="wb-font-preview"><small>~/projects/whitebox</small><p>$ 안녕하세요. Hello, Whitebox.</p><p>$ <span aria-hidden="true">▏</span></p></div>
       </section>
-      <section data-settings-page="connections" aria-labelledby="wbSettingsConnectionsTitle" hidden><div class="wb-settings-section-title"><h3 id="wbSettingsConnectionsTitle">연결</h3><p>AI 연결과 API 키를 관리합니다.</p></div>
-        <div class="wb-settings-provider"><span>C</span><div><strong>Codex · Claude</strong><p>이 컴퓨터에 설치된 CLI 사용</p></div></div>
+      <section data-settings-page="connections" aria-labelledby="wbSettingsConnectionsTitle" hidden><div class="wb-settings-section-title"><h3 id="wbSettingsConnectionsTitle">연결</h3><p>AI 계정의 5시간 · 주간 사용 한도를 확인합니다.</p></div>
+        <div id="wbUsage" class="wb-usage"></div>
       </section>
       <section data-settings-page="remote" aria-labelledby="wbSettingsRemoteTitle" hidden><div class="wb-settings-section-title"><h3 id="wbSettingsRemoteTitle">원격</h3><p>휴대폰에서 이 컴퓨터의 Claude·Codex 대화를 봅니다.</p></div><div id="wbRemote"></div></section>
       <section data-settings-page="shortcuts" aria-labelledby="wbSettingsShortcutsTitle" hidden><div class="wb-settings-section-title"><h3 id="wbSettingsShortcutsTitle">단축키</h3><p>자주 사용하는 동작을 빠르게 실행합니다.</p></div><dl class="wb-settings-shortcuts"><dt>⌘/Ctrl T</dt><dd>새 터미널</dd><dt>⌘/Ctrl D</dt><dd>오른쪽 분할</dd><dt>⌘/Ctrl Shift D</dt><dd>아래 분할</dd><dt>⌘/Ctrl 1–9</dt><dd>터미널 탭 이동</dd><dt>⌘/Ctrl Shift [ / ]</dt><dd>분할 터미널 이동</dd></dl></section>
       </div></div><footer class="wb-settings-footer"><span id="wbSettingsSaved" role="status" aria-live="polite"></span><span id="wbSettingsDone"><button value="close">완료</button></span></footer>
     </form></dialog>
-    <dialog id="wbRemoveProject"><form method="dialog"><h2>프로젝트를 목록에서 삭제할까요?</h2><p id="wbRemoveDescription"></p><p>실제 프로젝트 폴더와 파일은 그대로 남습니다.</p><div class="wb-dialog-actions"><button value="cancel">취소</button><button value="remove" class="wb-danger">프로젝트 삭제</button></div></form></dialog>
-    <dialog id="wbTrash"><header><h2>인스턴스 휴지통</h2><button data-action="trash-close" aria-label="휴지통 닫기">${icon('close')}</button></header><p>휴지통으로 옮기면 실행 중인 세션과 프로그램이 종료됩니다. 출력과 검토 기록은 남으며, 복원해도 프로그램을 다시 실행하지 않습니다.</p><div id="wbTrashList"></div><p id="wbTrashNotice" role="status"></p><div class="wb-dialog-actions"><button data-action="trash-empty" class="wb-danger" disabled>휴지통 전체 삭제</button></div></dialog>
-    <dialog id="wbStaleSessions" aria-labelledby="wbStaleTitle"><form method="dialog"><h2 id="wbStaleTitle"></h2><p>휴지통으로 옮기면 실행 중인 프로그램이 종료돼요. 출력 기록은 휴지통에 남아요.</p><ul id="wbStaleList" class="wb-stale-list"></ul><div class="wb-dialog-actions"><button value="cancel">취소</button><button value="clean" class="wb-danger">휴지통으로 옮기기</button></div></form></dialog>
-    <dialog id="wbEmptyTrash"><form method="dialog"><h2>휴지통을 비울까요?</h2><p id="wbEmptyTrashDescription"></p><div class="wb-dialog-actions"><button value="cancel">취소</button><button value="empty" class="wb-danger">전체 영구 삭제</button></div></form></dialog>
-    <dialog id="wbClose"><form method="dialog"><h2>인스턴스를 영구 삭제할까요?</h2><p>실행 중인 프로그램도 종료됩니다. 삭제 후에는 이 인스턴스를 복구할 수 없습니다.</p><div><button value="cancel">취소</button><button value="close" class="wb-danger">영구 삭제</button></div></form></dialog>`;
+    <dialog id="wbRemoveProject" class="motion-pop"><form method="dialog"><h2>프로젝트를 목록에서 삭제할까요?</h2><p id="wbRemoveDescription"></p><p>실제 프로젝트 폴더와 파일은 그대로 남습니다.</p><div class="wb-dialog-actions"><button value="cancel">취소</button><button value="remove" class="wb-danger">프로젝트 삭제</button></div></form></dialog>
+    <dialog id="wbTrash" class="motion-pop"><header><h2>인스턴스 휴지통</h2><button data-action="trash-close" aria-label="휴지통 닫기">${icon('close')}</button></header><p>휴지통으로 옮기면 실행 중인 세션과 프로그램이 종료됩니다. 출력과 검토 기록은 남으며, 복원해도 프로그램을 다시 실행하지 않습니다.</p><div id="wbTrashList"></div><p id="wbTrashNotice" role="status"></p><div class="wb-dialog-actions"><button data-action="trash-empty" class="wb-danger" disabled>휴지통 전체 삭제</button></div></dialog>
+    <dialog id="wbReviewList" class="wb-review-popup motion-pop" aria-labelledby="wbReviewListTitle"><h2 id="wbReviewListTitle">확인할 답</h2><ul id="wbReviewItems"></ul></dialog>
+    <dialog id="wbStaleSessions" class="motion-pop" aria-labelledby="wbStaleTitle"><form method="dialog"><h2 id="wbStaleTitle"></h2><p>휴지통으로 옮기면 실행 중인 프로그램이 종료돼요. 출력 기록은 휴지통에 남아요.</p><ul id="wbStaleList" class="wb-stale-list"></ul><div class="wb-dialog-actions"><button value="cancel">취소</button><button value="clean" class="wb-danger">휴지통으로 옮기기</button></div></form></dialog>
+    <dialog id="wbEmptyTrash" class="motion-pop"><form method="dialog"><h2>휴지통을 비울까요?</h2><p id="wbEmptyTrashDescription"></p><div class="wb-dialog-actions"><button value="cancel">취소</button><button value="empty" class="wb-danger">전체 영구 삭제</button></div></form></dialog>
+    <dialog id="wbClose" class="motion-pop"><form method="dialog"><h2>인스턴스를 영구 삭제할까요?</h2><p>실행 중인 프로그램도 종료됩니다. 삭제 후에는 이 인스턴스를 복구할 수 없습니다.</p><div><button value="cancel">취소</button><button value="close" class="wb-danger">영구 삭제</button></div></form></dialog>`;
   document.body.append(root);
   const $ = selector => root.querySelector(selector);
+  // Motion only shows what changed. Its script missing or failing must never keep
+  // the workspace from starting (and an update from hearing that it is ready) or a
+  // page from being written: then the change is made without it.
+  const motion = (() => {
+    const plain = {
+      appear: (node, shown) => { if (node) node.hidden = !shown; },
+      text: (node, value) => { if (node) node.textContent = String(value); },
+      mark: (node, state) => { if (node) { node.innerHTML = '<i aria-hidden="true"></i>'; node.dataset.state = state; } },
+    };
+    let real = null;
+    try { real = window.WhiteboxWorkspaceMotion({ root, ready: () => initialized }); } catch (error) { console.warn('[whitebox] motion unavailable', error); }
+    return new Proxy({}, { get: (_, name) => (...args) => {
+      const write = typeof args.at(-1) === 'function' ? args.at(-1) : null;
+      let wrote = false;
+      if (write) args[args.length - 1] = (...inner) => { wrote = true; return write(...inner); };
+      try { if (typeof real?.[name] === 'function') return real[name](...args); } catch (error) { console.warn(`[whitebox] motion.${String(name)} failed`, error); }
+      if (write) return wrote ? undefined : write();
+      return plain[name]?.(...args);
+    } });
+  })();
+  try { window.WhiteboxMotion?.details(root, { grow: '#wbSettings, #wbTrash' }); } catch (error) { console.warn('[whitebox] motion details failed', error); }
   // A Claude/Codex terminal can be read as a chat inside its own pane.
   const chat = window.WhiteboxTerminalChat({
     root, api, t, esc, activeId: () => activeId(), session: id => sessions.get(id),
     member: id => aiMembers.get(id), groupId: id => panelFor(id)?.id,
-    panes: () => panes, readTerminal: id => terminal.readTerminal(id),
+    panes: () => panes, readTerminal: id => terminal.readTerminal(id), readInputBox: (id, provider) => terminal.readInputBox(id, provider),
     visibleIds: () => { try { return layout.ids(canvasLayout()); } catch { return []; } },
     save: () => save(), report: (message, id) => report(new Error(message), 'chat', id),
+    // A refresh that starts now, so main's copy of each screen is newer than this call.
+    freshSync: async () => { await syncCollaboration().catch(() => {}); await syncCollaboration().catch(() => {}); },
     focusTerminal: id => requestAnimationFrame(() => terminal.focusTerminal(id)),
     // A message sent from the chat is a submitted turn for the review, like Enter in the terminal.
     submitted: job => {
@@ -179,23 +204,28 @@
   // Every screen split is a named group (renderer/terminal-groups.js).
   const groups = window.WhiteboxTerminalGroups({
     root, t, esc, layout, owners: () => owners(), panelFor: id => panelFor(id), space: () => space(), tab: () => tab(),
-    canvasLayout: () => canvasLayout(), activate: (owner, panel, id) => activatePanel(owner, panel, id),
-    renderLayout: () => renderLayout(), save: () => save(), panelColor: panel => panelColor(panel), refreshNav: () => renderNav(),
+    canvasLayout: () => canvasLayout(), activate: (owner, panel, id) => activatePanel(owner, panel, id), isOutside: id => outside.has(id),
+    renderLayout: () => renderLayout(), save: () => save(), panelColor: panel => panelColor(panel), refreshNav: () => renderNav(), motion,
   });
   const backgroundPopup = document.createElement('section');
-  backgroundPopup.id = 'wbBackgroundPopover'; backgroundPopup.className = 'wb-background-popover'; backgroundPopup.hidden = true;
+  backgroundPopup.id = 'wbBackgroundPopover'; backgroundPopup.className = 'wb-background-popover motion-pop'; backgroundPopup.hidden = true;
   backgroundPopup.setAttribute('role', 'region'); backgroundPopup.setAttribute('aria-labelledby', 'wbBackgroundHeading');
-  backgroundPopup.innerHTML = msg`<header><strong id="wbBackgroundHeading">백그라운드 작업 <span id="wbBackgroundCount"></span></strong><button type="button" data-close-background aria-label="작업 내역 닫기">${icon('close')}</button></header><p id="wbBackgroundOwner"></p><ul id="wbBackgroundJobs"></ul><p id="wbBackgroundMore" hidden></p>`;
+  mount(backgroundPopup)`<header><strong id="wbBackgroundHeading">백그라운드 작업 <span id="wbBackgroundCount"></span></strong><button type="button" data-close-background aria-label="작업 내역 닫기">${icon('close')}</button></header><p id="wbBackgroundOwner"></p><ul id="wbBackgroundJobs"></ul><p id="wbBackgroundMore" hidden></p>`;
   root.append(backgroundPopup);
   function settingsSection(name = 'general') {
     if (!$(`[data-settings-page="${name}"]`)) return;
-    for (const page of root.querySelectorAll('[data-settings-page]')) page.hidden = page.dataset.settingsPage !== name;
-    for (const button of root.querySelectorAll('[data-settings-section]')) {
-      if (button.dataset.settingsSection === name) button.setAttribute('aria-current', 'page');
-      else button.removeAttribute('aria-current');
-    }
+    const pages = [...root.querySelectorAll('[data-settings-page]')];
+    motion.section($('.wb-settings-nav'), pages, name, () => {
+      for (const page of pages) page.hidden = page.dataset.settingsPage !== name;
+      for (const button of root.querySelectorAll('[data-settings-section]')) {
+        if (button.dataset.settingsSection === name) button.setAttribute('aria-current', 'page');
+        else button.removeAttribute('aria-current');
+      }
+    });
     if (name === 'remote') window.WhiteboxRemoteSettings?.open($('#wbRemote'));
     else window.WhiteboxRemoteSettings?.close();
+    if (name === 'connections') window.WhiteboxUsageSettings?.open($('#wbUsage'), { signIn: openSignInTerminal });
+    else window.WhiteboxUsageSettings?.close();
     $('#wbSettingsContent').scrollTop = 0;
   }
   function renderSettingsTheme() {
@@ -225,9 +255,10 @@
     const section = event.target.closest('[data-settings-section]');
     if (section) settingsSection(section.dataset.settingsSection);
   });
-  $('#wbSettings').addEventListener('change', () => { $('#wbSettingsSaved').textContent = t('설정이 적용되었습니다.'); });
-  $('#wbSettings').addEventListener('close', () => window.WhiteboxRemoteSettings?.close());
-  window.addEventListener('whitebox:theme-changed', renderSettingsTheme);
+  $('#wbSettings').addEventListener('change', () => { $('#wbSettingsSaved').textContent = t('설정이 적용되었습니다.'); window.WhiteboxMotion?.enter($('#wbSettingsSaved'), { from: 'none' }); });
+  // "close" arrives a frame late: a dialog already opened again keeps its page running.
+  $('#wbSettings').addEventListener('close', () => { if ($('#wbSettings').open) return; window.WhiteboxRemoteSettings?.close(); window.WhiteboxUsageSettings?.close(); });
+  window.addEventListener('whitebox:theme-chosen', renderSettingsTheme);
 
   function renderUpdates() {
     const update = updateState || {};
@@ -235,7 +266,7 @@
     if (available && update.latestVersion) announcedUpdateVersion = update.latestVersion;
     else if (update.status === 'current') announcedUpdateVersion = '';
     const badge = $('#wbUpdateBadge');
-    badge.hidden = !announcedUpdateVersion;
+    motion.appear(badge, Boolean(announcedUpdateVersion));
     badge.textContent = t('업데이트 있음');
     badge.title = msg`새 버전 ${announcedUpdateVersion}`;
     badge.setAttribute('aria-label', msg`새 버전 ${announcedUpdateVersion}`);
@@ -250,22 +281,22 @@
       error: t('업데이트를 확인하지 못했습니다.'), unsupported: t('수동 업데이트가 필요합니다.') };
     const status = updateOperation === 'check' ? 'checking' : update.status || 'idle';
     const error = updateActionError || update.error || update.checkError || '';
-    $('#wbUpdateStatus').textContent = status === 'current' && error ? labels.error : labels[status] || labels.idle;
+    motion.text($('#wbUpdateStatus'), status === 'current' && error ? labels.error : labels[status] || labels.idle);
     $('#wbUpdateCheckedAt').textContent = update.checkedAt ? msg`마지막 확인: ${new Date(update.checkedAt).toLocaleString(window.WhiteboxI18n.getLocaleTag())}` : '';
-    $('#wbUpdateError').hidden = !error;
+    motion.appear($('#wbUpdateError'), Boolean(error));
     $('#wbUpdateError').textContent = error;
     const working = Boolean(updateOperation) || ['checking', 'downloading', 'installing'].includes(update.status);
     $('[data-action="update-check"]').disabled = working || update.blocked === true;
     const install = $('[data-action="update-install"]');
-    install.hidden = !available || !(update.asset || update.status === 'downloaded') || update.blocked === true;
+    motion.appear(install, available && Boolean(update.asset || update.status === 'downloaded') && update.blocked !== true);
     install.disabled = working;
     install.textContent = update.installMode === 'automatic' ? t('업데이트 설치') : t(update.status === 'downloaded' ? '설치 파일 열기' : '설치 파일 받기');
-    $('[data-action="update-release"]').hidden = !update.latestVersion;
+    motion.appear($('[data-action="update-release"]'), Boolean(update.latestVersion));
     const progress = $('#wbUpdateProgress');
-    progress.hidden = update.status !== 'downloading';
+    motion.appear(progress, update.status === 'downloading');
     progress.value = Math.max(0, Math.min(100, Number(update.progress) || 0));
     const notes = $('#wbUpdateNotes');
-    notes.hidden = !update.notes;
+    motion.appear(notes, Boolean(update.notes));
     notes.querySelector('pre').textContent = update.notes || '';
   }
   function receiveUpdate(update) {
@@ -312,6 +343,8 @@
     const view = owner.viewLayout || current.viewLayout, present = layout.ids(view);
     owner.viewLayout = present.length && present.length === new Set(present).size && present.every(id => available.has(id))
       ? view : layout.fit(view, available) || layout.fit(current.layout, available);
+    // A terminal in its own window is not on this screen too.
+    for (const id of outside.keys()) if (layout.ids(owner.viewLayout).includes(id)) owner.viewLayout = layout.remove(owner.viewLayout, id);
     current.viewLayout = owner.viewLayout;
     return owner.viewLayout;
   }
@@ -327,8 +360,22 @@
     if (id && !layout.ids(owner.viewLayout).includes(id)) owner.viewLayout = panel.layout;
     owner.activeSurface = layout.ids(owner.viewLayout).includes(id) ? id : layout.ids(panel.layout)[0] || '';
     panel.activePane = owner.activeSurface;
+    soloUngroupedSplit(owner);
     expanded = false; root.classList.remove('terminal-expanded');
     markUsed(owner.activeSurface);
+  }
+  // A split that mixes panels is a group, and a group brings its split back. A
+  // saved mixed split that no group holds (ungrouped while another place was
+  // shown) is not brought back by opening the project or panel: that would
+  // make a group the person never made. The selected terminal shows alone, as
+  // pressing it in the sidebar does. A split inside one panel is that panel's
+  // own screen and comes back as it was.
+  function soloUngroupedSplit(owner) {
+    const panel = owner?.tabs.find(item => item.id === owner.activeTab), ids = layout.ids(owner?.viewLayout);
+    if (!panel || panel.pending || ids.length < 2 || !groups.mixed(owner.viewLayout) || groups.owns(owner.viewLayout)) return;
+    const id = [owner.activeSurface, panel.activePane].find(item => ids.includes(item)) || ids[0];
+    owner.viewLayout = panel.viewLayout = { id };
+    owner.activeSurface = panel.activePane = id;
   }
   const panelColors = ['#77ad91', '#7d9fc8', '#c6a474', '#ab8ebd', '#bd8791', '#77b7b3', '#b9b66e', '#ce997d'];
   function panelColor(panel) {
@@ -354,14 +401,16 @@
     const panel = findPanel(id);
     if (!panel || !/^#[a-f0-9]{6}$/iu.test(color)) return;
     panel.color = color.toLowerCase();
-    save(); renderLayout(false);
+    // Nothing changes place: the panes stay in the page and fade to the new colour.
+    save(); refreshPaneChrome(); renderNav();
+    syncCollaboration().catch(error => report(error, 'collaboration'));
   }
   function openColorPicker(id, anchor) {
     const panel = findPanel(id);
     if (!panel) return;
     if (!colorPicker) {
       colorPicker = document.createElement('div');
-      colorPicker.className = 'wb-color-picker';
+      colorPicker.className = 'wb-color-picker motion-pop';
       colorPicker.setAttribute('role', 'dialog');
       colorPicker.addEventListener('click', event => {
         const swatch = event.target.closest('[data-pick-color]');
@@ -390,18 +439,27 @@
   }
   const DRAG_TYPE = 'application/x-whitebox-workspace-terminal';
   let draggingId = '', draggingPanelId = '', pointerDrag = null, suppressDragClick = false, consumedDragEscape = false;
+  // Terminals pulled out into windows of their own: id -> where they were
+  // (their creation, panel and the screen arrangement they left).
+  const outside = new Map();
   let projectDrag = null;
   let arrangingId = '';
   let pendingCreation = null;
 
+  let lastErrorMarkup = '';
   function report(error, scope = 'general', terminalId = '') {
-    $('#wbError').hidden = false;
-    $('#wbError').dataset.scope = scope;
+    const banner = $('#wbError');
+    banner.dataset.scope = scope;
     // A terminal-scoped notice (a chat pane's delivery) belongs to that terminal only.
     $('#wbError').dataset.terminalId = terminalId || '';
     const message = String(error?.message || error).replace(/^Error invoking remote method '[^']+':\s*(?:Error:\s*)?/u, '');
     $('#wbError').dataset.connection = String(/명령창.*연결|터미널.*연결/u.test(message));
-    $('#wbError').innerHTML = `<span>${esc(message)}</span><button data-action="dismiss-error" aria-label="${t('닫기')}">${icon('close')}</button>`;
+    const markup = `<span>${esc(message)}</span><button data-action="dismiss-error" aria-label="${t('닫기')}">${icon('close')}</button>`;
+    // The same failure is reported again every second: only a new message is news.
+    if (banner.hidden || markup !== lastErrorMarkup) {
+      if (markup !== lastErrorMarkup) { banner.innerHTML = markup; lastErrorMarkup = markup; }
+      banner.hidden = true; motion.appear(banner, true);
+    }
     console.error('terminal-workspace:', error);
   }
   // One action (a new terminal, a trash) renders and saves several times. The
@@ -424,7 +482,7 @@
       const tabs = owner.tabs.filter(panel => !panel.pending);
       return { ...owner, tabs, activeTab: tabs.some(panel => panel.id === owner.activeTab) ? owner.activeTab : tabs[0]?.id || '' };
     };
-    try { localStorage.setItem(KEY, JSON.stringify({ version: 2, chatModes: chat.serialize(), groups: groups.serialize(), spaces: spaces.map(storedOwner), standalone: storedOwner(standalone), trash, selectedSpace, pinnedPanels, fontSize, fontFamily, uiFont, handledCollaborations: [...handledCollaborations].slice(-200), reviewHistory: [...reviewHistory.values()], terminalUsageHistory: [...terminalUsageHistory.values()], lastUsed: [...lastUsed.values()] })); }
+    try { localStorage.setItem(KEY, JSON.stringify({ version: 2, chatModes: chat.serialize(), groups: groups.serialize(), spaces: spaces.map(storedOwner), standalone: storedOwner(standalone), trash, selectedSpace, pinnedPanels, fontSize, fontFamily, uiFont, handledCollaborations: [...handledCollaborations].slice(-200), outside: Object.fromEntries(outside), reviewHistory: [...reviewHistory.values()], terminalUsageHistory: [...terminalUsageHistory.values()], lastUsed: [...lastUsed.values()] })); }
     catch (error) { report(error); }
   }
   function savedReview(session) {
@@ -468,7 +526,12 @@
     const session = sessions.get(id);
     const review = reviews.get(id);
     const tasks = review?.result?.tasks || savedReview(session)?.result?.tasks || [];
-    return window.WhiteboxTerminalReviewTurns.terminalName(tasks, review?.preview) || review?.provider || session?.title || t('터미널');
+    return window.WhiteboxTerminalReviewTurns.terminalName(tasks, review?.preview) || signInTitle(id) || review?.provider || session?.title || t('터미널');
+  }
+  // Worded when read, so it follows a language change.
+  function signInTitle(id) {
+    const name = signInNames.get(id);
+    return name === undefined ? '' : t('{name} 프로필 로그인').replace('{name}', () => name || t('기본 프로필'));
   }
   function terminalState(id) {
     const session = sessions.get(id), pane = panes.get(id);
@@ -535,6 +598,7 @@
     backgroundPopup.style.left = `${Math.max(12, Math.min(left, innerWidth - rect.width - 12))}px`;
     backgroundPopup.style.top = `${Math.max(12, Math.min(anchor.top - 8, innerHeight - rect.height - 12))}px`;
   }
+  let lastJobsMarkup = '';
   function renderBackgroundPopover() {
     if (!backgroundPopover) return;
     const value = terminalBackground(backgroundPopover.id), activity = value?.activity;
@@ -548,10 +612,13 @@
       const seconds = Math.max(0, Math.floor((Date.now() - start) / 1000));
       return seconds >= 60 ? `${Math.floor(seconds / 60)}${t('분')} ${seconds % 60}${t('초')}` : `${seconds}${t('초')}`;
     };
-    $('#wbBackgroundCount').textContent = value.count.toLocaleString(window.WhiteboxI18n.getLocaleTag());
+    const count = value.count.toLocaleString(window.WhiteboxI18n.getLocaleTag());
+    if (backgroundPopup.hidden) $('#wbBackgroundCount').textContent = count; else motion.text($('#wbBackgroundCount'), count);
     $('#wbBackgroundOwner').textContent = title(backgroundPopover.id);
-    const markup = value.items.map(item => `<li><div>${icon(item.kind === 'agent' ? 'layers' : item.kind === 'monitor' ? 'eye' : 'terminal')}<span>${esc(item.label)}</span></div><small>${t(item.kind === 'monitor' ? '감시 중' : item.state === 'waiting' ? '입력 대기' : '실행 중')}<span>${esc(elapsed(item.startedAt))}</span></small></li>`).join('');
-    if ($('#wbBackgroundJobs').innerHTML !== markup) $('#wbBackgroundJobs').innerHTML = markup;
+    const markup = value.items.map(item => `<li data-job="${esc(item.id || `${item.kind}:${item.label}:${item.startedAt || ''}`)}"><div>${icon(item.kind === 'agent' ? 'layers' : item.kind === 'monitor' ? 'eye' : 'terminal')}<span>${esc(item.label)}</span></div><small>${t(item.kind === 'monitor' ? '감시 중' : item.state === 'waiting' ? '입력 대기' : '실행 중')}<span>${esc(elapsed(item.startedAt))}</span></small></li>`).join('');
+    const jobs = $('#wbBackgroundJobs');
+    if (jobs.dataset.owner !== backgroundPopover.id || markup !== lastJobsMarkup) motion.list(jobs, { items: '[data-job]', key: node => node.dataset.job, scope: backgroundPopover.id, opened: !backgroundPopup.hidden },
+      () => { jobs.innerHTML = markup; jobs.dataset.owner = backgroundPopover.id; lastJobsMarkup = markup; });
     const more = Math.max(0, value.count - value.items.length);
     $('#wbBackgroundMore').hidden = !more;
     $('#wbBackgroundMore').textContent = more ? `${t('추가 작업')} ${more}` : '';
@@ -666,8 +733,7 @@
       expandButton.title = expandTitle;
       expandButton.setAttribute('aria-label', expandButton.title);
       const badge = pane.node.querySelector('.wb-pane-state');
-      badge.innerHTML = '<i aria-hidden="true"></i>';
-      badge.dataset.state = value.state;
+      motion.mark(badge, value.state);
       badge.setAttribute('role', 'img');
       badge.setAttribute('aria-label', value.label);
       badge.title = value.label;
@@ -678,9 +744,10 @@
     if (activePanel) crumbPanel.style.setProperty('--wb-panel-color', panelColor(activePanel));
     const leaf = active ? title(active) : t('작업 공간');
     if ($('#wbBreadcrumbLeaf').textContent !== leaf) $('#wbBreadcrumbLeaf').textContent = leaf;
+    motion.here($('#wbBreadcrumbLeaf'), active || '');
     if (activeId()) {
       const markup = `${esc(title(activeId()))} ${stateBadge(terminalState(activeId()))}`;
-      if ($('#wbTerminalStatus').innerHTML !== markup) $('#wbTerminalStatus').innerHTML = markup;
+      if ($('#wbTerminalStatus').innerHTML !== markup) { motion.status($('#wbTerminalStatus'), activeId(), () => { $('#wbTerminalStatus').innerHTML = markup; }); }
     }
   }
   function terminalPosition(id) {
@@ -731,6 +798,7 @@
     try { chat.render(); } catch (error) { report(error, 'chat'); }
     try { groups.sync(); groups.render(); } catch (error) { report(error, 'groups'); }
     $('#wbBreadcrumbProject').textContent = groups.active()?.name || space()?.name || t('내 작업 공간');
+    motion.here($('#wbBreadcrumbProject'), groups.active()?.id || space()?.id || '');
     renderInstances();
     renderTrash();
     refreshPaneChrome();
@@ -764,7 +832,7 @@
     const ids = item.tabs.flatMap(panel => layout.ids(panel.layout)).filter(id => !trashed(id));
     const states = ids.map(id => terminalState(id).state);
     const working = states.filter(state => state === 'working').length, review = states.filter(state => state === 'needs-review').length;
-    return `<span class="wb-space-meta">${working ? `<i class="wb-meta-spin" title="${esc(t('작업 중'))}"></i>` : ''}${review ? `<i class="wb-meta-dot" title="${esc(t('확인 필요'))}"></i>${review}` : working ? '' : ids.length}</span>`;
+    return `<span class="wb-space-meta">${working ? `<i class="wb-meta-spin" title="${esc(t('작업 중'))}"></i>` : ''}${review ? `<i class="wb-meta-dot" title="${esc(t('확인 필요'))}"></i><span class="wb-meta-count">${review}</span>` : working ? '' : `<span class="wb-meta-count">${ids.length}</span>`}</span>`;
   }
   function reviewQueue() {
     return owners().flatMap(owner => owner.tabs.flatMap(panel => layout.ids(panel.layout))).filter(id => !trashed(id) && terminalState(id).state === 'needs-review');
@@ -772,8 +840,8 @@
   function renderInbox() {
     try { renderInboxNow(); renderStaleNow(); } catch (error) { report(error, 'inbox'); }
   }
-  // "일주일간 안 쓴 세션": not typed into, opened or worked by its AI for 7 days.
-  const STALE_MS = 7 * 24 * 60 * 60 * 1000;
+  // "3일간 안 쓴 세션": not typed into, opened or worked by its AI for 3 days.
+  const STALE_MS = 3 * 24 * 60 * 60 * 1000;
   function stamp(value) { return typeof value === 'number' ? value : Date.parse(value || '') || 0; }
   function markUsed(id, at = Date.now()) {
     const session = sessions.get(id);
@@ -803,18 +871,18 @@
     const button = $('#wbStaleCleanup');
     if (!button) return;
     const count = staleTerminals().length;
-    $('#wbStaleCount').textContent = String(count);
+    motion.text($('#wbStaleCount'), count);
     button.classList.toggle('is-empty', !count);
     button.disabled = busy || !count;
-    button.title = count ? t('일주일 넘게 안 쓴 터미널을 휴지통으로 옮겨요') : t('일주일 넘게 안 쓴 터미널이 없어요');
+    button.title = count ? t('3일 넘게 안 쓴 터미널을 휴지통으로 옮겨요') : t('3일 넘게 안 쓴 터미널이 없어요');
   }
   async function cleanStaleTerminals() {
     const targets = staleTerminals();
     if (busy || !targets.length) return;
     const dialog = $('#wbStaleSessions'), locale = window.WhiteboxI18n.getLocaleTag();
-    $('#wbStaleTitle').textContent = msg`일주일 넘게 안 쓴 터미널 ${targets.length}개를 휴지통으로 옮길까요?`;
+    $('#wbStaleTitle').textContent = msg`3일 넘게 안 쓴 터미널 ${targets.length}개를 휴지통으로 옮길까요?`;
     $('#wbStaleList').innerHTML = targets.map(({ id, owner }) => `<li><strong>${esc(title(id))}</strong><small>${esc(owner.name || t('독립 패널'))} · ${esc(t('마지막 사용'))} ${esc(new Date(lastUseOf(id)).toLocaleDateString(locale))}</small></li>`).join('');
-    dialog.returnValue = ''; dialog.showModal();
+    dialog.returnValue = ''; dialog.showModal(); motion.opened($('#wbStaleList').children);
     const answer = await new Promise(resolve => dialog.addEventListener('close', () => resolve(dialog.returnValue), { once: true }));
     if (answer !== 'clean') return;
     for (const { id } of targets) if (sessions.has(id) && !trashed(id)) await trashInstance(id);
@@ -823,17 +891,80 @@
   function renderInboxNow() {
     const queue = reviewQueue(), button = $('#wbReviewInbox');
     if (!button) return;
-    $('#wbInboxCount').textContent = String(queue.length);
+    motion.text($('#wbInboxCount'), queue.length);
     button.classList.toggle('is-empty', !queue.length);
-    button.title = queue.length ? t('확인할 답이 있는 터미널로 차례로 이동') : t('확인할 답이 없어요');
+    button.title = queue.length ? t('확인할 답이 있는 터미널 목록') : t('확인할 답이 없어요');
+    if ($('#wbReviewList')?.open) drawReviewList();
   }
-  // Each press opens the next terminal with an answer to check, alone on the screen.
-  function openNextReview() {
-    const queue = reviewQueue();
-    if (!queue.length) return;
-    const next = queue[(queue.indexOf(activeId()) + 1) % queue.length];
-    acknowledgeCompletion(next); showTerminalAlone(next);
+  // "확인할 답" opens a list of the terminals with an answer to check: each shows
+  // its last request and the start of the answer, read from that terminal's own
+  // log (no model call). Picking one opens it alone on the screen.
+  const reviewPreviews = new Map(); // id -> { key, request, answer, at } of the last read
+  function oneLine(text, limit) {
+    const value = String(text || '').replace(/<\/?pasted_content(?:\s+id="[^"]*")?\s*>/gu, ' ').replace(/[#>*`|]+/gu, ' ').replace(/\s+/gu, ' ').trim();
+    return value.length > limit ? `${value.slice(0, limit - 1)}…` : value;
   }
+  function agoText(at) {
+    const minutes = Math.floor((Date.now() - at) / 60000);
+    if (!Number.isFinite(minutes) || minutes < 0) return '';
+    if (minutes < 1) return t('방금');
+    if (minutes < 60) return t('{n}분 전').replace('{n}', String(minutes));
+    const hours = Math.floor(minutes / 60);
+    return hours < 24 ? t('{n}시간 전').replace('{n}', String(hours)) : t('{n}일 전').replace('{n}', String(Math.floor(hours / 24)));
+  }
+  async function readReviewPreview(id) {
+    const session = sessions.get(id), key = `${session?.creationId}|${workStates.get(id)?.unreadCompletionId || ''}`;
+    if (!session || reviewPreviews.get(id)?.key === key || typeof api.terminalConversation !== 'function') return;
+    reviewPreviews.set(id, { key, loading: true });
+    let preview = { key };
+    try {
+      const result = await api.terminalConversation({ id, creationId: session.creationId, limit: 40 });
+      const messages = Array.isArray(result?.messages) ? result.messages : [];
+      const answer = [...messages].reverse().find(message => message.role === 'assistant' && String(message.text || '').trim());
+      const request = [...messages].reverse().find(message => message.role === 'user' && !window.WhiteboxTerminalReviewTurns?.isNonTaskRequest?.(message.text));
+      preview = { key, request: request?.text || '', answer: answer?.text || '', at: Date.parse(answer?.timestamp || '') || 0 };
+    } catch { /* the list still names the terminal */ }
+    // Without a log, the review's own record of the last task stands in.
+    if (!preview.request && !preview.answer) {
+      const task = [reviews.get(id), reviewHistory.get(id)].flatMap(value => value?.result?.tasks || []).at(-1);
+      Object.assign(preview, { request: task?.request || '', answer: task?.actual || '' });
+    }
+    reviewPreviews.set(id, preview);
+    if ($('#wbReviewList')?.open) drawReviewList();
+  }
+  let lastReviewMarkup = '';
+  function drawReviewList() {
+    const list = $('#wbReviewItems'), queue = reviewQueue();
+    if (!list) return;
+    const markup = queue.length ? queue.map(id => {
+      const preview = reviewPreviews.get(id) || {}, panel = panelFor(id), owner = panelOwner(panel?.id);
+      const index = owner?.tabs.indexOf(panel) ?? -1;
+      const place = [owner?.name, panel && index >= 0 ? panelName(panel, index) : ''].filter(Boolean).join(' · ');
+      const answer = preview.loading ? t('불러오는 중…') : oneLine(preview.answer, 160) || t('답 내용을 찾지 못했어요');
+      return `<li><button type="button" data-review-open="${esc(id)}"><span class="wb-review-head"><i aria-hidden="true"></i><strong>${esc(title(id))}</strong>${place ? `<small>${esc(place)}</small>` : ''}${preview.at ? `<time>${esc(agoText(preview.at))}</time>` : ''}</span>${preview.request ? `<span class="wb-review-request">${esc(t('요청'))}: ${esc(oneLine(preview.request, 90))}</span>` : ''}<span class="wb-review-answer">${esc(answer)}</span></button></li>`;
+    }).join('') : `<li class="wb-review-empty">${esc(t('확인할 답이 없어요'))}</li>`;
+    if (markup === lastReviewMarkup) return;
+    motion.list(list, { items: 'li', key: node => node.querySelector('[data-review-open]')?.dataset.reviewOpen || 'empty', opened: $('#wbReviewList').open }, () => { list.innerHTML = markup; lastReviewMarkup = markup; });
+  }
+  function openReviewList() {
+    const dialog = $('#wbReviewList'), button = $('#wbReviewInbox');
+    if (!dialog || !button) return;
+    if (dialog.open) { dialog.close(); return; }
+    const box = button.getBoundingClientRect();
+    dialog.style.left = `${Math.round(box.right + 8)}px`;
+    dialog.style.top = `${Math.round(Math.max(8, Math.min(box.top, window.innerHeight - 420)))}px`;
+    drawReviewList();
+    dialog.show(); motion.opened($('#wbReviewItems').children);
+    for (const id of reviewQueue()) readReviewPreview(id);
+  }
+  root.addEventListener('click', event => {
+    const dialog = $('#wbReviewList');
+    if (!dialog?.open) return;
+    const item = event.target.closest('[data-review-open]');
+    if (item) { dialog.close(); acknowledgeCompletion(item.dataset.reviewOpen); showTerminalAlone(item.dataset.reviewOpen); return; }
+    if (!dialog.contains(event.target) && !event.target.closest('#wbReviewInbox')) dialog.close();
+  });
+  root.addEventListener('keydown', event => { if (event.key === 'Escape' && $('#wbReviewList')?.open) $('#wbReviewList').close(); });
   // A panel's own name line: "패널 2" unless the person named it.
   const DEFAULT_PANEL_NAMES = new Set(['패널', 'Panel', '面板']);
   function panelName(item, index) {
@@ -848,19 +979,25 @@
       return msg`<section class="wb-panel-group ${visible ? 'active' : ''}" style="--wb-panel-color:${panelColor(item)}" data-drop-panel="${esc(item.id)}" data-drag-panel="${esc(item.id)}" role="group" aria-label="${esc(name)}" ${item.pending ? 'aria-busy="true"' : ''}><div class="wb-panel-head" data-panel-head="${esc(item.id)}" title="${esc(name)} · ${t('끌어서 옮기기')}"><button type="button" class="wb-panel-color-button" data-panel-color="${esc(item.id)}" title="${t('패널 색 바꾸기')}" aria-label="${esc(name)} ${t('패널 색 바꾸기')}" aria-haspopup="dialog"><i aria-hidden="true"></i></button><span class="wb-panel-name">${esc(name)}</span><span class="wb-panel-count">${ids.length}</span><button class="wb-panel-add" data-add-panel-terminal="${esc(item.id)}" aria-label="${esc(name)}에 터미널 추가" title="이 패널에 터미널 추가" ${busy ? 'disabled' : ''}>${icon('plus')}<span>${pendingCreation?.panelId === item.id ? t('생성 중…') : t('터미널')}</span></button></div><div class="wb-panel-members" id="wbMembers-${esc(item.id)}">${item.pending ? '<div class="wb-panel-pending" role="status">터미널 연결 중…</div>' : ''}${ids.map(id => {
         const value = terminalState(id);
         const background = backgroundBadge(id), counts = backgroundCounts(terminalBackground(id));
-        return msg`<div class="wb-instance-row ${background ? 'has-background' : ''} ${counts.background > 9 || counts.monitors > 9 ? 'has-many-background' : ''} ${counts.monitors && counts.background ? 'has-two-badges' : ''}"><button class="wb-instance ${id === activeId() ? 'active' : ''}" data-instance="${esc(id)}" data-drag-terminal="${esc(id)}" draggable="false" aria-current="${id === activeId()}" title="${esc(title(id))} · ${esc(value.label)}">${providerChip(id)}<span class="wb-instance-copy"><strong>${esc(title(id))}</strong>${stateBadge(value)}</span></button>${background}<button data-trash-terminal="${esc(id)}" class="wb-trash-instance" title="${t('휴지통으로 이동')}" aria-label="${esc(title(id))} ${t('휴지통으로 이동')}">${icon('trash')}</button></div>`;
+        return msg`<div class="wb-instance-row ${outside.has(id) ? 'is-outside' : ''} ${background ? 'has-background' : ''} ${counts.background > 9 || counts.monitors > 9 ? 'has-many-background' : ''} ${counts.monitors && counts.background ? 'has-two-badges' : ''}"><button class="wb-instance ${id === activeId() ? 'active' : ''}" data-instance="${esc(id)}" data-drag-terminal="${esc(id)}" draggable="false" aria-current="${id === activeId()}" title="${esc(title(id))} · ${esc(value.label)}${outside.has(id) ? ` · ${esc(t('별도 창에서 보는 중'))}` : ''}">${providerChip(id)}<span class="wb-instance-copy"><strong>${esc(title(id))}</strong>${stateBadge(value)}</span></button>${background}<button data-trash-terminal="${esc(id)}" class="wb-trash-instance" title="${t('휴지통으로 이동')}" aria-label="${esc(title(id))} ${t('휴지통으로 이동')}">${icon('trash')}</button></div>`;
       }).join('')}</div></section>`;
     }).join('') + msg`<button class="wb-new-panel-drop" data-drop-owner="${esc(owner.id)}" data-new-panel="${esc(owner.id)}" ${busy ? 'disabled' : ''}>${icon('plus')}<span>새 패널</span><small>여기로 끌어 분리</small></button>`;
   }
-  let lastProjectsMarkup = '', lastInstancesMarkup = '';
+  let lastProjectsMarkup = '', lastInstancesMarkup = '', drawnQuery = '';
   function renderInstances() {
     if (draggingId || pointerDrag || projectDrag) return; // Keep pressed sources attached before the drag threshold too.
     const matchingProjects = spaces.filter(item => !projectQuery || [item.name, item.cwd, ...item.tabs.flatMap(panel => layout.ids(panel.layout).map(title))].some(value => String(value).toLocaleLowerCase().includes(projectQuery)));
     const projectsMarkup = matchingProjects.map(item => msg`<section class="wb-project" data-project-id="${esc(item.id)}"><div class="wb-space-row"><button class="wb-project-toggle" data-toggle-project="${esc(item.id)}" aria-expanded="${!item.collapsed}" aria-label="${esc(item.name)} ${t('프로젝트 펼치기·접기')}">${icon('chevron')}</button><button class="wb-space ${item.id === selectedSpace ? 'active' : ''}" data-space="${esc(item.id)}" draggable="false" title="${esc(item.cwd)} · ${t('길게 눌러 끌어서 순서 변경 · Alt+↑/↓')}">${projectAvatar(item)}<span><strong>${esc(item.name)}</strong></span>${projectMeta(item)}</button><button type="button" class="wb-project-add" data-new-panel="${esc(item.id)}" title="${t('새 패널')}" aria-label="${esc(item.name)} ${t('새 패널')}" ${busy ? 'disabled' : ''}>${icon('plus')}<span>${t('새 패널')}</span></button><button class="wb-remove-project" data-remove-project="${esc(item.id)}" title="프로젝트 목록에서 삭제" aria-label="${esc(item.name)} 프로젝트 삭제">${icon('trash')}</button></div><div class="wb-project-terminals" data-project-terminals="${esc(item.id)}" ${item.collapsed ? 'hidden' : ''}>${instanceRows(item)}</div></section>`).join('');
     const independentMarkup = instanceRows(standalone) || t('<p class="wb-no-instances">프로젝트 없는 세션이 여기에 표시됩니다.</p>');
-    if (projectsMarkup !== lastProjectsMarkup) { $('#wbSpaces').innerHTML = projectsMarkup; lastProjectsMarkup = projectsMarkup; }
-    if (independentMarkup !== lastInstancesMarkup) { $('#wbInstances').innerHTML = independentMarkup; lastInstancesMarkup = independentMarkup; }
-    $('#wbProjectCount').textContent = spaces.length ? String(spaces.length) : '';
+    // Results follow typing in the search at once; only changes to the work itself are shown moving.
+    const quiet = Boolean(projectQuery) || projectQuery !== drawnQuery;
+    drawnQuery = projectQuery;
+    const closes = id => spaces.find(item => item.id === id)?.collapsed === true;
+    if (projectsMarkup !== lastProjectsMarkup || independentMarkup !== lastInstancesMarkup) motion.selection($('.wb-sidebar-scroll'), { quiet }, () => {
+      if (projectsMarkup !== lastProjectsMarkup) motion.sidebar($('#wbSpaces'), { quiet, closes }, () => { $('#wbSpaces').innerHTML = projectsMarkup; lastProjectsMarkup = projectsMarkup; });
+      if (independentMarkup !== lastInstancesMarkup) motion.sidebar($('#wbInstances'), {}, () => { $('#wbInstances').innerHTML = independentMarkup; lastInstancesMarkup = independentMarkup; });
+    });
+    motion.text($('#wbProjectCount'), spaces.length || '');
     renderInbox();
     renderBackgroundPopover();
   }
@@ -958,6 +1095,7 @@
   });
 
   function selectInstance(id) {
+    if (outside.has(id)) { focusOutside(id); return; }
     const owner = owners().find(item => item.tabs.some(tab => layout.ids(tab.layout).includes(id)));
     const target = owner?.tabs.find(item => layout.ids(item.layout).includes(id));
     if (!target) return;
@@ -967,6 +1105,7 @@
 
   // Change only the saved view; all PTYs and logical panel memberships survive.
   function showTerminalAlone(id) {
+    if (outside.has(id)) { focusOutside(id); return; }
     if (!sessions.has(id) || trashed(id)) return;
     const panel = panelFor(id), owner = panelOwner(panel?.id);
     if (!owner) return;
@@ -1076,9 +1215,16 @@
     $('#wbMoveTarget').innerHTML = owners().map(owner => `<optgroup label="${esc(owner.name)}">${owner.tabs.filter(item => layout.ids(item.layout).some(member => member !== id)).map(item => `<option value="${esc(item.id)}">${esc(layout.ids(item.layout).map(title).join(" · "))}</option>`).join('')}<option value="owner:${esc(owner.id)}">${t('새 패널')}</option></optgroup>`).join('');
     $('#wbArrange').showModal();
   }
-  function clearDrop() {
-    root.querySelectorAll('[data-drop-direction]').forEach(node => { delete node.dataset.dropDirection; delete node.dataset.dropLabel; });
+  const DROP_LABELS = { new: '새 패널로 분리', left: '왼쪽에 배치', right: '오른쪽에 배치', up: '위에 배치', down: '아래에 배치', group: '그룹에 추가', make: '새 그룹 만들기', join: '이 패널로 옮기기', back: '원래 자리로 돌려놓기' };
+  // Called for every pointer move: writes only what differs, or the mark would fade in again each time.
+  function markDrop(target) {
+    root.querySelectorAll('[data-drop-direction]').forEach(node => { if (node !== target?.node) { delete node.dataset.dropDirection; delete node.dataset.dropLabel; } });
+    if (!target) return;
+    const { dataset } = target.node, label = t(DROP_LABELS[target.direction]);
+    if (dataset.dropDirection !== target.direction) dataset.dropDirection = target.direction;
+    if (dataset.dropLabel !== label) dataset.dropLabel = label;
   }
+  const clearDrop = () => markDrop(null);
   function finishDrag() {
     draggingId = ''; draggingPanelId = ''; clearDrop(); root.classList.remove('is-dragging-terminal'); renderInstances();
   }
@@ -1086,6 +1232,9 @@
     // A group in the sidebar takes the dragged terminal or the whole dragged panel.
     const groupRow = event.target.closest('#wbGroups [data-group-row]');
     if (groupRow) return { node: groupRow, groupId: groupRow.dataset.groupRow, direction: 'group' };
+    // Anywhere else in the group section makes a new group, with one terminal too.
+    const groupArea = event.target.closest('#wbGroups');
+    if (groupArea) return { node: groupArea.querySelector('[data-new-group]') || groupArea, newGroup: true, direction: 'make' };
     const target = event.target.closest('[data-drop-owner], [data-drop-panel], #wbCanvas .wb-pane, #wbCanvas');
     if (!target) return null;
     if (draggingPanelId && (target.dataset.dropOwner || target.dataset.dropPanel)) return null;
@@ -1146,19 +1295,77 @@
   root.addEventListener('pointermove', event => {
     if (!pointerDrag || pointerDrag.pointerId !== event.pointerId) return;
     if (!pointerDrag.started && Math.hypot(event.clientX - pointerDrag.x, event.clientY - pointerDrag.y) < 6) return;
-    if (!pointerDrag.started) root.setPointerCapture(event.pointerId);
-    pointerDrag.started = true; draggingId = pointerDrag.id; draggingPanelId = pointerDrag.panelId;
-    root.classList.add('is-dragging-terminal'); clearDrop();
-    const target = pointerDropTarget(event);
-    if (target) {
-      target.node.dataset.dropDirection = target.direction;
-      target.node.dataset.dropLabel = t({ new: '새 패널로 분리', left: '왼쪽에 배치', right: '오른쪽에 배치', up: '위에 배치', down: '아래에 배치', group: '그룹에 추가', join: '이 패널로 옮기기' }[target.direction]);
+    if (!pointerDrag.started) {
+      root.setPointerCapture(event.pointerId);
+      if (!pointerDrag.panelId) tearStart(pointerDrag.id);
     }
+    pointerDrag.started = true; draggingId = pointerDrag.id; draggingPanelId = pointerDrag.panelId;
+    root.classList.add('is-dragging-terminal');
+    tearMove(event);
+    markDrop(tear.out ? null : pointerDropTarget(event));
     event.preventDefault();
   });
+  // While a terminal is dragged a small copy of its pane follows the pointer.
+  // Near the window's edge its own window is made, hidden; past the edge that
+  // window shows under the pointer, so the pane is seen tearing off. Let go
+  // out there and it stays; come back in and it hides again.
+  const tear = { id: '', ghost: null, snapshot: '', prepared: null, out: false, size: null };
+  function tearStart(id) {
+    tearEnd(false);
+    const pane = panes.get(id), panel = panelFor(id);
+    const box = pane?.node.isConnected ? pane.node.getBoundingClientRect() : null;
+    Object.assign(tear, { id, snapshot: '', prepared: null, out: false,
+      size: box && box.width > 200 && box.height > 120 ? { width: Math.round(box.width), height: Math.round(box.height) } : null });
+    const ghost = document.createElement('div');
+    ghost.className = 'wb-drag-ghost';
+    ghost.setAttribute('aria-hidden', 'true');
+    ghost.innerHTML = `<header><i></i><span>${esc(title(id))}</span></header><div class="wb-drag-ghost-screen"></div>`;
+    if (panel) ghost.style.setProperty('--wb-panel-color', panelColor(panel));
+    const header = pane?.node.querySelector(':scope > header');
+    const top = header ? header.offsetHeight : 0;
+    if (box) ghost.style.setProperty('--ghost-h', `${Math.round(Math.min(200, Math.max(90, 280 * (box.height - top) / box.width)))}px`);
+    ghost.hidden = true;
+    root.append(ghost);
+    tear.ghost = ghost;
+    if (box && api.terminalWindowSnapshot) {
+      api.terminalWindowSnapshot({ x: box.left, y: box.top + top, width: box.width, height: box.height - top }).then(url => {
+        if (tear.id !== id || typeof url !== 'string' || !url) return;
+        tear.snapshot = url;
+        ghost.querySelector('.wb-drag-ghost-screen').style.backgroundImage = `url("${url}")`;
+        if (tear.prepared) tear.prepared.then(() => api.terminalWindowPrepare(id, { snapshot: url })).catch(() => {});
+      }).catch(() => {});
+    }
+  }
+  function tearMove(event) {
+    if (!tear.id || !tear.ghost) return;
+    const { clientX: x, clientY: y } = event;
+    const beyond = x < 0 || y < 0 || x >= window.innerWidth || y >= window.innerHeight;
+    const near = x < 80 || y < 80 || x >= window.innerWidth - 80 || y >= window.innerHeight - 80;
+    if ((near || beyond) && !tear.prepared && api.terminalWindowPrepare) {
+      const id = tear.id, panel = panelFor(id);
+      tear.prepared = api.terminalWindowPrepare(id, { title: title(id), color: panel ? panelColor(panel) : '', size: tear.size, snapshot: tear.snapshot }).catch(() => false);
+    }
+    if (beyond && tear.prepared) {
+      const id = tear.id, point = { x: event.screenX, y: event.screenY };
+      tear.out = true; tear.ghost.hidden = true;
+      tear.prepared.then(ready => { if (ready && tear.id === id && tear.out) api.terminalWindowTearMove(id, point); });
+      return;
+    }
+    if (tear.out) { tear.out = false; const id = tear.id; tear.prepared?.then(() => api.terminalWindowTearHide?.(id)).catch(() => {}); }
+    tear.ghost.hidden = false;
+    tear.ghost.style.transform = `translate(${Math.round(x + 14)}px, ${Math.round(y + 12)}px)`;
+  }
+  // Kept: popOut turns the torn-off window into the terminal's own window.
+  function tearEnd(kept) {
+    const { id, prepared, ghost } = tear;
+    ghost?.remove();
+    Object.assign(tear, { id: '', ghost: null, snapshot: '', prepared: null, out: false, size: null });
+    if (id && prepared && !kept) prepared.then(() => api.terminalWindowTearCancel?.(id)).catch(() => {});
+    return prepared;
+  }
   const finishPointerDrag = (event, cancelled = false) => {
     if (!pointerDrag || pointerDrag.pointerId !== event.pointerId) return;
-    const drag = pointerDrag, target = !cancelled && drag.started ? pointerDropTarget(event) : null;
+    const drag = pointerDrag, target = !cancelled && drag.started && !tear.out ? pointerDropTarget(event) : null;
     pointerDrag = null;
     if (root.hasPointerCapture(event.pointerId)) root.releasePointerCapture(event.pointerId);
     if (!drag.started) {
@@ -1171,7 +1378,20 @@
       event.preventDefault(); event.stopPropagation();
     }
     finishDrag();
-    if (target?.groupId) groups.add(target.groupId, drag.panelId ? layout.ids(panelOwner(drag.panelId)?.tabs.find(item => item.id === drag.panelId)?.layout) : [drag.id]);
+    const dragged = drag.panelId ? layout.ids(panelOwner(drag.panelId)?.tabs.find(item => item.id === drag.panelId)?.layout) : [drag.id];
+    // A terminal let go outside the window opens in a window of its own there.
+    const left = !cancelled && event.clientX !== undefined
+      && (event.clientX < 0 || event.clientY < 0 || event.clientX >= window.innerWidth || event.clientY >= window.innerHeight);
+    if (!target && left && !drag.panelId) {
+      const id = drag.id, prepared = tearEnd(true) || Promise.resolve(false);
+      prepared.then(() => popOut(id, { x: event.screenX, y: event.screenY }))
+        .then(opened => { if (!opened) api.terminalWindowTearCancel?.(id)?.catch?.(() => {}); })
+        .catch(error => { report(error); api.terminalWindowTearCancel?.(id)?.catch?.(() => {}); });
+      return;
+    }
+    tearEnd(false);
+    if (target?.groupId) groups.add(target.groupId, dragged);
+    else if (target?.newGroup) groups.make(dragged);
     else if (target) {
       if (drag.panelId && !target.ownerId) placePanel(drag.panelId, target);
       else moveTerminal(drag.id, target);
@@ -1214,12 +1434,10 @@
   });
   root.addEventListener('dragover', event => {
     if (!draggingId || busy || !event.dataTransfer.types.includes(DRAG_TYPE)) return;
-    const target = dropTarget(event); clearDrop();
+    const target = dropTarget(event); markDrop(target);
     if (!target) return;
     event.preventDefault(); event.dataTransfer.dropEffect = 'move';
     event.stopPropagation();
-    target.node.dataset.dropDirection = target.direction;
-    target.node.dataset.dropLabel = t({ new: '새 패널로 분리', left: '왼쪽에 배치', right: '오른쪽에 배치', up: '위에 배치', down: '아래에 배치', group: '그룹에 추가', join: '이 패널로 옮기기' }[target.direction]);
   }, true);
   root.addEventListener('dragleave', event => { if (!event.target.contains(event.relatedTarget)) clearDrop(); });
   root.addEventListener('drop', event => {
@@ -1228,6 +1446,7 @@
     event.preventDefault(); event.stopPropagation();
     const valid = id === draggingId; finishDrag();
     if (valid && target?.groupId) groups.add(target.groupId, [id]);
+    else if (valid && target?.newGroup) groups.make([id]);
     else if (valid && target) moveTerminal(id, target);
   }, true);
   root.addEventListener('dragend', finishDrag);
@@ -1243,7 +1462,7 @@
     node.id = `wbPane-${session.id}`;
     node.dataset.terminalId = session.id;
     node.setAttribute('aria-label', msg`${session.title} 터미널`);
-    node.innerHTML = msg`<header data-drag-terminal="${esc(session.id)}" draggable="false"><div class="wb-pane-heading"><span class="wb-pane-project" hidden></span><span class="wb-pane-title"></span><span class="wb-pane-tokens" tabindex="0"></span></div><span class="wb-pane-panel" hidden></span><span class="wb-pane-state"></span><button data-chat-terminal="${esc(session.id)}" title="채팅으로 보기" aria-label="채팅으로 보기" aria-pressed="false" hidden>${icon('chat')}</button><button data-solo-terminal="${esc(session.id)}" title="이 터미널만 보기" aria-label="이 터미널만 보기">${icon('solo')}</button><button data-expand-terminal="${esc(session.id)}" title="선택한 터미널 넓게 보기" aria-label="선택한 터미널 넓게 보기">${icon('expand')}</button><button data-arrange-instance="${esc(session.id)}" title="패널 분리 · 화면 배치" aria-label="패널 분리 · 화면 배치">${icon('panel')}</button><button data-hide-terminal="${esc(session.id)}" title="화면에서 숨기기" aria-label="화면에서 숨기기">${icon('close')}</button></header><div class="wb-terminal-mount"></div>`;
+    mount(node)`<header data-drag-terminal="${esc(session.id)}" draggable="false"><div class="wb-pane-heading"><span class="wb-pane-project" hidden></span><span class="wb-pane-title"></span><span class="wb-pane-tokens" tabindex="0"></span></div><span class="wb-pane-panel" hidden></span><span class="wb-pane-state"></span><button data-chat-terminal="${esc(session.id)}" title="채팅으로 보기" aria-label="채팅으로 보기" aria-pressed="false" hidden>${icon('chat')}</button><button data-solo-terminal="${esc(session.id)}" title="이 터미널만 보기" aria-label="이 터미널만 보기">${icon('solo')}</button><button data-expand-terminal="${esc(session.id)}" title="선택한 터미널 넓게 보기" aria-label="선택한 터미널 넓게 보기">${icon('expand')}</button><button data-arrange-instance="${esc(session.id)}" title="패널 분리 · 화면 배치" aria-label="패널 분리 · 화면 배치">${icon('panel')}</button><button data-hide-terminal="${esc(session.id)}" title="화면에서 숨기기" aria-label="화면에서 숨기기">${icon('close')}</button></header><div class="wb-terminal-mount"></div>`;
     node.querySelector('.wb-pane-title').textContent = title(session.id);
     $('#wbParking').append(node);
     pane = { node, dispose: null, promise: null, loading: true, error: false };
@@ -1278,13 +1497,16 @@
       onInputFocus: focused => { if (focused && activeId() !== session.id) selectPane(session.id); },
     }).then(dispose => {
       pane.dispose = dispose; pane.loading = false;
-      node.querySelector('.wb-pane-loading')?.remove();
+      const cover = node.querySelector('.wb-pane-loading');
+      if (cover && initialized) window.WhiteboxMotion?.leave(cover);
+      cover?.remove();
       refreshPaneChrome(); renderInstances();
       return pane;
     }).catch(error => {
       if (restoring) { panes.delete(session.id); node.remove(); throw error; }
       pane.loading = false; pane.error = true;
       node.querySelector('.wb-terminal-mount').innerHTML = msg`<div class="wb-pane-loading" role="alert"><p>터미널 연결에 실패했습니다.</p><button data-retry-terminal="${esc(session.id)}">다시 연결</button></div>`;
+      if (initialized) window.WhiteboxMotion?.enter(node.querySelector('.wb-pane-loading'), { from: 'none' });
       refreshPaneChrome(); renderInstances();
       throw error;
     });
@@ -1327,7 +1549,7 @@
         let edge = 0;
         const line = layout.parts(lines[index - 1].node, run.axis === 'column' ? 'row' : 'column').findIndex(cell => (edge += cell.share) >= along);
         layout.transpose(run, index - 1);
-        renderLayout(false);
+        renderLayout(false, true);
         const target = layout.divider(layout.parts(run, run.axis)[Math.max(0, line)].node, index);
         const moved = target && splitNodes.get(target)?.handle;
         if (moved?.isConnected) { moved.setPointerCapture(event.pointerId); save(); return; }
@@ -1354,9 +1576,18 @@
   }
   function hideForeignTerminalError() {
     const banner = $('#wbError');
-    if (!banner.hidden && banner.dataset.terminalId && banner.dataset.terminalId !== activeId()) banner.hidden = true;
+    if (!banner.hidden && banner.dataset.terminalId && banner.dataset.terminalId !== activeId()) motion.appear(banner, false);
   }
-  function renderLayout(focus = true) {
+  // What the canvas shows instead of terminals, if anything.
+  const emptyScreen = () => tab()?.pending ? 'creating' : canvasLayout() ? '' : space()?.canvasHidden ? 'hidden' : 'empty';
+  // `held`: a divider is under the pointer, so nothing may slide.
+  function renderLayout(focus = true, held = false) {
+    motion.panes($('#wbCanvas'), { screen: emptyScreen, still: held }, () => drawLayout(focus));
+    renderNav(); save();
+    // Publish moves immediately, even while review analysis is in flight.
+    syncCollaboration().catch(error => report(error, 'collaboration'));
+  }
+  function drawLayout(focus) {
     hideForeignTerminalError();
     // Parking re-parents every pane, and Chromium drops focus from a moved
     // element (cutting any IME composition). Keep typing in the active pane.
@@ -1384,15 +1615,14 @@
       $('#wbTerminalStatus').textContent = t('선택한 터미널 없음');
       renderChatState();
     }
-    renderNav(); save();
-    // Publish moves immediately, even while review analysis is in flight.
-    syncCollaboration().catch(error => report(error, 'collaboration'));
   }
-  async function createTerminal(axis = 'row', destination = space(), panelId = destination?.activeTab) {
+  // `from` opens the session another way (a profile's sign-in terminal) through
+  // the same panel rules: open(options), then created() or failed(error).
+  async function createTerminal(axis = 'row', destination = space(), panelId = destination?.activeTab, from = null) {
     if (busy) return;
     if (!destination) destination = standalone;
     if (panelId && !destination.tabs.some(item => item.id === panelId)) return;
-    busy = true; $('#wbError').hidden = true;
+    busy = true; motion.appear($('#wbError'), false);
     const owner = destination, previousTab = owner.tabs.find(item => item.id === panelId);
     // A group that already holds this panel's terminal takes the new terminal
     // in: the group changes, no second group is made. That is the group on
@@ -1420,9 +1650,11 @@
     }
     let created = false;
     try {
-      const session = await api.terminalCreate({ type: bootstrap.platform.localShell, cwd: owner.cwd, cols: 100, rows: 30, creationId: `workspace:${uuid()}` });
+      const options = { cwd: owner.cwd, cols: 100, rows: 30, creationId: from?.creationId || `workspace:${uuid()}` };
+      const session = await (from ? from.open(options) : api.terminalCreate({ type: bootstrap.platform.localShell, ...options }));
       rememberSession(session);
       created = true;
+      from?.created(session);
       next.layout = splitting ? layout.split(next.layout, selected, session.id, axis) : { id: session.id };
       next.activePane = session.id; delete next.pending;
       // Mount in the visible layout so engine/replay initialization does not
@@ -1454,9 +1686,29 @@
         }
         renderLayout(false);
       }
-      report(error);
+      if (from && !created) from.failed(error); else report(error);
     }
     finally { pendingCreation = null; busy = false; renderNav(); }
+  }
+  // Settings › 연결 'login-required': a terminal that signs that profile in
+  // again. Only the profile id leaves the renderer. A press after a failure
+  // reuses its creation id, so it cannot open a second terminal or sign-in.
+  const signInCreations = new Map(); // profile id -> creationId not yet answered
+  const signInNames = new Map();     // terminal id -> the profile it signs in ('' the default)
+  async function openSignInTerminal(profileId, name) {
+    let failure = busy ? new Error(t('다른 터미널을 만드는 중이에요. 잠시 뒤 다시 눌러 주세요.')) : null;
+    if (!failure && !signInCreations.has(profileId)) signInCreations.set(profileId, `workspace:${uuid()}`);
+    if (!failure) await createTerminal(undefined, undefined, undefined, {
+      creationId: signInCreations.get(profileId),
+      open: options => api.claudeLoginTerminal({ profileId, ...options }),
+      created: session => {
+        signInCreations.delete(profileId);
+        signInNames.set(session.id, name);
+        $('#wbSettings').close();
+      },
+      failed: error => { failure = error; },
+    });
+    if (failure) throw new Error(String(failure?.message || failure).replace(/^Error invoking remote method '[^']+':\s*(?:Error:\s*)?/u, ''));
   }
   function detachFromLayout(id, preserveDisplay = false) {
     for (const owner of owners()) {
@@ -1473,6 +1725,7 @@
   }
 
   function removeTerminalLocally(id) {
+    if (outside.delete(id)) api.terminalWindowClose?.(id)?.catch?.(report);
     const pane = panes.get(id); pane?.dispose?.(); pane?.node.remove();
     chat.forget(id); aiMembers.delete(id);
     panes.delete(id); sessions.delete(id); reviews.delete(id); reviewHistory.delete(id); submissions.delete(id); interruptions.delete(id);
@@ -1495,6 +1748,188 @@
     renderLayout(false);
   }
 
+  // ---- Terminals in windows of their own ----
+  function focusOutside(id) {
+    const panel = panelFor(id);
+    api.terminalWindowOpen?.(id, { title: title(id), color: panel ? panelColor(panel) : '' })?.catch?.(report);
+  }
+  async function popOut(id, point = null) {
+    if (busy || !api.terminalWindowOpen || !sessions.has(id) || trashed(id) || outside.has(id)) return false;
+    const panel = panelFor(id), owner = panelOwner(panel?.id);
+    const pane = panes.get(id);
+    if (!panel || !owner || pane?.loading) return false;
+    // Where it was on screen: the project showing it now, else its panel's own view.
+    const shownIn = [space(), ...owners()].find(item => item && !item.canvasHidden && layout.ids(item.viewLayout).includes(id));
+    const view = shownIn ? shownIn.viewLayout : panel.viewLayout || panel.layout;
+    const box = pane?.node.isConnected ? pane.node.getBoundingClientRect() : null;
+    const size = box && box.width > 200 && box.height > 120 ? { width: Math.round(box.width), height: Math.round(box.height) } : null;
+    const session = sessions.get(id);
+    // A terminal of the group on screen stays that group's while it is out.
+    let groupId = '';
+    if (shownIn === space() && layout.ids(canvasLayout()).includes(id)) { groups.arm(); groupId = groups.hide(id, { away: true }); }
+    outside.set(id, { creationId: session.creationId, ownerId: (shownIn || owner).id, panelId: panel.id, groupId, view: JSON.parse(JSON.stringify(view || { id })) });
+    // The pane goes; its terminal view stays in this window, off screen.
+    pane?.dispose?.(); pane?.node.remove(); panes.delete(id);
+    await terminal.keepTerminal?.(id).catch(report);
+    for (const item of owners()) {
+      if (layout.ids(item.viewLayout).includes(id)) {
+        item.viewLayout = layout.remove(item.viewLayout, id);
+        if (!item.viewLayout) item.canvasHidden = true;
+        if (item.activeSurface === id) item.activeSurface = layout.ids(item.viewLayout)[0] || '';
+        rememberCanvas(item);
+      }
+    }
+    expanded = false; root.classList.remove('terminal-expanded');
+    renderLayout(false);
+    try {
+      await api.terminalWindowOpen(id, { title: title(id), color: panelColor(panel), point, size });
+    } catch (error) {
+      report(error);
+      bringBack(id);
+    }
+    save();
+    return true;
+  }
+  // The leaf beside `id` in a saved arrangement, and on which side it was.
+  function besideIn(tree, id) {
+    if (!tree || tree.id) return null;
+    if (tree.first?.id === id) return { neighbor: layout.ids(tree.second)[0], axis: tree.axis, before: true };
+    if (tree.second?.id === id) return { neighbor: layout.ids(tree.first).at(-1), axis: tree.axis, before: false };
+    return besideIn(tree.first, id) || besideIn(tree.second, id);
+  }
+  // Its window closed: the terminal goes back where it was, on screen.
+  function bringBack(id, record = outside.get(id)) {
+    const panel = panelFor(id);
+    if (!record || !sessions.has(id) || trashed(id) || !panel || sessions.get(id).creationId !== record.creationId) { outside.delete(id); save(); renderInstances(); return false; }
+    // Back into the group it left, on that group's screen; else where it was.
+    // The group is shown while the terminal still counts as out, so it is still that group's.
+    const regrouped = Boolean(record.groupId) && groups.rejoin(record.groupId, id);
+    outside.delete(id);
+    const owner = regrouped ? space() : owners().find(item => item.id === record.ownerId && (item.tabs.some(tab => tab.id === item.activeTab))) || panelOwner(panel.id);
+    selectedSpace = owner.id; owner.canvasHidden = false; owner.collapsed = false;
+    const current = canvasLayout(owner);
+    const shown = layout.ids(current).filter(item => item !== id);
+    const before = layout.ids(record.view).filter(item => item !== id);
+    let next;
+    if (shown.length === before.length && shown.every(item => before.includes(item))) next = layout.fit(record.view, new Set([...shown, id]));
+    if (!next) {
+      const side = besideIn(record.view, id);
+      next = !current ? { id }
+        : side && shown.includes(side.neighbor) ? layout.drop(current, side.neighbor, id, side.axis, side.before)
+          : layout.split(current, shown[0], id);
+    }
+    owner.viewLayout = next; owner.activeSurface = id;
+    rememberCanvas(owner);
+    expanded = false; root.classList.remove('terminal-expanded');
+    renderLayout();
+    return true;
+  }
+  // A terminal window let go over this window: a panel or a place on the
+  // screen under the pointer takes it back there.
+  function dropFromWindow({ id, clientX, clientY }) {
+    const node = document.elementFromPoint(clientX, clientY);
+    if (!outside.has(id) || !node || busy) return false;
+    const record = outside.get(id);
+    draggingId = id;
+    let target = null;
+    try { target = dropTarget({ target: node, clientX, clientY }); } finally { draggingId = ''; }
+    if (target?.groupId || target?.newGroup) target = null;
+    if (!target) {
+      // Over an empty screen (or anywhere else in it): back where it was.
+      if (!node.closest('#wbCanvas')) return false;
+      return bringBack(id, record);
+    }
+    outside.delete(id);
+    if (!sessions.has(id) || trashed(id)) return false;
+    moveTerminal(id, target);
+    if (layout.ids(canvasLayout()).includes(id)) return true;
+    // The move did not place it (a stale target): back where it was.
+    return bringBack(id, record);
+  }
+  function hoverFromWindow({ id, over, clientX, clientY }) {
+    if (!over || !outside.has(id)) { clearDrop(); root.classList.remove('is-dragging-terminal'); return; }
+    root.classList.add('is-dragging-terminal');
+    const node = document.elementFromPoint(clientX, clientY);
+    if (!node) { clearDrop(); return; }
+    draggingId = id;
+    let target = null;
+    try { target = dropTarget({ target: node, clientX, clientY }); } finally { draggingId = ''; }
+    if (target?.groupId || target?.newGroup) target = null;
+    markDrop(target || (node.closest('#wbCanvas') ? { node: $('#wbCanvas'), direction: 'back' } : null));
+  }
+  // The window's header follows the terminal's name and its panel's colour.
+  const outsideTitles = new Map();
+  function syncOutsideTitles() {
+    for (const id of outside.keys()) {
+      const panel = panelFor(id), value = { title: title(id), color: panel ? panelColor(panel) : '' };
+      const key = `${value.title}\u0000${value.color}`;
+      if (outsideTitles.get(id) === key) continue;
+      outsideTitles.set(id, key);
+      api.terminalWindowTitle?.(id, value)?.catch?.(report);
+    }
+    for (const id of outsideTitles.keys()) if (!outside.has(id)) outsideTitles.delete(id);
+  }
+  // A pulled-out window's chat: what this window knows of its AI, after each
+  // refresh, and the messages it still has on their way (merged into the refresh).
+  const outsideChat = new Map(); // id -> { pending, busy }
+  function pushOutsideState(only = '') {
+    if (!api.terminalWindowState) return;
+    for (const id of outside.keys()) {
+      if (only && id !== only) continue;
+      const session = sessions.get(id), panel = panelFor(id);
+      if (!session) continue;
+      api.terminalWindowState(id, {
+        session, member: aiMembers.get(id) || null, groupId: panel?.id || '',
+        jobs: collaborationJobs.filter(job => job.operation === 'chat' && job.targetId === id),
+        mode: chat.modeOf(id), title: title(id), color: panel ? panelColor(panel) : '',
+      }).catch(() => {});
+    }
+  }
+  api?.onTerminalWindowChatJobs?.(payload => {
+    const id = String(payload?.id || '');
+    if (!outside.has(id)) { outsideChat.delete(id); return; }
+    outsideChat.set(id, { pending: Array.isArray(payload.pending) ? payload.pending.filter(job => job?.targetId === id) : [], busy: payload.busy === true });
+  });
+  api?.onTerminalWindowMode?.(payload => {
+    const id = String(payload?.id || '');
+    if (outside.has(id) && chat.setModeOf(id, payload.mode)) save();
+  });
+  api?.onTerminalWindowSyncRequest?.(async payload => {
+    await syncCollaboration().catch(() => {}); await syncCollaboration().catch(() => {});
+    api.terminalWindowSyncDone?.(payload?.requestId)?.catch?.(report);
+  });
+  api?.onTerminalWindowChanged?.(payload => {
+    const id = String(payload?.id || '');
+    if (payload?.open === false && outside.has(id)) bringBack(id);
+    if (payload?.open === false) outsideChat.delete(id);
+    if (payload?.open === true) pushOutsideState(id);
+  });
+  api?.onTerminalWindowHover?.(payload => hoverFromWindow({ ...payload, id: String(payload?.id || '') }));
+  api?.onTerminalWindowDrop?.(payload => {
+    let docked = false;
+    try { docked = dropFromWindow({ ...payload, id: String(payload?.id || '') }); } catch (error) { report(error); }
+    root.classList.remove('is-dragging-terminal'); clearDrop();
+    api.terminalWindowDropResult?.(payload?.requestId, docked)?.catch?.(report);
+  });
+  // Windows that were open when the app closed open again, where they were.
+  function restoreOutside(saved) {
+    const records = saved && typeof saved === 'object' && !Array.isArray(saved) ? saved : {};
+    for (const [id, record] of Object.entries(records)) {
+      const session = sessions.get(id);
+      if (!record || !session || session.status !== 'running' || session.creationId !== record.creationId || trashed(id) || !panelFor(id)) continue;
+      outside.set(id, { creationId: record.creationId, ownerId: String(record.ownerId || ''), panelId: String(record.panelId || ''), groupId: typeof record.groupId === 'string' ? record.groupId : '', view: record.view && typeof record.view === 'object' ? record.view : { id } });
+    }
+  }
+  async function reopenOutside() {
+    const known = await api.terminalWindowList?.().catch(() => null);
+    for (const id of known?.saved || []) if (!outside.has(id)) api.terminalWindowClose?.(id)?.catch?.(report);
+    for (const id of outside.keys()) {
+      await terminal.keepTerminal?.(id).catch(report);
+      const panel = panelFor(id);
+      api.terminalWindowOpen?.(id, { title: title(id), color: panel ? panelColor(panel) : '' })?.catch?.(error => { report(error); bringBack(id); });
+    }
+  }
+
   function trashed(id) { return trash.some(item => item.id === id && trashSession(item)); }
   function stoppedArchiveSession(session) {
     return Boolean(session && !session.pid && !session.terminationPending && !session.terminationUncertain
@@ -1508,26 +1943,37 @@
     const session = sessions.get(item.id);
     return archiveIdentityMatches(session, item) ? session : null;
   }
+  let lastTrashMarkup = '';
   function renderTrash(force = false) {
-    $('#wbTrashCount').textContent = String(trash.length);
+    motion.text($('#wbTrashCount'), trash.length);
     $('[data-action="trash-empty"]').disabled = busy || trash.length === 0;
     // The list (every archived terminal with its kept answers) is built only
     // while the trash is open; opening it builds it (force).
     if (!force && !$('#wbTrash').open) return;
     const opened = new Set([...$('#wbTrashList').querySelectorAll('details[data-trash-content][open]')].map(node => node.dataset.trashContent));
-    $('#wbTrashList').innerHTML = [...trash].sort((a, b) => Date.parse(b.deletedAt) - Date.parse(a.deletedAt)).map(item => {
+    const markup = [...trash].sort((a, b) => Date.parse(b.deletedAt) - Date.parse(a.deletedAt)).map(item => {
       const session = trashSession(item);
       const provider = item.provider === 'claude' ? 'Claude' : item.provider === 'codex' ? 'Codex' : t('일반 셸');
       const restorable = Boolean(session && (session.status === 'running' || stoppedArchiveSession(session)));
       const restoring = restoringId === item.id;
       const history = explainedTasks(item.id, item.creationId, item.review?.result?.tasks).filter(task => !window.WhiteboxTerminalReviewTurns.isNonTaskRequest(task.request));
       const contents = history.length ? `<details class="wb-trash-content" data-trash-content="${esc(item.id)}" ${opened.has(item.id) ? 'open' : ''}><summary>${esc(t('보관된 글과 분석 보기'))} (${history.length})</summary>${history.map(task => `<article class="wb-task"><h2>${esc(window.WhiteboxReviewDecision.displayTitle(task))}</h2>${window.WhiteboxReviewDecision.render(task, { t, esc, taskKey: task.taskId || task.analysisId }) || `<p>${esc(t('AI 분석 없이 기록'))}</p><p>${esc(task.actual)}</p>`}</article>`).join('')}</details>` : '';
-      return msg`<article class="wb-trash-row"><div><strong>${esc(provider)} · ${esc(item.name)} · ${esc(item.id.slice(-5))}</strong><small>${esc(item.projectName)} · ${esc(new Date(item.deletedAt).toLocaleString(window.WhiteboxI18n.getLocaleTag()))}</small><small>${session ? stoppedArchiveSession(session) ? t('세션 종료됨 · 출력과 검토 기록 보관') : session.status === 'running' ? t('실행 중 · 자동 검토 중지') : t('원래 실행 세션에 연결할 수 없습니다. 새 셸로 대체하지 않습니다.') : t('원래 실행 세션에 연결할 수 없습니다. 새 셸로 대체하지 않습니다.')}</small></div><div class="wb-trash-actions"><button data-restore-instance="${esc(item.id)}" ${!busy && restorable ? '' : 'disabled'} aria-busy="${restoring}" aria-label="${esc(provider)} ${esc(item.name)} ${esc(item.id.slice(-5))} 복구">${restoring ? t('복원 중…') : restorable ? stoppedArchiveSession(session) ? t('종료된 기록 복원') : msg`${esc(provider)} 세션 복구` : t('세션 연결 불가')}</button><button data-purge-instance="${esc(item.id)}" class="wb-danger" ${busy ? 'disabled' : ''} aria-label="${esc(item.name)} 영구 삭제">영구 삭제</button></div>${contents}</article>`;
+      return msg`<article class="wb-trash-row" data-trash-item="${esc(item.id)}"><div><strong>${esc(provider)} · ${esc(item.name)} · ${esc(item.id.slice(-5))}</strong><small>${esc(item.projectName)} · ${esc(new Date(item.deletedAt).toLocaleString(window.WhiteboxI18n.getLocaleTag()))}</small><small>${session ? stoppedArchiveSession(session) ? t('세션 종료됨 · 출력과 검토 기록 보관') : session.status === 'running' ? t('실행 중 · 자동 검토 중지') : t('원래 실행 세션에 연결할 수 없습니다. 새 셸로 대체하지 않습니다.') : t('원래 실행 세션에 연결할 수 없습니다. 새 셸로 대체하지 않습니다.')}</small></div><div class="wb-trash-actions"><button data-restore-instance="${esc(item.id)}" ${!busy && restorable ? '' : 'disabled'} aria-busy="${restoring}" aria-label="${esc(provider)} ${esc(item.name)} ${esc(item.id.slice(-5))} 복구">${restoring ? t('복원 중…') : restorable ? stoppedArchiveSession(session) ? t('종료된 기록 복원') : msg`${esc(provider)} 세션 복구` : t('세션 연결 불가')}</button><button data-purge-instance="${esc(item.id)}" class="wb-danger" ${busy ? 'disabled' : ''} aria-label="${esc(item.name)} 영구 삭제">영구 삭제</button></div>${contents}</article>`;
     }).join('') || t('<div class="wb-trash-empty">휴지통이 비어 있습니다.</div>');
+    if (markup !== lastTrashMarkup || force) motion.list($('#wbTrashList'), { items: '.wb-trash-row, .wb-trash-empty', key: node => node.dataset.trashItem || 'empty', values: '[data-restore-instance]', opened: $('#wbTrash').open },
+      () => { $('#wbTrashList').innerHTML = markup; lastTrashMarkup = markup; });
+  }
+  // Progress and results replace each other in place; only the first line is news.
+  function trashNotice(text) {
+    const node = $('#wbTrashNotice'), empty = !node.textContent;
+    node.textContent = text;
+    if (empty && text) window.WhiteboxMotion?.enter(node, { from: 'none' });
   }
 
   async function trashInstance(id) {
     if (busy || trashed(id)) return;
+    // Its own window closes; the terminal goes to the trash from its panel.
+    if (outside.delete(id)) { api.terminalWindowClose?.(id)?.catch?.(report); save(); }
     const owner = owners().find(item => item.tabs.some(tab => layout.ids(tab.layout).includes(id)));
     const target = owner?.tabs.find(item => layout.ids(item.layout).includes(id));
     const session = sessions.get(id);
@@ -1575,7 +2021,7 @@
     const item = trash.find(item => item.id === id);
     if (!item) return;
     busy = true; restoringId = id;
-    $('#wbTrashNotice').textContent = ''; renderTrash();
+    trashNotice(''); renderTrash();
     try {
       // Verify the host's current identity, not a possibly stale renderer list.
       // Restoring stopped records is read-only; never spawn a shell or reconnect a dead PTY.
@@ -1608,7 +2054,7 @@
       renderLayout();
       // Layout publishes membership asynchronously. Read-only restoration does
       // not wait for unrelated collaboration/review work or request a model call.
-    } catch (error) { $('#wbTrashNotice').textContent = msg`복구하지 못했습니다: ${error.message}`; }
+    } catch (error) { trashNotice(msg`복구하지 못했습니다: ${error.message}`); }
     finally { busy = false; restoringId = ''; renderNav(); }
   }
 
@@ -1643,13 +2089,13 @@
       for (const item of targets) {
         try { await deleteTrashItem(item); deleted++; }
         catch (error) { failures.push(`${item.id.slice(-5)}: ${error.message}`); }
-        $('#wbTrashNotice').textContent = msg`삭제 중 ${deleted + failures.length}/${targets.length}`;
+        trashNotice(msg`삭제 중 ${deleted + failures.length}/${targets.length}`);
       }
       renderLayout(false);
-      $('#wbTrashNotice').textContent = failures.length
+      trashNotice(failures.length
         ? msg`${deleted}개 삭제했습니다. ${failures.length}개는 삭제하지 못해 휴지통에 남겨두었습니다.` + '\n' + failures.join('\n')
-        : msg`${deleted}개를 영구 삭제했습니다.`;
-    } catch (error) { $('#wbTrashNotice').textContent = msg`삭제하지 못했습니다: ${error.message}`; }
+        : msg`${deleted}개를 영구 삭제했습니다.`);
+    } catch (error) { trashNotice(msg`삭제하지 못했습니다: ${error.message}`); }
     finally { busy = false; renderTrash(); }
   }
 
@@ -1664,7 +2110,7 @@
       if (answer !== 'close') return;
       await deleteTrashItem(item);
       renderLayout(false);
-    } catch (error) { $('#wbTrashNotice').textContent = msg`삭제하지 못했습니다: ${error.message}`; }
+    } catch (error) { trashNotice(msg`삭제하지 못했습니다: ${error.message}`); }
     finally { busy = false; renderTrash(); }
   }
 
@@ -1738,6 +2184,8 @@
     // A terminal another AI or the chat is talking to must stay current.
     for (const job of collaborationJobs) if (!['completed', 'failed', 'interrupted', 'stopped'].includes(job.state)) { due.add(job.targetId); due.add(job.sourceId); }
     for (const id of chat.busyTargets?.() || []) due.add(id);
+    // A terminal in its own window is in view there.
+    for (const id of outside.keys()) due.add(id);
     return due;
   }
   async function syncCollaborationNow(generation = collaborationGeneration) {
@@ -1748,9 +2196,9 @@
     const due = framesDue(), readAt = Date.now();
     for (const id of frameReadAt.keys()) if (!panes.has(id)) frameReadAt.delete(id);
     let sliceStarted = performance.now();
-    for (const id of [...panes.keys()]) {
+    for (const id of new Set([...panes.keys(), ...outside.keys()])) {
       const session = sessions.get(id);
-      if (!session || trashed(id) || !panes.has(id)) continue;
+      if (!session || trashed(id) || !(panes.has(id) || outside.has(id))) continue;
       if (!due.has(id) && readAt - (frameReadAt.get(id) || 0) < HIDDEN_FRAME_MS) continue;
       frameReadAt.set(id, readAt);
       capturedFrames.push({ id, creationId: session.creationId, ...terminal.readTerminalSnapshot(id) });
@@ -1763,18 +2211,22 @@
     }
     // The user may move, close or reconnect a pane while we yield. Send the
     // current roster, and never attach an old screen to a replacement process.
-    const groups = owners().flatMap(owner => owner.tabs.filter(panel => !panel.pending).map(panel => ({ id: panel.id, name: `${owner.name} · ${panel.name}`, cwd: owner.cwd,
+    const panelGroups = owners().flatMap(owner => owner.tabs.filter(panel => !panel.pending).map(panel => ({ id: panel.id, name: `${owner.name} · ${panel.name}`, cwd: owner.cwd,
+      // The phone list groups panels under their project; a panel outside any project has none.
+      project: owner.standalone ? '' : owner.name, projectId: owner.id, panelName: panel.name,
       members: layout.ids(panel.layout).map(id => ({ ...sessions.get(id), title: title(id) })).filter(item => item.id && !trashed(item.id)) })));
-    const frames = capturedFrames.filter(frame => panes.has(frame.id) && !trashed(frame.id)
+    // A terminal in its own window is still on screen, there.
+    const shown = id => panes.has(id) || outside.has(id);
+    const frames = capturedFrames.filter(frame => shown(frame.id) && !trashed(frame.id)
       && sessions.has(frame.id) && sessions.get(frame.id).creationId === frame.creationId);
     for (const frame of frames) syncedScreens.set(frame.id, { creationId: frame.creationId, text: frame.text, at: performance.now() });
-    for (const id of syncedScreens.keys()) if (!panes.has(id)) syncedScreens.delete(id);
+    for (const id of syncedScreens.keys()) if (!shown(id)) syncedScreens.delete(id);
     // Up to 24 KB of screen text per pane: resend it only when it changed (or
     // on the tracker's freshness beat); an unchanged pane sends a marker.
     const delta = collaborationFrames?.prepare(frames, new Map(frames.map(frame => [frame.id, `${sessions.get(frame.id)?.pid ?? ''}`])));
     collaborationStep = 'main';
     const stalled = collaborationStall;
-    const result = await api.terminalCollaboration({ operation: 'sync', groups, frames: delta ? delta.frames : frames, chatJobs: chat.pendingJobs(), stalled });
+    const result = await api.terminalCollaboration({ operation: 'sync', groups: panelGroups, frames: delta ? delta.frames : frames, chatJobs: [...chat.pendingJobs(), ...[...outsideChat].filter(([id]) => outside.has(id)).flatMap(([, value]) => value.pending)], stalled });
     if (!current()) return;
     if (stalled === collaborationStall) collaborationStall = null;
     delta?.commit();
@@ -1793,6 +2245,7 @@
     refreshPaneChrome(); renderInstances();
     collaborationJobs = result.jobs || [];
     chat.observe(collaborationJobs);
+    pushOutsideState();
     pruneCollaborationRecords();
     for (const job of collaborationJobs) {
       if (job.terminal && !handledCollaborations.has(`new:${job.id}`)) {
@@ -1810,6 +2263,7 @@
             const target = panel.activePane || layout.ids(panel.layout)[0], view = panel.viewLayout || panel.layout;
             panel.layout = layout.split(panel.layout, target, live.id);
             panel.viewLayout = layout.split(view, layout.ids(view).includes(target) ? target : layout.ids(view)[0], live.id);
+            if (tab()?.id !== panel.id) groups.follow(view, panel.viewLayout);
             if (owner.activeTab === panel.id) owner.viewLayout = panel.viewLayout;
             if (tab()?.id === panel.id) renderLayout(false); else { renderNav(); renderInstances(); }
           }
@@ -1822,7 +2276,7 @@
       }
     }
     renderCollaborationStatus();
-    if ($('#wbError').dataset.scope === 'collaboration') $('#wbError').hidden = true;
+    if ($('#wbError').dataset.scope === 'collaboration') motion.appear($('#wbError'), false);
   }
   // Handled ids otherwise grow for the app's lifetime. Ids of jobs main no
   // longer reports are kept up to a bound (save() already persists only the
@@ -1900,8 +2354,8 @@
       $('#wbFont').dispatchEvent(new Event('change', { bubbles: true }));
       return;
     }
-    if (action === 'dismiss-error') $('#wbError').hidden = true;
-    if (action === 'toggle-sidebar') root.classList.toggle('sidebar-hidden');
+    if (action === 'dismiss-error') motion.appear($('#wbError'), false);
+    if (action === 'toggle-sidebar') { motion.sidebarHides(); root.classList.toggle('sidebar-hidden'); motion.sidebarShown(); }
 
     if (action === 'new') return createTerminal();
     if (action === 'new-independent') return createTerminal('', standalone);
@@ -1937,7 +2391,7 @@
       renderLayout();
     }
     if (action === 'trash') {
-      renderTrash(true); $('#wbTrashNotice').textContent = ''; $('#wbTrash').showModal();
+      renderTrash(true); trashNotice(''); $('#wbTrash').showModal(); motion.opened($('#wbTrashList').children);
       for (const item of trash) {
         if (!trashSession(item)) continue;
         const review = await api.terminalReview?.({ id: item.id, creationId: item.creationId, enabled: false });
@@ -1945,7 +2399,7 @@
       }
       save(); renderTrash();
     }
-    if (action === 'next-review') return openNextReview();
+    if (action === 'next-review') return openReviewList();
     if (action === 'clean-stale') return cleanStaleTerminals();
     if (action === 'trash-empty') return emptyTrash();
     if (action === 'trash-close') $('#wbTrash').close();
@@ -1972,7 +2426,7 @@
     if (button.dataset.panelColor) { if (colorPickerPanel === button.dataset.panelColor) closeColorPicker(); else openColorPicker(button.dataset.panelColor, button); return; }
     if (button.hasAttribute('data-close-background')) closeBackgroundPopover(true);
     if (button.dataset.action) act(button.dataset.action).catch(report);
-    if (button.dataset.space) { selectedSpace = button.dataset.space; space().collapsed = false; renderLayout(); acknowledgeCompletion(activeId()); }
+    if (button.dataset.space) { selectedSpace = button.dataset.space; space().collapsed = false; canvasLayout(); soloUngroupedSplit(space()); renderLayout(); acknowledgeCompletion(activeId()); }
     if (button.dataset.paneTab) { acknowledgeCompletion(button.dataset.paneTab); selectPane(button.dataset.paneTab, true); }
     if (button.dataset.soloTerminal) { acknowledgeCompletion(button.dataset.soloTerminal); showTerminalAlone(button.dataset.soloTerminal); }
     if (button.dataset.toggleProject) {
@@ -1996,7 +2450,7 @@
       if (pane?.error && sessions.has(id)) {
         panes.delete(id); pane.node.remove();
         const mounted = ensurePane(sessions.get(id));
-        renderLayout(false); mounted.then(() => { if ($('#wbError').dataset.connection === 'true') $('#wbError').hidden = true; }).catch(report);
+        renderLayout(false); mounted.then(() => { if ($('#wbError').dataset.connection === 'true') motion.appear($('#wbError'), false); }).catch(report);
       }
     }
     if (button.dataset.newPanel) createTerminal('', owners().find(item => item.id === button.dataset.newPanel)).catch(report);
@@ -2027,7 +2481,7 @@
   document.addEventListener('keydown', event => {
     if (event.isComposing || !(event.metaKey || event.ctrlKey) || event.altKey || root.querySelector('dialog[open]')) return;
     const key = event.key.toLowerCase();
-    if (key === 'k') { event.preventDefault(); event.stopImmediatePropagation(); root.classList.remove('sidebar-hidden'); $('#wbProjectSearch').focus(); return; }
+    if (key === 'k') { event.preventDefault(); event.stopImmediatePropagation(); root.classList.remove('sidebar-hidden'); motion.sidebarShown(); $('#wbProjectSearch').focus(); return; }
     let action = '';
     if (key === 't') action = 'new';
     if (key === 'd') action = event.shiftKey ? 'split-down' : 'split';
@@ -2044,10 +2498,31 @@
   $('#wbLanguage').value = window.WhiteboxI18n?.getLocale() || 'ko';
   $('#wbLanguage').addEventListener('change', async event => {
     const locale = event.target.value;
+    // Translate in place: the window, its open settings and every terminal stay as they are.
     window.WhiteboxI18n.setLocale(locale);
-    await api.setLocale?.(locale);
-    save(); flushSave(); window.location.reload();
+    applyLocale();
+    try { await api.setLocale?.(locale); } catch (error) { report(error, 'locale'); }
+    save(); flushSave();
   });
+  function applyLocale() {
+    window.WhiteboxWorkspaceI18n.retranslate();
+    standalone.name = t('독립 패널');
+    // Before the first connection the frame's own label is retranslated above.
+    drawConnection?.();
+    ui?.actionButton?.($('#wbSettingsClose'), { type: 'submit', variant: 'ghost', ariaLabel: t('설정 닫기'), icon: icon('close'), value: 'close' });
+    ui?.actionButton?.($('#wbSettingsDone'), { type: 'submit', variant: 'primary', label: t('완료'), value: 'close' });
+    ui?.actionButton?.($('#wbFontDecrease'), { action: 'settings-font-smaller', ariaLabel: t('글자 작게'), label: '−' });
+    ui?.actionButton?.($('#wbFontIncrease'), { action: 'settings-font-larger', ariaLabel: t('글자 크게'), label: '+' });
+    renderSettingsTheme(); renderFontPreview(); attentionSettings.renderAttentionPopupSettings();
+    $('#wbSettingsSaved').textContent = $('#wbSettingsSaved').textContent ? t('설정이 적용되었습니다.') : '';
+    if (!initialized) return;
+    // The shared translator resets <title> to its default; keep the version title set at startup.
+    document.title = `Whitebox ${bootstrap.versions.app}`;
+    // Lists remember their last markup and skip identical redraws; forget it so they redraw.
+    lastProjectsMarkup = lastInstancesMarkup = '';
+    renderUpdates(); renderNav(); renderInbox(); renderTrash(); renderBackgroundPopover();
+    renderLayout(false); refreshPaneChrome(); renderPaneTabs(); renderChatState();
+  }
   $('#wbFont').addEventListener('change', event => {
     fontSize = Math.max(11, Math.min(24, Number(event.target.value) || 14)); event.target.value = fontSize;
     panes.forEach(pane => pane.dispose?.setFontSize?.(fontSize)); renderFontPreview(); save();
@@ -2061,6 +2536,8 @@
     applyUiFont(); save();
   });
 
+  // Redraws the connection label the way it was last drawn, in the current language.
+  let drawConnection = null;
   let initialization = null, initialized = false, waitingForStartupHost = false, connectionRevision = 0;
   function handleTerminalState(payload) {
     let usageChanged = false;
@@ -2089,7 +2566,9 @@
   // Register before the first inventory request. A late real connection must
   // resume a cold renderer that already exhausted its bounded initial reads.
   api?.onTerminalConnection?.(value => {
-    $('#wbConnection').textContent = value.state === 'connected' ? t('셸 연결됨') : t('셸 다시 연결 중…');
+    const connected = value.state === 'connected';
+    drawConnection = () => { motion.text($('#wbConnection'), connected ? t('셸 연결됨') : t('셸 다시 연결 중…')); };
+    drawConnection();
     if (value.state !== 'connected') return;
     connectionRevision++;
     if (!initialized) {
@@ -2100,6 +2579,7 @@
     for (const [id, pane] of panes) { pane.dispose?.(); pane.node.remove(); panes.delete(id); }
     Promise.all(mountedIds.map(id => sessions.get(id)).filter(session => session && !trashed(session.id)).map(session => ensurePane(session)))
       .then(() => renderLayout()).catch(report);
+    for (const id of outside.keys()) terminal.keepTerminal?.(id).catch(report);
   });
   function initializeWorkspace() {
     if (initialization || initialized) return initialization;
@@ -2217,10 +2697,12 @@
     // The saved canvas can intentionally show only some members of a panel.
     // Older profiles without a canvas may still recover their pinned panels.
     if (pinnedPanels.length && !space()?.viewLayout && !tab()?.viewLayout) space().viewLayout = layout.reconcile(canvasLayout(), visiblePanels().map(panel => panel.layout));
+    if (api.terminalWindowOpen) restoreOutside(saved.outside);
     // Hydrate visible panes first; unopened panels retain their PTYs without allocating views.
     $('#wbFont').value = fontSize;
     renderUpdates();
-    $('#wbConnection').innerHTML = t('<i></i>셸 연결됨');
+    drawConnection = () => { $('#wbConnection').innerHTML = t('<i></i>셸 연결됨'); };
+    drawConnection();
     renderLayout(false);
     api.onTerminalReview?.(({ id, value }) => {
       const session = sessions.get(id);
@@ -2251,12 +2733,14 @@
     // a busy machine must not make an update look failed and roll it back.
     await api.rendererReady();
     await Promise.all(layout.ids(canvasLayout()).map(id => ensurePane(sessions.get(id))));
+    if (api.terminalWindowOpen) reopenOutside().catch(error => report(error, 'terminal-window'));
     if (!Array.isArray(saved.spaces) && space() && !space().tabs.length && sessions.size === 0 && trash.length === 0) await createTerminal();
     // The main process forwards terminal state only after the ready signal,
     // so a PID published while startup panes were created was dropped. Every
     // later PID event is delivered; read the earlier ones once.
     reconcileMissingPids().then(() => { refreshPaneChrome(); renderInstances(); }).catch(error => report(error, 'terminal-pid'));
     setInterval(() => {
+      syncOutsideTitles();
       // A completed sync renders the chrome and sidebar itself; render here
       // only for time-based state while a slow sync is in flight or failed.
       const renderTimedState = () => { refreshPaneChrome(); renderInstances(); };
@@ -2267,9 +2751,9 @@
     }, 1000);
     setInterval(() => captureReviews(), 2500);
     setInterval(() => { if (reviews.get(activeId())?.state === 'reviewing' || reviews.get(activeId())?.retryAt > Date.now()) renderChatState(); }, 1000);
-    window.WhiteboxWorkspace = { createTerminal, selectPane, captureReviews, trashInstance, getState: () => ({ busy, spaces, standalone, trash, selectedSpace, pinnedPanels, activeId: activeId(), sessions: [...sessions.values()] }) };
+    window.WhiteboxWorkspace = { createTerminal, selectPane, captureReviews, trashInstance, popOut, getState: () => ({ busy, spaces, standalone, trash, selectedSpace, pinnedPanels, activeId: activeId(), sessions: [...sessions.values()], outside: [...outside.keys()] }) };
     initialized = true;
-    if ($('#wbError').dataset.scope === 'startup') $('#wbError').hidden = true;
+    if ($('#wbError').dataset.scope === 'startup') motion.appear($('#wbError'), false);
     document.title = `Whitebox ${bootstrap.versions.app}`;
   }
   initializeWorkspace();

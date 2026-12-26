@@ -17,10 +17,10 @@ const { archiveRequest, recordAnswer, reviewContext, assistantUpdates } = requir
 const { acknowledgement } = require('./terminalReviewPolicy');
 const { bounded } = require('./terminalReviewBudget');
 const { detachedPrefix } = require('./detachedString');
-const { observeClaudeUsage, observeCodexUsage, tokenUsage } = require('./terminalTokenUsage');
+const { observeClaudeUsage, observeCodexUsage, tokenUsage, contextUsage, limitUsage } = require('./terminalTokenUsage');
 const { isNonTaskRequest, readableRequest } = require('./terminalReviewTurns');
 const { currentProgress, turnStats, observeNotice } = require('./terminalProgress');
-const { cachedClaudeHomes } = require('./claudeHomes');
+const { cachedClaudeHomes, claudeProfileId } = require('./claudeHomes');
 const uuid = value => /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/iu.test(value || '');
 const textContent = value => typeof value === 'string' ? value : Array.isArray(value)
   ? value.filter(item => ['text', 'input_text', 'output_text'].includes(item?.type)).map(item => String(item.text || '')).join('\n') : '';
@@ -35,8 +35,17 @@ function applyClaudeRow(state, row, sessionId) {
   observeClaudeUsage(state, row, sessionId);
   if (row.sessionId !== sessionId || row.isSidechain || row.isMeta || row.isCompactSummary === true) return;
   if (row.type === 'assistant') observeRunSettings(state, row.message?.model, row.effort);
+  // Anything the AI itself did in this conversation: a call to the model or a reply.
+  if (row.type === 'api-request' || row.type === 'assistant') state.engaged = true;
   if (row.type === 'system' || row.type === 'api-request') observeNotice(state, row);
   const at = Date.parse(row.timestamp);
+  // Claude gave up on the turn and wrote its own error as the reply (a refused
+  // login, a request it could not send): the turn is over, not still working.
+  // A new model call (a retry) or a new request starts work again.
+  if (row.type === 'assistant' && row.isApiErrorMessage === true && state.requestId && !(at < state.requestAt)) {
+    Object.assign(state, { aborted: true, failed: true, complete: false, apiError: String(row.apiError || row.error || 'api_error').slice(0, 80) });
+    return;
+  }
   if (row.type === 'user' && row.message?.role === 'user') {
     const results = Array.isArray(row.message.content) ? row.message.content.filter(item => item?.type === 'tool_result') : [];
     if (results.length) {
@@ -53,7 +62,7 @@ function applyClaudeRow(state, row, sessionId) {
     if (request && row.uuid && Number.isFinite(at) && row.uuid !== state.requestId) {
       const continuationOf = state.awaitingResponse && acknowledgement(request) ? state.rootRequestId || state.requestId : '';
       archiveRequest(state);
-      Object.assign(state, { rootRequestId: continuationOf || row.uuid, continuationOf, aborted: false, awaitingResponse: false, request, requestId: row.uuid, requestAt: at, answer: '', complete: false, completedTail: '', turnFinishedAt: null, tools: [], toolsOmitted: 0, updates: [], updatesOmitted: 0, absorbed: [] });
+      Object.assign(state, { rootRequestId: continuationOf || row.uuid, continuationOf, aborted: false, failed: false, apiError: '', awaitingResponse: false, request, requestId: row.uuid, requestAt: at, answer: '', complete: false, completedTail: '', turnFinishedAt: null, pendingBackgroundAgents: 0, tools: [], toolsOmitted: 0, updates: [], updatesOmitted: 0, absorbed: [] });
     }
   } else if (row.type === 'attachment' && row.attachment?.type === 'queued_command' && state.requestId) {
     // A message typed while Claude works joins the running turn. Claude logs it
@@ -65,9 +74,12 @@ function applyClaudeRow(state, row, sessionId) {
     }
   } else if (row.type === 'api-request') {
     state.aborted = false;
+    state.failed = false;
+    state.apiError = '';
     state.complete = false;
     state.completedTail = '';
     state.turnFinishedAt = null;
+    state.pendingBackgroundAgents = 0;
   } else if (row.type === 'assistant' && state.requestId && row.message?.role === 'assistant' && at >= state.requestAt) {
     if (Array.isArray(row.message.content)) for (const item of row.message.content) {
       if (item?.type === 'tool_use') addCall(state, item.id, item.name, item.input);
@@ -84,7 +96,17 @@ function applyClaudeRow(state, row, sessionId) {
     // Claude can finish a reply while a background server keeps metadata in
     // `shell`. Require its linked turn-end record, not just a quiet shell.
     if (row.subtype === 'stop_hook_summary') state.completedTail = row.uuid;
-    else if (row.subtype === 'turn_duration') state.turnFinishedAt = at;
+    else if (row.subtype === 'turn_duration') {
+      state.turnFinishedAt = at;
+      // Helper AIs it launched in the background still run: Claude's session
+      // status stays "busy", but this turn is over.
+      state.pendingBackgroundAgents = Number(row.pendingBackgroundAgentCount) || 0;
+    }
+  } else if (row.type === 'attachment' && /^hook_/u.test(row.attachment?.type || '') && state.complete && state.completedTail
+    && row.parentUuid === state.completedTail && row.uuid && at >= state.completedAt) {
+    // A Stop hook's own record (hook_success) sits between the answer and
+    // stop_hook_summary; the linked turn end runs through it.
+    state.completedTail = row.uuid;
   }
 }
 
@@ -135,11 +157,11 @@ function project(state, idle = true) {
   const evidence = state.requestId && state.answer ? `USER:\n${request}\n\nASSISTANT (${completed ? 'completed answer' : 'current report'}):\n${bounded(state.answer, 16000)}` : '';
   return { available: true, inputWaiting: idle, state: state.aborted ? 'interrupted' : completed ? 'completed' : idle ? 'unconfirmed' : 'working',
     request, requestId: state.requestId, rootRequestId: state.rootRequestId || state.requestId,
-    requestAt: state.requestAt, completedAt: state.completedAt, awaitingResponse: Boolean(state.awaitingResponse), failed: Boolean(state.failed),
+    requestAt: state.requestAt, completedAt: state.completedAt, awaitingResponse: Boolean(state.awaitingResponse), failed: Boolean(state.failed), apiError: state.apiError || '',
     absorbed: (state.absorbed || []).map(item => ({ text: item.text, at: item.at })),
     model: state.model || '', effort: state.effort || '',
     tools: toolEvidence(state), context: reviewContext(state), updates: assistantUpdates(state),
-    usage: tokenUsage(state), partialEvidence: evidence, evidence: completed ? evidence : '',
+    usage: tokenUsage(state), context: contextUsage(state), limits: limitUsage(state), partialEvidence: evidence, evidence: completed ? evidence : '',
     progress: idle ? null : currentProgress(state), turn: idle ? null : turnStats(state) };
 }
 
@@ -151,7 +173,7 @@ class TerminalReviewCompletion {
     // folder (claude-ubion uses ~/.claude-ubion), so search all of them.
     this.claudeHomes = claudeHomes || (claudeHome ? () => [claudeHome] : cachedClaudeHomes());
     this.codexHome = codexHome; this.platform = platform; this.execute = execute;
-    this.logs = new Map(); this.paths = new Map(); this.evidence = new ReviewEvidenceIndex();
+    this.logs = new Map(); this.paths = new Map(); this.profiles = new Map(); this.evidence = new ReviewEvidenceIndex();
   }
 
   async logState(file, provider, sessionId = '') {
@@ -258,21 +280,39 @@ class TerminalReviewCompletion {
     return results;
   }
 
+  // The sessions/<pid>.json this exact process wrote. Another folder can still
+  // hold the file of an ended process that had the same pid.
+  async claudeSession(child) {
+    const start = Date.parse(child.startedAt);
+    for (const claudeHome of this.claudeHomes()) {
+      const file = path.join(claudeHome, 'sessions', `${child.pid}.json`);
+      try {
+        const stat = await fs.stat(file);
+        if (!stat.isFile() || stat.size > 65536) continue;
+        const metadata = JSON.parse(await fs.readFile(file, 'utf8')), recorded = Number(metadata.startedAt);
+        if (metadata.pid !== child.pid || metadata.kind !== 'interactive' || !uuid(metadata.sessionId)
+          || !Number.isFinite(start) || !Number.isFinite(recorded) || recorded < start - 2000 || recorded > start + 30000
+          || typeof metadata.cwd !== 'string' || !path.isAbsolute(metadata.cwd)) continue;
+        return { claudeHome, file, metadata };
+      } catch { /* Not this folder's process, or a file being written. */ }
+    }
+    return {};
+  }
+
+  // The profile an observed Claude process runs on; null when it is not known.
+  claudeProfile(child) {
+    return this.profiles.get(`${child.pid}:${child.startedAt}`) || null;
+  }
+
   async observe(child) {
     try {
       if (child.provider === 'claude') {
-        let claudeHome = '', file = '', size = 0;
-        for (const candidate of this.claudeHomes()) {
-          const found = path.join(candidate, 'sessions', `${child.pid}.json`);
-          const stat = await fs.stat(found).catch(() => null);
-          if (stat?.isFile()) { claudeHome = candidate; file = found; size = stat.size; break; }
-        }
-        if (!file || size > 65536) return { available: false };
-        const metadata = JSON.parse(await fs.readFile(file, 'utf8'));
-        const start = Date.parse(child.startedAt), recorded = Number(metadata.startedAt);
-        if (metadata.pid !== child.pid || metadata.kind !== 'interactive' || !uuid(metadata.sessionId)
-          || !Number.isFinite(start) || !Number.isFinite(recorded) || recorded < start - 2000 || recorded > start + 30000
-          || typeof metadata.cwd !== 'string' || !path.isAbsolute(metadata.cwd)) return { available: false };
+        const { claudeHome, file, metadata } = await this.claudeSession(child);
+        if (!file) return { available: false };
+        // A process keeps its config folder for life, so one look that could
+        // not read it does not make the terminal's profile unknown again.
+        this.profiles.set(`${child.pid}:${child.startedAt}`, claudeProfileId(claudeHome));
+        if (this.profiles.size > 64) this.profiles.delete(this.profiles.keys().next().value);
         const log = path.join(claudeHome, 'projects', metadata.cwd.replace(/[^a-zA-Z0-9]/gu, '-'), `${metadata.sessionId}.jsonl`);
         const state = await this.logState(log, 'claude', metadata.sessionId);
         const current = JSON.parse(await fs.readFile(file, 'utf8'));
@@ -280,7 +320,15 @@ class TerminalReviewCompletion {
         const finishedWithBackgroundShell = current.status === 'shell'
           && Number.isFinite(state.turnFinishedAt) && state.turnFinishedAt >= state.completedAt
           && Number(current.statusUpdatedAt) >= state.turnFinishedAt;
-        return { ...project(state, current.status === 'idle' || finishedWithBackgroundShell), conversationId: metadata.sessionId, source: state.source };
+        // Claude stays "busy" while helper AIs it left running in the background
+        // work; its own linked turn-end record says how many it left.
+        const finishedWithBackgroundAgents = current.status === 'busy' && state.complete
+          && Number.isFinite(state.turnFinishedAt) && state.turnFinishedAt >= state.completedAt && state.pendingBackgroundAgents > 0;
+        // A conversation with no request and no model call yet does no work of its
+        // own. After /clear Claude starts one while the background shells and
+        // helper AIs of the cleared one keep its status "shell" or "busy".
+        const nothingAsked = !state.requestId && !state.engaged;
+        return { ...project(state, current.status === 'idle' || finishedWithBackgroundShell || finishedWithBackgroundAgents || nothingAsked), conversationId: metadata.sessionId, source: state.source };
       }
       if (child.provider === 'codex' && ['darwin', 'linux'].includes(this.platform)) {
         const key = `${child.pid}:${child.startedAt}`;

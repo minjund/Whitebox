@@ -95,6 +95,10 @@ function createClaudeParser(dependencies) {
       return null; // Not a subagent completion: never touches spawn records.
     }
     if (!/^(?:completed|failed|error|cancelled)$/.test(notification.status)) return null;
+    // A helper that stopped while its own background work still runs reports
+    // "completed" too ("… is waiting on its own background work"); it is not done.
+    if (notification.status === 'completed'
+      && /waiting on its own background work|stopped with background work of its own still running/i.test(notification.text)) return null;
     for (const taskId of notification.taskIds.length ? notification.taskIds : ['']) {
       state.executionTracker.recordOutput({
         name: 'bash',
@@ -128,13 +132,29 @@ function createClaudeParser(dependencies) {
     return '';
   }
 
-  function visibleUserText(value) {
+  // A "/" command as the person typed it ("/review 12"), or '' for the ones
+  // the chat shows otherwise: /clear and its kin are the new-conversation line,
+  // /model is the model chip's own step, /login its card.
+  const HIDDEN_COMMANDS = /^\/(?:clear|new|reset|resume|model|login|logout|compact)$/iu;
+  function commandTyped(raw, limit) {
+    const name = (String(raw).match(/<command-name>\s*(\/[^<\s]{1,80})\s*<\/command-name>/u) || [])[1] || '';
+    const args = ((String(raw).match(/<command-args>([\s\S]*?)<\/command-args>/u) || [])[1] || '').trim();
+    return name && !HIDDEN_COMMANDS.test(name) ? compactText(args ? `${name} ${args}` : name, limit) : '';
+  }
+
+  // `limit` is lifted for the chat (full history), which shows every word typed.
+  function visibleUserText(value, limit = 12000) {
     // Reminders Claude Code puts before the typed words are not part of them.
     const raw = compactText(stripComprehensionContract(rawText(value))
-      .replace(/^(?:\s*<system-reminder(?:\s[^>]*)?>[\s\S]*?<\/system-reminder>)+\s*/iu, ''), 12000);
+      .replace(/^(?:\s*<system-reminder(?:\s[^>]*)?>[\s\S]*?<\/system-reminder>)+\s*/iu, ''), limit);
     if (!raw) return '';
     const objective = raw.match(/<objective>\s*([\s\S]*?)\s*<\/objective>/i);
-    if (objective) return compactText(objective[1], 6000);
+    if (objective) return compactText(objective[1], limit > 12000 ? limit : 6000);
+    // The chat (full history) shows a "/" command the person ran as what they
+    // typed ("/review 12"): without it the command left no trace in the chat
+    // and looked as if it had not gone through. /clear and its kin are the
+    // new-conversation line; /model is the model chip's own step.
+    if (limit > 12000 && /^<command-(?:message|name)>/u.test(raw)) return commandTyped(raw, limit);
     if (/^<(?:local-command-[^>]+|command-name|command-message|system-reminder|task-notification)(?:\s[^>]*)?>/i.test(raw)) return '';
     if (utilityKind(raw)) return '';
     if (/^(?:Updated task #\d+|Your questions have been answered:)/i.test(raw)) return '';
@@ -394,7 +414,7 @@ function createClaudeParser(dependencies) {
     const kind = item && item.type;
     const id = `${row.uuid || row.requestId || session.externalId}:${index}`;
     if (kind === 'text' && item.text) {
-      const text = row.message.role === 'user' ? visibleUserText(item.text) : item.text;
+      const text = row.message.role === 'user' ? visibleUserText(item.text, session.fullHistory ? Number.MAX_SAFE_INTEGER : 12000) : item.text;
       if (text) {
         addMessage(session, { id, role: row.message.role, text, timestamp: row.timestamp });
         if (row.message.role === 'user') observeActivity(state, 'thinking', row.timestamp);
@@ -448,6 +468,10 @@ function createClaudeParser(dependencies) {
       });
     } else if (kind === 'thinking') {
       observeActivity(state, 'thinking', row.timestamp);
+      // The chat shows the AI's thinking where Claude kept its words (often it keeps none).
+      if (session.withThinking && row.message.role === 'assistant' && typeof item.thinking === 'string' && item.thinking.trim()) {
+        addMessage(session, { id, role: 'thinking', type: 'thinking', text: item.thinking, timestamp: row.timestamp });
+      }
       addLifecycle(session, {
         id,
         type: 'reasoning',
@@ -464,6 +488,7 @@ function createClaudeParser(dependencies) {
     const externalId = subMatch ? subMatch[2] : basename;
     const session = baseSession('claude', externalId, fileInfo.file, fileInfo);
     session.fullHistory = Boolean(options.fullHistory);
+    session.withThinking = Boolean(options.thinking);
     session.truncated = parsed.truncated;
     session.parentId = subMatch ? `claude:${subMatch[1]}` : null;
     session.depth = subMatch ? 1 : 0;
@@ -663,6 +688,21 @@ function createClaudeParser(dependencies) {
           status: 'done',
           timestamp: row.timestamp,
         });
+      }
+      // Claude's own commands (/context, /cost, /usage) are system rows: in the
+      // chat they are the person's message and what the command printed. Before,
+      // a command sent from the chat left nothing there, as if it had not run.
+      if (session.fullHistory && row.type === 'system' && row.subtype === 'local_command' && typeof row.content === 'string') {
+        const typed = /<command-name>/u.test(row.content) ? commandTyped(row.content, Number.MAX_SAFE_INTEGER) : '';
+        if (typed) {
+          state.localCommandShown = true;
+          addMessage(session, { id: row.uuid, role: 'user', type: 'message', text: typed, timestamp: row.timestamp });
+        } else if (/<command-name>/u.test(row.content)) state.localCommandShown = false;
+        const printed = (row.content.match(/<local-command-(?:stdout|stderr)>([\s\S]*?)<\/local-command-(?:stdout|stderr)>/u) || [])[1];
+        if (printed !== undefined && state.localCommandShown) {
+          const text = printed.replace(/\x1b\[[0-9;?]*[ -\/]*[@-~]/gu, '').replace(/\x1b\][^\x07]*(?:\x07|\x1b\\)/gu, '').replace(/\s+$/u, '').slice(0, 20000);
+          if (text.trim()) addMessage(session, { id: row.uuid, role: 'user', type: 'message', text: `<bash-stdout>${text}</bash-stdout>`, timestamp: row.timestamp });
+        }
       }
       if (row.type === 'system' && /turn_duration|turn_complete|stop/i.test(String(row.subtype || ''))) {
         finishObservedTurn(session, state, row.timestamp);

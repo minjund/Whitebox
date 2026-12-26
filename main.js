@@ -194,6 +194,42 @@ let pendingAttentionSessionId = '';
 let pendingAttentionEvent = 'attention';
 let pendingAttentionTarget = {};
 let rendererBootstrapped = false;
+// Terminals pulled out of the main window into windows of their own.
+let terminalWindowsInstance = null;
+const terminalWindowDrops = new Map();
+const terminalWindowSyncs = new Map();
+let terminalWindowDropSequence = 0;
+function terminalWindows() {
+  if (terminalWindowsInstance) return terminalWindowsInstance;
+  const { DetachedTerminals } = require('./src/detachedTerminals');
+  const brandWindowIcon = nativeImage.createFromPath(BRAND_WINDOW_ICON_PATH);
+  terminalWindowsInstance = new DetachedTerminals({
+    BrowserWindow, screen,
+    storeFile: userFile('terminal-windows.json'),
+    preload: path.join(__dirname, 'preload-detached.js'),
+    page: path.join(__dirname, 'renderer', 'detached.html'),
+    icon: brandWindowIcon.isEmpty() ? BRAND_ICON_PATH : brandWindowIcon,
+    // The header colors of renderer/styles-detached.css.
+    background: () => (readAppearanceTheme() === 'light' ? '#f2f4f0' : '#171717'),
+    symbolColor: () => (readAppearanceTheme() === 'light' ? '#5d6858' : '#a1a1aa'),
+    mainWindow: () => mainWindow,
+    onChange: payload => sendMainWindow('terminal-window:changed', payload),
+    onHover: payload => sendMainWindow('terminal-window:hover', payload),
+    // Let go over the main window: the workspace says whether a panel there
+    // takes the terminal back. No answer within a few seconds keeps it out.
+    onDrop: payload => new Promise(resolve => {
+      const requestId = `drop:${++terminalWindowDropSequence}`;
+      const timer = setTimeout(() => { terminalWindowDrops.delete(requestId); resolve(false); }, 3_000);
+      terminalWindowDrops.set(requestId, docked => { clearTimeout(timer); terminalWindowDrops.delete(requestId); resolve(docked === true); });
+      if (!sendMainWindow('terminal-window:drop', { ...payload, requestId })) terminalWindowDrops.get(requestId)?.(false);
+    }),
+    // Windows closed by quitting open again at the next start.
+    quitting: () => isQuitting,
+    log: error => reportRecoverableError('terminal-window', error),
+    openLink: openLinkInBrowser,
+  });
+  return terminalWindowsInstance;
+}
 let wslDistroCache = { checkedAt: 0, values: [], pending: null };
 const tmuxController = new TmuxController({
   platform: process.platform,
@@ -423,6 +459,7 @@ function setAppearanceTheme(value) {
     reportRecoverableError('appearance-save', error);
   }
   if (mainWindow && !mainWindow.isDestroyed()) mainWindow.setBackgroundColor(appearanceBackground(theme));
+  terminalWindowsInstance?.syncAppearance();
   return { theme };
 }
 
@@ -657,6 +694,7 @@ function persistDirectRunsForWindowsSessionEnd() {
 
 function createWindow() {
   rendererBootstrapped = false;
+  terminalWindowsInstance?.resume();
   const brandWindowIcon = nativeImage.createFromPath(BRAND_WINDOW_ICON_PATH);
   mainWindow = new BrowserWindow({
     width: 1600,
@@ -698,7 +736,9 @@ function createWindow() {
     });
   }
   mainWindow.loadFile(path.join(__dirname, 'renderer', 'index.html'));
-  mainWindow.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  // A link the page opens (a terminal's ⌘/Ctrl-click on a URL) goes to the
+  // default browser; the app itself never opens a window for it.
+  mainWindow.webContents.setWindowOpenHandler(openLinkInBrowser);
   const allowedUrl = pathToFileURL(path.join(__dirname, 'renderer', 'index.html')).href;
   mainWindow.webContents.on('will-navigate', (event, url) => { if (url !== allowedUrl) event.preventDefault(); });
   const showWindow = () => {
@@ -725,6 +765,9 @@ function createWindow() {
   mainWindow.on('closed', () => {
     clearTimeout(showFallback);
     mainWindow = null;
+    // The pulled-out windows belong to the workspace: they close with it and
+    // open again where they were when it comes back.
+    terminalWindowsInstance?.closeAll();
     trayPopover?.release();
   });
 }
@@ -948,6 +991,32 @@ function trustedSender(event) {
   }
 }
 
+// The terminal a pulled-out terminal window shows, when the request comes
+// from one of those windows and its own page.
+function terminalWindowSender(event) {
+  if (!terminalWindowsInstance || !event?.sender) return '';
+  const id = terminalWindowsInstance.owner(event.sender);
+  if (!id) return '';
+  const senderUrl = event.senderFrame && event.senderFrame.url || event.sender.getURL();
+  try {
+    const senderPath = path.resolve(fileURLToPath(senderUrl));
+    const allowedPath = path.resolve(__dirname, 'renderer', 'detached.html');
+    const same = process.platform === 'win32' ? senderPath.toLowerCase() === allowedPath.toLowerCase() : senderPath === allowedPath;
+    return same ? id : '';
+  } catch {
+    return '';
+  }
+}
+
+// The main window, or the window of that one terminal (any terminal's window
+// when no id is named, for the inventory).
+function requireTerminalSender(event, id) {
+  if (trustedSender(event)) return 'main';
+  const owned = terminalWindowSender(event);
+  if (owned && (id === undefined || String(id || '') === owned)) return owned;
+  throw new Error('안전을 위해 이 명령창 요청을 차단했습니다.');
+}
+
 function requireTrustedSender(event) {
   if (!trustedSender(event)) throw new Error('안전을 위해 이 명령창 요청을 차단했습니다.');
 }
@@ -978,9 +1047,33 @@ async function slashCommandsFor(id, provider, providerPid) {
   return require('./src/slashCommandCatalog').listSlashCommands({ provider, cwd: session?.cwd || '', ...(claudeDir ? { claudeDir } : {}) });
 }
 
+// What a pulled-out terminal window may ask for: the start-up facts
+// (platform) and its chat. A request about a terminal must name the window's
+// own terminal; collaboration only for the chat's own operations on it.
+const ANY_TERMINAL_WINDOW = Symbol('any terminal window');
+const ownTerminal = payload => String(payload?.id || '');
+const TERMINAL_WINDOW_CHANNELS = new Map([
+  ['app:bootstrap', () => ANY_TERMINAL_WINDOW],
+  ['terminals:conversation', ownTerminal],
+  ['terminals:conversation-older', ownTerminal],
+  ['terminals:conversation-detail', ownTerminal],
+  ['terminals:slash-commands', ownTerminal],
+  ['terminals:collaboration', payload => (/^chat-(send|respond|stop|code|cancel)$/.test(String(payload?.operation || '')) ? String(payload?.targetId || '') : null)],
+  ['terminals:chat-attachment', () => ANY_TERMINAL_WINDOW],
+  ['providers:usage', () => ANY_TERMINAL_WINDOW],
+  ['attention:hook-questions', () => ANY_TERMINAL_WINDOW],
+  ['attention:hook-answer', () => ANY_TERMINAL_WINDOW],
+  ['clipboard:write', () => ANY_TERMINAL_WINDOW],
+  ['external:open', () => ANY_TERMINAL_WINDOW],
+]);
 function handleTrusted(channel, handler) {
   ipcMain.handle(channel, (event, ...args) => {
-    requireTrustedSender(event);
+    if (!trustedSender(event)) {
+      const scope = TERMINAL_WINDOW_CHANNELS.get(channel);
+      const id = scope ? scope(args[0]) : null;
+      if (id === null || id === '') requireTrustedSender(event);
+      else requireTerminalSender(event, id === ANY_TERMINAL_WINDOW ? undefined : id);
+    }
     return handler(...args);
   });
 }
@@ -1017,8 +1110,31 @@ function startPhoneWeb() {
         const member = [...(terminalCollaboration?.groups?.values() || [])].flatMap(group => group.members).find(item => item.id === surfaceId && item.creationId === live.creationId);
         const identity = !conversation.available && conversation.reason === 'log' && member?.providerPid > 0 && ['claude', 'codex'].includes(member.provider)
           ? { provider: member.provider, providerPid: member.providerPid } : {};
+        // A dialog with choices (Claude's folder trust, a permission prompt) is
+        // answered by choice, read from the frame chat-respond checks: a menu
+        // without numbers takes arrows, so number keys cannot pick its rows.
+        const frame = terminalCollaboration?.frames?.get(surfaceId);
+        const dialog = frame?.creationId === live.creationId ? require('./renderer/terminal-prompt').detectChatPrompt(frame.text) : null;
+        // A multi-select page ticks a row per press and goes on with "next" (Tab).
+        const prompt = dialog?.choices?.length && ['menu', 'choice', 'codex-edit-approval'].includes(dialog.kind)
+          ? { fingerprint: dialog.fingerprint, multi: dialog.multi === true, choices: dialog.choices.map(choice => ({ id: choice.id, label: choice.label, current: choice.current === true,
+            ...(typeof choice.checked === 'boolean' ? { checked: choice.checked } : {}), ...(choice.next ? { next: true } : {}) })) } : null;
         // An AI's question is shown as the screen's own words; the phone answers with keys.
-        return { ...conversation, ...identity, creationId: live.creationId, state, question: state === 'waiting' ? String(screen.text || '') : '' };
+        const waiting = state === 'waiting' || Boolean(prompt);
+        // Work the AI left running on its own (helper AIs, background commands,
+        // monitors): shown as such on the phone, not as "작업 중". A slow panel
+        // refresh leaves the last look in place for up to a minute; dropping it
+        // after 15 s made the card come and go.
+        const fresh = member && Math.abs(Date.now() - (Number(terminalCollaboration?.activityAt?.get(member.id)) || 0)) < 60000;
+        const background = (fresh && Array.isArray(member.activity?.background?.items) ? member.activity.background.items : [])
+          .filter(item => item && typeof item.label === 'string' && ['running', 'waiting'].includes(item.state)).slice(0, 6)
+          .map(item => ({ kind: ['agent', 'command', 'monitor'].includes(item.kind) ? item.kind : 'command', label: String(item.label).slice(0, 200), startedAt: item.startedAt || null }));
+        // A question Whitebox's question hook holds is not on the screen yet: it is answered here, as in the popup.
+        const hookQuestion = heldQuestionFor(member);
+        const held = hookQuestion ? { key: hookQuestion.key, questions: hookQuestion.questions.map(({ header, question, multiSelect, options }) => ({ header, question, multiSelect, options })) } : null;
+        return { ...conversation, ...identity, creationId: live.creationId, state: waiting || held ? 'waiting' : state,
+          question: waiting ? String(screen?.text || frame?.text || '') : '', prompt, held,
+          background, backgroundCount: fresh ? Math.max(background.length, Number(member.activity?.background?.count) || 0) : 0 };
       },
       // Earlier rows, back to the first conversation in the terminal.
       async older({ surfaceId, cursor }) {
@@ -1026,10 +1142,25 @@ function startPhoneWeb() {
         if (!live) return { messages: [], older: null, reason: 'session' };
         return terminalConversation().older({ id: surfaceId, creationId: live.creationId, cursor, limit: 150 });
       },
+      // The whole of one tool or thinking row, when the phone opens it.
+      async detail({ surfaceId, rowId }) {
+        const live = terminalManager && await terminalManager.get(surfaceId, false);
+        if (!live) return { available: false, reason: 'session' };
+        return terminalConversation().detail({ id: surfaceId, creationId: live.creationId, rowId });
+      },
       send: payload => collaboration().chatSend(payload),
       create: payload => collaboration().remoteCreate(payload),
       commands: ({ surfaceId, provider, providerPid }) => slashCommandsFor(surfaceId, provider, providerPid),
       stop: payload => collaboration().chatStop(payload),
+      respond: payload => collaboration().chatRespond(payload),
+      // Only the question held for that terminal's own conversation.
+      async answer({ targetId, targetCreationId, key, answers }) {
+        const member = [...(terminalCollaboration?.groups?.values() || [])].flatMap(group => group.members).find(item => item.id === targetId && item.creationId === targetCreationId);
+        if (!member || heldQuestionFor(member)?.key !== key) throw new Error('이 질문은 이미 답했거나 사라졌어요.');
+        return answerHookQuestion({ key, answers });
+      },
+      // A file attached on the phone goes where a desktop attachment does.
+      attach: payload => require('./src/chatAttachments').saveChatAttachment(userFile('chat-attachments'), payload),
     },
     root: __dirname,
     store: new PhoneWebStore(userFile('phone-web.json')),
@@ -1054,6 +1185,36 @@ function startPhoneWeb() {
   phoneWeb.start().catch(error => reportRecoverableError('phone-web', error));
 }
 
+// An AI's question that Whitebox's own question hook holds (the popup): a chat
+// pane and the phone show it and answer it the same way the popup does.
+function heldHookQuestions() {
+  return [...hookAttentionRequests.values()]
+    .filter(request => request.kind === 'question' && attentionHookServer?.pending?.has(request.key))
+    .slice(0, 20)
+    .map(request => ({ key: request.key, provider: request.provider, sessionId: request.sessionId, agentId: request.agentId || '',
+      questions: request.questions.map(question => ({ id: question.id, header: question.header, question: question.question, multiSelect: question.multiSelect,
+        options: question.options.map(option => ({ label: option.label, description: option.description })) })) }));
+}
+function answerHookQuestion(payload) {
+  const key = typeof payload?.key === 'string' ? payload.key : '';
+  const request = hookAttentionRequests.get(key);
+  if (!request || request.kind !== 'question') throw new Error('이 질문은 이미 답했거나 사라졌어요.');
+  const answers = {};
+  for (const question of request.questions) {
+    const value = payload.answers?.[question.question];
+    const text = (Array.isArray(value) ? value : [value]).map(item => popupText(item, 512)).filter(Boolean).join(', ');
+    if (text) answers[question.question] = text;
+  }
+  if (Object.keys(answers).length !== request.questions.length) throw new Error('모든 질문에 답해 주세요.');
+  if (!attentionHookServer?.resolve(key, { action: 'answer', answers })) throw new Error('이 질문은 이미 답했거나 사라졌어요.');
+  return { ok: true };
+}
+// The held question of one terminal's own conversation (the desktop chat's match).
+function heldQuestionFor(member) {
+  const conversation = member?.activity?.sessionId || member?.activity?.conversationId;
+  return conversation ? heldHookQuestions().find(item => item.provider === member.provider && item.sessionId === conversation) || null : null;
+}
+
 function phoneWebStatus() {
   if (!phoneWeb) return { available: false };
   const status = phoneWeb.status();
@@ -1069,7 +1230,28 @@ function phoneWebStatus() {
   return { available: true, ...status, qr };
 }
 
+// Only web addresses leave the app for the browser (not file:, custom schemes, javascript:).
+function webLink(value) {
+  try {
+    const url = new URL(String(value || ''));
+    return ['http:', 'https:'].includes(url.protocol) && url.hostname ? url.href : '';
+  } catch { return ''; }
+}
+function openLinkInBrowser({ url } = {}) {
+  const link = webLink(url);
+  if (link) setImmediate(() => shell.openExternal(link).catch(error => reportRecoverableError('open-link', error)));
+  return { action: 'deny' };
+}
+
+function sendMainWindow(channel, payload) {
+  if (!mainWindow || mainWindow.isDestroyed() || !rendererBootstrapped) return false;
+  const contents = mainWindow.webContents;
+  if (!contents || contents.isDestroyed() || contents.isLoadingMainFrame()) return false;
+  try { contents.send(channel, payload); return true; } catch (error) { reportRecoverableError(`ipc-send:${channel}`, error); return false; }
+}
+
 function sendTerminal(channel, payload) {
+  terminalWindowsInstance?.send(channel, payload);
   // PTY output can arrive many times per second. During a renderer reload the
   // BrowserWindow may still exist while its frame is already disposed; trying
   // every send then floods diagnostics and blocks useful terminal work. The
@@ -1078,6 +1260,85 @@ function sendTerminal(channel, payload) {
   const contents = mainWindow.webContents;
   if (!contents || contents.isDestroyed() || contents.isLoadingMainFrame()) return;
   try { mainWindow.webContents.send(channel, payload); } catch (error) { reportRecoverableError(`ipc-send:${channel}`, error); }
+}
+
+function registerTerminalWindowIpc() {
+  const text = (value, limit = 200) => String(value || '').slice(0, limit);
+  const point = value => (value && Number.isFinite(Number(value.x)) && Number.isFinite(Number(value.y)) ? { x: Number(value.x), y: Number(value.y) } : null);
+  // From the workspace.
+  handleTrusted('terminal-window:open', (id, options = {}) => {
+    const result = terminalWindows().open(text(id), { title: text(options?.title), point: point(options?.point), size: options?.size });
+    terminalWindows().setTitle(text(id), text(options?.title));
+    const window = terminalWindows().windowFor(text(id));
+    window?.webContents.once('did-finish-load', () => window.isDestroyed() || window.webContents.send('detached:title', { title: text(options?.title), color: text(options?.color, 40) }));
+    return result;
+  });
+  handleTrusted('terminal-window:close', id => terminalWindows().close(text(id)));
+  handleTrusted('terminal-window:list', () => ({ open: [...terminalWindows().windows].filter(([, item]) => !item.preview).map(([id]) => id), saved: terminalWindows().list() }));
+  // A picture of a pane while it is dragged: the main window's own pixels.
+  handleTrusted('terminal-window:snapshot', async rect => {
+    if (!mainWindow || mainWindow.isDestroyed()) return '';
+    const content = mainWindow.getContentBounds();
+    const x = Math.max(0, Math.round(Number(rect?.x) || 0)), y = Math.max(0, Math.round(Number(rect?.y) || 0));
+    const width = Math.min(content.width - x, Math.round(Number(rect?.width) || 0)), height = Math.min(content.height - y, Math.round(Number(rect?.height) || 0));
+    if (!(width > 20 && height > 20)) return '';
+    const image = await mainWindow.webContents.capturePage({ x, y, width, height });
+    if (image.isEmpty()) return '';
+    const fitted = image.getSize().width > 1000 ? image.resize({ width: 1000 }) : image;
+    return `data:image/jpeg;base64,${fitted.toJPEG(82).toString('base64')}`;
+  });
+  const picture = value => (typeof value === 'string' && value.startsWith('data:image/jpeg;base64,') && value.length < 4_000_000 ? value : '');
+  const size = value => (value && Number.isFinite(Number(value.width)) && Number.isFinite(Number(value.height)) ? { width: Number(value.width), height: Number(value.height) } : null);
+  // Tearing a pane off: the window is made near the edge and follows the pointer outside.
+  handleTrusted('terminal-window:prepare', (id, options = {}) => terminalWindows().prepare(text(id), { title: text(options?.title), size: size(options?.size), snapshot: picture(options?.snapshot), color: text(options?.color, 40) }));
+  ipcMain.on('terminal-window:tear-move', (event, id, value) => { if (trustedSender(event)) terminalWindows().tearMove(text(id), point(value)); });
+  handleTrusted('terminal-window:tear-hide', id => terminalWindows().tearHide(text(id)));
+  handleTrusted('terminal-window:tear-cancel', id => terminalWindows().tearCancel(text(id)));
+  // The workspace tells a window what it knows of its terminal's AI and chat.
+  handleTrusted('terminal-window:state', (id, state) => terminalWindows().sendState(text(id), state && typeof state === 'object' ? state : {}));
+  handleTrusted('terminal-window:sync-done', requestId => { terminalWindowSyncs.get(text(requestId, 40))?.(); return true; });
+  handleTrusted('terminal-window:title', (id, options = {}) => {
+    const window = terminalWindows().windowFor(text(id));
+    if (!window) return false;
+    window.setTitle(text(options?.title) || 'Terminal');
+    window.webContents.send('detached:title', { title: text(options?.title), color: text(options?.color, 40) });
+    return true;
+  });
+  handleTrusted('terminal-window:drop-result', (requestId, docked) => {
+    terminalWindowDrops.get(text(requestId, 40))?.(docked === true);
+    return true;
+  });
+  // From a terminal window, about itself.
+  ipcMain.handle('terminal-window:drag-start', (event, value) => terminalWindows().dragStart(requireTerminalSender(event, terminalWindowSender(event) || '\u0000'), point(value)));
+  ipcMain.on('terminal-window:drag-move', (event, value) => {
+    const id = terminalWindowSender(event);
+    if (id) terminalWindows().dragMove(id, point(value));
+  });
+  ipcMain.handle('terminal-window:drag-end', (event, value, cancelled) => terminalWindows().dragEnd(requireTerminalSender(event, terminalWindowSender(event) || '\u0000'), point(value), cancelled === true));
+  ipcMain.handle('terminal-window:toggle-maximize', event => terminalWindows().toggleMaximize(requireTerminalSender(event, terminalWindowSender(event) || '\u0000')));
+  ipcMain.handle('terminal-window:pin', (event, value) => terminalWindows().setPinned(requireTerminalSender(event, terminalWindowSender(event) || '\u0000'), value === true));
+  // A window's chat: messages still on their way, and the view the person chose.
+  ipcMain.on('terminal-window:chat-jobs', (event, value) => {
+    const id = terminalWindowSender(event);
+    if (!id) return;
+    const pending = (Array.isArray(value?.pending) ? value.pending : []).slice(0, 50).filter(job => job && job.targetId === id)
+      .map(job => ({ id: text(job.id, 100), targetId: id, targetCreationId: text(job.targetCreationId, 100), targetProviderPid: Number.isSafeInteger(job.targetProviderPid) ? job.targetProviderPid : 0, targetProvider: text(job.targetProvider, 20) }));
+    sendMainWindow('terminal-window:chat-jobs', { id, pending, busy: value?.busy === true });
+  });
+  ipcMain.on('terminal-window:mode', (event, mode) => {
+    const id = terminalWindowSender(event);
+    if (id) sendMainWindow('terminal-window:mode', { id, mode: mode === 'chat' ? 'chat' : 'terminal' });
+  });
+  // The chat wants main's view of the screen to be newer than now.
+  ipcMain.handle('terminal-window:fresh-sync', event => {
+    requireTerminalSender(event, terminalWindowSender(event) || '\u0000');
+    return new Promise(resolve => {
+      const requestId = `sync:${++terminalWindowDropSequence}`;
+      const timer = setTimeout(() => { terminalWindowSyncs.delete(requestId); resolve(false); }, 6_000);
+      terminalWindowSyncs.set(requestId, () => { clearTimeout(timer); terminalWindowSyncs.delete(requestId); resolve(true); });
+      if (!sendMainWindow('terminal-window:sync-request', { requestId })) terminalWindowSyncs.get(requestId)?.();
+    });
+  });
 }
 
 function terminalPromptResolutionKey(payload = {}) {
@@ -2829,11 +3090,22 @@ function registerIpcHandlers() {
     if (payload?.operation === 'chat-send') return terminalCollaboration.chatSend(payload);
     if (payload?.operation === 'chat-respond') return terminalCollaboration.chatRespond(payload);
     if (payload?.operation === 'chat-stop') return terminalCollaboration.chatStop(payload);
+    if (payload?.operation === 'chat-code') return terminalCollaboration.chatCode(payload);
+    if (payload?.operation === 'chat-cancel') return terminalCollaboration.chatCancel(payload);
     throw new Error('지원하지 않는 터미널 협업 요청입니다.');
   });
   // A chat pane reads the tail of its own terminal's Claude/Codex transcript.
   handleTrusted('terminals:conversation', payload => terminalConversation().read(payload));
+  // The 5-hour and weekly limits of Codex and of every Claude profile. A slow profile comes back as loading.
+  handleTrusted('providers:usage', () => require('./src/providerUsage').collectProviderUsage({ cacheFile: userFile('provider-usage.json') }));
+  // Claude's own sign-in for a profile that needs it, in a terminal of the main window.
+  handleTrusted('terminals:claude-login', payload => require('./src/claudeLogin').openClaudeLoginTerminal(payload, { usage: require('./src/providerUsage').claudeProfileUsage(userFile('provider-usage.json')), manager: terminalManager, createTerminal: options => require('./bin/panel-provider').createWorkspaceTerminal(terminalManager, options, path.join(bridgeHome, '.whitebox', 'bin')) }));
+  // An AI's question that Whitebox's own question hook holds (the popup), so a
+  // chat pane can show it and answer it the same way the popup does.
+  handleTrusted('attention:hook-questions', () => heldHookQuestions());
+  handleTrusted('attention:hook-answer', payload => answerHookQuestion(payload));
   handleTrusted('terminals:conversation-older', payload => terminalConversation().older(payload));
+  handleTrusted('terminals:conversation-detail', payload => terminalConversation().detail(payload));
   handleTrusted('terminals:jev-status', () => terminalReview.jev.status());
   handleTrusted('terminals:jev-reveal', () => ({ apiKey: terminalReview.jev.key() }));
   handleTrusted('terminals:jev-configure', payload => terminalReview.jev.configure(payload));
@@ -2851,6 +3123,8 @@ function registerIpcHandlers() {
     isCmuxEnabled: () => isSourcePluginEnabled(sourcePluginSettingsStore?.snapshot(), 'builtin.cmux'),
     ipcMain,
     requireTrustedSender,
+    requireTerminalSender,
+    onWindowResize: (id, cols, rows) => sendMainWindow('terminals:grid', { id, cols, rows }),
     trustedSender,
     manager: () => terminalManager,
     viewers: () => terminalViewers,
@@ -2859,6 +3133,7 @@ function registerIpcHandlers() {
     listWslDistros,
     sendError: payload => sendTerminal('terminals:error', payload),
   });
+  registerTerminalWindowIpc();
   registerTmuxIpc({ handleTrusted, controller: tmuxController, refresh: refreshMonitor });
   registerWorkspaceIpc({
     handleTrusted,
@@ -2891,8 +3166,8 @@ function registerIpcHandlers() {
       return result.canceled ? null : result.filePaths[0];
     },
     openExternal: async target => {
-      const value = String(target || '');
-      if (!/^https:\/\//i.test(value)) return { ok: false };
+      const value = webLink(target);
+      if (!value) return { ok: false };
       await shell.openExternal(value);
       return { ok: true };
     },
@@ -2947,7 +3222,9 @@ app.whenReady().then(async () => {
   installApplicationMenu();
   // Before any window exists, so every text input starts without substitutions.
   disableMacTextSubstitutions({ systemPreferences });
-  if (process.platform === 'darwin' && app.dock) {
+  // A packaged app keeps its bundle icon, which macOS draws in its rounded
+  // shape. Setting the raw square PNG here would replace that shape at launch.
+  if (process.platform === 'darwin' && app.dock && !app.isPackaged) {
     const dockIcon = nativeImage.createFromPath(BRAND_ICON_PATH);
     if (!dockIcon.isEmpty()) app.dock.setIcon(dockIcon);
   }

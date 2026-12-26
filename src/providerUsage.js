@@ -3,33 +3,11 @@
 const fsp = require('fs/promises');
 const os = require('os');
 const path = require('path');
-const { execFile } = require('child_process');
+const { ClaudeProfileUsage } = require('./claudeProfileUsage');
+const { clampPercent, windowValue } = require('./usageWindow');
 
 const CACHE_TTL_MS = 60_000;
 const MAX_LOG_BYTES = 2 * 1024 * 1024;
-let cached = null;
-let cachedAt = 0;
-
-function clampPercent(value) {
-  if (value === null || value === undefined || typeof value === 'boolean' || (typeof value === 'string' && !value.trim())) return null;
-  const number = Number(value);
-  return Number.isFinite(number) ? Math.max(0, Math.min(100, number)) : null;
-}
-
-function windowValue(label, usedPercent, resetsAt, windowMinutes = 0) {
-  const used = clampPercent(usedPercent);
-  if (used === null) return null;
-  const resetDate = resetsAt
-    ? new Date(Number(resetsAt) < 10_000_000_000 ? Number(resetsAt) * 1000 : resetsAt)
-    : null;
-  return {
-    label,
-    usedPercent: used,
-    remainingPercent: Math.max(0, 100 - used),
-    resetsAt: resetDate && Number.isFinite(resetDate.getTime()) ? resetDate.toISOString() : '',
-    windowMinutes: Number(windowMinutes || 0),
-  };
-}
 
 async function newestJsonlFiles(root, depth = 0) {
   if (depth > 6) return [];
@@ -120,78 +98,30 @@ async function collectCodexUsage(home) {
   return { provider: 'codex', available: false, source: 'codex-session', reason: 'usage-not-observed' };
 }
 
-function execFileText(file, args, timeout = 3000) {
-  return new Promise((resolve, reject) => {
-    execFile(file, args, { encoding: 'utf8', timeout, windowsHide: true }, (error, stdout) => {
-      if (error) reject(error);
-      else resolve(String(stdout || '').trim());
-    });
-  });
+// Codex's limits come from walking its session logs: read at most once a minute.
+let codex = null;
+function cachedCodexUsage(home) {
+  if (!codex || Date.now() - codex.at > CACHE_TTL_MS) codex = { at: Date.now(), value: collectCodexUsage(home) };
+  return codex.value;
 }
 
-async function claudeAccessToken(home) {
-  try {
-    if (process.platform === 'darwin') {
-      const raw = await execFileText('security', ['find-generic-password', '-s', 'Claude Code-credentials', '-w']);
-      return JSON.parse(raw)?.claudeAiOauth?.accessToken || '';
-    }
-    const raw = await fsp.readFile(path.join(home, '.claude', '.credentials.json'), 'utf8');
-    return JSON.parse(raw)?.claudeAiOauth?.accessToken || '';
-  } catch {
-    return '';
-  }
+let claude = null;
+function claudeProfileUsage(cacheFile = '') {
+  claude ||= new ClaudeProfileUsage({ home: os.homedir(), cacheFile });
+  return claude;
 }
-
-async function collectClaudeUsage(home) {
-  const token = await claudeAccessToken(home);
-  if (!token) return { provider: 'claude', available: false, source: 'anthropic-oauth', reason: 'not-signed-in' };
-  try {
-    const response = await fetch('https://api.anthropic.com/api/oauth/usage', {
-      method: 'GET',
-      headers: {
-        authorization: `Bearer ${token}`,
-        'anthropic-beta': 'oauth-2025-04-20',
-      },
-      signal: AbortSignal.timeout(5000),
-    });
-    if (!response.ok) {
-      return { provider: 'claude', available: false, source: 'anthropic-oauth', reason: `http-${response.status}` };
-    }
-    const usage = await response.json();
-    return {
-      provider: 'claude',
-      available: true,
-      source: 'anthropic-oauth',
-      plan: '',
-      shortWindow: windowValue('5시간 한도', usage?.five_hour?.utilization, usage?.five_hour?.resets_at, 300),
-      weekly: windowValue('주간 한도', usage?.seven_day?.utilization, usage?.seven_day?.resets_at, 10080),
-      modelWindow: windowValue('Sonnet 주간 한도', usage?.seven_day_sonnet?.utilization, usage?.seven_day_sonnet?.resets_at, 10080),
-      updatedAt: new Date().toISOString(),
-    };
-  } catch {
-    return { provider: 'claude', available: false, source: 'anthropic-oauth', reason: 'request-failed' };
-  }
-}
-
-async function collectProviderUsage(options = {}) {
-  const force = Boolean(options.force);
-  if (!force && cached && Date.now() - cachedAt < CACHE_TTL_MS) return cached;
+async function collectProviderUsage({ cacheFile = '' } = {}) {
   const home = os.homedir();
-  const [claude, codex] = await Promise.all([
-    collectClaudeUsage(home),
-    collectCodexUsage(home),
-  ]);
-  cached = {
+  const [claudeUsage, codexUsage] = await Promise.all([claudeProfileUsage(cacheFile).collect(), cachedCodexUsage(home)]);
+  return {
     generatedAt: new Date().toISOString(),
     providers: {
-      claude,
-      codex,
+      claude: claudeUsage,
+      codex: codexUsage,
       gemini: { provider: 'gemini', available: false, source: 'provider', reason: 'usage-not-supported' },
       grok: { provider: 'grok', available: false, source: 'provider', reason: 'usage-not-supported' },
     },
   };
-  cachedAt = Date.now();
-  return cached;
 }
 
 module.exports = {
@@ -199,5 +129,6 @@ module.exports = {
   windowValue,
   codexRateLimitsFromText,
   codexUsageWindows,
+  claudeProfileUsage,
   collectProviderUsage,
 };

@@ -25,6 +25,7 @@
 #terminalWorkspace .wb-inbox-row b { min-width:18px; height:18px; padding:0 6px; border-radius:999px; display:inline-grid; place-items:center; background:color-mix(in srgb, var(--tv-amber) 16%, transparent); color:color-mix(in srgb, var(--tv-amber) 85%, var(--clean-text)); font-size:11px; font-weight:600; font-variant-numeric:tabular-nums; }
 #terminalWorkspace .wb-inbox-row.is-empty { color:var(--tv-muted); cursor:default; }
 #terminalWorkspace .wb-inbox-row.is-empty b { background:var(--tv-wash); color:var(--tv-faint); }
+#terminalWorkspace :is(.wb-inbox-row, .wb-stale-row) b { transition:background-color var(--motion-fast) var(--motion-ease-out), color var(--motion-fast) var(--motion-ease-out); }
 /* Section headings: label, quiet count, add button */
 #terminalWorkspace .wb-sidebar .wb-side-heading { display:flex; align-items:center; gap:6px; height:var(--tv-h); margin-top:8px; padding:0 14px; font-size:12px; font-weight:500; letter-spacing:0; text-transform:none; color:var(--tv-muted); }
 #terminalWorkspace .wb-sidebar .wb-side-heading small { color:var(--tv-faint); font-size:12px; font-variant-numeric:tabular-nums; }
@@ -49,8 +50,8 @@
   100% { box-shadow:0 0 0 0 transparent; } }
 @keyframes wb-group-born-label { 0%, 70% { opacity:1; } 100% { opacity:0; } }
 @keyframes wb-group-born-swatch { 0% { transform:scaleY(.2); } 60% { transform:scaleY(1.25); } 100% { transform:none; } }
-#terminalWorkspace .wb-group-row.is-born { animation:wb-group-born 1.1s cubic-bezier(.25,.9,.3,1) both; }
-#terminalWorkspace .wb-group-row.is-born .wb-group-swatches i { animation:wb-group-born-swatch .6s cubic-bezier(.25,.9,.3,1) both; }
+#terminalWorkspace .wb-group-row.is-born { animation:wb-group-born 1.1s var(--motion-ease-out) both; }
+#terminalWorkspace .wb-group-row.is-born .wb-group-swatches i { animation:wb-group-born-swatch .6s var(--motion-ease-out) both; }
 #terminalWorkspace .wb-group-born { flex:none; margin-left:auto; padding:1px 7px; border-radius:999px; background:color-mix(in srgb, var(--tv-blue) 18%, transparent); color:color-mix(in srgb, var(--tv-blue) 80%, var(--clean-text)); font-size:11px; white-space:nowrap; animation:wb-group-born-label 2.4s ease both; }
 #terminalWorkspace .wb-group-row.is-born .wb-group-copy small { display:none; }
 @media (prefers-reduced-motion: reduce) {
@@ -62,7 +63,7 @@
 #terminalWorkspace .wb-sidebar .wb-space-row { position:relative; display:flex; align-items:center; height:var(--tv-h); min-height:var(--tv-h); margin:0; padding:0; border-radius:var(--tv-r); }
 #terminalWorkspace .wb-sidebar .wb-space-row:hover { background:var(--tv-wash); }
 #terminalWorkspace .wb-sidebar .wb-space-row > .wb-project-toggle { display:grid; place-items:center; flex:0 0 16px; width:16px; min-width:16px; max-width:16px; height:16px; min-height:16px; margin:0 0 0 6px; padding:0; border:0; background:none; color:var(--tv-faint); align-self:center; }
-#terminalWorkspace .wb-sidebar .wb-project-toggle .wb-icon { width:12px; height:12px; transition:transform 200ms cubic-bezier(.25,.9,.3,1); }
+#terminalWorkspace .wb-sidebar .wb-project-toggle .wb-icon { width:12px; height:12px; transition:transform var(--motion-base) var(--motion-ease-out); }
 #terminalWorkspace .wb-sidebar .wb-project-toggle[aria-expanded="true"] .wb-icon { transform:rotate(90deg); }
 #terminalWorkspace .wb-sidebar .wb-space { display:flex; align-items:center; gap:8px; flex:1; min-width:0; height:var(--tv-h); min-height:var(--tv-h); padding:0 6px 0 4px; border:0; border-radius:var(--tv-r); background:none; color:var(--tv-ink); font-size:13px; }
 #terminalWorkspace .wb-sidebar .wb-space.active { background:none; }
@@ -74,7 +75,7 @@
 #terminalWorkspace .wb-ws-avatar[data-hue="3"] { --h:22; } #terminalWorkspace .wb-ws-avatar[data-hue="4"] { --h:330; }
 #terminalWorkspace .wb-ws-avatar[data-hue="5"] { --h:268; } #terminalWorkspace .wb-ws-avatar[data-hue="6"] { --h:174; }
 #terminalWorkspace .wb-space-meta { display:flex; align-items:center; gap:5px; flex:none; margin-left:auto; color:var(--tv-muted); font-size:12px; font-variant-numeric:tabular-nums; }
-#terminalWorkspace .wb-meta-spin { width:10px; height:10px; border-radius:50%; border:1.5px solid var(--tv-guide); border-top-color:var(--tv-blue); animation:wb-tv-spin .9s linear infinite; }
+#terminalWorkspace .wb-meta-spin { width:10px; height:10px; border-radius:50%; border:1.5px solid var(--tv-guide); border-top-color:var(--tv-blue); animation:wb-tv-spin var(--motion-spin) linear infinite; }
 #terminalWorkspace .wb-meta-dot { width:6px; height:6px; border-radius:50%; background:var(--tv-amber); }
 @keyframes wb-tv-spin { to { transform:rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { #terminalWorkspace .wb-meta-spin { animation:none; } }
@@ -94,14 +95,14 @@
 #terminalWorkspace .wb-sidebar .wb-space-row > .wb-remove-project { right:4px; display:grid; place-items:center; width:22px; min-width:22px; height:22px; min-height:22px; padding:0; border:0; border-radius:5px; background:var(--clean-side, var(--wb-side)); color:var(--tv-muted); cursor:pointer; box-shadow:-3px 0 0 var(--clean-side, var(--wb-side)); }
 #terminalWorkspace .wb-sidebar .wb-space-row > .wb-remove-project:hover { background:var(--tv-fill); color:var(--tv-ink); }
 #terminalWorkspace .wb-sidebar .wb-space-row .wb-space-meta { transition:visibility 0s; }
-#terminalWorkspace .wb-sidebar .wb-space-row:hover > :is(.wb-project-add, .wb-remove-project) { visibility:visible; transition-delay:.35s; }
-#terminalWorkspace .wb-sidebar .wb-space-row:hover .wb-space-meta { visibility:hidden; transition-delay:.35s; }
+#terminalWorkspace .wb-sidebar .wb-space-row:hover > :is(.wb-project-add, .wb-remove-project) { visibility:visible; transition-delay:var(--motion-hover-wait); }
+#terminalWorkspace .wb-sidebar .wb-space-row:hover .wb-space-meta { visibility:hidden; transition-delay:var(--motion-hover-wait); }
 #terminalWorkspace .wb-sidebar .wb-space-row:focus-within > :is(.wb-project-add, .wb-remove-project) { visibility:visible; transition-delay:0s; }
 #terminalWorkspace .wb-sidebar .wb-space-row:focus-within .wb-space-meta { visibility:hidden; transition-delay:0s; }
 /* The delay is not motion, so it stays with reduced motion; the workspace's reduced-motion
    reset (styles-workspace-clean.css, transition:none!important) would otherwise show the
    buttons at once and a press right after reaching a project would land on them. */
-@media (prefers-reduced-motion: reduce) { #terminalWorkspace .wb-sidebar .wb-space-row:hover > :is(.wb-project-add, .wb-remove-project), #terminalWorkspace .wb-sidebar .wb-space-row:hover .wb-space-meta { transition:visibility 0s .35s !important; } }
+@media (prefers-reduced-motion: reduce) { #terminalWorkspace .wb-sidebar .wb-space-row:hover > :is(.wb-project-add, .wb-remove-project), #terminalWorkspace .wb-sidebar .wb-space-row:hover .wb-space-meta { transition:visibility 0s var(--motion-hover-wait) !important; } }
 /* Terminals: tree lines under the project and the panel, the AI chip, the name, the state */
 #terminalWorkspace #wbSpaces .wb-project-terminals { position:relative; margin:0 0 2px 0; padding:0; }
 #terminalWorkspace #wbSpaces .wb-project-terminals::before { display:none; }
@@ -151,7 +152,7 @@
 #terminalWorkspace .wb-sidebar .wb-panel-actions > button:hover { background:var(--tv-wash); color:var(--tv-ink); }
 #terminalWorkspace .wb-sidebar .wb-panel-actions > .wb-panel-add { flex:0 1 auto; }
 /* Add actions show for the selected panel only – never on hover, so rows never move under the pointer. */
-#terminalWorkspace .wb-sidebar .wb-panel-actions { opacity:0; height:0; overflow:hidden; transition:opacity 120ms ease; }
+#terminalWorkspace .wb-sidebar .wb-panel-actions { opacity:0; height:0; overflow:hidden; transition:opacity var(--motion-fast) var(--motion-ease-out); }
 #terminalWorkspace .wb-sidebar .wb-panel-group.active > .wb-panel-actions, #terminalWorkspace .wb-sidebar .wb-panel-group:has(.wb-panel-actions :focus-visible) > .wb-panel-actions { opacity:1; height:24px; }
 #terminalWorkspace .wb-sidebar .wb-new-panel-drop { margin:0 0 4px 24px; width:calc(100% - 24px); min-height:24px; padding:2px 6px; border:0; border-radius:5px; background:none; color:var(--tv-faint); font-size:12px; }
 #terminalWorkspace .wb-sidebar .wb-new-panel-drop:hover { background:var(--tv-wash); color:var(--tv-ink); }
@@ -163,8 +164,12 @@
 #terminalWorkspace .wb-sidebar .wb-panel-actions > .wb-panel-add { display:inline-flex; align-items:center; gap:4px; width:auto; min-width:0; max-width:none; flex:0 0 auto; }
 #terminalWorkspace .wb-sidebar .wb-panel-actions > .wb-panel-add > span { display:inline-block; padding-right:1px; overflow:visible; text-overflow:clip; white-space:nowrap; }
 
-/* "일주일간 안 쓴 세션 정리" sits under "확인할 답": a neutral count, not an alert. */
-#terminalWorkspace .wb-stale-row b { background:var(--tv-wash); color:var(--tv-muted); }
+/* "3일간 안 쓴 세션 정리" sits right above the trash: a neutral count, not an alert. */
+#terminalWorkspace .wb-sidebar-bottom .wb-stale-row { display:flex; align-items:center; width:100%; padding:0; border:0; background:none; cursor:pointer; }
+#terminalWorkspace .wb-sidebar-bottom .wb-stale-row span { flex:1; min-width:0; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+#terminalWorkspace .wb-stale-row b { min-width:18px; height:18px; padding:0 6px; border-radius:999px; display:inline-grid; place-items:center; background:var(--tv-wash); color:var(--tv-muted); font-size:11px; font-weight:600; font-variant-numeric:tabular-nums; }
+#terminalWorkspace .wb-stale-row.is-empty { cursor:default; }
+#terminalWorkspace .wb-stale-row.is-empty b { color:var(--tv-faint); }
 #terminalWorkspace .wb-stale-row:disabled { opacity:1; }
 #wbStaleSessions .wb-stale-list { max-height:280px; overflow:auto; margin:8px 0 12px; padding:0; list-style:none; display:grid; gap:2px; }
 #wbStaleSessions .wb-stale-list li { display:grid; gap:2px; padding:6px 8px; border-radius:6px; background:color-mix(in srgb, currentColor 5%, transparent); }
@@ -198,3 +203,40 @@
    without a project (#wbInstances) stay at the edge. */
 #terminalWorkspace #wbSpaces .wb-project-terminals { padding-left:16px; }
 @container (max-width:200px) { #terminalWorkspace #wbSpaces .wb-project-terminals { padding-left:10px; } #terminalWorkspace #wbSpaces { --tv-l1:2px; } }
+
+/* "확인할 답" list: beside the row, one card per terminal with its last request
+   and the start of the answer; picking one opens that terminal alone. */
+#terminalWorkspace .wb-review-popup { position:fixed; z-index:60; inset:auto; margin:0; width:min(380px, calc(100vw - 24px)); max-height:min(420px, calc(100vh - 16px)); padding:0; overflow:auto; border:1px solid var(--clean-line, var(--wb-line)); border-radius:12px; background:var(--clean-surface, var(--wb-panel)); color:var(--clean-text, var(--wb-text)); box-shadow:0 12px 32px #0004; }
+#terminalWorkspace .wb-review-popup h2 { position:sticky; top:0; margin:0; padding:10px 14px 8px; background:inherit; font-size:12px; font-weight:600; color:var(--clean-muted, var(--wb-muted)); }
+#terminalWorkspace .wb-review-popup ul { margin:0; padding:0 6px 6px; list-style:none; display:grid; gap:2px; }
+#terminalWorkspace .wb-review-popup li > button { display:grid; gap:3px; width:100%; min-height:0; padding:8px 10px; border:0; border-radius:8px; background:none; color:inherit; font:inherit; text-align:left; cursor:pointer; }
+#terminalWorkspace .wb-review-popup li > button:hover, #terminalWorkspace .wb-review-popup li > button:focus-visible { background:var(--clean-wash, var(--wb-soft)); outline:0; }
+#terminalWorkspace .wb-review-head { display:flex; align-items:center; gap:6px; min-width:0; }
+#terminalWorkspace .wb-review-head i { flex:none; width:7px; height:7px; border-radius:50%; background:var(--tv-amber, #dfb84f); }
+#terminalWorkspace .wb-review-head strong { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:13px; font-weight:600; }
+#terminalWorkspace .wb-review-head small { flex:none; max-width:40%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:11.5px; color:var(--clean-muted, var(--wb-muted)); }
+#terminalWorkspace .wb-review-head time { flex:none; margin-left:auto; font-size:11.5px; color:var(--clean-muted, var(--wb-muted)); font-variant-numeric:tabular-nums; }
+#terminalWorkspace .wb-review-request { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; padding-left:13px; font-size:12px; color:var(--clean-muted, var(--wb-muted)); }
+#terminalWorkspace .wb-review-answer { display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; padding-left:13px; font-size:12.5px; line-height:1.45; }
+#terminalWorkspace .wb-review-empty { padding:10px; font-size:12.5px; color:var(--clean-muted, var(--wb-muted)); }
+
+/* "새 그룹": shown while a terminal or panel is dragged, in an empty group section too. */
+#terminalWorkspace .wb-group-new { display:none; align-items:center; gap:8px; min-height:36px; margin:2px 0 4px; padding:0 8px; border:1px dashed var(--tv-guide-on); border-radius:6px; color:var(--tv-muted); font-size:12px; }
+#terminalWorkspace .wb-group-new b { font-weight:400; }
+#terminalWorkspace.is-dragging-terminal .wb-group-new { display:flex; }
+#terminalWorkspace.is-dragging-terminal .wb-sidebar .wb-groups[hidden] { display:block !important; }
+#terminalWorkspace .wb-group-new[data-drop-direction=make] { border-style:solid; border-color:var(--tv-blue); background:color-mix(in srgb, var(--tv-blue) 12%, transparent); color:var(--tv-ink); }
+
+/* A terminal shown in a window of its own: a small arrow after its name. */
+#terminalWorkspace .wb-instance-row.is-outside .wb-instance-copy strong::after { content:" ↗"; opacity:.65; font-weight:400; }
+
+/* The light behind the selected terminal and group is drawn under the texts of the
+   whole list, so it can travel to the next row (WhiteboxMotion.travel, SIDE-06). */
+#terminalWorkspace .wb-sidebar-scroll, #terminalWorkspace .wb-groups { isolation:isolate; }
+#terminalWorkspace .wb-sidebar .wb-panel-members .wb-instance { position:relative; }
+#terminalWorkspace .wb-sidebar .wb-panel-members .wb-instance.active, [data-theme=dark] #terminalWorkspace .wb-sidebar .wb-panel-members .wb-instance.active, #terminalWorkspace .wb-groups .wb-group-row.active { background:none; }
+/* A new group (SIDE-07) shows its own colour instead, also as the still one of reduced motion. */
+@media (prefers-reduced-motion: reduce) { #terminalWorkspace .wb-groups .wb-group-row.active.is-born { background:color-mix(in srgb, var(--tv-blue) 14%, transparent); } #terminalWorkspace .wb-groups .wb-group-row.active.is-born::before { content:none; } }
+#terminalWorkspace .wb-sidebar .wb-panel-members .wb-instance.active::before, #terminalWorkspace .wb-groups .wb-group-row.active::before { content:''; position:absolute; inset:0; z-index:-1; border-radius:var(--tv-r); background:var(--tv-fill); pointer-events:none; }
+/* Counts roll when they change. */
+#terminalWorkspace :is(.wb-meta-count, .wb-background-badge span, .wb-group-row:not(.is-born) .wb-group-copy small), #wbProjectCount, #wbTrashCount { display:inline-block; }

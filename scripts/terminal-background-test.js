@@ -35,10 +35,10 @@ async function main() {
     const longCommand = 'node ' + 'long-argument '.repeat(20) + 'PRIVATE_ARG';
     const truncated = { ...snapshot.sessions[0], executions: [{ ...snapshot.sessions[0].executions[0], command: longCommand, label: longCommand.slice(0, 180) + '…' }] };
     assert.equal(conversationBackground(native, child, { ...snapshot, sessions: [truncated] }, now)[0].label, truncated.executions[0].runtime, 'truncated raw commands are not mistaken for safe descriptions');
-    assert.deepEqual(conversationBackground({ available: false }, child, snapshot, now), []);
-    assert.deepEqual(conversationBackground(native, child, { ...snapshot, generatedAt: stamp(-10000) }, now), [], 'stale monitor snapshots never claim running work');
-    assert.deepEqual(conversationBackground(native, child, { ...snapshot, sessions: [{ ...snapshot.sessions[0], file: file + '.foreign' }] }, now), [], 'same cwd/title is not ownership');
-    assert.deepEqual(conversationBackground(native, child, { ...snapshot, sessions: [snapshot.sessions[0], snapshot.sessions[0]] }, now), [], 'ambiguous history is rejected');
+    assert.equal(conversationBackground({ available: false }, child, snapshot, now), null, 'no log: this look cannot tell');
+    assert.equal(conversationBackground(native, child, { ...snapshot, generatedAt: stamp(-10000) }, now), null, 'stale monitor snapshots never claim running work (nor that nothing runs)');
+    assert.equal(conversationBackground(native, child, { ...snapshot, sessions: [{ ...snapshot.sessions[0], file: file + '.foreign' }] }, now), null, 'same cwd/title is not ownership');
+    assert.equal(conversationBackground(native, child, { ...snapshot, sessions: [snapshot.sessions[0], snapshot.sessions[0]] }, now), null, 'ambiguous history is rejected');
     assert.deepEqual(conversationBackground(native, { ...child, startedAt: stamp(9000) }, snapshot, now), [], 'a resumed process cannot inherit old background launches');
     // A quiet long-running command goes unverified in the log; only a live
     // process under the same AI process with the exact command keeps it.

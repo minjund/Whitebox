@@ -310,6 +310,11 @@
         const focused = document.hasFocus() && document.activeElement === entry.terminal.textarea;
         mount.closest('[data-group-member]')?.classList.toggle('is-input-active', focused);
         options.onInputFocus?.(focused);
+        // A mounted pane shows its cursor only while it has the input, and
+        // steadily: every blink flip would be undone below with a full redraw
+        // in the same frame. The blink timer only costs that redraw, twice a
+        // second per pane, so it stays off while mounted.
+        if (entry.terminal.renderer.cursorBlink) entry.terminal.renderer.setCursorBlink(false);
         if (entry.terminal.renderer.cursorVisible !== focused) {
           entry.terminal.renderer.cursorVisible = focused;
           entry.terminal.refresh();
@@ -346,7 +351,10 @@
         window.removeEventListener('blur', syncCursor);
         if (!entry.terminal.disposed) {
           Object.assign(entry.terminal.options, previous);
-          if (entry.terminal.renderer) entry.terminal.renderer.cursorVisible = true;
+          if (entry.terminal.renderer) {
+            entry.terminal.renderer.setCursorBlink(Boolean(entry.terminal.options.cursorBlink));
+            entry.terminal.renderer.cursorVisible = true;
+          }
         }
         if (entry.host.parentElement !== mount) return;
         delete entry.host.dataset.groupTerminal;
@@ -383,6 +391,21 @@
       return { inputDraft: entry?.terminal?.textarea?.value || '', text: snapshot ? snapshot.text : window.WhiteboxTerminal.readTerminal(id), readinessText: snapshot ? snapshot.readinessText : buffer ? window.WhiteboxTerminalReviewTurns?.readinessText(buffer) : '', bracketedPaste: Boolean(buffer && entry.terminal.wasmTerm?.hasBracketedPaste()), outputSequence: entry?.outputHydrating ? null : entry?.outputSequence };
     },
     focusTerminal: id => state.terminals.get(id)?.terminal.focus(),
+    // Keep a terminal's view in this window without showing it: one shown in
+    // a window of its own is still read here (reviews, the chat, the phone).
+    keepTerminal: async id => {
+      await init();
+      const session = await readTerminalSession(String(id || ''));
+      if (!session) return false;
+      await ensureSessionTerminal(session);
+      return true;
+    },
+    // The AI's input box: typed draft, faint suggestion, cursor at the draft's end.
+    readInputBox: (id, provider) => {
+      const entry = state.terminals.get(id);
+      if (!entry || entry.terminal.disposed || entry.outputHydrating) return { found: false, draft: '', suggestion: '', atEnd: false };
+      return window.WhiteboxTerminalReviewTurns?.inputBox(entry.terminal.buffer.active, provider) || { found: false, draft: '', suggestion: '', atEnd: false };
+    },
   };
   window.WhiteboxTerminal.mountTerminal = window.WhiteboxTerminal.mountGroupTerminal;
   window.addEventListener('whitebox:theme-changed', syncXtermTheme);

@@ -31,6 +31,10 @@
   ["AI에게 보낼 메시지 · / 명령·스킬", "Message to the AI · / commands and skills", "发送给 AI 的消息 · / 命令和技能"],
   ["명령·스킬", "Commands and skills", "命令和技能"],
   ["이미지는 끌어 놓거나 붙여 넣어도 돼요", "Drop or paste images too", "也可以拖放或粘贴图片"],
+  ["모델", "Model", "模型"],
+  ["모델 바꾸기", "Change model", "更换模型"],
+  ["모델 바꾸기 · 지금 {model}", "Change model · now {model}", "更换模型 · 当前 {model}"],
+  ["작업이 끝나면 모델을 바꿀 수 있어요", "You can change the model when the work is done", "工作结束后可以更换模型"],
   ["여기에 놓으면 첨부돼요", "Drop to attach", "放在这里即可附加"],
   ["첨부 빼기", "remove attachment", "移除附件"],
   ["파일은 한 번에 10개까지 첨부할 수 있어요.", "Attach up to 10 files at a time.", "一次最多附加 10 个文件。"],
@@ -62,6 +66,53 @@
   ['{minutes}분 뒤 초기화', 'resets in {minutes}m', '{minutes}分钟后重置'],
   ['{hours}시간 {minutes}분 뒤 초기화', 'resets in {hours}h {minutes}m', '{hours}小时{minutes}分钟后重置'],
   ['{days}일 뒤 초기화', 'resets in {days}d', '{days}天后重置'],
+  ['컨텍스트', 'Context', '上下文'],
+  ['AI가 이미 이 메시지를 읽고 작업 중이에요', 'The AI already took this message and is working on it', 'AI 已读取这条消息并正在处理'],
+  ['보내기를 취소하는 중…', 'Taking the message back…', '正在撤回消息…'],
+  ['보내기 취소', 'Unsend', '撤回'],
+  ['여기서 멈췄어요', 'Stopped here', '在这里停止了'],
+  ['다른 계정의 세션이라 Claude가 보내지 않았어요', 'Claude sent nothing: this session belongs to another account', 'Claude 未发送：此会话属于另一个账户'],
+  ['다음에 보내는 글은 쓸 계정을 고르는 데만 쓰이고 AI에는 가지 않아요. 계정을 고른 뒤 하려던 말을 다시 보내 주세요.', 'Your next message only picks the account to use and does not reach the AI. Once the account is chosen, send what you meant to say again.', '下一条消息只用于选择账户，不会发给 AI。选好账户后请重新发送你想说的话。'],
+  ['그 글 지우고 보내기', 'Clear it and send', '清除后发送'],
+  ['출력 없음', 'No output', '没有输出'],
+  ['AI가 묻고 있어요', 'The AI is asking', 'AI 正在提问'],
+  ['답 보내기', 'Send answer', '发送回答'],
+  ['로그인이 필요해요', 'Sign-in needed', '需要登录'],
+  ['AI가 고르기를 기다려요', 'The AI waits for your choice', 'AI 正在等待选择'],
+  ['AI가 터미널에서 답을 기다려요', 'The AI waits for an answer in the terminal', 'AI 正在终端中等待回答'],
+  ['로그인 페이지 열기', 'Open the sign-in page', '打开登录页面'],
+  ['로그인 페이지가 코드를 주면 여기에 붙여 넣어 주세요.', 'If the sign-in page gives a code, paste it here.', '如果登录页面给出代码，请粘贴到这里。'],
+  ['로그인 코드', 'Sign-in code', '登录代码'],
+  ['코드 보내기', 'Send code', '发送代码'],
+  ['다음 질문으로', 'Next', '下一个'],
+  ['터미널 입력창에 다른 글이 함께 있어서 취소하지 않았어요.', 'Other text was in the terminal input box, so the message was not taken back.', '终端输入框里还有其他文字，所以没有撤回。'],
+  ["AI 계정의 5시간 · 주간 사용 한도를 확인합니다.", "Check the 5-hour and weekly usage limits of your AI accounts.", "查看 AI 账户的 5 小时和每周使用额度。"],
+  ["기본 프로필", "Default profile", "默认配置"],
+  ["값 없음", "No value", "暂无数值"],
+  ["읽는 중…", "Reading…", "读取中…"],
+  ["사용량을 불러오는 중…", "Loading usage…", "正在加载用量…"],
+  ["사용량을 읽지 못했어요", "Could not read the usage", "无法读取用量"],
+  ["사용량을 읽지 못했어요. 잠시 뒤 다시 읽어요", "Could not read the usage. Trying again shortly", "无法读取用量，稍后会重试"],
+  ["사용량 서버에서 못 읽었어요. 잠시 뒤 다시 읽어요", "The usage server did not answer. Trying again shortly", "无法从用量服务器读取，稍后会重试"],
+  ["한동안 안 써서 최신 값을 못 읽었어요", "Not used for a while, so no newer value", "有一段时间没用了，无法读取最新数值"],
+  ["로그인은 돼 있는데 로그인 정보를 못 읽었어요", "Signed in, but the sign-in could not be read", "已登录，但无法读取登录信息"],
+  ["한동안 안 쓴 프로필은 최신 값을 못 읽어요. Claude를 그 프로필로 한 번 쓰면 다시 보여요.", "A profile not used for a while has no newer value. Use Claude once with that profile and it shows again.", "一段时间未使用的配置无法读取最新数值。用该配置使用一次 Claude 即可重新显示。"],
+  ["Claude 프로필을 찾지 못했어요", "No Claude profile found", "未找到 Claude 配置"],
+  ["아직 기록된 사용량이 없어요. Codex를 한 번 쓰면 보여요", "No usage recorded yet. Use Codex once and it shows here", "还没有用量记录。使用一次 Codex 后会显示"],
+  ["재로그인 필요", "Sign in again", "需要重新登录"],
+  ["로그인 기한이 지났어요", "The sign-in has expired", "登录已过期"],
+  ["{name} 프로필 로그인", "Sign in to profile {name}", "登录配置 {name}"],
+  ["로그인", "Sign in", "登录"],
+  ["다른 터미널을 만드는 중이에요. 잠시 뒤 다시 눌러 주세요.", "Another terminal is being opened. Press again in a moment.", "正在打开另一个终端，请稍后再按。"],
+  ['{hours}시간 전 값', 'as of {hours}h ago', '{hours}小时前的值'],
+  ['{days}일 전 값', 'as of {days}d ago', '{days}天前的值'],
+  ['{minutes}분 전 값', 'as of {minutes}m ago', '{minutes}分钟前的值'],
+  ['다음 답이 오면 컨텍스트 크기를 보여 줘요', 'The context size shows after the next reply', '下一次回复后显示上下文大小'],
+  ['지금 하던 작업을 멈춰요', 'Stops what the AI is doing now', '停止 AI 当前的工作'],
+  ['{h}시간 {m}분', '{h}h {m}m', '{h}小时{m}分'], ['{m}분 {s}초', '{m}m {s}s', '{m}分{s}秒'], ['{s}초', '{s}s', '{s}秒'],
+  ['확인할 답이 있는 터미널 목록', 'Terminals with an answer to check', '有待确认回答的终端'], ['답 내용을 찾지 못했어요', 'Could not find the answer text', '未找到回答内容'],
+  ['방금', 'just now', '刚刚'], ['{n}분 전', '{n}m ago', '{n}分钟前'], ['{n}시간 전', '{n}h ago', '{n}小时前'], ['{n}일 전', '{n}d ago', '{n}天前'], ['요청', 'Request', '请求'],
+  ['이 대화가 쓰는 컨텍스트와 계정의 사용 한도', "This conversation's context and the account's usage limits", '此对话的上下文与账户用量额度'],
   ['오늘', 'Today', '今天'],
   ['제목 없는 요청', 'Untitled request', '无标题请求'],
   ['요약 토큰 {tokens}', 'summary {tokens}', '摘要 {tokens}'],
@@ -142,7 +193,7 @@
   ['AI가 스킬 실행 허락을 기다려요', 'The AI is waiting for approval to run a skill', 'AI 正在等待运行技能的批准'],
   ['AI가 명령 실행 허락을 기다려요', 'The AI is waiting for approval to run a command', 'AI 正在等待运行命令的批准'],
   ["메뉴 등 화면 글자 · 터미널 글꼴은 따로 설정", "Menus and other screen text · the terminal font is set separately", "菜单等界面文字 · 终端字体单独设置"],
-  ['Pretendard (한글·영문 가독성)', 'Pretendard (readable Korean and Latin)', 'Pretendard（韩文与英文易读）'],
+  ['Pretendard (한글·영문 가독성)', 'Pretendard (Korean & Latin)', 'Pretendard（韩文与英文易读）'],
   ['시스템 기본', 'System default', '系统默认'],
   ['Geist (이전 글꼴)', 'Geist (previous font)', 'Geist（以前的字体）'],
   ['낮을수록 요약이 빨리 나옵니다 · Claude 분석에 적용', 'Lower returns summaries sooner · applies to Claude analysis', '越低摘要越快 · 适用于 Claude 分析'],
@@ -219,8 +270,6 @@
   ['새로운 작업 결과를 자동으로 분석', 'Automatically analyze new work results', '自动分析新的工作结果'],
   ['이해 · 검토에 사용할 AI', 'AI used for understanding and review', '用于理解和审查的 AI'],
   ['분석과 사용량 안내', 'Analysis and usage information', '分析和用量说明'],
-  ['AI 연결과 API 키를 관리합니다.', 'Manage AI connections and API keys.', '管理 AI 连接和 API 密钥。'],
-  ['이 컴퓨터에 설치된 CLI 사용', 'Uses the CLI installed on this computer', '使用此计算机安装的 CLI'],
   ['API 키 표시 전환', 'Show or hide API key', '显示或隐藏 API 密钥'],
   ['표시', 'Show', '显示'],
   ['숨기기', 'Hide', '隐藏'],
@@ -241,14 +290,19 @@
   ["터미널은 그대로", "terminals stay", "终端保留"],
   ["그룹 관리", "group options", "分组选项"],
   ["이 패널로 옮기기", "Move into this panel", "移入此面板"],
+  ["원래 자리로 돌려놓기", "Put it back where it was", "放回原处"],
+  ["별도 창에서 보는 중", "Open in its own window", "在单独窗口中"],
   ["그룹에 추가", "Add to group", "添加到分组"],
+  ["새 그룹 만들기", "Make a new group", "新建分组"],
+  ["새 그룹", "New group", "新分组"],
+  ["그룹 없애기", "Remove group", "删除分组"],
   ["확인할 답", "Answers to check", "待查看的回答"],
   ["확인할 답이 있는 터미널로 차례로 이동", "Go to the next terminal with an answer to check", "依次前往有待查看回答的终端"],
   ["확인할 답이 없어요", "No answers to check", "没有待查看的回答"],
-  ["일주일간 안 쓴 세션 정리", "Clean up idle sessions", "清理一周未用的会话"],
-  ["일주일 넘게 안 쓴 터미널을 휴지통으로 옮겨요", "Moves terminals unused for over a week to the trash", "将一周以上未用的终端移到回收站"],
-  ["일주일 넘게 안 쓴 터미널이 없어요", "No terminals unused for over a week", "没有一周以上未用的终端"],
-  ["일주일 넘게 안 쓴 터미널 ", "Move ", "将一周以上未用的 "],
+  ["3일간 안 쓴 세션 정리", "Clean up sessions idle 3 days", "清理三天未用的会话"],
+  ["3일 넘게 안 쓴 터미널을 휴지통으로 옮겨요", "Moves terminals unused for over 3 days to the trash", "将三天以上未用的终端移到回收站"],
+  ["3일 넘게 안 쓴 터미널이 없어요", "No terminals unused for over 3 days", "没有三天以上未用的终端"],
+  ["3일 넘게 안 쓴 터미널 ", "Move ", "将三天以上未用的 "],
   ["개를 휴지통으로 옮길까요?", " terminals unused for over a week to the trash?", " 个终端移到回收站？"],
   ["휴지통으로 옮기면 실행 중인 프로그램이 종료돼요. 출력 기록은 휴지통에 남아요.", "Moving to the trash stops the running program. Its output stays in the trash.", "移到回收站会结束正在运行的程序，输出记录保留在回收站中。"],
   ["휴지통으로 옮기기", "Move to trash", "移到回收站"],
@@ -265,6 +319,15 @@
   ["작업 자세히 보기", "Show the work", "查看工作详情"],
   ["추가 세부 정보가 없어요", "No further details", "没有更多详情"],
   ["파일 {n}개 편집", "Files edited: {n}", "编辑了 {n} 个文件"],
+  ["생각", "Thinking", "思考"],
+  ["생각 {n}번", "Thought {n} times", "思考了 {n} 次"],
+  ["결과", "Result", "结果"],
+  ["결과 (실패)", "Result (failed)", "结果（失败）"],
+  ["아직 결과가 없어요", "No result yet", "还没有结果"],
+  ["전체 내용을 불러오는 중…", "Loading everything…", "正在加载全部内容…"],
+  ["전체 내용을 불러오지 못했어요 · 다시 열어 보세요", "Could not load everything · open it again", "无法加载全部内容 · 请重新打开"],
+  ["너무 길어서 앞부분만 보여요", "Too long; showing the start", "内容太长，只显示开头"],
+  ["자", " characters", " 个字符"],
   ["명령 {n}개 실행", "Commands run: {n}", "运行了 {n} 条命令"],
   ["파일 {n}개 읽음", "Files read: {n}", "读取了 {n} 个文件"],
   ["{n}회 검색", "Searches: {n}", "搜索了 {n} 次"],
@@ -314,7 +377,7 @@
   ["AI가 터미널에서 답을 기다려요. 터미널에서 답해 주세요.", "The AI is waiting for an answer in the terminal. Answer it there.", "AI 正在终端中等待回答。请在终端中回答。"],
   ["AI 세션이 바뀌어서 보내지 않았어요.", "The AI session changed, so it was not sent.", "AI 会话已变更，未发送。"],
   ["터미널을 확인해 주세요.", "Check the terminal.", "请检查终端。"],
-  ["메시지가 너무 길어요. 8000자 이하로 나눠 보내 주세요.", "The message is too long. Send it in parts of 8000 characters or fewer.", "消息过长。请分成 8000 字以内发送。"],
+  ["메시지가 너무 길어요. 60000자 이하로 나눠 보내 주세요.", "The message is too long. Send it in parts of 60000 characters or fewer.", "消息过长。请分成 60000 字以内发送。"],
   ["이 터미널의 AI를 아직 확인하지 못했어요. 잠시 뒤 다시 보내 주세요.", "The AI in this terminal is not confirmed yet. Send again shortly.", "尚未确认此终端中的 AI。请稍后再发送。"],
   ["보낼 메시지가 너무 많이 쌓였어요.", "Too many messages are waiting.", "等待发送的消息过多。"],
   ['로컬 작업 공간', 'Local workspace', '本地工作区'],
@@ -1024,6 +1087,10 @@
   ['복원 중…', 'Restoring…', '正在恢复…'],
   ['백그라운드 작업', 'Background tasks', '后台任务'],
   ['모니터', 'Monitors', '监视'],
+  ['백그라운드에서 {n}개 돌고 있어요', '{n} running in the background', '{n} 个在后台运行'],
+  ['도움 AI', 'Helper AI', '辅助 AI'],
+  ['명령', 'Command', '命令'],
+  ['외 {n}개', '{n} more', '另外 {n} 个'],
   ['감시 중', 'Watching', '监视中'],
   ['명령어', 'Commands', '命令'],
   ['내장', 'Built-in', '内置'],
@@ -1531,5 +1598,59 @@
     return column ? source.replace(pattern, key => bySource.get(key)[column]) : source;
   }
   const msg = (parts, ...values) => parts.map((part, index) => t(part) + (index < values.length ? values[index] : '')).join('');
-  window.WhiteboxWorkspaceI18n = Object.freeze({ t, msg });
+
+  // Markup drawn once (the window frame, dialogs, a terminal's header) keeps
+  // its Korean source here, so a language change translates it again in place
+  // instead of reloading the window. Lists that are redrawn are not recorded:
+  // their render functions translate them again.
+  const ATTRIBUTES = ['aria-label', 'title', 'placeholder', 'alt'];
+  const translatable = new RegExp(pattern.source, 'u');
+  const sources = new WeakMap();
+  const tracked = new Set();
+  function remember(node, key, source, shown) {
+    if (!translatable.test(source)) return;
+    const entry = sources.get(node) || {};
+    entry[key] = { source, shown };
+    sources.set(node, entry);
+  }
+  /** Tag for markup drawn once: mount(element)`...` draws it (as msg would) and remembers its source text. */
+  const mount = element => (parts, ...values) => draw(element, parts, values);
+  function draw(element, parts, values) {
+    const source = parts.map((part, index) => part + (index < values.length ? values[index] : '')).join('');
+    element.innerHTML = msg(parts, ...values);
+    const twin = document.createElement('template');
+    twin.innerHTML = source;
+    const walk = root => document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT);
+    const shownWalker = walk(element), sourceWalker = walk(twin.content);
+    for (;;) {
+      const shown = shownWalker.nextNode(), original = sourceWalker.nextNode();
+      if (!shown || !original) break;
+      // The two trees differ only in text; anything else means stop recording.
+      if (shown.nodeType !== original.nodeType || shown.nodeName !== original.nodeName) break;
+      if (shown.nodeType === Node.TEXT_NODE) remember(shown, 'text', original.data, shown.data);
+      else for (const name of ATTRIBUTES) {
+        if (original.hasAttribute(name)) remember(shown, name, original.getAttribute(name), shown.getAttribute(name));
+      }
+    }
+    tracked.add(element);
+    return element;
+  }
+  /** Translate remembered markup into the current language. Text the app has since changed is left alone. */
+  function retranslate() {
+    for (const element of [...tracked]) {
+      if (!element.isConnected) { tracked.delete(element); continue; }
+      const walker = document.createTreeWalker(element, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT);
+      for (let node = walker.currentNode; node; node = walker.nextNode()) {
+        const entry = sources.get(node);
+        if (!entry) continue;
+        for (const [key, value] of Object.entries(entry)) {
+          const current = key === 'text' ? node.data : node.getAttribute(key);
+          if (current !== value.shown) continue;
+          value.shown = t(value.source);
+          if (key === 'text') node.data = value.shown; else node.setAttribute(key, value.shown);
+        }
+      }
+    }
+  }
+  window.WhiteboxWorkspaceI18n = Object.freeze({ t, msg, mount, retranslate });
 })();

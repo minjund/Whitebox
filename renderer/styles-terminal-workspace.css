@@ -102,7 +102,7 @@ html[data-workspace="terminal"] body { margin: 0; overflow: hidden; }
 .wb-review-state i { width: 5px; height: 5px; border-radius: 50%; background: var(--wb-accent); }
 .wb-review-state.is-loading { padding: 15px; border: 1px solid color-mix(in srgb, var(--wb-accent) 30%, var(--wb-line)); background: color-mix(in srgb, var(--wb-accent) 7%, transparent); border-radius: 9px; align-items: flex-start; gap: 12px; }
 .wb-review-state.is-loading strong { color: var(--wb-accent); font-size: 18px; font-weight: 600; display: block; }
-.wb-review-state.is-loading i { width: 18px; height: 18px; margin-top: 4px; flex-shrink: 0; background: transparent; border: 2px solid var(--wb-line); border-top-color: var(--wb-accent); animation: wb-spin 1s linear infinite; }
+.wb-review-state.is-loading i { width: 18px; height: 18px; margin-top: 4px; flex-shrink: 0; background: transparent; border: 2px solid var(--wb-line); border-top-color: var(--wb-accent); animation: wb-spin var(--motion-spin) linear infinite; }
 @keyframes wb-spin { to { transform: rotate(360deg); } }
 .wb-analysis-placeholder { padding: 18px 0; }
 #terminalWorkspace .wb-analysis-placeholder h2 { font-size: 16px; line-height: 1.7; font-weight: 500; }
@@ -303,8 +303,9 @@ html[data-workspace="terminal"] body { margin: 0; overflow: hidden; }
 [data-drag-terminal] { cursor: grab; }
 [data-drag-terminal]:active { cursor: grabbing; }
 .wb-pane { position: relative; }
-#terminalWorkspace [data-drop-direction] { outline: 2px solid var(--wb-accent); outline-offset: -2px; background-color: color-mix(in srgb, var(--wb-accent) 12%, var(--wb-bg)); }
-.wb-pane[data-drop-direction]::after { content: attr(data-drop-label); pointer-events: none; position: absolute; z-index: 5; inset: 0; display: grid; place-items: center; background: color-mix(in srgb, var(--wb-accent) 20%, transparent); border: 2px solid var(--wb-accent); color: var(--wb-text); font-size: 13px; font-weight: 600; text-shadow: 0 1px 3px var(--wb-bg); }
+#terminalWorkspace [data-drop-direction] { outline: 2px solid var(--wb-accent); outline-offset: -2px; background-color: color-mix(in srgb, var(--wb-accent) 12%, var(--wb-bg)); transition: background-color var(--motion-fast) var(--motion-ease-out); }
+@starting-style { .wb-pane[data-drop-direction]::after { opacity: 0; } }
+.wb-pane[data-drop-direction]::after { content: attr(data-drop-label); pointer-events: none; position: absolute; z-index: 5; inset: 0; display: grid; place-items: center; background: color-mix(in srgb, var(--wb-accent) 20%, transparent); border: 2px solid var(--wb-accent); color: var(--wb-text); font-size: 13px; font-weight: 600; text-shadow: 0 1px 3px var(--wb-bg); transition: opacity var(--motion-fast) var(--motion-ease-out); }
 .wb-pane[data-drop-direction="left"]::after { right: 50%; }
 .wb-pane[data-drop-direction="right"]::after { left: 50%; }
 .wb-pane[data-drop-direction="up"]::after { bottom: 50%; }
@@ -333,6 +334,7 @@ html[data-workspace="terminal"] body { margin: 0; overflow: hidden; }
 .wb-project[data-project-id] { position: relative; }
 #terminalWorkspace #wbSpaces .wb-space { cursor: grab; user-select: none; -webkit-user-select: none; touch-action: pan-y; }
 #terminalWorkspace.is-dragging-project, #terminalWorkspace.is-dragging-project * { cursor: grabbing !important; user-select: none; -webkit-user-select: none; }
+.wb-project { transition: opacity var(--motion-fast) var(--motion-ease-out); }
 .wb-project.is-project-drag-source { opacity: .45; }
 .wb-project[data-project-drop-edge]::after { content: ''; position: absolute; left: 0; right: 0; height: 2px; border-radius: 2px; background: var(--wb-accent); pointer-events: none; z-index: 3; }
 .wb-project[data-project-drop-edge="before"]::after { top: -3px; }
@@ -342,7 +344,7 @@ html[data-workspace="terminal"] body { margin: 0; overflow: hidden; }
 .wb-space strong { font-size: 12px; font-weight: 500; }
 .wb-space-icon .wb-icon { width: 15px; height: 15px; }
 #terminalWorkspace .wb-space-row > .wb-project-toggle { flex-basis: 18px; width: 18px; min-width: 18px; max-width: 18px; padding: 2px; }
-.wb-project-toggle .wb-icon { width: 11px; height: 11px; transition: transform .15s; }
+.wb-project-toggle .wb-icon { width: 11px; height: 11px; transition: transform var(--motion-base) var(--motion-ease-out); }
 .wb-project-toggle[aria-expanded="true"] .wb-icon { transform: rotate(90deg); }
 .wb-project-terminals { border-left: 1px solid var(--wb-line); padding-left: 8px; margin: 2px 0 12px 9px; }
 .wb-panel-group { margin: 3px 0 8px; border: 1px solid transparent; border-radius: 6px; }
@@ -366,7 +368,7 @@ html[data-workspace="terminal"] body { margin: 0; overflow: hidden; }
 .wb-arrange-instance .wb-icon { width: 12px; height: 12px; }
 .wb-panel-add .wb-icon, .wb-new-panel-drop .wb-icon { width: 13px; height: 13px; }
 #terminalWorkspace .wb-panel-toggle { flex: 0 0 20px; width: 20px; padding: 2px; color: var(--wb-muted); }
-.wb-panel-toggle .wb-icon { width: 11px; height: 11px; transition: transform .15s; }
+.wb-panel-toggle .wb-icon { width: 11px; height: 11px; transition: transform var(--motion-base) var(--motion-ease-out); }
 .wb-panel-toggle[aria-expanded="true"] .wb-icon { transform: rotate(90deg); }
 #terminalWorkspace .wb-panel-heading { padding-left: 3px; padding-right: 3px; gap: 5px; }
 #terminalWorkspace .wb-terminal-state, .wb-pane-state { display: inline-flex; align-items: center; flex-shrink: 0; }
@@ -384,7 +386,7 @@ html[data-workspace="terminal"] body { margin: 0; overflow: hidden; }
 #terminalWorkspace button:disabled { opacity: .5; cursor: default; }
 .wb-pane-state { white-space: nowrap; }
 .wb-pane-loading { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; background: var(--wb-bg); color: var(--wb-muted); font-size: 12px; z-index: 1; }
-.wb-creating > span { animation: wb-creating-pulse 1s ease-in-out infinite alternate; }
+.wb-creating > span { animation: wb-creating-pulse var(--motion-pulse) ease-in-out infinite alternate; }
 @keyframes wb-creating-pulse { to { opacity: .35; } }
 @media(prefers-reduced-motion: reduce) { .wb-creating > span { animation: none; } .wb-panel-toggle .wb-icon { transition: none; } }
 #terminalWorkspace .wb-new-panel-drop { margin: 0; padding: 7px 8px; font-size: 11px; }
@@ -486,7 +488,7 @@ html[data-workspace="terminal"] body { margin: 0; overflow: hidden; }
 /* Work in progress is a ring; only a confirmed AI answer gets a green dot. */
 #terminalWorkspace :is(.wb-terminal-state,.wb-pane-state){min-width:12px;justify-content:center}
 #terminalWorkspace :is(.wb-terminal-state,.wb-pane-state)[data-state=working]{color:var(--wb-muted)}
-#terminalWorkspace :is(.wb-terminal-state,.wb-pane-state)[data-state=working] i{width:12px;height:12px;background:transparent;border:1.5px solid currentColor;border-right-color:transparent;animation:wb-terminal-working .85s linear infinite}
+#terminalWorkspace :is(.wb-terminal-state,.wb-pane-state)[data-state=working] i{width:12px;height:12px;background:transparent;border:1.5px solid currentColor;border-right-color:transparent;animation:wb-terminal-working var(--motion-spin) linear infinite}
 #terminalWorkspace :is(.wb-terminal-state,.wb-pane-state)[data-state=completed]{color:#75c995}
 [data-theme=light] #terminalWorkspace :is(.wb-terminal-state,.wb-pane-state)[data-state=completed]{color:#28745d}
 #terminalWorkspace :is(.wb-terminal-state,.wb-pane-state)[data-state=failed]{color:#e58585}
@@ -502,7 +504,7 @@ html[data-workspace="terminal"] body { margin: 0; overflow: hidden; }
 #terminalWorkspace #wbReview > header #wbReviewAuto{display:inline-flex;align-items:center;justify-content:center;min-width:0;min-height:36px;gap:7px;padding:6px 3px;white-space:nowrap;font-size:11px!important;line-height:1.4}
 #terminalWorkspace #wbReviewAuto > span{flex:0 0 auto}
 #terminalWorkspace #wbReviewAuto .wb-auto-switch{display:block;position:relative;flex:0 0 28px;width:28px;height:16px;padding:0;border-radius:999px;background:var(--wb-accent)}
-#terminalWorkspace #wbReviewAuto .wb-auto-switch::after{position:absolute;left:2px;top:2px;width:12px;height:12px;border-radius:50%;background:var(--wb-bg);transform:translateX(12px);transition:transform .12s ease}
+#terminalWorkspace #wbReviewAuto .wb-auto-switch::after{position:absolute;left:2px;top:2px;width:12px;height:12px;border-radius:50%;background:var(--wb-bg);transform:translateX(12px);transition:transform var(--motion-fast) var(--motion-ease-out)}
 #terminalWorkspace #wbReviewAuto[aria-pressed=false] .wb-auto-switch{background:var(--wb-muted)}
 #terminalWorkspace #wbReviewAuto[aria-pressed=false] .wb-auto-switch::after{transform:translateX(0)}
 #terminalWorkspace #wbReview > header .wb-review-close{display:grid;place-items:center;width:32px;min-width:32px;min-height:36px;padding:6px}
@@ -522,3 +524,14 @@ html[data-workspace="terminal"] body { margin: 0; overflow: hidden; }
 #terminalWorkspace .wb-content-table table{border-collapse:collapse;font-size:13px;line-height:1.5;min-width:100%}
 #terminalWorkspace .wb-content-table th,#terminalWorkspace .wb-content-table td{border:1px solid var(--wb-line);padding:6px 8px;text-align:left;vertical-align:top}
 #terminalWorkspace .wb-content-table th{font-weight:600}
+
+/* A terminal being dragged: a small copy of its pane follows the pointer
+   (renderer/terminal-workspace.js, tearStart). Past the window's edge its own
+   window takes over. */
+#terminalWorkspace .wb-drag-ghost { position: fixed; left: 0; top: 0; z-index: 1000; width: 280px; pointer-events: none; border: 2px solid var(--wb-panel-color, #888); border-radius: 8px; overflow: hidden; background: #0c0c0c; box-shadow: 0 14px 36px rgba(0, 0, 0, .45); opacity: .92; will-change: transform; transition: opacity var(--motion-fast) var(--motion-ease-out); }
+@starting-style { #terminalWorkspace .wb-drag-ghost { opacity: 0; } }
+#terminalWorkspace .wb-drag-ghost[hidden] { display: none; }
+#terminalWorkspace .wb-drag-ghost > header { display: flex; align-items: center; gap: 6px; height: 22px; padding: 0 8px; background: #171717; color: #bbb; font: 500 11px/1 var(--font-sans); white-space: nowrap; overflow: hidden; }
+#terminalWorkspace .wb-drag-ghost > header i { flex: none; width: 7px; height: 7px; border-radius: 2px; background: var(--wb-panel-color, #888); }
+#terminalWorkspace .wb-drag-ghost > header span { overflow: hidden; text-overflow: ellipsis; }
+#terminalWorkspace .wb-drag-ghost-screen { height: var(--ghost-h, 150px); background: #0c0c0c left top / cover no-repeat; }

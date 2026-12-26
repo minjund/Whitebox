@@ -62,7 +62,7 @@ function modelContextWindow(provider, model, observed) {
   const id = String(model || '').toLowerCase();
 
   if (provider === 'claude') {
-    if (/opus-4-[678]|sonnet-(?:4-6|5)|fable-5|mythos/.test(id)) {
+    if (/opus-(?:4-[678]|5)|sonnet-(?:4-6|5)|fable-5|mythos|\[1m\]/.test(id)) {
       return { tokens: 1_000_000, source: 'model-catalog' };
     }
     return { tokens: 200_000, source: 'model-catalog' };

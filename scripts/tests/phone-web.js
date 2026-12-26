@@ -12,6 +12,7 @@ const os = require('node:os');
 const path = require('node:path');
 const zlib = require('node:zlib');
 const { PhoneWeb, PhoneWebStore, chatList } = require('../../src/phoneWeb');
+const { saveChatAttachment } = require('../../src/chatAttachments');
 const { parseStatus, parseWhois, parsePem, findCli } = require('../../src/tailscale');
 
 const root = path.join(__dirname, '..', '..');
@@ -29,7 +30,7 @@ function fetchRaw({ port, pathname = '/', host, method = 'GET', headers = {}, bo
       });
     });
     req.on('error', reject);
-    if (body) req.end(JSON.stringify(body)); else req.end();
+    if (body) req.end(Buffer.isBuffer(body) ? body : JSON.stringify(body)); else req.end();
   });
 }
 
@@ -103,8 +104,8 @@ function selfSigned(name) {
     whois: async () => { if (whoisFails) throw new Error('no whois'); return who; }
   };
   const calls = [];
-  const panels = [{ id: 'p1', name: 'Panel', terminals: [
-    { id: 't1', title: 'claude', running: true, provider: 'claude', state: 'working' },
+  const panels = [{ id: 'p1', name: 'Project · Panel', project: 'Project', projectId: 's1', panel: 'Panel', terminals: [
+    { id: 't1', title: 'claude', running: true, provider: 'claude', state: 'working', since: 1700000000000 },
     { id: 't2', title: 'zsh', running: true, provider: '', state: 'idle' },
     { id: 't3', title: 'gemini', running: true, provider: 'gemini', state: 'idle' },
     { id: 't4', title: 'codex', running: false, provider: 'codex', state: 'idle' }] },
@@ -119,8 +120,11 @@ function selfSigned(name) {
     older: async params => { chatCalls.push({ older: params }); return { messages: [{ id: 'old1', role: 'user', text: '첫 요청', timestamp: '' }], older: null, secret: '/path' }; },
     send: async payload => { chatCalls.push({ send: payload }); return { ok: true, job: { id: payload.id } }; },
     stop: async payload => { chatCalls.push({ stop: payload }); return { ok: true }; },
+    respond: async payload => { chatCalls.push({ respond: payload }); return { ok: true }; },
+    answer: async payload => { chatCalls.push({ answer: payload }); return { ok: true }; },
     create: async params => { chatCalls.push({ create: params }); return { id: 'job', surfaceId: 'terminal:new', panel: 'Panel', provider: params.provider }; },
     commands: async params => { chatCalls.push({ commands: params }); return [{ name: 'compact', description: '대화 압축', source: 'builtin', insert: '/compact', file: '/secret/path' }]; },
+    attach: async payload => { chatCalls.push({ attach: { name: payload.name, type: payload.type, size: payload.data.length } }); return saveChatAttachment(path.join(dir, 'chat-attachments'), payload); },
   };
   const store = new PhoneWebStore(path.join(dir, 'phone-web.json'));
   const probed = [];
@@ -159,6 +163,7 @@ function selfSigned(name) {
   assert.equal(shared.headers['content-encoding'], 'gzip', 'text is gzipped for the phone');
   assert.ok(shared.raw.length < shared.text.length / 2);
   assert.equal((await fetchRaw({ port, pathname: '/chat.css' })).text, fs.readFileSync(path.join(root, 'renderer', 'styles-terminal-chat.css'), 'utf8'), 'and the desktop chat styles');
+  for (const name of ['motion.css', 'motion.js']) assert.equal((await fetchRaw({ port, pathname: `/${name}` })).text, fs.readFileSync(path.join(root, 'renderer', name), 'utf8'), `and the shared motion (${name})`);
   assert.doesNotMatch(page.headers['content-security-policy'], /wasm|ws:/, 'no WebAssembly or socket is allowed any more');
   assert.equal((await fetchRaw({ port, pathname: '/../package.json' })).status, 404, 'no other files');
   assert.equal((await fetchRaw({ port, pathname: '/terminal-chat.js' })).status, 404, 'only the shared files from renderer/');
@@ -175,7 +180,8 @@ function selfSigned(name) {
   assert.equal((await fetchRaw({ port, pathname: '/api/list' })).status, 401, 'the API needs the page token');
   const list = await fetchRaw({ port, pathname: '/api/list', headers: token });
   assert.equal(list.status, 200);
-  assert.deepEqual(JSON.parse(list.text), { panels: [{ id: 'p1', name: 'Panel', terminals: [panels[0].terminals[0]] }, { id: 'p2', name: 'Shells', terminals: [] }] },
+  assert.deepEqual(JSON.parse(list.text), { panels: [{ id: 'p1', name: 'Project · Panel', project: 'Project', projectId: 's1', panel: 'Panel', terminals: [panels[0].terminals[0]] },
+    { id: 'p2', name: 'Shells', project: '', projectId: '', panel: '', terminals: [] }] },
     'only running Claude and Codex terminals are listed; shells and Gemini are hidden, a panel without them stays for its "+"');
   assert.deepEqual(chatList({ panels: [{ id: 'p', name: 'n', terminals: [{ id: 'a', running: true, provider: 'codex' }] }] }).panels[0].terminals.map(item => item.id), ['a'], 'Codex is listed');
 
@@ -209,14 +215,47 @@ function selfSigned(name) {
   assert.deepEqual(chatCalls.at(-1), { commands: { surfaceId: 't1', provider: 'claude', providerPid: 42 } });
   assert.deepEqual(JSON.parse(commandList.text), { commands: [{ name: 'compact', description: '대화 압축', source: 'builtin', insert: '/compact' }] }, 'the "/" list carries names and what to type, nothing else');
   assert.equal((await fetchRaw({ port, pathname: '/api/commands?surface_id=t1' })).status, 401, 'the "/" list needs the page token');
+  // A file or photo attached on the phone: its bytes are saved on the computer and its path comes back.
+  const photo = crypto.randomBytes(300 * 1024);
+  const upload = (body, headers = {}) => fetchRaw({ port, pathname: '/api/chat/file', method: 'POST', headers: { ...token, 'content-type': 'image/jpeg', 'x-file-name': encodeURIComponent('화면 사진.jpg'), ...headers }, body });
+  const uploaded = await upload(photo);
+  assert.equal(uploaded.status, 200, uploaded.text);
+  const savedPath = JSON.parse(uploaded.text).path;
+  assert.equal(path.dirname(savedPath), path.join(dir, 'chat-attachments'), 'saved where desktop chat attachments go');
+  assert.match(path.basename(savedPath), /^화면-사진-[0-9a-f]{8}\.jpg$/u, 'the name keeps its words and extension (the AI opens a .jpg as an image)');
+  assert.deepEqual(fs.readFileSync(savedPath), photo, 'the exact bytes are saved');
+  assert.deepEqual(chatCalls.at(-1), { attach: { name: '화면 사진.jpg', type: 'image/jpeg', size: photo.length } });
+  const attachCalls = chatCalls.length;
+  assert.equal((await fetchRaw({ port, pathname: '/api/chat/file', method: 'POST', headers: { 'content-type': 'image/jpeg' }, body: photo })).status, 401, 'uploading needs the page token');
+  assert.equal((await upload(crypto.randomBytes(20 * 1024 * 1024 + 1))).status, 413, 'a file over 20MB is refused');
+  assert.equal((await upload(Buffer.alloc(0))).status, 400, 'an empty upload is refused');
+  assert.equal(chatCalls.length, attachCalls, 'a refused upload saves nothing');
+  assert.equal((await upload(Buffer.from('x'), { 'x-file-name': '%E0%A4%A' })).status, 200, 'a broken name still saves, as "file"');
+  assert.equal(chatCalls.at(-1).attach.name, '');
   assert.equal((await post('/api/chat/stop', target)).status, 200);
   assert.deepEqual(chatCalls.at(-1), { stop: { groupId: 'p1', targetId: 't1', targetCreationId: 'c1', targetProviderPid: 42, targetProvider: 'claude' } }, 'stop names the exact AI session');
-  for (const key of ['1', '2', '3', 'enter', 'esc']) {
+  // Claude's folder trust has no numbers and marks "No, exit": the phone answers it by choice.
+  assert.equal((await post('/api/chat/respond', { ...target, fingerprint: 'menu:trust|No, exit|Yes, I trust this folder', choice_id: '2' })).status, 200);
+  assert.deepEqual(chatCalls.at(-1), { respond: { groupId: 'p1', targetId: 't1', targetCreationId: 'c1', targetProviderPid: 42, targetProvider: 'claude', fingerprint: 'menu:trust|No, exit|Yes, I trust this folder', choiceId: '2' } },
+    'a choice goes through the guarded chat respond with the exact AI session and dialog');
+  const responded = chatCalls.length;
+  assert.equal((await post('/api/chat/respond', { ...target, choice_id: '2' })).status, 400, 'a choice needs the dialog it was read from');
+  assert.equal((await post('/api/chat/respond', { ...target, fingerprint: 'menu:x' })).status, 400, 'and a choice');
+  assert.equal((await fetchRaw({ port, pathname: '/api/chat/respond', method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ...target, fingerprint: 'menu:x', choice_id: '1' }) })).status, 401, 'answering needs the page token');
+  assert.equal(chatCalls.length, responded, 'a refused choice never reaches the terminal');
+  // A question the question hook holds is answered by its options' labels, for that terminal.
+  assert.equal((await post('/api/chat/answer', { ...target, key: 'claude:k1', answers: { 'Which fruits?': ['Apple', 'Durian'] } })).status, 200);
+  assert.deepEqual(chatCalls.at(-1), { answer: { groupId: 'p1', targetId: 't1', targetCreationId: 'c1', targetProviderPid: 42, targetProvider: 'claude', key: 'claude:k1', answers: { 'Which fruits?': ['Apple', 'Durian'] } } });
+  const answered = chatCalls.length;
+  assert.equal((await post('/api/chat/answer', { ...target, answers: { q: ['a'] } })).status, 400, 'an answer needs the question it was read from');
+  assert.equal((await post('/api/chat/answer', { ...target, key: 'claude:k1', answers: [] })).status, 400, 'and an answer');
+  assert.equal(chatCalls.length, answered, 'a refused answer goes nowhere');
+  for (const key of ['1', '2', '3', 'up', 'down', 'enter', 'esc']) {
     assert.equal((await post('/api/key', { surface_id: 't1', key })).status, 200);
     assert.deepEqual(calls.at(-1), { method: 'remote.key', params: { surface_id: 't1', key } });
   }
   const before = calls.length;
-  for (const key of ['ctrl-c', 'y', 'up', 'tab']) assert.equal((await post('/api/key', { surface_id: 't1', key })).status, 400, `${key} is not an answer key`);
+  for (const key of ['ctrl-c', 'y', 'left', 'tab']) assert.equal((await post('/api/key', { surface_id: 't1', key })).status, 400, `${key} is not an answer key`);
   assert.equal(calls.length, before, 'refused keys never reach the terminal');
   assert.equal((await post('/api/send', { surface_id: 't1', text: 'ls' })).status, 404, 'there is no raw text input');
   assert.equal((await fetchRaw({ port, pathname: '/api/attach', headers: token })).status, 404, 'and no live terminal');
@@ -340,5 +379,5 @@ function selfSigned(name) {
   assert.equal((await fetchRaw({ port: failing.listening.port })).status, 200, 'the page still works on http');
   await failing.dispose();
   fs.rmSync(dir, { recursive: true, force: true });
-  console.log('PASS phone web: Tailscale address only, same Tailscale user, host check, page token, Claude/Codex list, gzipped conversation (latest 150), guarded send and stop, answer keys only, no terminal engine, busy port, switch saved; installable app: service worker, 192/512 icons, https from the Tailscale certificate on the same port with http redirect, cert-pending/https-off/cert-failed reasons; earlier rows by cursor and rows from a shown one; the user\'s other computers with a Whitebox page');
+  console.log('PASS phone web: Tailscale address only, same Tailscale user, host check, page token, Claude/Codex list, gzipped conversation (latest 150), guarded send and stop, answer keys only, no terminal engine, busy port, switch saved; installable app: service worker, 192/512 icons, https from the Tailscale certificate on the same port with http redirect, cert-pending/https-off/cert-failed reasons; earlier rows by cursor and rows from a shown one; the user\'s other computers with a Whitebox page; phone attachments saved like desktop ones (token, 20MB, exact bytes)');
 })().catch(error => { console.error(error); process.exit(1); });

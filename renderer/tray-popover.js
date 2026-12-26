@@ -7,6 +7,12 @@
   const byId = id => document.getElementById(id);
   const confirmCard = byId('confirm');
   const quitButton = byId('quit');
+  const motion = window.WhiteboxMotion;
+  // Each opening is another picture: what changed while it was closed is not
+  // played. Within one opening, rows that arrive or change place are.
+  let opening = 0;
+  let painted = false;
+  let introduced = -1;
 
   const PROVIDER_BADGE = { claude: 'C', codex: 'X' };
 
@@ -31,10 +37,27 @@
     }
   }
 
+  // A count or summary that really changed while the popover is being looked at.
+  function setLive(id, value) {
+    const node = byId(id), before = node?.textContent;
+    setText(id, value);
+    if (painted) motion?.value?.(node, before);
+  }
+
+  // The person opened it: its parts arrive one after the other, once for each
+  // opening. A new window may not count as shown yet when it is first drawn.
+  function introduce() {
+    if (introduced === opening) return;
+    if (document.hidden) { document.addEventListener('visibilitychange', introduce, { once: true }); return; }
+    introduced = opening;
+    motion?.stagger?.(card.querySelectorAll('.head, .stat, .section-label, #list > *, .actions'), { from: 'below' });
+  }
+
   function rowFor(item, copy, locale) {
     const row = document.createElement('button');
     row.type = 'button';
     row.className = 'row';
+    row.dataset.id = String(item.id || '');
     const provider = String(item.provider || '').toLowerCase();
     const badge = document.createElement('span');
     badge.className = `prov ${PROVIDER_BADGE[provider] ? provider : ''}`.trim();
@@ -66,13 +89,13 @@
     root.lang = next.locale || 'ko';
     root.dataset.theme = next.theme === 'light' ? 'light' : 'dark';
 
-    setText('summary', copy.summary);
+    setLive('summary', copy.summary);
     setText('terminalsLabel', copy.terminalsLabel);
-    setText('terminalsCount', next.terminals || 0);
+    setLive('terminalsCount', next.terminals || 0);
     setText('terminalsUnit', copy.unit);
     setText('terminalsNote', copy.terminalsNote);
     setText('runsLabel', copy.runsLabel);
-    setText('runsCount', next.runs || 0);
+    setLive('runsCount', next.runs || 0);
     setText('runsUnit', copy.unit);
     setText('runsNote', copy.runsNote);
     setText('openMain', copy.open);
@@ -81,41 +104,57 @@
     setText('confirmTitle', copy.confirmTitle);
     setText('confirmKeep', copy.confirmKeep);
     setText('confirmStop', copy.confirmStop);
+    // The dot beats only while something is running.
+    byId('liveDot').classList.toggle('is-running', next.terminals > 0 || next.runs > 0);
     byId('confirmStopRow').hidden = !(next.runs > 0);
     setText('cancelQuit', copy.cancel);
     setText('confirmQuit', copy.confirmQuit);
 
     const items = Array.isArray(next.items) ? next.items : [];
     const list = byId('list');
-    list.replaceChildren(...items.map(item => rowFor(item, copy, next.locale)));
+    const nodes = items.map(item => rowFor(item, copy, next.locale));
     if (next.more > 0) {
       const more = document.createElement('button');
       more.type = 'button';
       more.className = 'more';
       more.textContent = copy.more || '';
       more.addEventListener('click', () => { void api.openMain(); });
-      list.append(more);
+      nodes.push(more);
     }
     setText('recentLabel', copy.recent);
-    setText('recentCount', copy.recentCount);
-    byId('recent').hidden = items.length === 0;
+    setLive('recentCount', copy.recentCount);
+    const recent = byId('recent');
+    const filled = recent.hidden && items.length > 0;
+    // The last row takes its section with it.
+    if (!items.length && !recent.hidden && painted) motion?.leave?.(recent);
+    // Before the rows: they must be on the page to be compared and moved.
+    recent.hidden = items.length === 0;
+    const write = () => list.replaceChildren(...nodes);
+    if (!motion) write();
+    else motion.update(list, { items: '.row, .more', key: node => node.dataset.id || 'more', scope: opening, from: 'none', leave: items.length > 0 }, write);
+    if (filled && painted) motion?.enter(recent, { from: 'none' });
 
+    if (!painted) introduce();
     reportHeight();
-    requestAnimationFrame(() => card.classList.add('shown'));
+    requestAnimationFrame(() => { painted = true; card.classList.add('shown'); });
   }
 
   // The main process sizes the window from this and waits for it before
-  // revealing a freshly opened popover.
+  // revealing a freshly opened popover. The layout height: the card may still
+  // be moving in.
   function reportHeight() {
-    const height = Math.ceil(card.getBoundingClientRect().height);
+    const height = Math.ceil(card.offsetHeight);
     if (height) void api.resize(height);
   }
 
   function setConfirm(open) {
+    const appeared = open && confirmCard.hidden;
     confirmCard.hidden = !open;
     quitButton.classList.toggle('active', open);
     quitButton.setAttribute('aria-expanded', String(open));
     reportHeight();
+    // It rises into its final height; it closes at once, as the window does.
+    if (appeared) motion?.enter(confirmCard, { from: 'below' });
   }
 
   byId('openMain').addEventListener('click', () => { void api.openMain(); });
@@ -132,6 +171,8 @@
 
   api.onState(render);
   api.onHidden(() => {
+    opening += 1;
+    painted = false;
     card.classList.remove('shown');
     confirmCard.hidden = true;
     quitButton.classList.remove('active');

@@ -36,7 +36,7 @@ async function main() {
   // Like a real screen: the rows below the cursor are blank.
   const screenOne = ['$ npm test', ...Array.from({ length: 60 }, (_, i) => `line ${i + 1}`), '한글이 들어간 아주 긴 줄입니다 한글이 들어간 아주 긴 줄입니다 끝', '$ ', ...Array(30).fill('')].join('\n');
   const payload = () => ({
-    groups: [{ id: 'panel-a', name: '패널 1', cwd: directory, members: [one, gone] }, { id: 'panel-b', name: '패널 2', cwd: directory, members: [two] }],
+    groups: [{ id: 'panel-a', name: '패널 1', project: 'Whitebox', projectId: 'space-1', panelName: '백엔드', cwd: directory, members: [one, gone] }, { id: 'panel-b', name: '패널 2', project: '', projectId: 'standalone', panelName: '패널', cwd: directory, members: [two] }],
     frames: [{ id: one.id, creationId: one.creationId, outputSequence: 3, text: screenOne, bracketedPaste: false },
       { id: two.id, creationId: two.creationId, outputSequence: 5, text: 'two$ ', bracketedPaste: true }],
   });
@@ -47,6 +47,9 @@ async function main() {
     // Every panel, without a source terminal.
     const list = await call('remote.list', {});
     assert.deepEqual(list.panels.map(panel => panel.name), ['패널 1', '패널 2']);
+    // The phone groups panels under their project; a panel outside any project has none.
+    assert.deepEqual(list.panels.map(panel => [panel.project, panel.projectId, panel.panel]), [['Whitebox', 'space-1', '백엔드'], ['', 'standalone', '패널']]);
+    assert.equal(list.panels[0].terminals[0].since, 0, 'a terminal with no running turn reports no start time');
     assert.deepEqual(list.panels[0].terminals.map(item => [item.id, item.running]), [[one.id, true], [gone.id, false]]);
     console.log('PASS remote: lists the terminals of every panel without a source terminal');
 

@@ -9,6 +9,7 @@ const roots = ['bin', 'renderer', 'scripts', 'src'];
 const files = [
   path.join(root, 'main.js'),
   path.join(root, 'preload.js'),
+  path.join(root, 'preload-detached.js'),
 ];
 
 function collect(dir) {

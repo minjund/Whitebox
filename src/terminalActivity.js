@@ -4,12 +4,14 @@ const { execFile } = require('child_process');
 const { promisify } = require('util');
 const { posixProcessRows, providerFromPosixProcess, utilityProcess } = require('./processMonitor');
 const { TerminalReviewCompletion } = require('./terminalReviewCompletion');
-const { conversationBackground, shellBackground } = require('./terminalBackground');
-const { detectPendingPrompt } = require('../renderer/terminal-prompt');
+const { conversationBackground, shellBackground, screenAgents } = require('./terminalBackground');
+const { detectPendingPrompt, detectDialogPrompt } = require('../renderer/terminal-prompt');
 const { isStartupRequest } = require('./terminalReviewTurns');
 const { shellActivity } = require('./terminalProgress');
 const executeFile = promisify(execFile);
 const OBSERVE_CONCURRENCY = 3;
+// How long background work last seen is kept through looks that could not tell.
+const BACKGROUND_HOLD_MS = 60_000;
 
 // `npx @openai/codex` runs node, then node again, then the native binary that
 // owns the session log. A package-runner root is followed down to the deepest
@@ -50,7 +52,8 @@ function providerActivity({ text = '', native = {}, provider = '' } = {}) {
   const promptRow = PROMPT_ROW[provider] || /^\s*[❯›]/u;
   const trustChoice = tail.findLastIndex(line => /^\s*[❯›>]?\s*[1-3][.)]\s*\S/u.test(line) && isStartupRequest(line));
   if (trustChoice >= 0 && !tail.slice(trustChoice + 1).some(line => /^\s*[❯›]/u.test(line))) return 'waiting';
-  if (detectPendingPrompt(screen)
+  // Claude's question, sign-in or account dialog can be taller than the last 20 rows.
+  if (detectPendingPrompt(screen) || detectDialogPrompt(text)
     || /(?:would you like to|do you want to|allow this|waiting for (?:approval|permission)|press (?:enter|return) to (?:continue|confirm))/iu.test(screen)
       && tail.some(line => /^\s*[❯›●]?\s*\d+[.)]\s*(?:Yes|No|Allow|Deny|Proceed)\b/iu.test(line))
     || DIALOG_TITLE.test(screen) && tail.some(line => /^\s*(?:│\s*)?(?:[❯›●>]\s*)?(?:(?:\d+[.)]\s*)?(?:Yes, proceed|Allow once)|\d+[.)]\s*(?:Yes|Allow|Approve))\b/iu.test(line))
@@ -64,7 +67,10 @@ function providerActivity({ text = '', native = {}, provider = '' } = {}) {
     // Gemini and Grok draw a braille spinner row while a turn runs; Grok's
     // "◎ waiting · send a message to interrupt" is a turn parked mid-run. Its
     // idle "◎ 2 commands still running" cue follows a finished turn instead.
-    if (/^\s*(?:[•●✻✽✶✢✳✺✼*]\s+.*(?:esc to (?:interrupt|cancel)|ctrl\+c to interrupt|waiting for \d+ background agents? to finish)|[◯○](?![^\n]*still running\s*$)\s+\S|[\u2801-\u28ff]\s+\S|[○◎◉]\s+waiting\b)/iu.test(line)) busy = index;
+    // Claude lists its background helper AIs under the input box ("⏺ main",
+    // "◯ general-purpose  Fetching … 1m 1s"): work the AI is not doing itself.
+    if (/^\s*(?:[•●✻✽✶✢✳✺✼*]\s+.*(?:esc to (?:interrupt|cancel)|ctrl\+c to interrupt|waiting for \d+ background agents? to finish)|[◯○](?![^\n]*still running\s*$)\s+\S|[\u2801-\u28ff]\s+\S|[○◎◉]\s+waiting\b)/iu.test(line)
+      && !(provider === 'claude' && /^\s*[◯○]\s/u.test(line))) busy = index;
   }
   if (native.available && (native.inputWaiting || ['completed', 'interrupted'].includes(native.state)) && busy <= prompt) return 'idle';
   if (busy > finished) return 'working';
@@ -162,7 +168,7 @@ class TerminalActivity {
     Object.assign(this, { completion, execute, platform, now, backgroundSnapshot, onLog });
     // When each AI was first seen working, for the elapsed-time line when its
     // log does not say when the request started (Gemini, Grok, or no log).
-    this.workSince = new Map();
+    this.workSince = new Map(); this.backgroundHeld = new Map();
   }
   async observe(members, frames, fallbackSnapshot = {}) {
     let rows = [], available = false;
@@ -177,7 +183,7 @@ class TerminalActivity {
     }
     const result = new Map();
     const backgroundSnapshot = this.backgroundSnapshot();
-    const workSince = new Map();
+    const workSince = new Map(), backgroundHeld = new Map();
     // At most three terminals at a time: a first observation reads up to 32 MB
     // of each AI's log, and twenty at once left hundreds of MB of garbage.
     await eachLimited(members, OBSERVE_CONCURRENCY, async member => {
@@ -194,11 +200,23 @@ class TerminalActivity {
       if (child && native?.source?.file && ['claude', 'codex'].includes(child.provider)) {
         try { this.onLog({ id: member.id, creationId: member.creationId, provider: child.provider, file: native.source.file }); } catch { /* the list is a convenience */ }
       }
-      const background = child ? conversationBackground(native, child, backgroundSnapshot, this.now(), available ? rows : [])
+      const heldKey = `${member.id}:${member.creationId}:${child?.pid || 0}`;
+      let background = child ? conversationBackground(native, child, backgroundSnapshot, this.now(), available ? rows : [])
         : available && !providers.length ? shellBackground(rows, shell) : [];
+      // A look that could not tell (a slow monitor scan, a log not found this
+      // time) keeps what the last good look saw: the phone's background card
+      // came and went with every missed look.
+      if (background === null) {
+        const held = this.backgroundHeld.get(heldKey);
+        background = held && this.now() - held.at < BACKGROUND_HOLD_MS ? held.items.map(item => ({ ...item })) : [];
+        if (held && this.now() - held.at < BACKGROUND_HOLD_MS) backgroundHeld.set(heldKey, held);
+      } else backgroundHeld.set(heldKey, { at: this.now(), items: background.map(item => ({ ...item })) });
       if (native.available && native.usage) { usage = native.usage; conversationId = native.conversationId || ''; usageStatus = 'observed'; }
       // A screen older than a few seconds no longer says what the AI does now.
       const screenFrame = frame && frame.creationId === member.creationId && this.now() - frame.at < 5000 ? frame : null;
+      // Helper AIs Claude itself lists as still running count when its log
+      // did not show them (a helper whose hand-back came before its work ended).
+      if (child?.provider === 'claude' && screenFrame && !background.some(item => item.kind === 'agent')) background.push(...screenAgents(screenFrame.readinessText ?? screenFrame.text));
       if (child) {
         if (native.available && native.requestId) { requestId = native.requestId; providerPid = child.pid; }
         // Unopened restored panels have no renderer buffer, and a pane off
@@ -236,13 +254,20 @@ class TerminalActivity {
       const backgroundWait = Boolean(child && background.length && native.available && state !== 'waiting'
         && (native.inputWaiting || ['completed', 'interrupted'].includes(native.state)));
       const model = native.available && typeof native.model === 'string' ? native.model : '';
+      // How full the conversation's context is, and Codex's limits as its own log saw them.
+      const context = native.available && native.context ? native.context : null, limits = native.available && native.limits ? native.limits : null;
       const effort = native.available && typeof native.effort === 'string' ? native.effort : '';
       result.set(member.id, { state, completed, ...(requestId ? { requestId } : {}), ...(progress ? { progress } : {}), ...(turn ? { turn } : {}),
         ...(backgroundWait ? { backgroundWait } : {}), providerPid,
-        provider: child?.provider || '', usage, conversationId, usageStatus, ...(model ? { model } : {}), ...(effort ? { effort } : {}),
+        // Whose account limits apply here; null when unknown, never a guess.
+        ...(child?.provider === 'claude' ? { claudeProfileId: this.completion.claudeProfile?.(child) || null } : {}),
+        provider: child?.provider || '', usage, conversationId, usageStatus, ...(context ? { context } : {}), ...(limits ? { limits } : {}), ...(model ? { model } : {}), ...(effort ? { effort } : {}),
+        // The AI's own session id from its first moment (conversationId waits for usage):
+        // a question Whitebox's hook holds names this session.
+        ...(native.available && typeof native.conversationId === 'string' && native.conversationId ? { sessionId: native.conversationId } : {}),
         background: { count: background.length, items: background.slice(0, 32) }, creationId: member.creationId, pid: member.pid });
     });
-    this.workSince = workSince;
+    this.workSince = workSince; this.backgroundHeld = backgroundHeld;
     return result;
   }
 }

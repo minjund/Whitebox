@@ -17,15 +17,25 @@ process.stdin.on('data', data => {
   if (waiting) { if (/[ya\x1b]/u.test(data)) finish(); return; }
   // Escape while working ends the turn, as Claude and Codex do.
   if (data === '\x1b' && timer) { clearTimeout(timer); timer = null; draw(`› ${request}\r\n■ FIXTURE_INTERRUPTED\r\n› Ask Codex to do anything\r\n  GPT-6 · fixture`); return; }
-  draft += data.replace(/\x1b\[(?:200|201)~/gu, '');
-  if (!draft.includes('\r')) return;
+  // Typing shows in the input row with the cursor after it; Backspace deletes,
+  // Ctrl+E (end of line) moves nowhere new.
+  for (const character of data.replace(/\x1b\[(?:200|201)~/gu, '')) {
+    if (character === '\x7f') draft = [...draft].slice(0, -1).join('');
+    else if (character !== '\x05') draft += character;
+  }
+  if (!draft.includes('\r')) {
+    if (!timer) process.stdout.write(`\x1b[2J\x1b[H\x1b[999;1HSUMMARY_READY ${process.pid}\r\n› ${draft || 'Ask Codex to do anything'}\r\n  GPT-6 · fixture\r\n\x1b[2A\x1b[${3 + (draft ? draft.length : 0)}G`);
+    return;
+  }
   request = draft.split('\r')[0]; draft = '';
   if (request.includes('PERMISSION')) {
+    // An earlier turn's finish must not answer this question.
+    clearTimeout(timer); timer = null;
     waiting = true;
     draw("Edited src/example.js\r\nWould you like to make the following edits?\r\n1. Yes, proceed (y)\r\n2. Yes, and don't ask again (a)\r\n3. No, and tell Codex what to do differently (esc)");
   } else {
     draw(`› ${request}\r\n• Working (esc to interrupt)`);
     clearTimeout(timer);
-    timer = setTimeout(finish, request.includes('HOLD') ? 1800 : 350);
+    timer = setTimeout(finish, request.includes('LONGHOLD') ? 8000 : request.includes('HOLD') ? 1800 : 350);
   }
 });

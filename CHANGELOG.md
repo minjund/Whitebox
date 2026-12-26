@@ -3,6 +3,183 @@
 Notable user-facing changes are documented here. Release tags and generated
 GitHub release notes remain the authoritative version history.
 
+## 2.25.0 - 2026-12-25
+
+- Settings › Connections shows the 5-hour and weekly limits, and when each starts over, for every Claude profile on this computer and for Codex. Profiles (`~/.claude`, `~/.claude-<name>`) are found by themselves, new ones too; a folder with no Claude login is not listed. Claude's login lasts only hours and Whitebox never renews it, so a profile left unused shows its last values with their age, or says it could not be read. A profile whose login can no longer renew itself is marked "Sign in again", with a button that opens a terminal running Claude's own sign-in for that profile. The chat's usage gauge now shows the profile that terminal runs on, and no account limits when that is unknown; it used to show the default profile's. (#253, by Mr-DooSun)
+- Changing between light and dark spreads from the button that was pressed, as a circle over the whole window, open Settings and terminals included; pulled-out windows follow. Clicks and typing go on meanwhile. Button text no longer becomes unreadable for a moment. (#251, by Mr-DooSun)
+- Changes on screen are shown with short, calm motion (mostly 0.12-0.24 seconds) in the main window, the chat, Settings, pulled-out windows, the notification popup, the tray popover and the phone page: things arrive, slide to their new place and fade when they go, the mark of the selected row travels, counts roll, sections open in height, and buttons sink when pressed. Clicks, typing and closing never wait for it, a refresh does not play it again, and the system's reduced-motion setting turns it off. (#251, by Mr-DooSun)
+- In the chat, reading further up stays where it is when a new message arrives below. Before, the text moved up by the height of that message. (#251, by Mr-DooSun)
+- A Claude profile on macOS whose keychain item is not found under its folder's name is no longer called signed out; it could offer a second sign-in to a profile still signed in.
+
+## 2.24.0 - 2026-12-25
+
+- Changing the language in Settings translates the window in place. Before, the window reloaded: Settings closed and the screen started over. Terminals, panes and their processes stay as they are (#241, by Mr-DooSun).
+- Drop-downs in Settings stay beside their labels in narrow windows and fit their longest choice; the Interface font choice was cut before (#241).
+- In the light theme terminals are light too, in the main window and in their own windows. They used to stay black. Switching the theme recolors running terminals at once, text already printed included. Codex asks for the colors only when it starts, so Whitebox repaints the dark boxes of a running Codex itself. A plain shell is drawn exactly as it writes, in both themes (#245, by Mr-DooSun).
+
+## 2.23.2 - 2026-12-24
+
+- In Settings → Remote, the opened "SSH로 연결하기 (고급)" section no longer folds by itself within about 5 seconds. The 5-second refresh now redraws only when something changed, and keeps the section open when it does (#243, by Mr-DooSun).
+
+## 2.23.1 - 2026-12-23
+
+- A terminal pulled out of a group into its own window goes back into that group when its window is closed or it is dropped back on the screen, also when another screen was shown meanwhile. Before, the group lost it (a group of two went away) and putting it back made a new group.
+
+## 2.23.0 - 2026-12-23
+
+- A terminal in its own window can be pinned above every other window, other apps' too: the pin at the right of its header. Press it again to unpin. A pinned window opens pinned again after a restart; closing or docking it forgets the pin.
+- When Claude gives up on a turn and writes its own error as the reply, the chat no longer keeps saying the AI is writing its answer. The turn ended; a retry or a new message is work again.
+- When Claude refuses a session that belongs to another account, the chat says so in a note: Claude sent nothing, and the next message only picks the account (Claude does not pass it to the AI), so send it again after.
+
+## 2.22.0 - 2026-12-23
+
+- Dragging a terminal shows it coming off: a small copy of its pane follows the pointer, and past the main window's edge its own window appears under the pointer before you let go. Bring it back inside and the window goes away again.
+- A terminal you read as chat stays chat in its own window. Its header has the same chat switch, and the chat works there as in the main window (sending while the AI works, stop and send, files, question cards, the model chip, the / list, the usage gauge). Closing the window or docking it keeps the view you chose.
+- A terminal in its own window kept being read for the phone and the chat, but that screen was then dropped; they now see it current.
+- After /clear the chat no longer keeps saying the AI is working when a background shell or helper AI from before is still running. The new conversation has nothing asked yet, so it is not work.
+- Links open in the default browser: ⌘-click (Ctrl-click) on a web address in a terminal used to do nothing, and in the chat only https addresses were links. http addresses (a local dev server such as http://localhost:3000) and addresses in backticks are links now too.
+
+## 2.21.0 - 2026-12-22
+
+- A terminal can be pulled out of the main window into a window of its own: drag its header outside the main window and let go. The window holds only that terminal and its title bar; the AI keeps running, and chat, reviews and the phone still follow it.
+- Closing that window puts the terminal back where it was. Dragging the window's title bar over a panel in the main window docks it there, with a mark showing where it will land. A double click on the title bar maximizes the window.
+- A pulled-out window opens again where it was after Whitebox restarts (on a screen that is still connected). The sidebar marks such a terminal with ↗.
+
+## 2.20.0 - 2026-12-22
+
+- A new session made from the phone starts without stopping: Whitebox answers the AI's first "Trust this folder / repository?" question when the AI runs in the panel's own folder (a question that also grants the home folder still asks), and Codex started by Whitebox skips its "Update available" screen. The same applies to sessions started on the computer.
+- The first message can be written and sent while the AI is still starting; it waits as "AI가 켜지면 보낼게요" and goes in once the AI is up.
+- A "/" command sent from the chat while the AI worked looked as if it never ran: the command disappeared from the chat once Claude ran it. It now stays as your message, and a command that prints something (such as /context) shows its output under it.
+- The phone's "백그라운드에서 N개 돌고 있어요" card no longer drops for a moment when one check cannot tell what is running; it keeps the last list for up to a minute. A conversation started right after the AI's log folder first appeared is noticed at once instead of up to a minute later, so the card shows from the start.
+
+## 2.19.1 - 2026-12-22
+
+- A chat message sent with an image while Claude worked showed twice, and stayed "AI가 틈이 나면 읽어요" after Claude had already read and answered it (so it looked unsent and was sent again). It now shows once and leaves that line as soon as Claude takes it in, on the computer and on the phone.
+- A message waiting to be sent no longer blinks: its line and its "멈추고 보내기 / 취소" buttons stay put while the computer tries it again.
+
+## 2.19.0 - 2026-12-17
+
+- The chat (on the computer and the phone) shows the model the conversation uses now, as a chip ("Haiku 5.5", "gpt-6.1-sol · high"). Pressing it opens the AI's own model menu as the choice card, so the model is changed from the chat without typing /model. The chip waits while the AI works or asks something.
+- A claude typed by hand in a Whitebox zsh terminal now runs through Whitebox again, so it gets the reply-language guidance and the panel tools. A login zsh profile that put its own folders first (Homebrew, ~/.local/bin) had moved Whitebox's launcher behind the real claude, which is why answers sometimes came back in English to a Korean message. Terminals opened before the update keep their old PATH until they are opened again.
+
+## 2.18.0 - 2026-12-17
+
+- The chat's usage line now says when each limit starts over, beside its gauge ("5시간 12% 3시간 20분 뒤 초기화"); before it showed only on hover. The countdown moves on while the chat is idle. In a very narrow pane only the 5-hour reset stays.
+- A /clear (/new, /reset, /resume) sent from the phone no longer stays as a "보냈어요" bubble under the "여기서 새 대화를 시작했어요" line: it goes when that line comes, as on the computer.
+
+## 2.17.1 - 2026-12-16
+
+- A group is made only when you mean it: by dropping a terminal or panel on "새 그룹", or by putting terminals of two or more panels on one screen. A split inside one panel ("+ 터미널", a terminal an AI made, a drag within the panel) no longer turns into "그룹 N"; it stays that panel's own screen and comes back when you open the project. Groups made before stay as they are.
+- "여기서 새 대화를 시작했어요" no longer shows up in the middle of one conversation. Claude sometimes goes on in a new log that starts with a copy of the conversation so far (after /login, and at times during work); the chat took each copy for a new conversation, drew the line there and could show earlier messages twice. A copy is now read as the same conversation; /clear still draws the line.
+
+## 2.17.0 - 2026-12-16
+
+- ↑ in the chat's message box brings back what was sent before, newest first, as in the AI's own input; ↓ goes forward again, and past the newest the box is empty. It works from an empty box and from the first line, so moving inside a long message is unchanged.
+- The phone answers a question the AI asks while Whitebox's question popup holds it: its options are buttons (ticked ones marked on a multi-select question), with "답 보내기" when more than one pick is needed. Before, the phone showed "작업 중" and nothing to answer with until the popup let the question go (up to 9 minutes).
+- The phone's number keys follow the question on the screen: a question with four or more numbered options gets keys up to that number (at most 9). Before, only 1-3 were offered, so a fourth option could not be picked. A multi-select question shown by the AI itself is answered with its own option buttons and "다음 질문으로".
+- A /clear (or /new, /reset) sent from the chat leaves its "보냈어요" bubble as soon as the "여기서 새 대화를 시작했어요" line comes. Before, the bubble stayed under that line until the command's job ended.
+- After Claude's /login says "Login successful. Press Enter to continue", Whitebox presses that Enter itself. The chat took the screen for a question and held every message behind it, so nothing it sent reached Claude.
+
+## 2.16.0 - 2026-12-15
+
+- Work the AI left running on its own (a helper AI, a background command, a monitor) gets its own card in the chat, on the computer and on the phone: "백그라운드에서 N개 돌고 있어요", each with its kind, task and time. The phone list and its summary say "백그라운드" for such a terminal.
+- The chat no longer says "작업 중" after Claude's answer is over while only helper AIs it launched in the background still run. Claude keeps its session "busy" then, and the helper list under its input box looked like work; the answer's own turn-end record now decides. The same fix ends the phone's "작업 중" in that case.
+- A helper AI that stopped while its own background work still runs is no longer counted as finished, so it stays in the background list until that work ends.
+- Text selected in the chat while the AI works stays selected, so it can be copied. Before, the chat redrew all of its rows about once a second while a command ran, which dropped the selection and left the copy empty.
+- Opening or closing a row in the chat (the earlier conversation summary, a tool row) keeps that row where it is on screen. Before, the chat kept its distance from the bottom instead, so opening the summary threw the view past it by the summary's whole height, and closing it threw it back.
+
+## 2.15.0 - 2026-12-14
+
+- The phone chat answers a question with choices by its own words. When Claude asks whether to trust a new folder ("No, exit" / "Yes, I trust this folder"), the phone shows those rows as buttons; tapping "Yes, I trust this folder" starts the session. Before, only number keys and Enter were offered: the numbers did nothing on that menu, and Enter took the marked "No, exit", so Claude quit and the new session never started. ↑ and ↓ keys were added for other menus.
+- On macOS the Dock icon keeps the rounded shape macOS gives it when Whitebox starts. Before, it turned into a plain square once the app was running.
+
+## 2.14.0 - 2026-12-11
+
+- The phone chat can attach files and photos. The + button next to the input opens the phone's picker (photo library, camera or files); up to 10 files of 20MB each show as previews above the input and can be removed. On send they go up to the computer and are saved where desktop chat attachments go, and their paths are added to the message, so Claude or Codex opens them (an image as an image), as with the desktop chat.
+
+## 2.13.7 - 2026-12-10
+
+- The phone list is easier to scan. Each project is a bold heading with how many of its AIs are working, and its panels sit under it in small text; panels outside a project gather under "프로젝트 없음". A working AI has a blue edge and a "작업 중" chip with how long it has been at it ("3분째"), one waiting for your answer has an amber edge and a "답을 기다림" chip, and idle or finished ones are dimmed. A line at the top counts what is working and what is waiting. Rows keep the computer's order.
+
+## 2.13.6 - 2026-12-09
+
+- Choosing an answer in the chat right after the AI's question appears works the first time. Main checks the question on its own copy of the terminal screen, which is refreshed about once a second, so a quick click could fail with "승인 요청이 바뀌었거나 처리되었습니다". The chat now refreshes that copy and tries once more.
+- Includes the 2.13.5 change below. 2.13.5 was tagged but not published: its release build stopped on a test that raced on the slower Intel Mac runner.
+
+## 2.13.5 - 2026-12-09 (not published)
+
+- The top-right 터미널/채팅 switch lights neither button while the AI terminals on screen are a mix of chat and terminal. 터미널 used to stay lit, and pressing it did nothing, so the chat panes stayed chat. Now pressing 터미널 turns every AI terminal on screen into a terminal and 채팅 turns them all into chat. Plain shells, which cannot be shown as chat, do not count.
+
+## 2.13.4 - 2026-12-09
+
+- Pressing a project in the sidebar no longer makes a group you never made. If a group was ungrouped ("분할 풀기") while another project or panel was on screen, the project still remembered the old split, and pressing it brought the split back as a new "그룹 N". The same happened when an AI opened a terminal in a panel that was not on screen. Now a project or panel opens its split only when a group holds it; otherwise it shows its selected terminal alone, as pressing a terminal does. A terminal an AI adds to a group's panel off screen joins that group.
+
+## 2.13.3 - 2026-12-08
+
+- Chat: a long message you paste or send shows in full again. Since 2.13.1 a message over 8 lines or 800 characters showed only its first two lines and a "[붙여 넣은 글 +N줄]" chip, and shorter messages over 240px were cut with "더 보기". Now every message you sent shows whole in its bubble, with nothing to press, on the computer and the phone.
+
+## 2.13.2 - 2026-12-08
+
+- Terminals reconnect when the terminal host's socket file disappears. If that file in the temp folder was deleted while the host kept running, Whitebox could no longer reach its terminals: "명령창에 연결하지 못했습니다: connect ENOENT …/whitebox-501-….sock", and an update stopped at the same error. The host now puts the file back within 5 seconds and the app reconnects to the same terminals. The same holds for the outside-terminal bridge and for the socket the phone page and whitebox tools use. A host from 2.13.1 or earlier cannot do this: if it is already in that state, quit "Whitebox Terminal Host" in Activity Monitor once (open terminals close) and Whitebox starts a new one.
+
+## 2.13.1 - 2026-12-07
+
+- Chat: the AI's question is easier to read. The card no longer sits on an amber wash: the question is at the chat's own size (15px, it was 13.5px), each option's label stands out and its description is 13px (was 11.5px) and darker in the light theme (contrast 3.4:1 → 6.6:1).
+- Chat: the context, 5-hour and weekly gauges no longer overlap in a narrow window. A gauge used to shrink below its own text and paint over the next one; now a narrow chat shortens the bars, then drops them, then puts the gauges on two lines.
+- Chat: a long message you paste shows short, the way the terminal shows it ("[Pasted text #1 +24 lines]"): its first two lines and a "[붙여 넣은 글 +22줄]" chip. The chip opens the whole text, and copy still takes all of it. This is for messages over 8 lines or 800 characters, on the computer and the phone.
+
+## 2.13.0 - 2026-12-07
+
+- Chat: everything the AI said stays. When the answer came, what the AI said along the way was folded away with the tool calls. Now those lines stay where they were, in full (no two-line limit). Only the tool calls are folded.
+- Chat: open a tool row to see the whole command and what the tool printed ("결과"). Claude's thinking shows as a "생각" row when Claude saved its words. The full text loads when you open the row, so the chat stays as light as before.
+- Chat: a long message is shown whole. Claude messages over 12,000 characters were cut with "…", on the computer and the phone.
+- Chat: rows already on screen stay when many new rows arrive. They used to slide off the top while the AI worked.
+- Chat: your message no longer shows twice. A send could be reported as failed even though it reached the AI. That left a "보내지 못했어요" copy next to the real message, and "다시 보내기" sent it to the AI a second time. The copy now goes away once the AI has the message, and the phone's retry checks the same send instead of sending again.
+
+## 2.12.1 - 2026-12-04
+
+- Chat: after 멈춤 the turn shows "여기서 멈췄어요" instead of "[Request interrupted by user]" as a message from you, and Claude's restored request is taken out of its input box so the next chat message is not added to it. Text in Claude's input box is never typed onto: the message waits, with "그 글 지우고 보내기".
+- Chat: no spinner while Claude waits on a menu or a question (such as /model); a "! command" shows its output instead of raw tags; a /command or ! command no longer stays as "sent while working" after it ran.
+- Chat: a permission prompt shows what it is about (the command), Codex's prompts read their question, and a wait the chat cannot read shows the terminal's last lines with 1, 2, 3, Enter and Esc.
+- Chat: on a 1x display (an external monitor) the chat's text is a little heavier and its faint text a little brighter, and its scrolling log is opaque. Reported as a grey film on external monitors; the cause is not confirmed.
+
+## 2.12.0 - 2026-12-04
+
+- Chat: a question the AI asks shows in the chat with its options as buttons: Claude's question (AskUserQuestion) and permission choices drawn in the terminal, Codex's edit approval, and a question Whitebox's own popup holds. A message sent while a question is open in the terminal waits until it is answered.
+- Chat: Claude's sign-in, account and other dialogs show in the chat too ("This session belongs to another account", a custom API key, /login): the choices as buttons, the sign-in page's address, and a box for its code, which is kept nowhere. A chat message waits while one is open.
+- Chat: "보내기 취소" under a message sent while Claude works and still holds it in its queue: the message comes back to the composer and Claude never reads it.
+- Chat: what the AI says while it works is a small line with a dot, two lines tall until opened, and its answer stands apart under a rule. A finished turn still folds it.
+- Chat: a message sent while Claude works shows at once and stays until Claude reads it, wherever it was sent from (the terminal, the phone, before a reload). It was shown only once Claude had read it, and a message sent from the chat left after 2 or 15 minutes.
+- Chat: the working line says what the AI is doing in one phrase ("파일 읽는 중", "명령 실행 중") with the elapsed time, instead of "작업 중".
+- Chat: the usage gauges stay. Claude's account usage answered "too many requests" (429) and the 5-hour and weekly gauges disappeared; the last values now stay with their age, the endpoint is asked at most every 3 minutes and not before its Retry-After, and a conversation without a size yet shows "–" for its context.
+- Chat: the "/" button and the "/" in the composer's hint are gone; typing "/" still opens the list of commands and skills.
+- Sidebar: a terminal (one is enough) or a panel dropped on "새 그룹", which shows in the group section while dragging, makes a group. It stays when one terminal is left.
+
+## 2.11.0 - 2026-12-03
+
+- Chat: a message with an attached image is sent. Claude turned the pasted image path into "[Image #1]" while reading the file and dropped the Enter that came with it, so the message sat in its input box although the chat said it was sent; Enter now follows once the image is in.
+- Chat: the usage above the composer is three gauges (context, 5-hour, weekly), amber from 70% and red from 90%; the reset time is on the gauge.
+- Chat: the composer's button while the AI works is "멈춤" (stop the turn). "멈추고 보내기" moved under a message sent while the AI works: the turn stops and that message goes in at once.
+- Chat: "작업 중" is a plain line with the elapsed time and what the AI is doing in words, instead of a pill with the last tool's target ("log"); the folded work line of an answer is easier to read.
+- Chat: the AI's suggested next prompt shows in the empty composer and Tab takes it. Switching between terminal and chat carries what was being typed to the other view.
+- Sidebar: "확인할 답" opens a list of the terminals with an answer to check, each with its last request and the start of the answer.
+- Sidebar: idle-session cleanup counts 3 days instead of a week and sits right above the trash.
+
+## 2.10.0 - 2026-12-03
+
+- Chat: above the composer, how full the conversation's context is and the 5-hour and weekly limits with the time to their reset, for Claude and Codex. Context comes from the conversation's own log; Claude's limits from the account's usage (read at most once a minute), Codex's from the limits its own log recorded.
+- Chat: a Claude reply that has ended is no longer shown as "작업 중" when a Stop hook ran and a background shell is still open. The hook's own record sat between the answer and the turn end, so the end was never seen.
+- Chat: a message that reached the AI is no longer marked "보내지 못했어요 · AI 세션이 종료되거나 바뀌었습니다" because one process scan missed the AI. Only a different AI process, or one gone for 30 s, ends it.
+- Chat: the log keeps its place (the latest message, or where the reader scrolled to) through panel switches, a terminal added beside it, window or split resizes and a locked screen coming back, and it no longer scrolls sideways.
+
+## 2.9.4 - 2026-12-03
+
+- Chat: a message over 8000 characters is sent. It stayed in the composer, with a notice only at the top of the window; the desktop and phone chat now take up to 60000 characters.
+- Chat: a terminal whose first message was a long chat message is named by its words, not `<pasted_content id="…">`.
+- Performance: a terminal pane without the input no longer redraws itself twice a second for its blink timer (its cursor stays hidden, as before). With four idle Claude terminals the window's own CPU halved and the GPU process dropped by about 70 %.
+- Performance: while an AI writes, the chat reads only the new lines of its transcript for messages typed mid-turn instead of rescanning up to 16 MB each time.
+- Release: the Intel Mac update check runs beside the Apple silicon one instead of inside the build, so a release and PR checks finish sooner. No check was removed.
+
 ## 2.9.3 - 2026-12-02
 
 - Phone and chat: a Claude that runs another AI as a tool (`claude -p`, `codex exec`, a test Whitebox) is no longer lost. The outer Claude was taken for a launcher of the inner one, or the terminal looked like it had two AIs, so the phone showed it as idle or off and said its conversation log was not found. The outermost AI in a terminal is now its AI.

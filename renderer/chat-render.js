@@ -6,18 +6,19 @@
 (function exposeChatRender(root, factory) {
   if (typeof module === 'object' && module.exports) module.exports = factory;
   if (root) root.WhiteboxChatRender = factory;
-})(typeof window !== 'undefined' ? window : globalThis, function createChatRender({ t, esc }) {
+})(typeof window !== 'undefined' ? window : globalThis, function createChatRender({ t, esc, loadDetail = null, onDetail = null }) {
   // Minimal, escaped Markdown: paragraphs, headings, nested lists (numbering
   // kept across blank lines), fenced code, quotes, rules, inline code, bold and
   // tables. https links open in the browser; other links show their text only.
   function inline(value) {
     const codes = [];
     return esc(value)
-      .replace(/`([^`\n]+)`/gu, (_, code) => `\u0000${codes.push(`<code>${code}</code>`) - 1}\u0000`)
+      // A web address in backticks (an AI's usual `http://localhost:3000`) is a link too.
+      .replace(/`([^`\n]+)`/gu, (_, code) => `\u0000${codes.push(/^https?:\/\/[^\s<>]+$/u.test(code) ? `<a href="${code}" data-chat-link><code>${code}</code></a>` : `<code>${code}</code>`) - 1}\u0000`)
       .replace(/\*\*([^*\n]+)\*\*/gu, '<strong>$1</strong>')
-      .replace(/\[([^\]\n]+)\]\((https:\/\/[^)\s]+)\)/gu, (_, text, url) => `<a href="${url}" data-chat-link>${text}</a>`)
+      .replace(/\[([^\]\n]+)\]\((https?:\/\/[^)\s]+)\)/gu, (_, text, url) => `<a href="${url}" data-chat-link>${text}</a>`)
       .replace(/\[([^\]\n]+)\]\([^)\n]+\)/gu, '$1')
-      .replace(/(^|[\s(（])(https:\/\/[^\s<>()（）]+[^\s<>()（）.,;:!?。，、'"])/gu, (_, lead, url) => `${lead}<a href="${url}" data-chat-link>${url}</a>`)
+      .replace(/(^|[\s(（])(https?:\/\/[^\s<>()（）]+[^\s<>()（）.,;:!?。，、'"])/gu, (_, lead, url) => `${lead}<a href="${url}" data-chat-link>${url}</a>`)
       .replace(/\u0000(\d+)\u0000/gu, (_, index) => codes[Number(index)]);
   }
   function markdown(text) {
@@ -76,9 +77,11 @@
 
   // The conversation layout follows Paseo's agent stream (Apache-2.0, Copyright
   // (c) 2025-present Mohamed Boudra; see renderer/THIRD_PARTY_NOTICES.md): the request in
-  // a right-aligned bubble capped at 240px with "더 보기", the answer as plain
-  // Markdown with no bubble, consecutive tool calls in one disclosure row, and a
-  // finished turn's work folded into one summary row above its final answer.
+  // a right-aligned bubble, the answer as plain
+  // Markdown with no bubble and consecutive tool calls in one disclosure row.
+  // Unlike Paseo, a finished turn is not folded: what the AI said on the way
+  // stays where it was, in full, and only the tool calls stay folded. Unlike
+  // Paseo, the request is not capped at 240px: a long paste shows in full.
   // Ported from packages/app/src/components/message.tsx,
   // components/user-message/index.tsx, agent-stream/spacing.ts,
   // agent-stream/turn-collapse/ and tool-calls/detail-level/overview/.
@@ -91,12 +94,34 @@
     agent: '<rect x="4" y="8" width="16" height="12" rx="2"/><path d="M12 8V4M9 13v2M15 13v2"/>',
     other: '<path d="M14 6.5a4 4 0 0 0 5 5l-8 8a2 2 0 0 1-3-3l8-8z"/>',
     wait: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+    think: '<path d="M9 18h6M10 21h4"/><path d="M12 3a6 6 0 0 0-3.5 10.9c.6.4 1 1.1 1 1.8V16h5v-.3c0-.7.4-1.4 1-1.8A6 6 0 0 0 12 3z"/>',
     summary: '<path d="M8 6h13M8 12h13M8 18h13M3.5 6h.01M3.5 12h.01M3.5 18h.01"/>',
     chevron: '<path d="m9 6 6 6-6 6"/>',
     copy: '<rect x="8" y="8" width="13" height="13" rx="2"/><path d="M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3"/>',
   };
   const svg = name => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name]}</svg>`;
   const open = new Map();   // id -> disclosure keys the person opened
+  // The whole of an opened tool or thinking row, read on request (loadDetail):
+  // "<chat id>\n<row id>" -> { state: 'loading' | 'done' | 'error', value }.
+  const details = new Map();
+  function detailOf(id, row) {
+    if (!row.more || !loadDetail) return null;
+    const key = `${id}\n${row.id}`;
+    let entry = details.get(key);
+    if (!entry) {
+      entry = { state: 'loading', value: null };
+      details.set(key, entry);
+      Promise.resolve().then(() => loadDetail(id, row.id)).then(value => {
+        Object.assign(entry, value?.available ? { state: 'done', value } : { state: 'error' });
+      }, () => { entry.state = 'error'; }).finally(() => {
+        // A failed read can be tried again by opening the row again.
+        if (entry.state === 'error') details.delete(key);
+        onDetail?.(id);
+      });
+    }
+    return entry;
+  }
+  const lengthNote = (value, key) => value?.[`${key}Length`] ? `\n… (${t('너무 길어서 앞부분만 보여요')} · ${Number(value[`${key}Length`]).toLocaleString()}${t('자')})` : '';
   const copies = new Map(); // id -> texts behind the copy buttons of the last render
   const isOpen = (id, key) => open.get(id)?.has(key) || false;
   function toggle(id, key) {
@@ -143,8 +168,9 @@
   // One sentence of what a stretch of work did, as Paseo's overview label.
   function workLabel(tools) {
     const edited = new Set(), read = new Set();
-    let commands = 0, searches = 0, other = 0;
+    let commands = 0, searches = 0, other = 0, thoughts = 0;
     for (const tool of tools) {
+      if (tool.role === 'thinking') { thoughts += 1; continue; }
       const kind = toolKind(tool);
       if (kind === 'wait') continue;
       const files = kind === 'edit' ? patchFiles(tool.text) : [];
@@ -155,31 +181,70 @@
       else if (kind === 'search') searches += 1;
       else other += 1;
     }
-    return [[edited.size, '파일 {n}개 편집'], [commands, '명령 {n}개 실행'], [read.size, '파일 {n}개 읽음'], [searches, '{n}회 검색'], [other, '기타 도구 {n}개']]
+    return [[edited.size, '파일 {n}개 편집'], [commands, '명령 {n}개 실행'], [read.size, '파일 {n}개 읽음'], [searches, '{n}회 검색'], [other, '기타 도구 {n}개'], [thoughts, '생각 {n}번']]
       .filter(([count]) => count > 0).map(([count, key]) => fmt(key, count)).join(' · ');
   }
   function disclosure(key, expanded, icon, label, secondary = '', extra = '') {
     return `<button type="button" class="wb-chat-badge ${extra}" data-chat-toggle="${esc(key)}" aria-expanded="${expanded}"><span class="wb-chat-badge-icon">${svg(icon)}</span><span class="wb-chat-badge-label">${esc(label)}</span>${secondary ? `<span class="wb-chat-badge-detail">${esc(secondary)}</span>` : ''}<span class="wb-chat-badge-chevron">${svg('chevron')}</span></button>`;
   }
-  function toolHtml(id, tool) {
-    const key = `tool:${tool.id}`, expanded = isOpen(id, key), kind = toolKind(tool);
-    return `<div class="wb-chat-work">${disclosure(key, expanded, kind, tool.title || t('도구'), toolDetail(tool))}${expanded ? `<pre class="wb-chat-tool-detail">${esc(tool.text || t('추가 세부 정보가 없어요'))}</pre>` : ''}</div>`;
+  // An opened tool row shows its whole input and its output; a thinking row its
+  // whole text. Until they are read the preview stands, with a word that more comes.
+  function toolBody(id, tool) {
+    const entry = detailOf(id, tool), value = entry?.state === 'done' ? entry.value : null;
+    const status = entry?.state === 'loading' ? `<p class="wb-chat-detail-status">${esc(t('전체 내용을 불러오는 중…'))}</p>`
+      : entry?.state === 'error' ? `<p class="wb-chat-detail-status">${esc(t('전체 내용을 불러오지 못했어요 · 다시 열어 보세요'))}</p>` : '';
+    if (tool.role === 'thinking') return `<pre class="wb-chat-tool-detail is-thinking">${esc(value ? value.text + lengthNote(value, 'text') : tool.text)}</pre>${status}`;
+    if (!value) return `<pre class="wb-chat-tool-detail">${esc(tool.text || t('추가 세부 정보가 없어요'))}</pre>${status}`;
+    const output = value.output == null ? `<p class="wb-chat-detail-status">${esc(t('아직 결과가 없어요'))}</p>`
+      : `<pre class="wb-chat-tool-detail is-output${value.failed ? ' is-failed' : ''}">${esc((value.output || t('출력 없음')) + lengthNote(value, 'output'))}</pre>`;
+    return `<pre class="wb-chat-tool-detail">${esc((value.input || t('추가 세부 정보가 없어요')) + lengthNote(value, 'input'))}</pre><div class="wb-chat-detail-label">${esc(t(value.failed ? '결과 (실패)' : '결과'))}</div>${output}`;
   }
-  // Rows of agent work: consecutive tool calls share one row that opens to each call.
-  function rowsHtml(id, rows) {
+  function toolHtml(id, tool) {
+    const key = `tool:${tool.id}`, expanded = isOpen(id, key);
+    const head = tool.role === 'thinking'
+      ? disclosure(key, expanded, 'think', t('생각'), String(tool.text || '').trim().split('\n')[0])
+      : disclosure(key, expanded, toolKind(tool), tool.title || t('도구'), toolDetail(tool));
+    return `<div class="wb-chat-work">${head}${expanded ? toolBody(id, tool) : ''}</div>`;
+  }
+  // A stopped turn says so in words; a "! command" shows what it printed.
+  function eventHtml(row) {
+    if (row.kind === 'stopped') return `<div class="wb-chat-event is-stopped" role="note">${esc(t('여기서 멈췄어요'))}</div>`;
+    if (row.kind === 'account') return `<div class="wb-chat-event is-account" role="note"><strong>${esc(t('다른 계정의 세션이라 Claude가 보내지 않았어요'))}</strong><span>${esc(t('다음에 보내는 글은 쓸 계정을 고르는 데만 쓰이고 AI에는 가지 않아요. 계정을 고른 뒤 하려던 말을 다시 보내 주세요.'))}</span></div>`;
+    return `<pre class="wb-chat-event is-output">${esc(row.text || t('출력 없음'))}</pre>`;
+  }
+  // What the AI says while it works: a smaller line with a dot, in full, so the
+  // answer under it still stands out.
+  function noteHtml(id, row) {
+    return `<div class="wb-chat-msg is-ai is-note"><div class="wb-chat-text">${markdown(row.text)}</div></div>`;
+  }
+  // Rows of agent work: consecutive tool calls (and the thinking between them)
+  // share one row that opens to each. The rows before `answer` are notes; that
+  // row is the answer.
+  const isWork = row => row.role === 'tool' || row.role === 'thinking';
+  // The rows behind each element of an AI bubble, in order: [[row], [tool, tool], …].
+  function stepsOf(rows) {
+    const steps = [];
+    for (const row of rows) {
+      if (isWork(row) && steps.length && isWork(steps.at(-1)[0])) steps.at(-1).push(row);
+      else steps.push([row]);
+    }
+    return steps;
+  }
+  function rowsHtml(id, rows, answer = 0) {
     const parts = [];
-    for (let index = 0; index < rows.length; index++) {
-      const row = rows[index];
-      if (row.role !== 'tool') { parts.push(`<div class="wb-chat-msg is-ai"><div class="wb-chat-text">${markdown(row.text)}</div></div>`); continue; }
-      let end = index;
-      while (rows[end + 1]?.role === 'tool') end += 1;
-      const group = rows.slice(index, end + 1);
+    let next = 0;
+    for (const group of stepsOf(rows)) {
+      const row = group[0], index = next;
+      next += group.length;
+      if (row.role === 'event') { parts.push(eventHtml(row)); continue; }
+      if (!isWork(row) && index < answer) { parts.push(noteHtml(id, row)); continue; }
+      if (!isWork(row)) { parts.push(`<div class="wb-chat-msg is-ai${index === answer && index > 0 ? ' is-answer' : ''}"><div class="wb-chat-text">${markdown(row.text)}</div></div>`); continue; }
       if (group.length === 1) parts.push(toolHtml(id, row));
       else {
         const key = `group:${row.id}`, expanded = isOpen(id, key);
-        parts.push(`<div class="wb-chat-work">${disclosure(key, expanded, toolKind(group.at(-1)), workLabel(group) || t('작업 자세히 보기'))}${expanded ? `<div class="wb-chat-rail">${group.map(tool => toolHtml(id, tool)).join('')}</div>` : ''}</div>`);
+        const last = group.filter(item => item.role === 'tool').at(-1);
+        parts.push(`<div class="wb-chat-work">${disclosure(key, expanded, last ? toolKind(last) : 'think', workLabel(group) || t('작업 자세히 보기'))}${expanded ? `<div class="wb-chat-rail">${group.map(tool => toolHtml(id, tool)).join('')}</div>` : ''}</div>`);
       }
-      index = end;
     }
     return parts.join('');
   }
@@ -188,16 +253,22 @@
     list.push(text); copies.set(id, list);
     return `<button type="button" class="wb-chat-copy" data-chat-copy="${list.length - 1}" title="${esc(label)}" aria-label="${esc(label)}">${svg('copy')}</button>`;
   }
+  // A request shows in full, however long: a long paste is not folded into a
+  // "[Pasted text +N lines]" chip or a 240px preview. Copy takes the whole text too.
+  const plain = text => esc(text).replace(/\n/gu, '<br>');
+  function userTextHtml(text) {
+    return `<div class="wb-chat-user-text">${plain(text)}</div>`;
+  }
   function userHtml(id, message) {
     if (CONTINUED.test(message.text)) {
       const key = `summary:${message.id}`, expanded = isOpen(id, key);
       return `<div class="wb-chat-compaction">${disclosure(key, expanded, 'summary', t('이전 대화 요약'))}${expanded ? `<div class="wb-chat-text">${markdown(message.text)}</div>` : ''}</div>`;
     }
-    const key = `user:${message.id}`, expanded = isOpen(id, key), time = clock(message.timestamp);
-    return `<div class="wb-chat-msg is-user"><div class="wb-chat-bubble"><div class="wb-chat-preview${expanded ? ' is-open' : ''}" data-chat-preview="${esc(key)}"><div class="wb-chat-user-text">${esc(message.text).replace(/\n/gu, '<br>')}</div></div><button type="button" class="wb-chat-more-toggle" data-chat-toggle="${esc(key)}" hidden>${esc(t(expanded ? '접기' : '더 보기'))}</button></div><div class="wb-chat-trailing">${time ? `<time>${esc(time)}</time>` : ''}${copyButton(id, message.text, t('복사'))}</div></div>`;
+    const time = clock(message.timestamp);
+    return `<div class="wb-chat-msg is-user"><div class="wb-chat-bubble">${userTextHtml(message.text)}</div><div class="wb-chat-trailing">${time ? `<time>${esc(time)}</time>` : ''}${copyButton(id, message.text, t('복사'))}</div></div>`;
   }
-  // A turn: the request, its work, and the answer. A finished turn folds the work
-  // (tool calls and the notes between them) into one row above its last answer.
+  // A turn: the request, its work, and the answer. Nothing the AI said is folded
+  // away when the turn ends; tool calls stay in their rows.
   // Laid out like a messenger: the request on the right, the AI's work and
   // answer in one bubble on the left under the AI's name.
   function turnHtml(id, turn, live, sender = '') {
@@ -209,12 +280,8 @@
     const parts = [];
     let last = -1;
     for (let index = rows.length - 1; index >= 0; index--) if (rows[index].role === 'assistant') { last = index; break; }
-    const work = last > 0 ? rows.slice(0, last) : [];
-    if (!live && work.some(row => row.role === 'tool')) {
-      const key = `turn:${turn.user?.id || rows[0]?.id}`, expanded = isOpen(id, key);
-      parts.push(`<div class="wb-chat-work is-turn">${disclosure(key, expanded, 'summary', workLabel(work.filter(row => row.role === 'tool')) || t('작업 자세히 보기'), '', 'is-summary')}${expanded ? `<div class="wb-chat-rail">${rowsHtml(id, work)}</div>` : ''}</div>`);
-      parts.push(rowsHtml(id, rows.slice(last)));
-    } else parts.push(rowsHtml(id, rows));
+    // While it works, words with a step after them are not the answer yet.
+    parts.push(rowsHtml(id, rows, live && last < rows.length - 1 ? rows.length : Math.max(0, last)));
     if (!live && last >= 0) {
       const time = clock(rows[last].timestamp);
       parts.push(`<div class="wb-chat-footer">${copyButton(id, rows[last].text, t('답 복사'))}${time ? `<time>${esc(time)}</time>` : ''}</div>`);
@@ -239,19 +306,28 @@
   // The "/" list of a composer (the one DOM helper here): typing "/" (or "$"
   // for a Codex skill) at the start of the message lists the AI's commands and
   // skills; arrows move, Tab or Enter picks, Esc closes. `load()` resolves the
-  // catalog items { name, description, source, insert }.
+  // catalog items { name, description, source, insert }. `paint(write, rows)` runs each
+  // drawing, so a page can show the mark going from row to row; `rows` names the list.
   const SOURCE = { builtin: '기본 명령', skill: '스킬', plugin: '플러그인', user: '내 명령', project: '프로젝트 명령' };
-  function slashMenu({ input, box, load }) {
+  function slashMenu({ input, box, load, paint = write => write() }) {
     let items = [], index = 0, token = 0;
     const query = () => {
       const match = input.value.slice(0, input.selectionStart ?? input.value.length).match(/^\s*([/$])([\w.:-]*)$/u);
       return match ? match[2].toLowerCase() : null;
     };
-    function close() { token += 1; items = []; box.hidden = true; box.innerHTML = ''; }
-    function draw() {
+    // The rows stay in the hidden box: emptied, it would shrink while it fades out.
+    function close() { token += 1; items = []; box.hidden = true; }
+    const listed = () => items.map(item => item.insert).join('\n');
+    function draw() { paint(drawRows, listed()); }
+    function drawRows() {
       box.hidden = false;
       box.innerHTML = items.length ? items.map((item, n) => `<button type="button" role="option" aria-selected="${n === index}" data-slash="${n}"><b>${esc(item.insert)}</b><span>${esc(item.description)}</span><small>${esc(t(SOURCE[item.source] || ''))}</small></button>`).join('')
         : `<p>${esc(t('맞는 명령이나 스킬이 없어요'))}</p>`;
+      box.querySelector('[aria-selected="true"]')?.scrollIntoView?.({ block: 'nearest' });
+    }
+    // The arrows only move the mark; the rows stay the ones they are.
+    function mark() {
+      box.querySelectorAll('[data-slash]').forEach((row, n) => row.setAttribute('aria-selected', String(n === index)));
       box.querySelector('[aria-selected="true"]')?.scrollIntoView?.({ block: 'nearest' });
     }
     async function update() {
@@ -291,7 +367,7 @@
         if (!items.length) return false;
         if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
           event.preventDefault();
-          index = (index + (event.key === 'ArrowDown' ? 1 : items.length - 1)) % items.length; draw(); return true;
+          index = (index + (event.key === 'ArrowDown' ? 1 : items.length - 1)) % items.length; paint(mark, listed()); return true;
         }
         if ((event.key === 'Enter' && !event.shiftKey && !event.metaKey && !event.ctrlKey) || event.key === 'Tab') { event.preventDefault(); pick(index); return true; }
         return false;
@@ -310,6 +386,13 @@
       const rows = result?.messages || [];
       if (result?.from && state.earlier.length && result.from === state.liveFrom) return { ...state, live: rows };
       const cut = Math.max(0, result?.liveFrom ? rows.findIndex(row => row.id === result.liveFrom) : 0);
+      // The newest rows moved on past rows already shown: those stay, as earlier
+      // rows, so nothing on screen drops away while the AI goes on.
+      const shown = [...state.earlier, ...state.live];
+      const at = rows.length ? shown.findIndex(row => row.id === rows[0].id) : -1;
+      // Reading back goes on from the first row shown: the reply's own place when it
+      // starts there too, else the place kept from before.
+      if (at >= 0) return { ...state, loading: false, earlier: [...shown.slice(0, at), ...rows.slice(0, cut)], live: rows.slice(cut), liveFrom: result?.liveFrom || rows[0].id, older: at === 0 ? result?.older || null : state.older };
       return { ...history.empty(), earlier: rows.slice(0, cut), live: rows.slice(cut), older: result?.older || null, liveFrom: result?.liveFrom || rows[0]?.id || '' };
     },
     earlier(state, page) {
@@ -327,5 +410,13 @@
     },
   };
 
-  return { markdown, inline, svg, isOpen, toggle, copies, workLabel, toolDetail, toolKind, rowsHtml, userHtml, turnHtml, turnsOf, slashMenu, history };
+  // Whether a message the chat sent is the one the AI logged. An attached image
+  // goes as its file's path on a line of its own; Claude logs it as "[Image #9]"
+  // (and "[Image: source: …]"). Compared as they were, such a message never
+  // matched: it showed twice, and as still waiting after the AI had read it.
+  const IMAGE_PATH_LINE = /^[ \t]*(?:\/|[A-Za-z]:\\)[^\n]*\.(?:png|jpe?g|gif|webp)[ \t]*$/gimu;
+  const messageKey = text => String(text || '').replace(IMAGE_PATH_LINE, ' ').replace(/\[Image(?: #\d+|: source: [^\]\n]*)\]/gu, ' ').replace(/\s+/gu, ' ').trim();
+  const sameMessage = (a, b) => messageKey(a) === messageKey(b);
+
+  return { markdown, inline, svg, isOpen, toggle, copies, details, workLabel, toolDetail, toolKind, rowsHtml, stepsOf, userHtml, userTextHtml, turnHtml, turnsOf, slashMenu, history, sameMessage };
 });

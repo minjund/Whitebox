@@ -10,6 +10,7 @@
   <link rel="manifest" href="/manifest.webmanifest">
   <link rel="icon" href="/icon-192.png">
   <link rel="apple-touch-icon" href="/icon-192.png">
+  <link rel="stylesheet" href="/motion.css">
   <link rel="stylesheet" href="/chat.css">
   <link rel="stylesheet" href="/phone.css">
   <title>Whitebox</title>
@@ -25,12 +26,14 @@
     <nav id="computers" class="computers" hidden></nav>
     <p id="installHint" class="hint" hidden></p>
     <p id="notice" class="notice" hidden></p>
+    <p id="summary" class="summary" hidden></p>
     <div id="panels"></div>
   </main>
   <section id="chat" class="view wb-chat" hidden>
     <header class="bar">
       <button id="back" class="icon" type="button" aria-label="Back">‹</button>
       <div class="title"><strong id="chatTitle"></strong><span id="chatMeta"></span></div>
+      <button id="model" class="model" type="button" hidden><span></span><svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
       <button id="stop" class="stop" type="button" hidden></button>
       <span id="chatState" class="dot"></span>
     </header>
@@ -39,22 +42,28 @@
     <div id="question" class="question" hidden>
       <strong></strong>
       <pre></pre>
+      <div class="held" hidden></div>
+      <div class="choices" hidden></div>
       <div class="keys" role="toolbar">
-        <button type="button" data-key="1">1</button>
-        <button type="button" data-key="2">2</button>
-        <button type="button" data-key="3">3</button>
+        <button type="button" data-key="up" aria-label="Up">↑</button>
+        <button type="button" data-key="down" aria-label="Down">↓</button>
+        <span class="numbers"></span>
         <button type="button" data-key="enter">Enter</button>
         <button type="button" data-key="esc">Esc</button>
       </div>
     </div>
     <p id="off" class="off" hidden></p>
     <form id="compose" class="wb-chat-composer" autocomplete="off">
-      <div id="slash" class="wb-chat-slash" role="listbox" hidden></div>
+      <div id="slash" class="wb-chat-slash motion-pop" role="listbox" hidden></div>
+      <div id="files" class="wb-chat-files" hidden></div>
+      <button id="attach" class="attach" type="button">+</button>
+      <input id="filePick" type="file" multiple hidden>
       <textarea id="text" rows="1"></textarea>
       <button id="force" class="wb-chat-force" type="button" hidden></button>
       <button id="send" class="wb-chat-send" type="submit"></button>
     </form>
   </section>
+  <script src="/motion.js"></script>
   <script src="/chat-render.js"></script>
   <script type="module" src="/phone.js"></script>
 </body>

@@ -20,6 +20,16 @@ window.WhiteboxTerminalWorkbench = function createModule(context) {
     if (payload.phone) phoneSized.add(id); else phoneSized.delete(id);
     for (const host of document.querySelectorAll(`[data-terminal-screen="${CSS.escape(id)}"]`)) markPhone(host, id);
   });
+  // A terminal shown in a window of its own sets the PTY grid. This window
+  // keeps its copy off screen meanwhile (reviews and the chat read it), so the
+  // copy takes the same grid; a mounted pane fits itself and is left alone.
+  window.whitebox.onTerminalGrid?.(payload => {
+    const entry = state.terminals.get(String(payload?.id || ''));
+    const cols = Number(payload?.cols), rows = Number(payload?.rows);
+    if (!entry || entry.terminal.disposed || entry.host.dataset.groupTerminal || !Number.isSafeInteger(cols) || !Number.isSafeInteger(rows) || cols < 1 || rows < 1) return;
+    if (entry.outputHydrating) return;
+    try { entry.terminal.resize(cols, rows); } catch (error) { window.WhiteboxRendererUtils.reportRecoverableError('terminal-grid', error); }
+  });
   // Bound large replay reads across mounting and fallback prompt detection.
   const replayReads = new Map(), replayQueue = [];
   let activeReplayReads = 0;
@@ -288,6 +298,10 @@ window.WhiteboxTerminalWorkbench = function createModule(context) {
     return released;
   }
 
+  // Terminal id -> the theme its app was last told. A rebuilt view cannot read
+  // it from the replay, whose limit can also cut off the app's color query.
+  const appColorSchemes = new Map();
+
   function createXtermHost(key, session = null) {
     const engine = window.WhiteboxTerminalEngine;
     if (!engine?.Terminal || !engine?.FitAddon) throw new Error(t('terminal.error.screen_unavailable'));
@@ -313,6 +327,8 @@ window.WhiteboxTerminalWorkbench = function createModule(context) {
       ...xtermOptions(inputDisabled),
       ...(fixedGrid || {}),
     });
+    terminal.answeredColorScheme = appColorSchemes.get(key) || '';
+    terminal.onAppColorScheme = scheme => appColorSchemes.set(key, scheme);
     if (typeof terminal.attachCustomKeyEventHandler === 'function') {
       terminal.attachCustomKeyEventHandler(event => {
         // macOS Cmd+W belongs to the app menu (close this window), never the

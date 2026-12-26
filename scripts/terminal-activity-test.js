@@ -116,5 +116,32 @@ const { TerminalActivity, providerActivity } = require('../src/terminalActivity'
     assert.equal(observed.state, 'waiting'); assert.equal(observed.progress.kind, 'edit', 'an approval prompt keeps the step it is holding');
     assert.equal(observed.backgroundWait, undefined, 'an approval prompt is a user wait, not a background wait');
   }
+  // A look that cannot tell (a late monitor scan) keeps the background work last
+  // seen for a minute; a fresh look that sees nothing running drops it at once.
+  {
+    let clock = Date.parse('2026-12-22T01:00:00Z');
+    const iso = at => new Date(at).toISOString();
+    // ps etime is relative to the look: the AI started 10 minutes before each look, long enough to own the work.
+    const table = '100 1 100 101 Ss 20:00 /bin/zsh /bin/zsh\n101 100 101 101 S+ 10:00 /usr/bin/claude claude';
+    const native = { available: true, state: 'completed', requestId: 'one', inputWaiting: true, source: { file: '/held.jsonl' } };
+    const running = { id: 'e1', mode: 'background', status: 'running', startedAt: iso(clock - 1000), command: 'npm run watch', label: '감시' };
+    let snapshot = { generatedAt: iso(clock), sessions: [{ id: 's', provider: 'claude', file: '/held.jsonl', collaboration: { spawns: [] }, executions: [running] }] };
+    const reader = new TerminalActivity({ platform: 'darwin', now: () => clock, execute: async () => ({ stdout: table }),
+      completion: { observe: async () => native }, backgroundSnapshot: () => snapshot });
+    const look = async () => (await reader.observe([member], new Map([['shell', { creationId: 'epoch', at: clock, text: '❯ ' }]]))).get('shell').background.items.map(item => item.label);
+    assert.deepEqual(await look(), ['감시']);
+    clock += 20000;
+    assert.deepEqual(await look(), ['감시'], 'a stale monitor snapshot keeps what was last seen');
+    clock += 30000;
+    assert.deepEqual(await look(), ['감시'], 'still within a minute of the last good look');
+    clock += 15000;
+    assert.deepEqual(await look(), [], 'past a minute without a good look it is no longer claimed');
+    snapshot = { ...snapshot, generatedAt: iso(clock) };
+    assert.deepEqual(await look(), ['감시']);
+    snapshot = { ...snapshot, generatedAt: iso(clock), sessions: [{ ...snapshot.sessions[0], executions: [{ ...running, status: 'completed' }] }] };
+    assert.deepEqual(await look(), [], 'a fresh look that sees it finished drops it at once');
+    clock += 20000;
+    assert.deepEqual(await look(), [], 'and a later blind look does not bring it back');
+  }
   console.log('PASS terminal activity: provider work/idle/drafts/approval/background, background waits, compaction/retry status lines, quiet commands, stopped jobs, identity, stale screens and probe failures');
 })().catch(error => { console.error(error); process.exitCode = 1; });

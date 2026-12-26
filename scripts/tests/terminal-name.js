@@ -16,4 +16,5 @@ assert.equal(terminalName([{ request: 'This session is being continued from a pr
 assert.equal(terminalName([], { request: '/clear' }), '', 'a slash command never names a terminal');
 assert.equal(terminalName([{ request: 'x'.repeat(200), deferred: true }]).length, 80, 'a long request is shortened');
 assert.equal(terminalName(null, null), '');
+assert.equal(terminalName([{ request: '<pasted_content id="e5b3">\n긴 채팅 첫 줄\n둘째 줄\n</pasted_content>' }]), '긴 채팅 첫 줄', 'a long chat message names the terminal by its words, not the paste tag');
 console.log('PASS terminal names: analysed name first, then the deferred or observed request, never summaries or slash commands');

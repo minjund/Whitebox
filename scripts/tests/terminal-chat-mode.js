@@ -23,17 +23,25 @@ function createFixture({ manager, profile, root }) {
     monitor: { scan: () => ({ available: true, processes: [...processes].map(([id, pid]) => ({ pid, ancestorPids: [manager.get(id)?.pid], provider: providers.get(id) || 'codex' })) }) },
     activity: { observe: async (members, frames) => new Map(members.map(member => {
       const text = frames.get(member.id)?.text || '';
+      // The context and limits a Codex log records; a weekly window already reset shows 0%.
+      const usage = processes.has(member.id) && (providers.get(member.id) || 'codex') === 'codex' ? { context: { used: 42000, window: 100000, percent: 42 },
+        limits: { shortWindow: { usedPercent: 12, resetsAt: new Date(Date.now() + 3 * 3600000 + 20 * 60000).toISOString() }, weekly: { usedPercent: 37, resetsAt: new Date(Date.now() - 60000).toISOString() } } } : {};
+      // Which profile a Claude terminal runs on, as main reports it (usage-view.js).
+      const claude = processes.has(member.id) && providers.get(member.id) === 'claude'
+        ? { context: { used: 40000, window: 200000, percent: 20 }, claudeProfileId } : {};
       return [member.id, { provider: processes.has(member.id) ? providers.get(member.id) || 'codex' : '', providerPid: processes.get(member.id) || 0,
-        state: providerActivity({ text }) }];
+        state: providerActivity({ text }), ...usage, ...claude }];
     })) },
   });
-  let conversationReads = 0, longHistory = false, bump = 0;
+  let conversationReads = 0, longHistory = false, bump = 0, claudeProfileId = null;
   const olderCalls = [];
   return {
     controller, processes,
     get conversationReads() { return conversationReads; },
     get longHistory() { return longHistory; },
     bump() { bump += 1; },
+    set claudeProfileId(value) { claudeProfileId = value; },
+    setProvider(id, provider) { providers.set(id, provider); },
     olderCalls,
     // Earlier rows, read back page by page: 40 answers, then the first conversation and a /clear divider.
     older(payload) {
@@ -46,6 +54,9 @@ function createFixture({ manager, profile, root }) {
     async collaboration(payload) {
       if (payload.operation === 'chat-send') return controller.chatSend(payload);
       if (payload.operation === 'chat-respond') return controller.chatRespond(payload);
+      if (payload.operation === 'chat-stop') return controller.chatStop(payload);
+      if (payload.operation === 'chat-code') return controller.chatCode(payload);
+      if (payload.operation === 'chat-cancel') return controller.chatCancel(payload);
       return controller.sync(payload);
     },
     review(payload) {
@@ -99,6 +110,7 @@ function createFixture({ manager, profile, root }) {
 }
 
 async function run({ evaluate, waitFor, manager, win, fixture }) {
+  await require('./chat-motion')({ evaluate, win });
   const id = await evaluate('WhiteboxWorkspace.getState().activeId');
   const pane = `#wbCanvas .wb-pane[data-terminal-id=${lit(id)}]`;
   const q = selector => lit(selector);
@@ -126,13 +138,15 @@ async function run({ evaluate, waitFor, manager, win, fixture }) {
   await type('CHAT_PING');
   await waitFor(`WhiteboxTerminal.readTerminal(${lit(id)}).includes('SUMMARY_REPLY CHAT_PING')`, 'a chat message is delivered to the real PTY and answered');
   await waitFor(`(document.querySelector(${q(`${pane} .wb-chat-log`)})?.textContent || '').includes('CODE_CHAT_PING') && !document.querySelector(${q(`${pane} .is-pending`)})`, 'the answer arrives from the transcript and the sent message leaves the queue');
-  // Paseo-style turn: the finished turn's work folds into one summary row above its answer.
-  const summaryRow = `${pane} .wb-chat-work.is-turn [data-chat-toggle]`;
-  await waitFor(`/명령 1개 실행|Commands run: 1|运行了 1 条命令/u.test(document.querySelector(${q(summaryRow)})?.textContent || '')`, 'the turn work folds into one summary row');
-  assert.equal(await evaluate(`document.querySelector(${q(`${pane} .wb-chat-rail`)})`), null, 'the folded work stays closed');
+  // A finished turn is not folded as a whole (2026-12-07): the tool call keeps
+  // its own closed row, and opening it shows the command.
+  const toolRow = `${pane} .wb-chat-work [data-chat-toggle^="tool:"]`;
+  await waitFor(`(document.querySelector(${q(toolRow)})?.textContent || '').includes('echo CHAT_PING')`, 'the tool call keeps its own row');
+  assert.equal(await evaluate(`document.querySelector(${q(`${pane} .wb-chat-work.is-turn`)})`), null, 'no fold over the whole turn');
+  assert.equal(await evaluate(`document.querySelector(${q(`${pane} .wb-chat-tool-detail`)})`), null, 'the tool row stays closed');
   assert(await evaluate(`Boolean(document.querySelector(${q(`${pane} .wb-chat-footer [data-chat-copy]`)}))`), 'the answer has a copy button');
-  await evaluate(`[...document.querySelectorAll(${q(summaryRow)})].at(-1).click()`);
-  await waitFor(`(document.querySelector(${q(`${pane} .wb-chat-rail`)})?.textContent || '').includes('echo CHAT_PING')`, 'opening the summary shows the tool call and its command');
+  await evaluate(`[...document.querySelectorAll(${q(toolRow)})].at(-1).click()`);
+  await waitFor(`(document.querySelector(${q(`${pane} .wb-chat-tool-detail`)})?.textContent || '').includes('echo CHAT_PING')`, 'opening the tool row shows its command');
   assert.doesNotMatch(await log(), /hidden/u, 'injected reminders are not shown');
 
   // A second message while the AI works goes in at once; the AI takes it at its next gap.
@@ -143,13 +157,56 @@ async function run({ evaluate, waitFor, manager, win, fixture }) {
   await waitFor(`WhiteboxTerminal.readTerminal(${lit(id)}).includes('SUMMARY_REPLY CHAT_NEXT')`, 'and is answered', 15000);
 
   // "Stop and send" (Ctrl/Cmd+Enter): one Escape ends the running turn, then the message goes in.
-  await type('CHAT_HOLD_AGAIN');
-  await waitFor(`WhiteboxTerminal.readTerminal(${lit(id)}).includes('› CHAT_HOLD_AGAIN')`, 'a long turn is running');
+  // The long hold (8 s, ended by the Escape), so a slow page still finds the turn running.
+  await type('CHAT_LONGHOLD_AGAIN');
+  await waitFor(`WhiteboxTerminal.readTerminal(${lit(id)}).includes('› CHAT_LONGHOLD_AGAIN')`, 'a long turn is running');
   await evaluate(`(() => { const input = document.querySelector(${q(`${pane} .wb-chat textarea`)}); input.focus(); input.value = 'CHAT_FORCE';
     input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', ctrlKey: true, bubbles: true, cancelable: true })); })()`);
   await waitFor(`WhiteboxTerminal.readTerminal(${lit(id)}).includes('SUMMARY_REPLY CHAT_FORCE')`, 'stop and send delivers the message', 15000);
   assert(manager.get(id, true).replay.includes('FIXTURE_INTERRUPTED'), 'the running turn was stopped first');
-  assert(!manager.get(id, true).replay.includes('SUMMARY_REPLY CHAT_HOLD_AGAIN'), 'the stopped turn never finished');
+  assert(!manager.get(id, true).replay.includes('SUMMARY_REPLY CHAT_LONGHOLD_AGAIN'), 'the stopped turn never finished');
+
+  // "멈춤" sits where "멈추고 보내기" was: while the AI works it stops the turn and sends nothing.
+  const stopButton = `document.querySelector(${q(`${pane} .wb-chat-stop`)})`;
+  const interrupts = () => (manager.get(id, true).replay.match(/FIXTURE_INTERRUPTED/gu) || []).length;
+  const interruptsBefore = interrupts();
+  await type('CHAT_LONGHOLD_STOP');
+  // The turn before can still count as working for a moment, so its 멈춤 is not this turn's.
+  await waitFor(`WhiteboxTerminal.readTerminal(${lit(id)}).includes('› CHAT_LONGHOLD_STOP')`, 'the long turn is running');
+  await waitFor(`${stopButton} && !${stopButton}.hidden && document.querySelector(${q(`${pane} .wb-chat-working`)})`, 'while the AI works the composer shows 멈춤 and the log its working line', 8000);
+  assert.equal(await evaluate('document.querySelector(".wb-chat-force")'), null, 'the composer no longer has a stop-and-send button');
+  assert.match(await evaluate(`${stopButton}.textContent.trim()`), /^(멈춤|Stop|停止)$/u, 'the button says stop, not the state "Stopped"');
+  // The working line is plain text (no bubble) and never shows a bare tool target such as "log".
+  let working = null;
+  for (let attempt = 0; !working && attempt < 40; attempt++) {
+    working = JSON.parse(await evaluate(`JSON.stringify((() => { const row = document.querySelector(${q(`${pane} .wb-chat-working`)}); const style = row && getComputedStyle(row); return row && { text: row.textContent, border: style.borderTopWidth, background: style.backgroundColor }; })())`));
+    if (!working) await new Promise(resolve => setTimeout(resolve, 100));
+  }
+  assert(working && /작업 중|Working|工作中/u.test(working.text), JSON.stringify(working));
+  assert.equal(working.border, '0px', 'the working line has no bubble border');
+  await evaluate(`${stopButton}.click()`);
+  for (let attempt = 0; interrupts() === interruptsBefore && attempt < 50; attempt++) await new Promise(resolve => setTimeout(resolve, 100));
+  assert.equal(interrupts(), interruptsBefore + 1, '멈춤 sends one Escape and the turn stops');
+  assert(!manager.get(id, true).replay.includes('SUMMARY_REPLY CHAT_LONGHOLD_STOP'), 'the stopped turn never finished');
+  await waitFor(`${stopButton}.hidden`, '멈춤 hides once nothing runs', 8000);
+
+  // Switching views carries what was being typed: terminal → chat composer, chat composer → terminal.
+  await evaluate(`document.querySelector(${q(`${pane} [data-chat-terminal]`)}).click()`);
+  await waitFor(`!document.querySelector(${q(pane)}).classList.contains('is-chat')`, 'back to the terminal view');
+  await manager.write(id, 'DRAFT_IN_TERMINAL');
+  await waitFor(`WhiteboxTerminal.readInputBox(${lit(id)}, 'codex').draft === 'DRAFT_IN_TERMINAL' && WhiteboxTerminal.readInputBox(${lit(id)}, 'codex').atEnd`, 'a draft typed in the terminal box');
+  await evaluate(`document.querySelector(${q(`${pane} [data-chat-terminal]`)}).click()`);
+  await waitFor(`document.querySelector(${q(`${pane} .wb-chat textarea`)}).value === 'DRAFT_IN_TERMINAL'`, 'switching to chat brings the terminal draft into the composer');
+  await waitFor(`WhiteboxTerminal.readInputBox(${lit(id)}, 'codex').draft === ''`, 'and clears it from the terminal box');
+  await evaluate(`(() => { const box = document.querySelector(${q(`${pane} .wb-chat textarea`)}); box.value = 'DRAFT_IN_CHAT'; box.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+  await evaluate(`document.querySelector(${q(`${pane} [data-chat-terminal]`)}).click()`);
+  await waitFor(`WhiteboxTerminal.readInputBox(${lit(id)}, 'codex').draft === 'DRAFT_IN_CHAT'`, 'switching to the terminal types the chat draft into its box (not sent)');
+  assert.equal(await evaluate(`document.querySelector(${q(`${pane} .wb-chat textarea`)}).value`), '', 'and empties the composer');
+  assert(!manager.get(id, true).replay.includes('SUMMARY_REPLY DRAFT_IN_CHAT'), 'the carried draft is not sent');
+  await manager.write(id, '\x7f'.repeat(20));
+  await waitFor(`WhiteboxTerminal.readInputBox(${lit(id)}, 'codex').draft === ''`, 'terminal box cleared for the next steps');
+  await evaluate(`document.querySelector(${q(`${pane} [data-chat-terminal]`)}).click()`);
+  await waitFor(`document.querySelector(${q(pane)}).classList.contains('is-chat')`, 'chat again');
 
   // "/" lists the AI's commands and skills; Enter picks one into the input.
   const input = `document.querySelector(${q(`${pane} .wb-chat textarea`)})`;
@@ -188,13 +245,19 @@ async function run({ evaluate, waitFor, manager, win, fixture }) {
   assert.equal(await evaluate(`document.querySelector(${q(`${pane} .wb-chat-ai .wb-chat-sender`)})?.textContent`), 'Codex', 'the answer bubble names its AI');
   assert(await evaluate(`(() => { const log = document.querySelector(${q(`${pane} .wb-chat-log`)}).getBoundingClientRect(); const ai = document.querySelector(${q(`${pane} .wb-chat-ai-bubble`)}).getBoundingClientRect(); const me = [...document.querySelectorAll(${q(`${pane} .wb-chat-msg.is-user .wb-chat-bubble`)})].at(-1).getBoundingClientRect(); return ai.left - log.left < 40 && log.right - me.right < 40; })()`), 'the AI bubble sits on the left and mine on the right');
 
-  // A question in the terminal is answered there.
+  // A question in the terminal shows in the chat with its options, and is answered there.
+  // It is asked from an idle prompt: on a slow machine the files message can
+  // still be working, and CHAT_PERMISSION would go in mid-turn instead.
+  await waitFor(`(document.querySelector(${q(`${pane} .wb-chat-log`)})?.textContent || '').includes('CODE_FILES_ATTACHED')`, 'the files message is answered first');
   await type('CHAT_PERMISSION');
-  await waitFor(`!document.querySelector(${q(`${pane} .wb-chat-notice`)}).hidden`, 'an open terminal question shows a notice in the chat');
-  await evaluate(`document.querySelector(${q(`${pane} [data-chat-terminal-view]`)}).click()`);
-  await waitFor(`!document.querySelector(${q(pane)}).classList.contains('is-chat')`, '"터미널로 보기" returns that pane to the terminal');
-  await manager.write(id, 'y');
-  await waitFor(`WhiteboxTerminal.readTerminal(${lit(id)}).includes('SUMMARY_REPLY CHAT_PERMISSION')`, 'the question answered in the terminal');
+  await waitFor(`!document.querySelector(${q(`${pane} .wb-chat-notice`)}).hidden`, 'an open terminal question shows in the chat');
+  assert.equal(await evaluate(`document.querySelectorAll(${q(`${pane} .wb-chat-notice [data-chat-choice]`)}).length`), 3, 'each option is a button');
+  assert(await evaluate(`Boolean(document.querySelector(${q(`${pane} .wb-chat-notice [data-chat-terminal-view]`)}))`), 'the terminal is one click away');
+  await evaluate(`document.querySelector(${q(`${pane} .wb-chat-notice [data-chat-choice="proceed"]`)}).click()`);
+  await waitFor(`WhiteboxTerminal.readTerminal(${lit(id)}).includes('SUMMARY_REPLY CHAT_PERMISSION')`, 'the question answered from the chat');
+  await waitFor(`document.querySelector(${q(`${pane} .wb-chat-notice`)}).hidden`, 'the answered question leaves the chat');
+  await evaluate(`document.querySelector(${q(`${pane} [data-chat-terminal]`)}).click()`);
+  await waitFor(`!document.querySelector(${q(pane)}).classList.contains('is-chat')`, 'the pane button returns that pane to the terminal');
 
   assert.deepEqual((({ cols, rows }) => ({ cols, rows }))(manager.get(id)), sizeBefore, 'the PTY keeps its size while shown as chat');
 
@@ -203,18 +266,50 @@ async function run({ evaluate, waitFor, manager, win, fixture }) {
   await waitFor(`document.querySelector(${q(pane)}).classList.contains('is-chat')`, 'the pane button turns one pane into a chat');
   await win.reload();
   await waitFor('Boolean(window.WhiteboxWorkspace)', 'reload with a chat pane');
+  await evaluate(`${require('./motion-slow-frame')} true`); // MOTION_SLOW_FRAME holds for the new page too
   await waitFor(`document.querySelector(${q(pane)})?.classList.contains('is-chat')`, 'the chat view is kept for the same terminal after reload', 15000);
   // Switching to chat opens at the latest message, even after reading higher up.
   fixture.longHistory = true;
   const chatLog = `document.querySelector(${q(`${pane} .wb-chat-log`)})`;
   const atEnd = `(${chatLog}.scrollHeight > ${chatLog}.clientHeight * 2 && ${chatLog}.scrollHeight - ${chatLog}.scrollTop - ${chatLog}.clientHeight < 4)`;
   await waitFor(`(${chatLog}?.textContent || '').includes('LONG_40') && ${atEnd}`, 'a longer transcript keeps the chat at the latest message', 15000);
-  await evaluate(`${chatLog}.scrollTop = 0; ${chatLog}.dispatchEvent(new Event('scroll')); true`);
+  await evaluate(`${chatLog}.dispatchEvent(new WheelEvent('wheel')); ${chatLog}.scrollTop = 0; ${chatLog}.dispatchEvent(new Event('scroll')); true`);
   await evaluate(`document.querySelector(${q(`${pane} [data-chat-terminal]`)}).click()`);
   await waitFor(`!document.querySelector(${q(pane)}).classList.contains('is-chat')`, 'back to the terminal');
   await evaluate(`document.querySelector(${q(`${pane} [data-chat-terminal]`)}).click()`);
   await waitFor(`document.querySelector(${q(pane)}).classList.contains('is-chat') && ${atEnd}`, 'switching to chat shows the latest message at the bottom');
   console.log('PASS chat pane: switching to chat opens at the latest message');
+  // Off screen for a moment (another panel or view), resized narrower, or shown again: the log stays at the latest message.
+  const paneNode = `document.querySelector(${q(pane)})`;
+  // A wheel just before the switch, then the real re-layout ("넓게 보기" twice parks every
+  // pane and puts it back): showing the log again must not count as the reader's scroll.
+  const expand = `document.querySelector(${q(`${pane} [data-expand-terminal]`)}).click()`;
+  const park = `(() => { ${chatLog}.dispatchEvent(new WheelEvent('wheel')); ${expand}; return true; })()`;
+  await evaluate(park); await evaluate(`new Promise(resolve => setTimeout(resolve, 200)).then(() => { ${expand}; return true; })`);
+  assert.ok(await evaluate(`new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))).then(() => ${atEnd})`), `a pane parked by a panel switch comes back at the latest message: ${await evaluate(`JSON.stringify({ fromBottom: Math.round(${chatLog}.scrollHeight - ${chatLog}.clientHeight - ${chatLog}.scrollTop), top: ${chatLog}.scrollTop, height: ${chatLog}.clientHeight, pinned: ${chatLog}.closest('.wb-chat').dataset.pinned, kept: ${chatLog}.closest('.wb-chat').dataset.fromBottom })`)}`);
+  await evaluate(`${paneNode}.style.width = '300px'; true`);
+  assert.ok(await evaluate(`new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))).then(() => ${atEnd})`), `a narrower pane (the text re-wraps) stays at the latest message: ${await evaluate(`JSON.stringify({ fromBottom: Math.round(${chatLog}.scrollHeight - ${chatLog}.clientHeight - ${chatLog}.scrollTop), top: ${chatLog}.scrollTop, height: ${chatLog}.clientHeight, pinned: ${chatLog}.closest('.wb-chat').dataset.pinned, kept: ${chatLog}.closest('.wb-chat').dataset.fromBottom })`)}`);
+  await evaluate(`${paneNode}.style.width = ''; document.dispatchEvent(new Event('visibilitychange')); true`);
+  assert.ok(await evaluate(`new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))).then(() => ${atEnd})`), `a wider pane again stays at the latest message: ${await evaluate(`JSON.stringify({ fromBottom: Math.round(${chatLog}.scrollHeight - ${chatLog}.clientHeight - ${chatLog}.scrollTop), top: ${chatLog}.scrollTop, height: ${chatLog}.clientHeight, pinned: ${chatLog}.closest('.wb-chat').dataset.pinned, kept: ${chatLog}.closest('.wb-chat').dataset.fromBottom })`)}`);
+  // A reader higher up keeps their place through the same changes.
+  const place = await evaluate(`(() => { const log = ${chatLog}; log.dispatchEvent(new WheelEvent('wheel')); log.scrollTop = Math.round((log.scrollHeight - log.clientHeight) / 2); log.dispatchEvent(new Event('scroll')); return log.scrollHeight - log.clientHeight - log.scrollTop; })()`);
+  await new Promise(resolve => setTimeout(resolve, 100));
+  await evaluate(park); await evaluate(`new Promise(resolve => setTimeout(resolve, 200)).then(() => { ${expand}; return true; })`);
+  assert.ok(await evaluate(`new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))).then(() => Math.abs(${chatLog}.scrollHeight - ${chatLog}.clientHeight - ${chatLog}.scrollTop - ${place}) < 3)`), 'a reader higher up returns to the same place after a panel switch');
+  assert.equal(await evaluate(`getComputedStyle(${chatLog}).overflowX`), 'hidden', 'the chat log never scrolls sideways');
+  assert.ok(await evaluate(`${chatLog}.scrollWidth <= ${chatLog}.clientWidth + 1`), 'nothing in the chat log is wider than the log');
+  await evaluate(`${chatLog}.dispatchEvent(new WheelEvent('wheel')); ${chatLog}.scrollTop = ${chatLog}.scrollHeight; ${chatLog}.dispatchEvent(new Event('scroll')); true`);
+  await waitFor(atEnd, 'back at the latest message');
+  // Above the composer: the conversation's context and the 5-hour and weekly limits.
+  const usageLine = `document.querySelector(${q(`${pane} .wb-chat-usage`)})`;
+  await waitFor(`${usageLine} && !${usageLine}.hidden && /^(컨텍스트 42% · 5시간 12% \\(3시간 (19|20)분 뒤 초기화\\) · 주간 0%|Context 42% · 5h 12% \\(resets in 3h (19|20)m\\) · Weekly 0%)$/.test(${usageLine}.dataset.text)`, 'the usage line holds context, the 5-hour and the weekly limit');
+  // Each is a gauge: label, a bar as wide as the share used, and the percent.
+  const gauges = JSON.parse(await evaluate(`JSON.stringify([...${usageLine}.querySelectorAll('.wb-gauge')].map(gauge => ({ percent: gauge.querySelector('b').textContent, width: gauge.querySelector('.wb-gauge-bar i').style.width, level: gauge.dataset.level, title: gauge.title })))`));
+  assert.deepEqual(gauges.map(gauge => [gauge.percent, gauge.width, gauge.level]), [['42%', '42%', 'ok'], ['12%', '12%', 'ok'], ['0%', '0%', 'ok']], 'three gauges: context, 5-hour and weekly');
+  assert.match(gauges[1].title, /(3시간 (19|20)분 뒤 초기화|resets in 3h (19|20)m)/u, 'the reset time is on the 5-hour gauge');
+  assert.match(await evaluate(`${usageLine}.querySelectorAll('.wb-gauge')[1].querySelector('.wb-gauge-reset')?.textContent || ''`), /^(3시간 (19|20)분 뒤 초기화|resets in 3h (19|20)m)$/u, 'the 5-hour reset time is shown beside its percent');
+  assert.ok(await evaluate(`(() => { const r = ${usageLine}.querySelector('.wb-gauge-reset'); return Boolean(r) && r.getBoundingClientRect().width > 0; })()`), 'the reset time is visible, not only a tooltip');
+  console.log('PASS chat pane: a panel switch, a resize or a returning window keeps the reader\'s place; no sideways scroll; usage gauges above the composer');
 
   // Reading back: reading at the top above already brought in the earlier rows
   // above (page 1); they stay across a refresh (asked from the first live row),
@@ -227,7 +322,7 @@ async function run({ evaluate, waitFor, manager, win, fixture }) {
   for (let attempt = 0; fixture.conversationReads < reads + 2 && attempt < 100; attempt += 1) await new Promise(resolve => setTimeout(resolve, 100));
   assert.ok(fixture.conversationReads >= reads + 2, 'the chat read the changed conversation');
   await waitFor(`(${chatLog}?.textContent || '').includes('EARLY_1') && (${chatLog}?.textContent || '').includes('LONG_40')`, 'earlier rows survive a refresh');
-  await evaluate(`${chatLog}.scrollTop = 0; ${chatLog}.dispatchEvent(new Event('scroll')); true`);
+  await evaluate(`${chatLog}.dispatchEvent(new WheelEvent('wheel')); ${chatLog}.scrollTop = 0; ${chatLog}.dispatchEvent(new Event('scroll')); true`);
   await waitFor(`(${chatLog}?.textContent || '').includes('START_REQUEST') && Boolean(${chatLog}.querySelector('.wb-chat-divider')) && Boolean(${chatLog}.querySelector('[data-chat-older-state=start]'))`, 'back to the first conversation, a divider and the start mark');
   assert.ok(await evaluate(`${chatLog}.scrollTop`) > 40, 'rows added above keep the reader where they were');
   assert.deepEqual(fixture.olderCalls, ['page-1', 'page-2'], 'each page is asked once');

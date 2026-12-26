@@ -2,6 +2,7 @@
 
 const fs = require('fs');
 const path = require('path');
+const { fetchRetryingForbidden } = require('./github-api-retry');
 
 const COHORT_MANIFEST_PATH = path.join(__dirname, 'update-compatibility-cohorts.json');
 const LATEST_STABLE_RELEASE_API = 'https://api.github.com/repos/minjund/Whitebox/releases/latest';
@@ -143,6 +144,34 @@ function cohortList(manifest) {
     { version: '2.9.0', size: 98309957, sha256: '8f7e25a0f4703d331333b8cc5a49e467874dca7bbcdf8b49f1a88235a47e8ab7' },
     { version: '2.9.1', size: 98305224, sha256: '64c4bc189e3005e9132feb66f36aa9bd8fb40c2490800127d3df9fa947a9bbe4' },
     { version: '2.9.2', size: 98274778, sha256: 'c6165f956b22af535590d4366a80cbf8c93b7430361679adf01152ae7a743cd4' },
+    { version: '2.9.3', size: 98309212, sha256: '9d81afef16a093a16226abc5540ec229884461e1348dfd9e37ad7abb221ae69e' },
+    { version: '2.9.4', size: 98276297, sha256: 'cb49e5ece8fdb5b0ab803a41c26725cdef13b4c953d9fba93d0ee42fa5fb8752' },
+    { version: '2.10.0', size: 98289401, sha256: '3e270837de7e0ce37e81727d01fbe7bed3b39ea994e6f19c418c1d29312039e7' },
+    { version: '2.11.0', size: 98292489, sha256: 'fb99f98080ab3e40e5b323f0d94e180f2d0ae80e615d4d92ad472354dcacaf5a' },
+    { version: '2.12.0', size: 98300810, sha256: '48a752d09611587bd9c8b0be2d9b5df4e701f39663d6eb0809a2670ae3103c82' },
+    { version: '2.12.1', size: 98322678, sha256: '062790a237e4e4a4634234439e48b424ef931319b429a207aa2dc0064b609de1' },
+    { version: '2.13.0', size: 98333050, sha256: 'ec954ca95177b183f9044bf9b1ee3ec2b6adf90ab0f48d658ea80f6d1d4b86bb' },
+    { version: '2.13.1', size: 98300971, sha256: '3173b05c1c73e91e05d6d634e419409ade06f5f854f140c366541daf03bdc9c7' },
+    { version: '2.13.2', size: 98309964, sha256: '0af41d5dd57b8d5a89a1f5e36d988ea63866739f1fd27f232ead5d3bd6596bc6' },
+    { version: '2.13.3', size: 98337779, sha256: 'a42824313f4d2411b1ead6d79af63fca8897787d49d8838ea8c6aebcc4899b76' },
+    { version: '2.13.4', size: 98299744, sha256: '67c04eb707b790c3fd7e8225d8fe7d0a7d2821c387d8782275c66b89873b1671' },
+    { version: '2.13.6', size: 98324504, sha256: 'c88d59d3f2aa3d76bdfeefea2907aa1edccce7f99bb3b1867afa3b86eb5f7809' },
+    { version: '2.13.7', size: 98298206, sha256: 'd32bcf4771493c06e0d99aaa6b53fbcc31a54256c13c1a40a8db35ebf0ee292b' },
+    { version: '2.14.0', size: 98298834, sha256: '417155a4a1f0cdcb7fc8a412e75480de9fdcda4da45567d5f144bb13be5c20ef' },
+    { version: '2.15.0', size: 98326009, sha256: '16a52dcf9a58c93cfc832eeaadc5063a7e28f4139a20767a468d153ca1151340' },
+    { version: '2.16.0', size: 98337014, sha256: '0f76964403b08bf6227d5850d8275f64d3cab5277ecd73b2619bb8cfc4658b37' },
+    { version: '2.17.0', size: 98302670, sha256: '9db87c79b395f3c61e55755d08392afa90cbf27c0dd1d144f98e008ef1eabf84' },
+    { version: '2.17.1', size: 98338960, sha256: '83b958f60780f9474b80c2d964ee94f3773b13d270430638142061028643c0bb' },
+    { version: '2.18.0', size: 98319511, sha256: '59daba7814f62914015c8f3a44664b63be2762caaa6c47edc3e02e9fe0c08c99' },
+    { version: '2.19.0', size: 98308695, sha256: 'a48f4cd13bbebff2f487c4b388ec312ee1e4b4473598a0c8725d6c569ce03c16' },
+    { version: '2.19.1', size: 98318805, sha256: '1e713219f2929426bcf66f272a27d739068c1e9c88ec9e787de326aef370433c' },
+    { version: '2.20.0', size: 98329672, sha256: '3e8a66440f37a35cbf63557de60870792c3d4e5c226c09faca638b042f4bc2f5' },
+    { version: '2.21.0', size: 98340180, sha256: '52e04489d6de78f11fb3c184c783f1da3705c28630f502c38808e5f652170d8b' },
+    { version: '2.22.0', size: 98343839, sha256: '7fbaaf5ae5b34df993e0cc507226849f697266420abdb60688976b234ca05d37' },
+    { version: '2.23.0', size: 98370122, sha256: '238886e3aa4ab0db6868a122a478481a98cb01d5afdf65aeee284396ca6b39c9' },
+    { version: '2.23.1', size: 98340682, sha256: 'a5443d62a4c20349c6c7d7ce82ac3735ff5951a73f68bd140abd1eaa8636a5e7' },
+    { version: '2.23.2', size: 98362642, sha256: 'ead5ff815dae9be92472f6341df7adf63a9252a1b64ac63340ccd1de25d300dd' },
+    { version: '2.24.0', size: 98349109, sha256: 'b5f82dc08f15913001459b9513a676812afed22bc7cddb3fd02e39f84b701da2' },
     { version: '2.0.25', size: 95449830, sha256: '22249060312e6a898732064a797c9552fbe7feddc44cb0982763557178e90ff0' },
     { version: '2.0.24', size: 95479224, sha256: '1cdce7314bde60ccbb27e9d85ae736d4877aba9dd714b41c03b4a409debb0f71' },
     { version: '2.0.23', size: 95443711, sha256: '4f7625265316ea1df921a8af6ea9fd550b28fe63bb421c974c4592ff2a77f928' },
@@ -318,18 +347,22 @@ async function fetchLatestStableRelease(options = {}) {
   if (typeof fetchImpl !== 'function') throw new Error('fetch is unavailable');
   const url = options.apiUrl || LATEST_STABLE_RELEASE_API;
   const token = options.token || '';
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 30_000);
+  let timer = null;
   try {
-    const response = await fetchImpl(url, {
-      headers: {
-        Accept: 'application/vnd.github+json',
-        'X-GitHub-Api-Version': '2022-11-28',
-        'User-Agent': 'Whitebox-update-compatibility-cohort-check',
-        ...(token ? { Authorization: `Bearer ${token}` } : {}),
-      },
-      signal: controller.signal,
-    });
+    const response = await fetchRetryingForbidden(() => {
+      clearTimeout(timer);
+      const controller = new AbortController();
+      timer = setTimeout(() => controller.abort(), 30_000);
+      return fetchImpl(url, {
+        headers: {
+          Accept: 'application/vnd.github+json',
+          'X-GitHub-Api-Version': '2022-11-28',
+          'User-Agent': 'Whitebox-update-compatibility-cohort-check',
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
+        signal: controller.signal,
+      });
+    }, options.retry);
     if (!response.ok) throw new Error(`GitHub latest stable release API failed (${response.status}): ${url}`);
     return await readBoundedReleaseJson(response, url);
   } finally {

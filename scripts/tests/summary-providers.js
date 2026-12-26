@@ -102,6 +102,23 @@ const tests = [
     },
   },
   {
+    // The screen of a real Claude Code 2.1.346 run: the turn is over and one
+    // helper AI still runs, listed under the input box.
+    name: 'Claude screen: helper AIs listed under the input box are background work, not the AI working',
+    run() {
+      const { screenAgents } = require('../../src/terminalBackground');
+      const screen = ['⏺ LAUNCHED', '', '─'.repeat(40), '❯ ', '─'.repeat(40), '  ⏵⏵ auto mode on · 1 shell · ↓ to manage', '  ⏺ main',
+        '  ◯ general-purpose  waiting on 1 shell · Run sleep 70 an…  1m 3s · ↓ 24.7k tokens', '  ◯ general-purpose  Fetching Notion comments for posts  1m 1s · ↓ 171.1k tokens'].join('\n');
+      assert.equal(providerActivity({ text: screen, provider: 'claude', native: { available: true, state: 'completed' } }), 'idle');
+      assert.equal(providerActivity({ text: screen, provider: 'claude' }), 'idle', 'without its log too: the prompt is the last thing the AI drew');
+      assert.equal(providerActivity({ text: `${screen}\n✻ Thinking… (esc to interrupt)`, provider: 'claude' }), 'working', 'a live spinner still counts');
+      assert.equal(providerActivity({ text: screen, provider: 'grok' }), 'working', 'other providers keep their own ◯ rows');
+      assert.deepEqual(screenAgents(screen).map(job => [job.kind, job.label, job.state]), [['agent', 'Run sleep 70 an…', 'running'], ['agent', 'Fetching Notion comments for posts', 'running']]);
+      assert.deepEqual(screenAgents(screen.replace('  ⏺ main', '')), [], 'only rows under the list header');
+      assert.deepEqual(screenAgents('◯ general-purpose  Fetching  1m'), []);
+    },
+  },
+  {
     name: 'Gemini CLI screen: working, approval, ready, completion and answer capture',
     run() {
       assert.equal(providerActivity({ text: GEMINI_WORKING, provider: 'gemini' }), 'working');
