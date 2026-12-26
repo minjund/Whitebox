@@ -103,13 +103,18 @@
 #terminalWorkspace #wbSettings #wbJevAnalysisSettings{border:1px solid var(--settings-line);background:var(--settings-raised);color:var(--settings-ink);padding:5px 10px;font-size:12px}
 /* 연결: account usage limits. One row per profile, the 5-hour and weekly columns
    aligned; the gauges are the chat composer's (styles-terminal-chat.css). */
-#terminalWorkspace #wbSettings .wb-usage{container:wb-usage / inline-size;--clean-text:var(--settings-ink);--clean-muted:var(--settings-muted);font-variant-numeric:tabular-nums}
-#terminalWorkspace #wbSettings .wb-usage-group{margin-top:18px}
-#terminalWorkspace #wbSettings .wb-usage-group h4{font-size:13px;font-weight:600;margin:0 0 6px}
+#terminalWorkspace #wbSettings .wb-usage{--clean-text:var(--settings-ink);--clean-muted:var(--settings-muted);font-variant-numeric:tabular-nums}
+/* The width queries below measure a panel's inside, not the page. */
+#terminalWorkspace #wbSettings .wb-usage-group{container:wb-usage / inline-size;margin-top:16px;padding:0 14px;border:1px solid var(--settings-line);border-radius:10px}
+#terminalWorkspace #wbSettings .wb-usage-group h4{display:flex;align-items:center;gap:10px;margin:0 -14px;padding:9px 14px;border-bottom:1px solid var(--settings-line);border-radius:9px 9px 0 0;background:var(--settings-raised);font-size:13px;font-weight:600}
+#terminalWorkspace #wbSettings .wb-usage-mark{flex:none;width:26px;height:26px;display:grid;place-items:center;border:1px solid var(--settings-line);border-radius:7px;background:var(--settings-bg)}
+#terminalWorkspace #wbSettings .wb-usage-mark .wb-provider-logo{width:15px;height:15px}
 #terminalWorkspace #wbSettings .wb-usage-head,#terminalWorkspace #wbSettings .wb-usage-row{display:grid;grid-template-columns:minmax(0,1fr) repeat(2,minmax(0,150px));column-gap:18px;align-items:start}
-#terminalWorkspace #wbSettings .wb-usage-head{font-size:11px;color:var(--settings-muted);padding-bottom:4px}
+#terminalWorkspace #wbSettings .wb-usage-head{font-size:11px;color:var(--settings-muted);padding:8px 0 4px}
 #terminalWorkspace #wbSettings .wb-usage [hidden]{display:none}
 #terminalWorkspace #wbSettings .wb-usage-list{list-style:none;margin:0;padding:0;border-top:1px solid var(--settings-line)}
+#terminalWorkspace #wbSettings .wb-usage-head[hidden]+.wb-usage-list{border-top:0}
+#terminalWorkspace #wbSettings .wb-usage-row:last-child{border-bottom:0}
 #terminalWorkspace #wbSettings .wb-usage-row{min-height:49px;padding:7px 0;border-bottom:1px solid var(--settings-line);row-gap:3px}
 #terminalWorkspace #wbSettings .wb-usage-name{min-width:0;line-height:1.45}
 #terminalWorkspace #wbSettings .wb-usage-name strong,#terminalWorkspace #wbSettings .wb-usage-name>span{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -144,9 +149,9 @@
 #terminalWorkspace #wbSettings .wb-usage-row[data-expired] .wb-usage-cell .wb-gauge-bar{opacity:.45;filter:grayscale(1)}
 #terminalWorkspace #wbSettings .wb-usage-failure{grid-column:2 / -1}
 #terminalWorkspace #wbSettings .wb-usage-failure p{color:var(--wb-summary-risk,#c2483b)}
-#terminalWorkspace #wbSettings .wb-usage-empty{margin:0;padding:12px 0;border-bottom:1px solid var(--settings-line)}
-#terminalWorkspace #wbSettings .wb-usage-foot{margin:8px 0 0}
-@container wb-usage (max-width:430px){#terminalWorkspace #wbSettings .wb-usage-head{display:none}#terminalWorkspace #wbSettings .wb-usage-row{grid-template-columns:repeat(2,minmax(0,1fr));column-gap:14px;align-content:start}#terminalWorkspace #wbSettings .wb-usage-name,#terminalWorkspace #wbSettings .wb-usage-status,#terminalWorkspace #wbSettings .wb-usage-note,#terminalWorkspace #wbSettings .wb-usage-line,#terminalWorkspace #wbSettings .wb-usage-failure{grid-column:1 / -1}#terminalWorkspace #wbSettings .wb-usage-cell .wb-gauge{grid-template-columns:max-content minmax(0,1fr) 34px}#terminalWorkspace #wbSettings .wb-usage-cell .wb-gauge-label{position:static;width:auto;height:auto;clip-path:none;color:var(--settings-muted)}}
+#terminalWorkspace #wbSettings .wb-usage-empty{margin:0;padding:12px 0}
+#terminalWorkspace #wbSettings .wb-usage-foot{margin:0;padding:8px 0;border-top:1px solid var(--settings-line)}
+@container wb-usage (max-width:430px){#terminalWorkspace #wbSettings .wb-usage-head{display:none}#terminalWorkspace #wbSettings .wb-usage-head+.wb-usage-list{border-top:0}#terminalWorkspace #wbSettings .wb-usage-row{grid-template-columns:repeat(2,minmax(0,1fr));column-gap:14px;align-content:start}#terminalWorkspace #wbSettings .wb-usage-name,#terminalWorkspace #wbSettings .wb-usage-status,#terminalWorkspace #wbSettings .wb-usage-note,#terminalWorkspace #wbSettings .wb-usage-line,#terminalWorkspace #wbSettings .wb-usage-failure{grid-column:1 / -1}#terminalWorkspace #wbSettings .wb-usage-cell .wb-gauge{grid-template-columns:max-content minmax(0,1fr) 34px}#terminalWorkspace #wbSettings .wb-usage-cell .wb-gauge-label{position:static;width:auto;height:auto;clip-path:none;color:var(--settings-muted)}}
 @container wb-usage (max-width:270px){#terminalWorkspace #wbSettings .wb-usage-row{grid-template-columns:minmax(0,1fr)}}
 /* Keep the Jev heading below the provider separator; a normal heading avoids
    native fieldset/legend placement cancelling the intended top spacing. */
