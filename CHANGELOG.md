@@ -3,6 +3,60 @@
 Notable user-facing changes are documented here. Release tags and generated
 GitHub release notes remain the authoritative version history.
 
+## 2.25.0 - 2026-12-25
+
+- Settings › Connections shows the 5-hour and weekly limits, and when each starts over, for every Claude profile on this computer and for Codex. Profiles (`~/.claude`, `~/.claude-<name>`) are found by themselves, new ones too; a folder with no Claude login is not listed. Claude's login lasts only hours and Whitebox never renews it, so a profile left unused shows its last values with their age, or says it could not be read. A profile whose login can no longer renew itself is marked "Sign in again", with a button that opens a terminal running Claude's own sign-in for that profile. The chat's usage gauge now shows the profile that terminal runs on, and no account limits when that is unknown; it used to show the default profile's. (#253, by Mr-DooSun)
+- Changing between light and dark spreads from the button that was pressed, as a circle over the whole window, open Settings and terminals included; pulled-out windows follow. Clicks and typing go on meanwhile. Button text no longer becomes unreadable for a moment. (#251, by Mr-DooSun)
+- Changes on screen are shown with short, calm motion (mostly 0.12-0.24 seconds) in the main window, the chat, Settings, pulled-out windows, the notification popup, the tray popover and the phone page: things arrive, slide to their new place and fade when they go, the mark of the selected row travels, counts roll, sections open in height, and buttons sink when pressed. Clicks, typing and closing never wait for it, a refresh does not play it again, and the system's reduced-motion setting turns it off. (#251, by Mr-DooSun)
+- In the chat, reading further up stays where it is when a new message arrives below. Before, the text moved up by the height of that message. (#251, by Mr-DooSun)
+- A Claude profile on macOS whose keychain item is not found under its folder's name is no longer called signed out; it could offer a second sign-in to a profile still signed in.
+
+## 2.24.0 - 2026-12-25
+
+- Changing the language in Settings translates the window in place. Before, the window reloaded: Settings closed and the screen started over. Terminals, panes and their processes stay as they are (#241, by Mr-DooSun).
+- Drop-downs in Settings stay beside their labels in narrow windows and fit their longest choice; the Interface font choice was cut before (#241).
+- In the light theme terminals are light too, in the main window and in their own windows. They used to stay black. Switching the theme recolors running terminals at once, text already printed included. Codex asks for the colors only when it starts, so Whitebox repaints the dark boxes of a running Codex itself. A plain shell is drawn exactly as it writes, in both themes (#245, by Mr-DooSun).
+
+## 2.23.2 - 2026-12-24
+
+- In Settings → Remote, the opened "SSH로 연결하기 (고급)" section no longer folds by itself within about 5 seconds. The 5-second refresh now redraws only when something changed, and keeps the section open when it does (#243, by Mr-DooSun).
+
+## 2.23.1 - 2026-12-23
+
+- A terminal pulled out of a group into its own window goes back into that group when its window is closed or it is dropped back on the screen, also when another screen was shown meanwhile. Before, the group lost it (a group of two went away) and putting it back made a new group.
+
+## 2.23.0 - 2026-12-23
+
+- A terminal in its own window can be pinned above every other window, other apps' too: the pin at the right of its header. Press it again to unpin. A pinned window opens pinned again after a restart; closing or docking it forgets the pin.
+- When Claude gives up on a turn and writes its own error as the reply, the chat no longer keeps saying the AI is writing its answer. The turn ended; a retry or a new message is work again.
+- When Claude refuses a session that belongs to another account, the chat says so in a note: Claude sent nothing, and the next message only picks the account (Claude does not pass it to the AI), so send it again after.
+
+## 2.22.0 - 2026-12-23
+
+- Dragging a terminal shows it coming off: a small copy of its pane follows the pointer, and past the main window's edge its own window appears under the pointer before you let go. Bring it back inside and the window goes away again.
+- A terminal you read as chat stays chat in its own window. Its header has the same chat switch, and the chat works there as in the main window (sending while the AI works, stop and send, files, question cards, the model chip, the / list, the usage gauge). Closing the window or docking it keeps the view you chose.
+- A terminal in its own window kept being read for the phone and the chat, but that screen was then dropped; they now see it current.
+- After /clear the chat no longer keeps saying the AI is working when a background shell or helper AI from before is still running. The new conversation has nothing asked yet, so it is not work.
+- Links open in the default browser: ⌘-click (Ctrl-click) on a web address in a terminal used to do nothing, and in the chat only https addresses were links. http addresses (a local dev server such as http://localhost:3000) and addresses in backticks are links now too.
+
+## 2.21.0 - 2026-12-22
+
+- A terminal can be pulled out of the main window into a window of its own: drag its header outside the main window and let go. The window holds only that terminal and its title bar; the AI keeps running, and chat, reviews and the phone still follow it.
+- Closing that window puts the terminal back where it was. Dragging the window's title bar over a panel in the main window docks it there, with a mark showing where it will land. A double click on the title bar maximizes the window.
+- A pulled-out window opens again where it was after Whitebox restarts (on a screen that is still connected). The sidebar marks such a terminal with ↗.
+
+## 2.20.0 - 2026-12-22
+
+- A new session made from the phone starts without stopping: Whitebox answers the AI's first "Trust this folder / repository?" question when the AI runs in the panel's own folder (a question that also grants the home folder still asks), and Codex started by Whitebox skips its "Update available" screen. The same applies to sessions started on the computer.
+- The first message can be written and sent while the AI is still starting; it waits as "AI가 켜지면 보낼게요" and goes in once the AI is up.
+- A "/" command sent from the chat while the AI worked looked as if it never ran: the command disappeared from the chat once Claude ran it. It now stays as your message, and a command that prints something (such as /context) shows its output under it.
+- The phone's "백그라운드에서 N개 돌고 있어요" card no longer drops for a moment when one check cannot tell what is running; it keeps the last list for up to a minute. A conversation started right after the AI's log folder first appeared is noticed at once instead of up to a minute later, so the card shows from the start.
+
+## 2.19.1 - 2026-12-22
+
+- A chat message sent with an image while Claude worked showed twice, and stayed "AI가 틈이 나면 읽어요" after Claude had already read and answered it (so it looked unsent and was sent again). It now shows once and leaves that line as soon as Claude takes it in, on the computer and on the phone.
+- A message waiting to be sent no longer blinks: its line and its "멈추고 보내기 / 취소" buttons stay put while the computer tries it again.
+
 ## 2.19.0 - 2026-12-17
 
 - The chat (on the computer and the phone) shows the model the conversation uses now, as a chip ("Haiku 5.5", "gpt-6.1-sol · high"). Pressing it opens the AI's own model menu as the choice card, so the model is changed from the chat without typing /model. The chip waits while the AI works or asks something.

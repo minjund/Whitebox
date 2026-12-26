@@ -132,6 +132,16 @@ function createClaudeParser(dependencies) {
     return '';
   }
 
+  // A "/" command as the person typed it ("/review 12"), or '' for the ones
+  // the chat shows otherwise: /clear and its kin are the new-conversation line,
+  // /model is the model chip's own step, /login its card.
+  const HIDDEN_COMMANDS = /^\/(?:clear|new|reset|resume|model|login|logout|compact)$/iu;
+  function commandTyped(raw, limit) {
+    const name = (String(raw).match(/<command-name>\s*(\/[^<\s]{1,80})\s*<\/command-name>/u) || [])[1] || '';
+    const args = ((String(raw).match(/<command-args>([\s\S]*?)<\/command-args>/u) || [])[1] || '').trim();
+    return name && !HIDDEN_COMMANDS.test(name) ? compactText(args ? `${name} ${args}` : name, limit) : '';
+  }
+
   // `limit` is lifted for the chat (full history), which shows every word typed.
   function visibleUserText(value, limit = 12000) {
     // Reminders Claude Code puts before the typed words are not part of them.
@@ -140,6 +150,11 @@ function createClaudeParser(dependencies) {
     if (!raw) return '';
     const objective = raw.match(/<objective>\s*([\s\S]*?)\s*<\/objective>/i);
     if (objective) return compactText(objective[1], limit > 12000 ? limit : 6000);
+    // The chat (full history) shows a "/" command the person ran as what they
+    // typed ("/review 12"): without it the command left no trace in the chat
+    // and looked as if it had not gone through. /clear and its kin are the
+    // new-conversation line; /model is the model chip's own step.
+    if (limit > 12000 && /^<command-(?:message|name)>/u.test(raw)) return commandTyped(raw, limit);
     if (/^<(?:local-command-[^>]+|command-name|command-message|system-reminder|task-notification)(?:\s[^>]*)?>/i.test(raw)) return '';
     if (utilityKind(raw)) return '';
     if (/^(?:Updated task #\d+|Your questions have been answered:)/i.test(raw)) return '';
@@ -673,6 +688,21 @@ function createClaudeParser(dependencies) {
           status: 'done',
           timestamp: row.timestamp,
         });
+      }
+      // Claude's own commands (/context, /cost, /usage) are system rows: in the
+      // chat they are the person's message and what the command printed. Before,
+      // a command sent from the chat left nothing there, as if it had not run.
+      if (session.fullHistory && row.type === 'system' && row.subtype === 'local_command' && typeof row.content === 'string') {
+        const typed = /<command-name>/u.test(row.content) ? commandTyped(row.content, Number.MAX_SAFE_INTEGER) : '';
+        if (typed) {
+          state.localCommandShown = true;
+          addMessage(session, { id: row.uuid, role: 'user', type: 'message', text: typed, timestamp: row.timestamp });
+        } else if (/<command-name>/u.test(row.content)) state.localCommandShown = false;
+        const printed = (row.content.match(/<local-command-(?:stdout|stderr)>([\s\S]*?)<\/local-command-(?:stdout|stderr)>/u) || [])[1];
+        if (printed !== undefined && state.localCommandShown) {
+          const text = printed.replace(/\x1b\[[0-9;?]*[ -\/]*[@-~]/gu, '').replace(/\x1b\][^\x07]*(?:\x07|\x1b\\)/gu, '').replace(/\s+$/u, '').slice(0, 20000);
+          if (text.trim()) addMessage(session, { id: row.uuid, role: 'user', type: 'message', text: `<bash-stdout>${text}</bash-stdout>`, timestamp: row.timestamp });
+        }
       }
       if (row.type === 'system' && /turn_duration|turn_complete|stop/i.test(String(row.subtype || ''))) {
         finishObservedTurn(session, state, row.timestamp);

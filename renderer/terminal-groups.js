@@ -10,6 +10,8 @@
 // also when they leave only one panel's terminals on it.
 // A terminal or panel dropped on the group section's "새 그룹" makes a group by
 // hand (`made`): it can hold one terminal and stays when one is left.
+// A terminal pulled out of a group into a window of its own stays the group's
+// (`away`): the group keeps while it is out, and putting it back returns it there.
 // Panels, their membership and colours are unchanged.
 window.WhiteboxTerminalGroups = function createTerminalGroups(context) {
   const { root, t, esc, layout } = context;
@@ -37,7 +39,8 @@ window.WhiteboxTerminalGroups = function createTerminalGroups(context) {
   }
   // A group is identified by the terminals on screen, whichever panel shows them.
   const groupOf = view => groups.find(group => sameSet(layout.ids(group.layout), layout.ids(view)));
-  const holds = (group, view) => isSplit(view) || group.made;
+  // A group holds its screen while split, when made by hand, or while one of its terminals is out in its own window.
+  const holds = (group, view) => isSplit(view) || group.made || group.away?.length > 0;
   function active() {
     const now = current();
     const group = now && groupOf(now.view);
@@ -74,10 +77,12 @@ window.WhiteboxTerminalGroups = function createTerminalGroups(context) {
   function sync() {
     const ids = available();
     groups = groups.filter(group => {
+      group.away = (group.away || []).filter(id => ids.has(id) && context.isOutside?.(id));
       const fitted = layout.fit(group.layout, ids);
-      if (!fitted) return false;
+      if (!fitted) return group.away.length > 0;
       group.layout = fitted;
-      return group.named || holds(group, fitted);
+      // The group a drop or a return continues is decided below, on the new screen.
+      return group.named || holds(group, fitted) || (armed && group.id === armedFrom);
     });
     if (!migrated) migrate(ids);
     const now = current();
@@ -222,8 +227,7 @@ window.WhiteboxTerminalGroups = function createTerminalGroups(context) {
     }).join('');
     // The "새 그룹" row shows while a terminal or panel is dragged (with no group too).
     const html = `<div class="wb-side-heading"><span>${esc(t('그룹'))}</span><small>${groups.length}</small></div><div class="wb-group-list">${rows}</div><div class="wb-group-new" data-new-group><b aria-hidden="true">+</b><span>${esc(t('새 그룹'))}</span></div>`;
-    section.hidden = !groups.length;
-    if (html !== lastHtml) { section.innerHTML = html; lastHtml = html; }
+    if (html !== lastHtml) context.motion.groups(section, id => born.get(id) || 0, { none: !groups.length }, () => { section.hidden = !groups.length; section.innerHTML = html; lastHtml = html; });
     const field = section.querySelector('input[data-group-name]');
     if (field && document.activeElement !== field) { field.focus({ preventScroll: true }); field.select(); }
   }
@@ -252,16 +256,32 @@ window.WhiteboxTerminalGroups = function createTerminalGroups(context) {
   // X on a pane of the group on screen: that terminal leaves the group (a
   // named group keeps its last terminal; an unnamed one goes with its split).
   // Call after arm(), before the screen changes.
-  function hide(id) {
+  // With { away: true } the terminal went out into its own window: the group
+  // keeps it (and itself) until it comes back. Returns the group it left.
+  function hide(id, { away = false } = {}) {
     const group = active();
-    if (!group || !layout.ids(group.layout).includes(id)) return;
+    if (!group || !layout.ids(group.layout).includes(id)) return '';
+    if (away) group.away = [...new Set([...(group.away || []), id])];
     const rest = layout.remove(group.layout, id);
-    if (!rest || !holds(group, rest) && !group.named) { remove(group); armedFrom = ''; }
-    else group.layout = rest;
+    if (!rest && away) return group.id;
+    if (!rest || !holds(group, rest) && !group.named) { remove(group); armedFrom = ''; return ''; }
+    group.layout = rest;
+    return group.id;
+  }
+  // A terminal back from its own window goes back into the group it left:
+  // that group's screen is shown, and the next screen change continues it.
+  function rejoin(groupId, id) {
+    const group = groups.find(item => item.id === groupId);
+    if (!group || !anchor(group)) return false;
+    if (active() !== group) open(group.id);
+    if (active() !== group) return false;
+    group.away = (group.away || []).filter(item => item !== id);
+    armed = true; armedFrom = group.id;
+    return true;
   }
 
   return {
-    sync, render, active, holding, open, add, make, rename, dissolve, hide,
+    sync, render, active, holding, open, add, make, rename, dissolve, hide, rejoin,
     // Whether a group holds this split, i.e. showing it would not make a new group.
     owns: view => isSplit(view) && Boolean(groupOf(view)),
     mixed,
@@ -275,7 +295,7 @@ window.WhiteboxTerminalGroups = function createTerminalGroups(context) {
     editing: () => Boolean(editing),
     // The next split change comes from the person (a drag or an arrange), not a restore.
     arm() { armed = true; armedFrom = active()?.id || ''; },
-    serialize() { return { nextNumber, migrated: true, groups: groups.map(({ id, name, number, named, made, ownerId, panelId, layout: view }) => ({ id, name, number, named, made, ownerId, panelId, layout: view })) }; },
+    serialize() { return { nextNumber, migrated: true, groups: groups.map(({ id, name, number, named, made, away, ownerId, panelId, layout: view }) => ({ id, name, number, named, made, away: away?.length ? [...away] : undefined, ownerId, panelId, layout: view })) }; },
     restore(saved) {
       // State saved before every split was a group (none, or 2.0.41) is migrated once.
       migrated = saved?.migrated === true;
@@ -283,7 +303,7 @@ window.WhiteboxTerminalGroups = function createTerminalGroups(context) {
       nextNumber = Math.max(1, Math.min(10000, Number(saved.nextNumber) || 1));
       groups = (Array.isArray(saved.groups) ? saved.groups.slice(0, 50) : []).filter(group => group && typeof group.id === 'string'
         && typeof group.name === 'string' && typeof group.ownerId === 'string' && typeof group.panelId === 'string' && group.layout)
-        .map(group => ({ id: group.id, name: group.name.slice(0, 40), number: Number(group.number) || 0, named: group.named === true, made: group.made === true, ownerId: group.ownerId, panelId: group.panelId, layout: group.layout }));
+        .map(group => ({ id: group.id, name: group.name.slice(0, 40), number: Number(group.number) || 0, named: group.named === true, made: group.made === true, away: Array.isArray(group.away) ? group.away.filter(id => typeof id === 'string').slice(0, 20) : [], ownerId: group.ownerId, panelId: group.panelId, layout: group.layout }));
     },
   };
 };

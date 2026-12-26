@@ -2,6 +2,7 @@
 
 const fs = require('fs');
 const path = require('path');
+const { fetchRetryingForbidden } = require('./github-api-retry');
 
 const COHORT_MANIFEST_PATH = path.join(__dirname, 'update-compatibility-cohorts.json');
 const LATEST_STABLE_RELEASE_API = 'https://api.github.com/repos/minjund/Whitebox/releases/latest';
@@ -161,6 +162,16 @@ function cohortList(manifest) {
     { version: '2.16.0', size: 98337014, sha256: '0f76964403b08bf6227d5850d8275f64d3cab5277ecd73b2619bb8cfc4658b37' },
     { version: '2.17.0', size: 98302670, sha256: '9db87c79b395f3c61e55755d08392afa90cbf27c0dd1d144f98e008ef1eabf84' },
     { version: '2.17.1', size: 98338960, sha256: '83b958f60780f9474b80c2d964ee94f3773b13d270430638142061028643c0bb' },
+    { version: '2.18.0', size: 98319511, sha256: '59daba7814f62914015c8f3a44664b63be2762caaa6c47edc3e02e9fe0c08c99' },
+    { version: '2.19.0', size: 98308695, sha256: 'a48f4cd13bbebff2f487c4b388ec312ee1e4b4473598a0c8725d6c569ce03c16' },
+    { version: '2.19.1', size: 98318805, sha256: '1e713219f2929426bcf66f272a27d739068c1e9c88ec9e787de326aef370433c' },
+    { version: '2.20.0', size: 98329672, sha256: '3e8a66440f37a35cbf63557de60870792c3d4e5c226c09faca638b042f4bc2f5' },
+    { version: '2.21.0', size: 98340180, sha256: '52e04489d6de78f11fb3c184c783f1da3705c28630f502c38808e5f652170d8b' },
+    { version: '2.22.0', size: 98343839, sha256: '7fbaaf5ae5b34df993e0cc507226849f697266420abdb60688976b234ca05d37' },
+    { version: '2.23.0', size: 98370122, sha256: '238886e3aa4ab0db6868a122a478481a98cb01d5afdf65aeee284396ca6b39c9' },
+    { version: '2.23.1', size: 98340682, sha256: 'a5443d62a4c20349c6c7d7ce82ac3735ff5951a73f68bd140abd1eaa8636a5e7' },
+    { version: '2.23.2', size: 98362642, sha256: 'ead5ff815dae9be92472f6341df7adf63a9252a1b64ac63340ccd1de25d300dd' },
+    { version: '2.24.0', size: 98349109, sha256: 'b5f82dc08f15913001459b9513a676812afed22bc7cddb3fd02e39f84b701da2' },
     { version: '2.0.25', size: 95449830, sha256: '22249060312e6a898732064a797c9552fbe7feddc44cb0982763557178e90ff0' },
     { version: '2.0.24', size: 95479224, sha256: '1cdce7314bde60ccbb27e9d85ae736d4877aba9dd714b41c03b4a409debb0f71' },
     { version: '2.0.23', size: 95443711, sha256: '4f7625265316ea1df921a8af6ea9fd550b28fe63bb421c974c4592ff2a77f928' },
@@ -336,18 +347,22 @@ async function fetchLatestStableRelease(options = {}) {
   if (typeof fetchImpl !== 'function') throw new Error('fetch is unavailable');
   const url = options.apiUrl || LATEST_STABLE_RELEASE_API;
   const token = options.token || '';
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 30_000);
+  let timer = null;
   try {
-    const response = await fetchImpl(url, {
-      headers: {
-        Accept: 'application/vnd.github+json',
-        'X-GitHub-Api-Version': '2022-11-28',
-        'User-Agent': 'Whitebox-update-compatibility-cohort-check',
-        ...(token ? { Authorization: `Bearer ${token}` } : {}),
-      },
-      signal: controller.signal,
-    });
+    const response = await fetchRetryingForbidden(() => {
+      clearTimeout(timer);
+      const controller = new AbortController();
+      timer = setTimeout(() => controller.abort(), 30_000);
+      return fetchImpl(url, {
+        headers: {
+          Accept: 'application/vnd.github+json',
+          'X-GitHub-Api-Version': '2022-11-28',
+          'User-Agent': 'Whitebox-update-compatibility-cohort-check',
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
+        signal: controller.signal,
+      });
+    }, options.retry);
     if (!response.ok) throw new Error(`GitHub latest stable release API failed (${response.status}): ${url}`);
     return await readBoundedReleaseJson(response, url);
   } finally {

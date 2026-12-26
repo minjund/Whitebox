@@ -7,6 +7,7 @@ const { execFileSync } = require('node:child_process');
 const crypto = require('node:crypto');
 const asar = require('@electron/asar');
 const { openInspectedApp, clickPackagedUpdate } = require('./packaged-update-button');
+const { downloadOfficialFile } = require('./official-download');
 
 if (process.platform !== 'darwin') throw new Error('Packaged macOS update button test requires macOS');
 const version = require('../package.json').version;
@@ -157,6 +158,36 @@ function ownedExecutablePids() {
     '2.18.0': process.arch === 'arm64'
       ? {size:125833804,sha256:'ee7784833fb47a69060752ced67220ba6101952abe8430c3a6c2c44d3a0366be'}
       : {size:129634651,sha256:'2d2266d467ec497baa305e9da6a22b68e581bac83d9b0de5fac517753093e3c3'},
+    '2.19.0': process.arch === 'arm64'
+      ? {size:125833717,sha256:'ac0b3eedf4e46509e31f3012b90bfd2a381b8f0b983ed18e54d1ca6b2bea1339'}
+      : {size:129645294,sha256:'3f7953ca7b52af680f51ab40bdacef8ea2ccf5a8e22e2c35e06691fb6bc00e6a'},
+    '2.19.1': process.arch === 'arm64'
+      ? {size:125867151,sha256:'2a6acce229388a47b5d6f0719ffaa6da7c85074d6bf29dc548a46950d0d6c0e8'}
+      : {size:129648706,sha256:'618f1f3a319db38ff2139527e3e9fb5b59373bf2eb8d41c80ba1c14cfbfd879f'},
+    '2.20.0': process.arch === 'arm64'
+      ? {size:125861266,sha256:'960953a8634aea5b33b39b2cf4c28e9d286b8a1691348be1a9dd88f83b3f2e96'}
+      : {size:129649438,sha256:'df08d59763b083ad33951d4d95c39a6887d5c7e492c4a10fe6aae539075691b8'},
+    '2.21.0': process.arch === 'arm64'
+      ? {size:125850958,sha256:'e33c790affc2a441d9c259a80c95c8c338d1ffb3ef2cc446eeb385098762b5f1'}
+      : {size:129652456,sha256:'33d435b8074ffee4a3c6746c33aa936584fffbce55dfdef5e20d591349d7964b'},
+    '2.22.0': process.arch === 'arm64'
+      ? {size:125872974,sha256:'fea4b1fe44c4c9c047a076da05023efd858d99bf05153a573aba280c5fad26da'}
+      : {size:129656283,sha256:'3d3c932a5b5a150ec4c037fdda8efe6f61a3b464512767f6d413f660c4738928'},
+    '2.23.0': process.arch === 'arm64'
+      ? {size:125874257,sha256:'8558cfdaf7e8d2517e69c01c54a152cdda9b19ce251c799f8373f337895922c3'}
+      : {size:129662664,sha256:'ce625bd9f12b1870a1dfe9d83ebe247e4ddbd12f122a17474adde744332108ea'},
+    '2.23.1': process.arch === 'arm64'
+      ? {size:125873018,sha256:'84576c5f732591d9c53b1bd2d8041bb2c906d850dda6e9594ca88f71eb9e17a7'}
+      : {size:129659802,sha256:'962f8c0093c67aeff696694729703e0e9883b8a63560d6294800cc9a7a7422ba'},
+    '2.23.2': process.arch === 'arm64'
+      ? {size:125873270,sha256:'8813711803af26399e4c3bf3d00f9abfdad95365400e770147d5eb67ff7f3303'}
+      : {size:129659947,sha256:'1eaadf4bd2e73f1deb84bbdddfe0b2633abf677dd79ec0f6fae880e7436d0311'},
+    '2.24.0': process.arch === 'arm64'
+      ? {size:125884226,sha256:'ff3a07a9e8ea1d4fa44ae1377243a8925960b0badeef065243330db7ba64342f'}
+      : {size:129656032,sha256:'5961c3758c5be02d0a9cf08f074cdd199c049940c0dc2796a90a2cbc44b537fa'},
+    '2.25.0': process.arch === 'arm64'
+      ? {size:125932719,sha256:'5f77674d62df89a069f4eb6b145d3e7f1f6405a32536f4074e81abd6719c7c8b'}
+      : {size:129724864,sha256:'8cbed95dcfa8bf4c2ece9356f9a44aba0544e83e5b8f063ed038d506b6109063'},
     '2.11.0': process.arch === 'arm64'
       ? {size:125808847,sha256:'bfda580f6fa6e74badc14cc445f1d2477424249d9906eba0bd0cd469e81a9fa4'}
       : {size:129607869,sha256:'88b0bc1f79890e54e0ec63b299fafa83c9e28bc0d3bd067f59317c1105a746ef'},
@@ -287,15 +318,12 @@ function ownedExecutablePids() {
   const pinned = pins[sourceVersion]; assert(pinned, 'Unsupported official Mac cohort');
   const sourceName = `Whitebox-${sourceVersion}-${process.arch}.dmg`;
   const sourceUrl = `https://github.com/minjund/Whitebox/releases/download/v${sourceVersion}/${sourceName}`;
-  const sourceDmg = path.join(root,sourceName);
   // Retry only acquisition of the immutable input, before any packaged attempt.
-  // curl retries transient transport/HTTP failures within a finite budget;
-  // missing assets and mismatched bytes still fail closed below.
-  execFileSync('/usr/bin/curl', [
-    '--fail', '--location', '--retry', '2', '--retry-delay', '1',
-    '--connect-timeout', '15', '--max-time', '90', '--retry-max-time', '180',
-    '--output', sourceDmg, sourceUrl,
-  ], { stdio: 'inherit', timeout: 240000 });
+  // mac-update-cohort-check.js has fetched it already, so that the time limit
+  // it sets here is for the packaged attempt alone. Missing assets and
+  // mismatched bytes still fail closed below.
+  const sourceDmg = process.env.WHITEBOX_MAC_SOURCE_DMG || path.join(root,sourceName);
+  if (!process.env.WHITEBOX_MAC_SOURCE_DMG) downloadOfficialFile(sourceUrl, sourceDmg);
   const sourceBytes = fs.readFileSync(sourceDmg);
   assert.equal(sourceBytes.length,pinned.size);
   assert.equal(crypto.createHash('sha256').update(sourceBytes).digest('hex'),pinned.sha256);

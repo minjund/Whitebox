@@ -66,13 +66,47 @@
     }
   }
 
+  // Where the press of this very moment was (a choice may answer before the
+  // click): the new look spreads from there. A change from elsewhere (the system, another window) has none.
+  let pressed = null;
+  for (const type of ['pointerdown', 'pointerup', 'click', 'keydown']) window.addEventListener(type, event => {
+    pressed = event;
+    setTimeout(() => { if (pressed === event) pressed = null; });
+  }, true);
+  function origin() {
+    const event = pressed;
+    if (!event) return null;
+    if (event.pointerType) return { x: event.clientX, y: event.clientY };
+    return () => { // a key: the middle of the control that has the focus by then
+      const control = [document.activeElement, event.target].find(node => node?.getClientRects?.().length && node !== document.body);
+      const box = control?.getBoundingClientRect();
+      return box ? { x: box.left + box.width / 2, y: box.top + box.height / 2 } : null;
+    };
+  }
+
+  // Every colour changes together: buttons that fade theirs would be unreadable
+  // on the new background for a moment (motion.css, data-theme-switching).
+  // Whoever draws its own colours (the terminals) follows in the same step.
+  function paint() {
+    const page = document.documentElement;
+    if (page.dataset.theme === theme) return;
+    page.dataset.themeSwitching = '';
+    page.dataset.theme = theme;
+    void page.offsetHeight;
+    delete page.dataset.themeSwitching;
+    window.dispatchEvent(new CustomEvent('whitebox:theme-changed', { detail: { theme } }));
+  }
+
+  // The choice, its controls, storage and the native window change at once. The
+  // look of the page follows at the next frame, spreading from the control
+  // (WhiteboxMotion.spread), or at once where nothing may move. `paint` always
+  // uses the latest choice, so quick changes end right.
   function setTheme(nextTheme, options = {}) {
     if (!['light', 'dark', 'system'].includes(nextTheme)) return false;
     const resolved = nextTheme === 'system' ? (systemAppearance.matches ? 'dark' : 'light') : nextTheme;
-    const changed = theme !== resolved || preference !== nextTheme;
+    const turned = theme !== resolved, changed = turned || preference !== nextTheme;
     preference = nextTheme;
     theme = resolved;
-    document.documentElement.dataset.theme = theme;
     syncNativeThemeAppearance();
     if (options.persist !== false) {
       try {
@@ -83,11 +117,9 @@
       }
     }
     syncControls();
-    if (changed) {
-      window.dispatchEvent(new CustomEvent('whitebox:theme-changed', {
-        detail: { theme },
-      }));
-    }
+    if (changed) window.dispatchEvent(new CustomEvent('whitebox:theme-chosen', { detail: { theme, preference } }));
+    if (turned && window.WhiteboxMotion?.spread) window.WhiteboxMotion.spread(paint, { from: origin() });
+    else paint();
     return changed;
   }
 

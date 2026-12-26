@@ -318,6 +318,8 @@ async function run() {
   manager.setEnabled(true);
   assert.equal(manager.status().windowCount, 1);
   manager.dispose();
+  // The motion of the popup, tray popover, pulled-out window and phone page.
+  await require('./tests/companion-motion')({ BrowserWindow });
   return { permissionScreenshot, questionScreenshot };
 }
 

@@ -40,11 +40,14 @@ function liveExecutionProof(rows, child) {
   };
 }
 
+// null: this look could not tell (no log yet, a late or missing monitor scan),
+// as opposed to [] (the log says nothing runs). The caller keeps what it last
+// saw for a while instead of taking a missed look as "nothing runs".
 function conversationBackground(native, child, snapshot, now, rows = []) {
   const age = now - Date.parse(snapshot?.generatedAt);
-  if (!native?.available || !native.source?.file || !(age >= 0 && age < 15000)) return [];
+  if (!native?.available || !native.source?.file || !(age >= 0 && age < 15000)) return null;
   const matches = (snapshot.sessions || []).filter(session => session.provider === child.provider && session.file === native.source.file);
-  if (matches.length !== 1) return [];
+  if (matches.length !== 1) return null;
   const start = Date.parse(child.startedAt);
   if (!Number.isFinite(start)) return [];
   const owned = item => Number.isFinite(Date.parse(item.startedAt)) && Date.parse(item.startedAt) >= start - 2000;

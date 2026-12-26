@@ -10,6 +10,7 @@
   <link rel="manifest" href="/manifest.webmanifest">
   <link rel="icon" href="/icon-192.png">
   <link rel="apple-touch-icon" href="/icon-192.png">
+  <link rel="stylesheet" href="/motion.css">
   <link rel="stylesheet" href="/chat.css">
   <link rel="stylesheet" href="/phone.css">
   <title>Whitebox</title>
@@ -53,7 +54,7 @@
     </div>
     <p id="off" class="off" hidden></p>
     <form id="compose" class="wb-chat-composer" autocomplete="off">
-      <div id="slash" class="wb-chat-slash" role="listbox" hidden></div>
+      <div id="slash" class="wb-chat-slash motion-pop" role="listbox" hidden></div>
       <div id="files" class="wb-chat-files" hidden></div>
       <button id="attach" class="attach" type="button">+</button>
       <input id="filePick" type="file" multiple hidden>
@@ -62,6 +63,7 @@
       <button id="send" class="wb-chat-send" type="submit"></button>
     </form>
   </section>
+  <script src="/motion.js"></script>
   <script src="/chat-render.js"></script>
   <script type="module" src="/phone.js"></script>
 </body>

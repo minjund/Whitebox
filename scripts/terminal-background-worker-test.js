@@ -62,7 +62,7 @@ async function main() {
     const refreshed = refreshedSnapshot(published.snapshot, fresh);
     assert(Date.parse(refreshed.generatedAt) > Date.parse(published.snapshot.generatedAt));
     const later = Date.parse(published.snapshot.generatedAt) + 20000;
-    assert.equal(conversationBackground(native, child, published.snapshot, later).length, 0, 'an unrefreshed snapshot expires');
+    assert.equal(conversationBackground(native, child, published.snapshot, later), null, 'an unrefreshed snapshot expires: it cannot tell what runs');
     assert.equal(conversationBackground(native, child, { ...refreshed, generatedAt: new Date(later - 1000).toISOString() }, later).length, 1, 'a refreshed snapshot keeps quiet work visible');
     assert.equal(refreshedSnapshot({ ...published.snapshot, sequence: published.snapshot.sequence + 1 }, fresh).generatedAt, published.snapshot.generatedAt, 'another sequence never inherits freshness');
     assert.equal(refreshedSnapshot(published.snapshot, { ...fresh, generatedAt: 'invalid' }), published.snapshot);

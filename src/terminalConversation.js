@@ -62,7 +62,11 @@ function cleanUserText(text) {
 // a stopped turn, and the output of a "! command" (its input is the person's).
 const STOPPED = /^\s*\[Request interrupted by user(?: for tool use)?\]\s*$/u;
 const tagged = (text, tag) => [...String(text).matchAll(new RegExp(`<${tag}>([\\s\\S]*?)</${tag}>`, 'gu'))].map(match => match[1]).join('\n');
+// Claude refused to send because the session was signed in with another
+// account; its next message only picks the account (it reaches no AI).
+const OTHER_ACCOUNT = /^\s*This session belongs to another account, so nothing was sent\./u;
 function eventOf(message) {
+  if (message.role === 'assistant' && OTHER_ACCOUNT.test(String(message.text || ''))) return { kind: 'account', text: '' };
   if (message.role !== 'user') return null;
   const text = String(message.text || '');
   if (STOPPED.test(text)) return { kind: 'stopped', text: '' };
@@ -129,11 +133,16 @@ function claudeQueuedFrom(file, start, end, carry = null) {
       if (!line.includes('"queued_command"')) continue;
       let row; try { row = JSON.parse(line); } catch { continue; }
       const item = row?.attachment;
-      if (item?.type !== 'queued_command' || typeof item.prompt !== 'string' || row.isSidechain) continue;
+      // With an attached image the prompt is a list of parts ("[Image #9]…" and
+      // the image): its words are the message. Skipped, a message sent with an
+      // image while Claude worked never showed, and the chat said it still waited.
+      const prompt = typeof item?.prompt === 'string' ? item.prompt
+        : Array.isArray(item?.prompt) ? item.prompt.filter(part => part?.type === 'text' && typeof part.text === 'string').map(part => part.text).join('\n') : '';
+      if (item?.type !== 'queued_command' || !prompt || row.isSidechain) continue;
       if (item.origin?.kind && item.origin.kind !== 'human' || item.commandMode && item.commandMode !== 'prompt') continue;
       const typed = Date.parse(row.timestamp);
       const at = Math.max(Number.isFinite(typed) ? typed : 0, latest);
-      rows.push({ id: `queued:${row.uuid || rows.length}`, role: 'user', text: item.prompt, timestamp: at ? new Date(at).toISOString() : '' });
+      rows.push({ id: `queued:${row.uuid || rows.length}`, role: 'user', text: prompt, timestamp: at ? new Date(at).toISOString() : '' });
     }
     return { rows, latest };
   };

@@ -391,6 +391,15 @@
       return { inputDraft: entry?.terminal?.textarea?.value || '', text: snapshot ? snapshot.text : window.WhiteboxTerminal.readTerminal(id), readinessText: snapshot ? snapshot.readinessText : buffer ? window.WhiteboxTerminalReviewTurns?.readinessText(buffer) : '', bracketedPaste: Boolean(buffer && entry.terminal.wasmTerm?.hasBracketedPaste()), outputSequence: entry?.outputHydrating ? null : entry?.outputSequence };
     },
     focusTerminal: id => state.terminals.get(id)?.terminal.focus(),
+    // Keep a terminal's view in this window without showing it: one shown in
+    // a window of its own is still read here (reviews, the chat, the phone).
+    keepTerminal: async id => {
+      await init();
+      const session = await readTerminalSession(String(id || ''));
+      if (!session) return false;
+      await ensureSessionTerminal(session);
+      return true;
+    },
     // The AI's input box: typed draft, faint suggestion, cursor at the draft's end.
     readInputBox: (id, provider) => {
       const entry = state.terminals.get(id);

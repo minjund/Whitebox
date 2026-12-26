@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="ko" data-workspace="terminal">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src data:; object-src 'none'; base-uri 'none'; form-action 'none'" />
+  <title>Terminal</title>
+  <script src="theme.js"></script>
+  <link rel="stylesheet" href="motion.css" />
+  <link rel="stylesheet" href="styles-workspace-base.css" />
+  <link rel="stylesheet" href="styles-terminal-engine.css" />
+  <link rel="stylesheet" href="styles-terminal-chat.css" />
+  <link rel="stylesheet" href="styles-detached.css" />
+</head>
+<body>
+  <div id="terminalRuntimeMount" hidden></div>
+  <div id="globalStatus" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></div>
+  <div id="terminalWorkspace" class="wb-detached">
+    <section class="wb-pane wb-detached-pane" id="detachedPane">
+      <header class="wb-detached-head" data-detached-drag>
+        <span class="wb-detached-title" id="detachedTitle"></span>
+        <button type="button" class="wb-detached-pin" id="detachedPin" title="항상 위에 고정" aria-label="항상 위에 고정" aria-pressed="false"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 4h6l-1 6 4 3v2H6v-2l4-3Z"/><path d="M12 15v6"/></svg></button>
+        <button type="button" class="wb-detached-chat" id="detachedChat" data-chat-terminal="" title="채팅으로 보기" aria-label="채팅으로 보기" aria-pressed="false" hidden><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h16v11H9l-5 4Z"/><path d="M8 9h8M8 12h5"/></svg></button>
+      </header>
+      <div class="wb-terminal-mount wb-detached-mount" id="detachedMount"></div>
+      <img class="wb-detached-preview" id="detachedPreview" alt="" hidden />
+      <p class="wb-detached-note" id="detachedNote" hidden></p>
+    </section>
+  </div>
+  <script src="terminal-engine.js"></script>
+  <script src="i18n-messages.js"></script>
+  <script src="i18n.js"></script>
+  <script src="shared.js"></script>
+  <script src="motion.js"></script>
+  <script src="comprehension-packet.js"></script>
+  <script src="comprehension-output-filter.js"></script>
+  <script src="terminal-ime.js"></script>
+  <script src="terminal-workbench.js"></script>
+  <script src="terminal-events.js"></script>
+  <script src="terminal-prompt.js"></script>
+  <script src="terminal.js"></script>
+  <script src="terminal-workspace-i18n.js"></script>
+  <script src="../src/terminalReviewTurns.js"></script>
+  <script src="chat-render.js"></script>
+  <script src="usage-gauges.js"></script>
+  <script src="terminal-chat.js"></script>
+  <script src="detached.js"></script>
+</body>
+</html>

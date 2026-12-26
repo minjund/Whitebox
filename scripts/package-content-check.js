@@ -65,6 +65,8 @@ const requiredRuntimeFiles = [
   'src/assets/lucide/source.json',
   'brand-profile-recovery-preload.js',
   'renderer/brand-profile-recovery.html',
+  'preload-detached.js',
+  'renderer/detached.html',
   'src/interimProfileGuard.js',
   'src/interimProfileGuardProcess.js',
   'src/rendererStateRecovery.js',

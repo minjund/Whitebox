@@ -1,6 +1,6 @@
 'use strict';
 
-function registerTerminalIpc({ ipcMain, requireTrustedSender, trustedSender, manager, viewers = () => null, groupStoreFile, isCmuxEnabled = () => false, cmuxClient, onCmuxInventory = () => {}, isProviderVisible = () => true, listWslDistros, sendError, createTerminal = null }) {
+function registerTerminalIpc({ ipcMain, requireTrustedSender, requireTerminalSender = (event) => requireTrustedSender(event), onWindowResize = () => {}, trustedSender, manager, viewers = () => null, groupStoreFile, isCmuxEnabled = () => false, cmuxClient, onCmuxInventory = () => {}, isProviderVisible = () => true, listWslDistros, sendError, createTerminal = null }) {
   const { CmuxClient } = require('../cmuxClient');
   const cmux = cmuxClient || new CmuxClient();
   for (const operation of ['list', 'read', 'frame', 'focus', 'input', 'arrange']) {
@@ -49,8 +49,10 @@ function registerTerminalIpc({ ipcMain, requireTrustedSender, trustedSender, man
       return operation === 'list' ? result.then(presentGroups) : result;
     });
   }
+  // A terminal pulled out into its own window reads the inventory and its own
+  // terminal through these; everything else stays with the main window.
   ipcMain.handle('terminals:list', async event => {
-    requireTrustedSender(event);
+    requireTerminalSender(event);
     const host = requireManager(manager);
     // Startup may still be connecting to the persistent host. Its local cache
     // starts empty; treating that as inventory permanently prunes saved layouts.
@@ -63,7 +65,7 @@ function registerTerminalIpc({ ipcMain, requireTrustedSender, trustedSender, man
     return listWslDistros();
   });
   ipcMain.handle('terminals:get', async (event, id, includeReplay = true) => {
-    requireTrustedSender(event);
+    requireTerminalSender(event, id);
     const session = manager() ? await manager().get(id, includeReplay !== false) : null;
     return session && (session.transient || (session.type === 'agent' && !isProviderVisible(session.provider))) ? null : session;
   });
@@ -73,7 +75,7 @@ function registerTerminalIpc({ ipcMain, requireTrustedSender, trustedSender, man
     return createTerminal ? createTerminal(options || {}) : requireManager(manager).create(options || {});
   });
   ipcMain.handle('terminals:write', async (event, id, data, options) => {
-    requireTrustedSender(event);
+    requireTerminalSender(event, id);
     try {
       const result = await Promise.resolve(requireManager(manager).write(id, data, options || {}));
       return { terminalWriteEnvelope: 1, ok: true, result };
@@ -100,21 +102,26 @@ function registerTerminalIpc({ ipcMain, requireTrustedSender, trustedSender, man
     requireTrustedSender(event);
     return requireManager(manager).respond(id, choiceKey);
   });
-  ipcMain.handle('terminals:resize', (event, id, cols, rows) => {
-    requireTrustedSender(event);
+  ipcMain.handle('terminals:resize', async (event, id, cols, rows) => {
+    const sender = requireTerminalSender(event, id);
     const terminalManager = requireManager(manager), phones = viewers();
     // While a phone is attached, the most recently active viewer sets the size.
-    return phones?.watched(id) ? phones.deskResize(id, cols, rows) : terminalManager.resize(id, cols, rows);
+    const result = await (phones?.watched(id) ? phones.deskResize(id, cols, rows) : terminalManager.resize(id, cols, rows));
+    // The main window keeps the terminal off screen meanwhile; its copy follows
+    // the grid the terminal's own window gave the PTY.
+    if (sender !== 'main' && result?.ok) onWindowResize(String(id), result.cols, result.rows);
+    return result;
   });
   // Typing, clicking or pasting in a desktop pane takes the size back from a phone.
   ipcMain.handle('terminals:desk-active', (event, id) => {
-    requireTrustedSender(event);
+    requireTerminalSender(event, id);
     const phones = viewers();
     return phones ? phones.deskActive(String(id || '')) : false;
   });
   for (const operation of ['signal', 'restart', 'reconnect', 'detach', 'stop', 'close', 'retire']) {
     ipcMain.handle(`terminals:${operation}`, (event, ...args) => {
-      requireTrustedSender(event);
+      if (operation === 'reconnect') requireTerminalSender(event, args[0]);
+      else requireTrustedSender(event);
       return requireManager(manager)[operation](...args);
     });
   }
