@@ -167,7 +167,7 @@ file loads.
    its content, and in a chat log only together with the code that keeps the
    reader's place.
 8. **Only `opacity` and `translate`, plus colours.** Four exceptions, each with one
-   job: `clip-path` where a sliding neighbour uncovers something (SIDE-01) and for
+   job: `clip-path` where a sliding neighbour uncovers something (SIDE-01, SIDE-21) and for
    light ↔ dark (SET-15), the `inset` of a travelling highlight, the height of a
    section (rule 7), and `scale` on what is pressed. Use the `translate` property,
    not `transform`: many components already use `transform` for their position.
@@ -270,7 +270,7 @@ CHAT = chat-motion, COMP = companion-motion. "Rebuilt" = written again with
 | SIDE-18 | "확인할 답" row: empty ↔ some | Stays, class; none | Colour, fast; the number rolls | WS | done |
 | SIDE-19 | "3일간 안 쓴 세션 정리" row: empty, some, disabled | Stays, class; none | Colour, fast; the number rolls, as does the one of the trash | WS | done |
 | SIDE-20 | Project's "새 패널" / trash on hover | `visibility` after 350 ms | Keep the wait, also with reduced motion. No fade: a half-visible button is still a target | WS | done |
-| SIDE-21 | Sidebar hidden / shown (button in its header, button above the terminals, ⌘K) | Class, grid changes at once | The grid settles once (terminals resize once). Shown: sidebar fades in from the left. Hidden: gone at once, its picture goes to the left; with more than about 17 terminals in it (300 elements), at once. Hidden by "넓게 보기": at once, with the panes | WS | done |
+| SIDE-21 | Sidebar hidden / shown (button in its header, button in the top row, ⌘K) | Class, grid changes at once | The sidebar and everything beside it slide as one piece, edge to edge (240 ms, move); showing is the same way back, and a second press turns where it is. The grid settles first, so a terminal gets its final size once. Each pane goes with its left side; its right side is drawn under it on a way of its own, so nothing opens at the end of the window or between two panes, and the buttons there are a picture meanwhile. What stands in the middle (new chat) goes half as far. Where a small window gives its message box another width, the box goes with its left side and the rest with its middle. Hidden counts at once: `interactivity: inert`, focus and the button that brings it back, which stands still. The sidebar itself is drawn until it is outside (`display` in the animation), however long it is. Not while composing text | WS | done |
 | SIDE-22 | "업데이트 있음" badge | `hidden` | Fades in once when it appears, its picture fades when it goes | WS | done |
 | SIDE-23 | "새 그룹" and "새 패널" rows while dragging | Class on the root | Still: they are drop targets and must not move under the pointer; their colour as the target fades (DRAG-04) | WS | still |
 | SIDE-24 | Counts, names, "↗" own-window mark, tooltips | Text | Still: a name is read, not watched, and changes only when the person renames it. Numbers: SIDE-08, 16-19. The browser draws the tooltips | WS | still |
@@ -298,7 +298,7 @@ CHAT = chat-motion, COMP = companion-motion. "Rebuilt" = written again with
 | WS-04 | Pane hidden, trashed, pulled out | None | Gone at once, without a picture: a terminal is never pictured, and the rest takes its final size in the same step. A pane that keeps its size slides (WS-05) | WS | done |
 | WS-05 | Panes change place (drag, arrange, back from a window) | None | Slide to the new place at the final size; a pane whose size changes is simply there. Not while composing text or holding a divider | WS | done |
 | WS-06 | Another terminal, group or project shown | None | Panes that were not on screen fade in, fast; ready for typing at once | WS | done |
-| WS-07 | "넓게 보기" and back | None | The wide pane: at once, its terminal takes its final size once (rule 7). Back: the others and the sidebar fade in | WS | done |
+| WS-07 | "넓게 보기" and back | None | The wide pane: at once, its terminal takes its final size once (rule 7). Back: the others fade in. The sidebar and the canvas slide both ways as in SIDE-21 | WS | done |
 | WS-08 | Selected pane: ring and header colour | Stays, class; none | Colour, fast | WS | done |
 | WS-09 | Pane title, tokens, project name, header buttons shown / hidden | Text, `hidden` | Still: titles and tokens change by themselves while a program works, and buttons must not move under the pointer | WS | still |
 | WS-10 | Pane state mark | Written again when any header value changes, so the spinner starts over | Spinner keeps its beat; a new mark fades in | WS | done |

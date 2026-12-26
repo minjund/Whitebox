@@ -263,6 +263,10 @@
 @media(max-width:850px){.wb-top-line{padding:0 16px}}
 @media(max-width:640px){.wb-top-line{padding:0 12px;gap:8px}}
 @container (max-width:360px){.wb-breadcrumbs strong{flex-shrink:1;max-width:none}.wb-breadcrumbs>:is(.wb-icon,#wbBreadcrumbProject,.wb-slash){display:none}.wb-top-actions{gap:4px}}
+/* The hidden sidebar: gone for the pointer, the keyboard and screen readers at
+   once. While it slides out, its animation still draws it (workspace-motion.js),
+   beside the columns, which already have their final size. */
+#terminalWorkspace:is(.sidebar-hidden,.terminal-expanded)>.wb-sidebar{position:absolute;top:0;bottom:0;left:0;interactivity:inert;pointer-events:none}
 /* A drag region takes every click over it, whatever is drawn on top: what opens
    over the strip opts out, and so does the strip while a click beside an open
    popup has to reach the page to close it. */

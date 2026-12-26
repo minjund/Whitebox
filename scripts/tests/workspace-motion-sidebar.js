@@ -26,10 +26,10 @@ module.exports = async function sidebarChecks({ run, watch, media, assert, win }
   assert.deepEqual(await run(`const seen = [], move = async (id, key) => { const at = $('.wb-space[data-space="' + id + '"]'); at.focus(); at.dispatchEvent(new KeyboardEvent('keydown', { key, altKey: true, bubbles: true, cancelable: true })); };
     const id = state().spaces[0].id; await move(id, 'ArrowDown'); seen.push(state().spaces[1].id === id, playing('.wb-project').join(), document.activeElement.dataset.space === id);
     await settled(); await move(id, 'ArrowUp'); seen.push(state().spaces[0].id === id, playing('.wb-project').join()); await settled(); return seen;`), [true, 'move,move', true, true, 'move,move'], 'reordering by keyboard');
-  // The sidebar: hidden at once, shown from its side; the columns settle once.
+  // The sidebar: the columns settle at once, it slides out and in (workspace-motion-slide.js has the way itself).
   assert.deepEqual(await run(`const seen = [], button = $('[data-action=toggle-sidebar]'), main = () => Math.round($('.wb-main').getBoundingClientRect().left), rest = main();
     button.click(); seen.push(main() < rest, playing('.wb-sidebar').join()); button.click(); seen.push(main() === rest, playing('.wb-sidebar').join());
-    await settled(); seen.push(main() === rest, playing('.wb-sidebar').join()); return seen;`), [true, '', true, 'enter', true, ''], 'sidebar hidden and shown');
+    await settled(); seen.push(main() === rest, playing('.wb-sidebar').join()); return seen;`), [true, 'move', true, 'move', true, ''], 'sidebar hidden and shown');
   // The update badge arrives once, not with every message.
   const update = value => win.webContents.send('app:update-state', value);
   await run(`$('#wbUpdateBadge').hidden = true;`);

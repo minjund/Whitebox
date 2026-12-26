@@ -44,10 +44,10 @@ async function checkMotion({ evaluate, cdp, media }) {
   };
   // Runs inside the page: the motions are shorter than a round trip.
   const toggle = `const seen = []; await until(() => !pictures(), 'earlier pictures are gone'); $('.wb-sidebar-hide').focus(); $('.wb-sidebar-hide').click();
-    seen.push(getComputedStyle($('.wb-sidebar')).display, pictures(), document.activeElement === $('.wb-sidebar-show')); await until(() => !pictures(), 'the picture is gone');
+    seen.push(moving($('.wb-sidebar')).length > 0, document.activeElement === $('.wb-sidebar-show')); await until(() => !pictures(), 'the pictures are gone'); await rest(document.querySelector('#terminalWorkspace')); seen.push(getComputedStyle($('.wb-sidebar')).display);
     $('.wb-sidebar-show').click(); seen.push(moving($('.wb-sidebar')).length > 0, document.activeElement === $('.wb-sidebar-hide')); await rest($('.wb-sidebar')); return seen;`;
   await media('no-preference');
-  assert.deepEqual(await run(toggle), ['none', 1, true, true, true], 'the sidebar leaves as a picture and arrives, the focus goes along at once');
+  assert.deepEqual(await run(toggle), [true, true, 'none', true, true], 'the sidebar slides out and in, the focus goes along at once');
   assert.equal((await click('.wb-sidebar-hide', true)).scale, '0.97', 'an icon button sinks as the others do');
   assert.equal((await click('.wb-sidebar-show', true)).scale, '0.97');
   assert.equal(await run(`await rest($('.wb-sidebar')); return getComputedStyle($('.wb-sidebar')).display !== 'none';`), true);
@@ -63,7 +63,7 @@ async function checkMotion({ evaluate, cdp, media }) {
   await run(`delete root.animate; window.setTimeout = window.themeTimer; delete window.themeTimer; await until(() => !hole() && !('motionSpread' in root.dataset), 'the spread is over'); WhiteboxTheme.setTheme(window.themeWas); delete window.themeWas; await until(() => !hole() && !('motionSpread' in root.dataset) && root.dataset.theme === WhiteboxTheme.getTheme(), 'the look of before');`);
 
   await media('reduce');
-  assert.deepEqual(await run(toggle), ['none', 0, true, false, true], 'reduced motion: the final state at once, the focus just the same');
+  assert.deepEqual(await run(toggle), [false, true, 'none', false, true], 'reduced motion: the final state at once, the focus just the same');
 }
 
 // Places are read with reduced motion: nothing is on its way while it is measured, and a Windows runner

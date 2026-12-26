@@ -64,7 +64,7 @@ module.exports = async function paneChecks({ run, watch, media, assert, win, man
       const typed = () => Boolean(document.activeElement.closest('.wb-pane.is-selected')); seen.push(await until(typed, 'typing'));
       $('.wb-pane.is-selected [data-expand-terminal]').click(); seen.push(all('#wbCanvas .wb-pane').length, Object.values(panes()).join()); await settled();
       $('.wb-pane.is-selected [data-expand-terminal]').click(); const back = panes(); seen.push(Object.values(back).sort().join(), playing('.wb-sidebar').join()); await settled(); return seen;`);
-    assert.deepEqual(visits, [1, 'enter,enter,enter,enter', ',,,', 'enter,enter,enter', ',,', true, 1, '', ',enter,enter', 'enter'], JSON.stringify(visits));
+    assert.deepEqual(visits, [1, 'enter,enter,enter,enter', ',,,', 'enter,enter,enter', ',,', true, 1, '', ',enter,enter', 'move'], JSON.stringify(visits));
     // Selecting a pane that is on screen fades its colours; nothing is drawn again.
     assert.deepEqual(await run(`const other = $('#wbCanvas .wb-pane:not(.is-selected)'); other.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })); return [other.classList.contains('is-selected'), playing('.wb-pane.is-selected').join().includes('box-shadow'), playing('.wb-pane.is-selected > header').join().includes('background-color')];`), [true, true, true]);
     // The same failure again and again is one message.

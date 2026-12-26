@@ -398,7 +398,7 @@
     owner.activeSurface = layout.ids(owner.viewLayout).includes(id) ? id : layout.ids(panel.layout)[0] || '';
     panel.activePane = owner.activeSurface;
     soloUngroupedSplit(owner);
-    expanded = false; root.classList.remove('terminal-expanded');
+    showWide(false);
     markUsed(owner.activeSurface);
   }
   // A split that mixes panels is a group, and a group brings its split back. A
@@ -683,6 +683,12 @@
   window.addEventListener('resize', positionBackgroundPopover);
   new ResizeObserver(positionBackgroundPopover).observe($('.wb-sidebar'));
   $('.wb-sidebar-scroll').addEventListener('scroll', () => closeBackgroundPopover(), { passive: true });
+  // "넓게 보기": only the selected terminal, without the sidebar.
+  // `alone`: it is the only one on screen anyway, so no other pane comes or goes.
+  function showWide(wide, alone = false) {
+    if (expanded === wide) return;
+    motion.sidebarMoves({ wide: !alone }, () => { expanded = wide; root.classList.toggle('terminal-expanded', wide); });
+  }
   function renderPaneTabs() {
     const markup = layout.ids(canvasLayout()).map(id => `<button role="tab" aria-selected="${id === activeId()}" tabindex="${id === activeId() ? 0 : -1}" class="wb-tab ${id === activeId() ? 'active' : ''}" data-pane-tab="${esc(id)}" aria-controls="${esc(panes.get(id)?.node.id || '')}"><span class="wb-tab-icon">${icon('terminal')}</span><span class="wb-tab-title" title="${esc(title(id))}">${esc(title(id))}</span></button>`).join('');
     if ($('#wbTabs').innerHTML !== markup) $('#wbTabs').innerHTML = markup;
@@ -1160,7 +1166,7 @@
     activatePanel(owner, panel, id);
     owner.viewLayout = panel.viewLayout = { id };
     owner.activeSurface = panel.activePane = id;
-    expanded = false; root.classList.remove('terminal-expanded');
+    showWide(false);
     pinnedPanels = [];
     renderLayout();
   }
@@ -1215,7 +1221,7 @@
         destination.activePane = id; destination.collapsed = false;
         if (!shown.includes(id) || chosen) space().viewLayout = place(layout.remove(canvasLayout(), id));
         rememberCanvas(); space().activeSurface = id;
-        expanded = false; root.classList.remove('terminal-expanded');
+        showWide(false);
         renderLayout();
         return;
       }
@@ -1255,7 +1261,7 @@
     owner.activeSurface = id;
     composing = null;
     selectedSpace = owner.id; owner.canvasHidden = false; owner.collapsed = false;
-    expanded = false; root.classList.remove('terminal-expanded');
+    showWide(false);
     renderLayout();
   }
   function openArrange(id) {
@@ -1325,7 +1331,7 @@
       ['up', 'down'].includes(direction) ? 'column' : 'row', ['left', 'up'].includes(direction), target.chosen);
     pinnedPanels = [...new Set([...layout.ids(space().viewLayout).map(id => panelFor(id)?.id)].filter(Boolean))];
     rememberCanvas();
-    expanded = false; root.classList.remove('terminal-expanded'); renderLayout(false);
+    showWide(false); renderLayout(false);
   }
   const pointerDropTarget = event => {
     const node = document.elementFromPoint(event.clientX, event.clientY);
@@ -1705,7 +1711,7 @@
     if (!composing) rememberCanvas();
     composing = { ownerId: owner.id, panelId, axis };
     selectedSpace = owner.id; owner.collapsed = false;
-    expanded = false; root.classList.remove('terminal-expanded');
+    showWide(false);
     renderLayout(false);
     chatStart.show(owner.id); chatStart.focus();
   }
@@ -1746,7 +1752,7 @@
       owner.canvasHidden = false;
       owner.viewLayout = splitting ? previousTab.viewLayout || previousTab.layout : null;
       if (splitting && !layout.ids(owner.viewLayout).includes(selected)) owner.viewLayout = previousTab.layout;
-      expanded = false; root.classList.remove('terminal-expanded');
+      showWide(false);
       owner.activeTab = next.id; owner.collapsed = false; next.collapsed = false; selectedSpace = owner.id;
       renderLayout(false);
     }
@@ -1863,7 +1869,7 @@
     owner.canvasHidden = !owner.viewLayout;
     owner.activeSurface = layout.ids(owner.viewLayout).includes(activeId()) ? activeId() : layout.ids(owner.viewLayout)[0] || '';
     rememberCanvas(owner);
-    expanded = false; root.classList.remove('terminal-expanded');
+    showWide(false);
     renderLayout(false);
   }
 
@@ -1898,7 +1904,7 @@
         rememberCanvas(item);
       }
     }
-    expanded = false; root.classList.remove('terminal-expanded');
+    showWide(false);
     renderLayout(false);
     try {
       await api.terminalWindowOpen(id, { title: title(id), color: panelColor(panel), point, size });
@@ -1940,7 +1946,7 @@
     }
     owner.viewLayout = next; owner.activeSurface = id;
     rememberCanvas(owner);
-    expanded = false; root.classList.remove('terminal-expanded');
+    showWide(false);
     renderLayout();
     return true;
   }
@@ -2485,9 +2491,8 @@
     if (action === 'toggle-sidebar') {
       // The button that was pressed goes away with (or for) the sidebar: the keyboard moves to its other half.
       const pressed = document.activeElement?.matches('[data-action="toggle-sidebar"]');
-      motion.sidebarHides();
-      const hidden = root.classList.toggle('sidebar-hidden');
-      motion.sidebarShown();
+      const hidden = !root.classList.contains('sidebar-hidden');
+      motion.sidebarMoves({}, () => { root.classList.toggle('sidebar-hidden', hidden); });
       if (pressed) $(hidden ? '.wb-sidebar-show' : '.wb-sidebar-hide').focus({ preventScroll: true });
     }
 
@@ -2519,7 +2524,7 @@
       if (!found.tabs.length) await openNew(viewMode === 'chat' ? '' : 'row');
     }
     if (action === 'expand') {
-      expanded = !expanded; root.classList.toggle('terminal-expanded', expanded);
+      showWide(!expanded, layout.ids(canvasLayout()).length === 1);
       renderLayout();
     }
     if (action === 'trash') {
@@ -2613,7 +2618,7 @@
   document.addEventListener('keydown', event => {
     if (event.isComposing || !(event.metaKey || event.ctrlKey) || event.altKey || root.querySelector('dialog[open]')) return;
     const key = event.key.toLowerCase();
-    if (key === 'k') { event.preventDefault(); event.stopImmediatePropagation(); root.classList.remove('sidebar-hidden'); motion.sidebarShown(); $('#wbProjectSearch').focus(); return; }
+    if (key === 'k') { event.preventDefault(); event.stopImmediatePropagation(); if (root.classList.contains('sidebar-hidden')) motion.sidebarMoves({}, () => { root.classList.remove('sidebar-hidden'); }); $('#wbProjectSearch').focus({ preventScroll: true }); return; }
     let action = '';
     if (key === 't') action = 'new';
     if (key === 'd') action = event.shiftKey ? 'split-down' : 'split';
