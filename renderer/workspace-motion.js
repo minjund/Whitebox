@@ -25,9 +25,21 @@ window.WhiteboxWorkspaceMotion = function createWorkspaceMotion({ root, ready })
   const chevrons = new Map(); // project id -> its turning chevron
   // project id -> its rows being uncovered: in step with the projects below, which slide down over them.
   const opening = new Map();
-  const COVERED = 'inset(-10px -20px 100% -20px)', OPEN = 'inset(-10px -20px 0% -20px)', STEP = { duration: 'slow', easing: 'move' };
+  const COVERED = 'inset(-10px -20px 100% -20px)', OPEN = 'inset(-10px -20px 0% -20px)', STEP = { duration: 'slow', easing: 'move' }, LEAD = 17;
   // project id -> the picture of its rows being covered again, the same way back
   const closing = new Map();
+  // A list that grew shows its new rows only as far as what is below it has moved
+  // down, or the texts of both would lie on each other. `by`: px still covered.
+  const cover = by => `inset(-10px -20px ${by}px -20px)`;
+  const covered = animation => (animation?.playState === 'running' ? parseFloat(getComputedStyle(animation.effect.target).clipPath.split(' ')[2]) || 0 : 0);
+  const growing = new Map(); // project, panel or node -> Animation
+  function uncover(key, node, by) {
+    growing.get(key)?.cancel(); growing.delete(key);
+    const animation = by >= 1 && M.play(node, [{ clipPath: cover(by) }, { clipPath: cover(0) }], STEP);
+    if (animation) growing.set(key, animation);
+  }
+  const GROWS = '.wb-project-terminals, .wb-panel-group', rowsIn = node => node.querySelectorAll('.wb-panel-group, .wb-instance-row').length;
+  const growKey = node => (node.dataset.dropPanel ? `panel:${node.dataset.dropPanel}` : `project:${node.dataset.projectTerminals}`);
   const clipOf = animation => (animation?.playState === 'running' ? getComputedStyle(animation.effect.target).clipPath : '');
   const COUNTS = '.wb-panel-count, .wb-meta-count, .wb-background-badge span';
   // `closes`: project id => it will be closed after this write.
@@ -37,10 +49,20 @@ window.WhiteboxWorkspaceMotion = function createWorkspaceMotion({ root, ready })
     for (const button of toggles()) {
       const id = button.dataset.toggleProject, open = button.getAttribute('aria-expanded') === 'true', turning = chevrons.get(id)?.playState === 'running';
       const rows = open && !quiet && ready() && closes(id) && button.closest('.wb-project').querySelector('.wb-project-terminals');
-      if (rows) closing.set(id, M.leave(rows, { ...STEP, frames: [{ clipPath: clipOf(opening.get(id)) || OPEN }, { clipPath: COVERED }] }));
+      if (rows) {
+        const picture = M.leave(rows, { ...STEP, frames: [{ clipPath: clipOf(opening.get(id)) || OPEN }, { clipPath: COVERED }] });
+        // What slides up is drawn up to a frame ahead of the edge that covers the rows: the edge starts that much earlier.
+        if (picture) picture.currentTime = LEAD;
+        closing.set(id, picture);
+      }
       before.set(id, { open, frames: opening.get(id)?.effect.getKeyframes().map(({ clipPath }) => ({ clipPath })),
         uncovered: opening.get(id)?.playState === 'running' ? opening.get(id).currentTime : null,
         turned: turning ? parseFloat(getComputedStyle(button.querySelector('.wb-icon')).rotate) || 0 : 0 });
+    }
+    const heights = new Map();
+    if (!quiet && ready()) for (const node of container.querySelectorAll(GROWS)) {
+      const height = node.offsetHeight, rest = covered(growing.get(growKey(node)));
+      if (height) heights.set(growKey(node), { height: height - rest, rows: rowsIn(node), rest });
     }
     chevrons.clear(); opening.clear();
     redraw(container, 'sidebar', { items: ITEMS, key: sidebarKey, from: small, quiet, values: COUNTS,
@@ -59,6 +81,11 @@ window.WhiteboxWorkspaceMotion = function createWorkspaceMotion({ root, ready })
       const animation = angle && M.play(button.querySelector('.wb-icon'), [{ rotate: `${angle}deg` }, { rotate: '0deg' }]);
       if (animation) chevrons.set(id, animation);
     }
+    for (const node of container.querySelectorAll(GROWS)) {
+      const key = growKey(node), was = heights.get(key);
+      // Only rows that came, or are still on their way: a mark that makes a row taller covers nothing.
+      if (was && !opening.has(node.dataset.projectTerminals) && (was.rest || rowsIn(node) > was.rows)) uncover(key, node, node.offsetHeight - was.height);
+    }
   }
   // The lists show which terminal and group is selected. The class is there at
   // once; the light behind the terminal's row comes from the row before, those of
@@ -66,7 +93,7 @@ window.WhiteboxWorkspaceMotion = function createWorkspaceMotion({ root, ready })
   // Parts that stay in the page around a list that grows or shrinks move along
   // with it, in step with its own rows. `from` is the part that keeps its place.
   const along = new Map(); // node -> Animation
-  function moveAlong(nodes, from, still, write) {
+  function moveAlong(nodes, from, still, write, grown = from) {
     const place = node => node.getBoundingClientRect().top - (from ? from.getBoundingClientRect().top : 0);
     const was = still ? null : nodes.map(node => (node.getClientRects().length ? place(node) : null));
     write();
@@ -77,6 +104,7 @@ window.WhiteboxWorkspaceMotion = function createWorkspaceMotion({ root, ready })
       const animation = Math.abs(moved[index]) >= 1 && M.play(node, [{ translate: `0px ${moved[index]}px` }, { translate: '0px 0px' }], STEP);
       if (animation) along.set(node, animation);
     });
+    if (grown) uncover(grown, grown, -Math.min(0, ...moved));
   }
   const selected = new Map(); // selector -> id of the last selected one
   function selection(container, { quiet = false } = {}, write) {
@@ -103,7 +131,7 @@ window.WhiteboxWorkspaceMotion = function createWorkspaceMotion({ root, ready })
     // Below it, the projects make room.
     moveAlong([root.querySelector('.wb-sidebar-scroll')], null, !ready(), () => M.travel(section, { selected: '.wb-group-row.active', scope: 'groups', quiet: !ready() }, () => {
       redraw(section, 'groups', { items: '[data-group-row], .wb-group-menu, .wb-side-heading', key: groupKey, leave: true, values: '.wb-side-heading small, .wb-group-copy small' }, write);
-    }));
+    }), section);
     for (const row of section.querySelectorAll('.wb-group-row.is-born')) {
       const passed = Date.now() - bornAt(row.dataset.groupRow);
       for (const animation of row.getAnimations({ subtree: true })) {

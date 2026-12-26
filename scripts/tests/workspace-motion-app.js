@@ -13,7 +13,7 @@ module.exports = async function workspaceMotionChecks({ evaluate, waitFor, win, 
     ${page}
     const $ = selector => document.querySelector('#terminalWorkspace ' + selector), all = selector => [...document.querySelectorAll('#terminalWorkspace ' + selector)];
     const state = () => WhiteboxWorkspace.getState();
-    const kind = animation => { const first = animation.effect.getKeyframes()[0]; return animation.transitionProperty || animation.animationName || (first.opacity === '0' ? 'enter' : first.rotate ? 'turn ' + first.rotate : 'move'); };
+    const kind = animation => { const first = animation.effect.getKeyframes()[0]; return animation.transitionProperty || animation.animationName || (first.opacity === '0' ? 'enter' : first.rotate ? 'turn ' + first.rotate : first.clipPath ? 'grow' : 'move'); };
     // selector -> what plays on it now, spinners left out
     const playing = selector => all(selector).map(node => node.getAnimations().filter(item => item.playState === 'running' && item.effect.getTiming().iterations !== Infinity).map(kind).join('+'));
     const settled = async () => { await rest(document.querySelector('#terminalWorkspace')); await until(() => ![...document.body.children].some(item => item.shadowRoot && item.inert), 'the pictures are gone'); };
