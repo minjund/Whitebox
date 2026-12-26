@@ -21,3 +21,13 @@ body :is(code,pre,kbd,samp),body :is(code,pre,kbd,samp) *{font-family:var(--stud
    env() is only there while the OS draws its buttons over the page: with a
    frame of its own (Linux) or in full screen the strip has no height. */
 .window-drag{position:fixed;left:0;top:0;width:calc(env(titlebar-area-x,0px) + env(titlebar-area-width,100%));height:env(titlebar-area-height,0px);-webkit-app-region:drag}
+
+/* Icon buttons come in two sizes, and their hover fill is that square. S: a button inside a list
+   row, a heading or a header bar. M: a button that stands on its own (sidebar hide and show, theme,
+   dialog close, font size steps). Do not size one of them in a place's own rule: add it here.
+   No `display` here: some of these are shown and hidden by their own rules. */
+:root{--wb-hit:28px;--wb-hit-sm:22px;--wb-hit-r:6px}
+#terminalWorkspace :is(.wb-side-heading>button,.wb-space-row>.wb-remove-project,.wb-panel-head>.wb-panel-color-button,.wb-instance-row>.wb-trash-instance,.wb-group-row>.wb-group-more,.wb-error>button,.wb-background-popover>header>button,.wb-pane>header>button,.wb-chat-copy,.wb-detached-head>button){box-sizing:border-box;flex:none;width:var(--wb-hit-sm);min-width:var(--wb-hit-sm);max-width:var(--wb-hit-sm);height:var(--wb-hit-sm);min-height:var(--wb-hit-sm);padding:0;border-radius:var(--wb-hit-r);justify-content:center;align-items:center}
+#terminalWorkspace :is(.wb-brand>button,.wb-top-gap>.wb-sidebar-show,.wb-settings-row>.wb-theme-button,dialog header>button){box-sizing:border-box;flex:none;width:var(--wb-hit);min-width:var(--wb-hit);max-width:var(--wb-hit);height:var(--wb-hit);min-height:var(--wb-hit);padding:0;border-radius:var(--wb-hit-r);justify-content:center;align-items:center}
+/* A block picture sits in the middle of its button; an inline one sits on the text's baseline. */
+#terminalWorkspace :is(.wb-side-heading>button,.wb-space-row>.wb-remove-project,.wb-instance-row>.wb-trash-instance,.wb-error>button,.wb-background-popover>header>button,.wb-pane>header>button,.wb-chat-copy,.wb-detached-head>button,.wb-brand>button,.wb-top-gap>.wb-sidebar-show,dialog header>button)>svg{display:block;flex:none;margin:auto}
