@@ -1689,6 +1689,8 @@ app.whenReady().then(async () => {
       await control.sync(collaborationPayload);
       const id = await evaluate('WhiteboxWorkspace.getState().activeId');
       await waitFor(` /[>%$#]\\s*$/.test(WhiteboxTerminal.readTerminal(${JSON.stringify(id)}).trimEnd())`, 'new shell startup prompt before socket input');
+      // A resize after the output lets bash redraw a wrapped prompt over that output.
+      await checkFittedPanes();
       await forceCapture(); await control.sync(collaborationPayload);
       const before = await client.get(id, false);
       const marker = 'PANEL_ENV=' + id;
