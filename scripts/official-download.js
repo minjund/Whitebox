@@ -1,6 +1,7 @@
 'use strict';
 
 const fs = require('node:fs');
+const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 
 // Downloads one published file with curl. A slow or broken transfer goes on
@@ -61,4 +62,40 @@ function downloadOfficialFile(url, file, options = {}) {
   }
 }
 
-module.exports = { downloadOfficialFile };
+// Copies one item out of a DMG and detaches it again. Something else on the Mac
+// can still hold the disk for a moment; only that answer (EBUSY) is tried again,
+// a fixed number of times and never by force. The disk is named by its device,
+// because a volume that is already unmounted has no mount point left to name.
+const BUSY_EXIT = 16;
+const DETACH_PAUSES_MS = Object.freeze([1_000, 2_000, 4_000, 8_000]);
+
+function runTool(file, args) {
+  return spawnSync(file, args, { stdio: ['ignore', 'pipe', 'pipe'], encoding: 'utf8' });
+}
+
+function copyFromDmg(dmg, mount, item, target, options = {}) {
+  const run = options.run || runTool;
+  const sleep = options.sleep || sleepSync;
+  const log = options.log || (line => process.stderr.write(`${line}\n`));
+  const failure = (what, result) => result.error
+    || (result.status === 0 ? null : new Error(`${what} failed (exit ${result.status}): ${String(result.stderr || '').trim()}`));
+  const attached = run('/usr/bin/hdiutil', ['attach', dmg, '-nobrowse', '-readonly', '-mountpoint', mount]);
+  const attachError = failure('DMG attach', attached);
+  if (attachError) throw attachError;
+  const device = (String(attached.stdout || '').match(/^\/dev\/disk\d+/m) || [mount])[0];
+  const copyError = failure('Copy from DMG', run('/usr/bin/ditto', [path.join(mount, item), target]));
+  let detachError;
+  for (let attempt = 0; ; attempt += 1) {
+    const result = run('/usr/bin/hdiutil', ['detach', device]);
+    detachError = failure('DMG detach', result);
+    const busy = result.status === BUSY_EXIT || /- Resource busy\s*$/.test(String(result.stderr || ''));
+    if (!detachError || !busy || attempt >= DETACH_PAUSES_MS.length) break;
+    log(`${detachError.message}; next try in ${DETACH_PAUSES_MS[attempt] / 1000} s`);
+    sleep(DETACH_PAUSES_MS[attempt]);
+  }
+  // The copy failed first, so its error is the one to report.
+  if (copyError && detachError) log(detachError.message);
+  if (copyError || detachError) throw copyError || detachError;
+}
+
+module.exports = { DETACH_PAUSES_MS, copyFromDmg, downloadOfficialFile };
