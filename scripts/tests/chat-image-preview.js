@@ -4,10 +4,12 @@
 // real key and mouse input, on an empty message box that it leaves empty.
 const assert = require('node:assert/strict');
 
+// A value as code for the page.
+const literal = value => JSON.stringify(value).replace(/[<>/\u2028\u2029]/gu, char => `\\u${char.charCodeAt(0).toString(16).padStart(4, '0')}`);
+
 module.exports = async function chatImagePreviewChecks({ evaluate, waitFor, win, root }) {
-  const q = selector => JSON.stringify(selector);
-  const all = selector => `document.querySelectorAll(${q(`${root} ${selector}`)})`;
-  const one = selector => `document.querySelector(${q(`${root} ${selector}`)})`;
+  const all = selector => `document.querySelectorAll(${literal(`${root} ${selector}`)})`;
+  const one = selector => `document.querySelector(${literal(`${root} ${selector}`)})`;
   const viewer = 'document.querySelector("dialog.wb-image-viewer")';
   const thumb = one('[data-chat-preview]'), box = one('textarea');
   const key = (keyCode, char) => { win.webContents.focus(); for (const type of ['keyDown', ...(char ? ['char'] : []), 'keyUp']) win.webContents.sendInputEvent({ type, keyCode: type === 'char' ? char : keyCode }); };
