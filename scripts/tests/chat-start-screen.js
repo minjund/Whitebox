@@ -340,9 +340,14 @@ async function run({ evaluate, waitFor, manager, win, fixture, reload }) {
   await evaluate(require('./window-drag'));
   const reach = await evaluate("__reach('.wb-chat-menu:popover-open')");
   assert(reach.count && !reach.missed.length, `every row of the menu gets its click: ${JSON.stringify(reach)}`);
-  assert.equal(await evaluate('__dragAt(innerWidth - 60, 8)'), false, 'a press above the canvas reaches the page while the menu is open');
+  const stripPoint = await evaluate(`(() => {
+    const strip = document.querySelector('.window-drag').getBoundingClientRect();
+    return { x: Math.max(1, Math.floor(strip.right) - 10), y: Math.min(8, Math.floor(strip.height / 2)) };
+  })()`);
+  const dragAtStrip = () => evaluate(`__dragAt(${stripPoint.x}, ${stripPoint.y})`);
+  assert.equal(await dragAtStrip(), false, 'a press above the canvas reaches the page while the menu is open');
   await key(menu, 'Escape');
-  assert.equal(await evaluate('__dragAt(innerWidth - 60, 8)'), process.platform !== 'linux', 'and moves the window again after it');
+  assert.equal(await dragAtStrip(), process.platform !== 'linux', 'and moves the window again after it');
   win.setContentSize(1450, 900);
 
   // An existing workspace saved before this setting keeps terminal mode, its
