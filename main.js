@@ -1080,7 +1080,7 @@ const TERMINAL_WINDOW_CHANNELS = new Map([
   ['terminals:conversation-older', ownTerminal],
   ['terminals:conversation-detail', ownTerminal],
   ['terminals:slash-commands', ownTerminal],
-  ['terminals:collaboration', payload => (/^chat-(send|respond|stop|code|cancel|settings?)$/.test(String(payload?.operation || '')) ? String(payload?.targetId || '') : null)],
+  ['terminals:collaboration', payload => (/^chat-(send|respond|stop|code|cancel|settings?|account-(plan|switch|reopen))$/.test(String(payload?.operation || '')) ? String(payload?.targetId || '') : null)],
   ['terminals:chat-attachment', () => ANY_TERMINAL_WINDOW],
   ['providers:usage', () => ANY_TERMINAL_WINDOW],
   ['attention:hook-questions', () => ANY_TERMINAL_WINDOW],
@@ -3107,6 +3107,7 @@ function registerIpcHandlers() {
       onLog: entry => terminalLogHistory().remember(entry),
       isProviderVisible,
       accounts: new (require('./src/claudeAccounts').ClaudeAccounts)({ usage: () => require('./src/providerUsage').claudeProfileUsage(userFile('provider-usage.json')) }),
+      accountSwitches: claudeAccountSwitches(),
       createTerminal: options => require('./bin/panel-provider').createWorkspaceTerminal(terminalManager, options, path.join(bridgeHome, '.whitebox', 'bin')),
       onTerminalClosed: terminal => {
         terminalReview?.forget(terminal.id);
@@ -3124,6 +3125,9 @@ function registerIpcHandlers() {
     if (payload?.operation === 'chat-send') return terminalCollaboration.chatSend(payload);
     if (payload?.operation === 'chat-settings') return terminalCollaboration.chatSettings(payload);
     if (payload?.operation === 'chat-setting') return terminalCollaboration.chatSetting(payload);
+    if (payload?.operation === 'chat-account-plan') return terminalCollaboration.accountPlan(payload);
+    if (payload?.operation === 'chat-account-switch') return terminalCollaboration.accountSwitch(payload);
+    if (payload?.operation === 'chat-account-reopen') return terminalCollaboration.accountReopen(payload);
     if (payload?.operation === 'chat-respond') return terminalCollaboration.chatRespond(payload);
     if (payload?.operation === 'chat-stop') return terminalCollaboration.chatStop(payload);
     if (payload?.operation === 'chat-code') return terminalCollaboration.chatCode(payload);

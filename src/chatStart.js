@@ -16,7 +16,7 @@ const { normalizeReviewSettings } = require('./terminalReviewSettings');
 const { CLAUDE_FAST } = require('./chatOptions');
 const { startSettings, windowsGuardSettings } = require('../bin/panel-provider');
 const { earlierModelSettings } = require('./claudeEarlierModels');
-const { accountCommand, accountEnv } = require('./claudeAccounts');
+const { accountCommand, accountEnv, posixQuote, powershellQuote } = require('./claudeAccounts');
 
 const MAX_CHARS = 60000;
 // How long the new terminal may take to appear in a panel.
@@ -115,7 +115,8 @@ function chosenModel(provider, value) {
 // pattern to zsh, bash and PowerShell. Single quotes keep it one plain word in
 // each of them and in fish; the name itself never holds a quote.
 // Everything here lasts for this one process; no settings file is touched.
-function launchCommand(provider, { model = '', effort = '', speed = '', ultracode = false, codeMode = false } = {}, { platform = process.platform, settingsFile = '' } = {}) {
+// `more`: further arguments for Claude, each one word of its own.
+function launchCommand(provider, { model = '', effort = '', speed = '', ultracode = false, codeMode = false } = {}, { platform = process.platform, settingsFile = '', more = [] } = {}) {
   // Codex's own "Update available" question would hold the first message.
   if (provider === 'codex') return ['codex -c check_for_update_on_startup=false', model && `--model '${model}'`,
     effort && `-c model_reasoning_effort=${effort}`, speed && `-c service_tier=${speed}`].filter(Boolean).join(' ');
@@ -123,7 +124,8 @@ function launchCommand(provider, { model = '', effort = '', speed = '', ultracod
   // Windows PowerShell drops the double quotes inside an argument, so there the
   // settings are a file.
   const settings = windows ? settingsFile.replace(/'/gu, "''") : startSettings({ speed, ultracode });
-  const command = [provider, name && `--model '${name}'`, effort && `--effort ${effort}`, settings && `--settings '${settings}'`].filter(Boolean).join(' ');
+  const command = [provider, name && `--model '${name}'`, effort && `--effort ${effort}`, settings && `--settings '${settings}'`,
+    ...more.map(windows ? powershellQuote : posixQuote)].filter(Boolean).join(' ');
   if (!codeMode) return command;
   // The variable is gone from the shell once this Claude exits.
   return windows ? `$env:${CODE_MODE_ENV}='1'; try { ${command} } finally { Remove-Item Env:${CODE_MODE_ENV} }` : `${CODE_MODE_ENV}=1 ${command}`;
@@ -303,6 +305,20 @@ class ChatStarts {
     clock.waited += clock.step;
     return this.expire(job, clock);
   }
+  // The whole line for the shell. `more`: as in launchCommand().
+  commandFor(provider, start, account = null, more = []) {
+    // Elsewhere the provider adapter adds the terminal guard, the reply language and
+    // the earlier models; Windows has no adapter, so there this file brings them.
+    // A settings file of the person's own is used instead, as the adapter does.
+    const windows = this.platform === 'win32' && provider === 'claude' && !more.includes('--settings'), earlier = windows ? earlierModelSettings(account ? accountEnv(account) : process.env) : {};
+    // The name says whether the earlier models are in it (hasEarlierModels).
+    const name = [earlier.modelPicker ? 'claude' : 'claude-own-models', start.speed === 'fast' && 'fast', start.ultracode && 'ultracode'].filter(Boolean).join('-');
+    const settings = windows ? { ...JSON.parse(startSettings(start) || '{}'), ...earlier, ...windowsGuardSettings() } : {};
+    const settingsFile = Object.keys(settings).length ? path.join(this.collaboration.directory, `${name}.settings.json`) : '';
+    if (settingsFile) fs.writeFileSync(settingsFile, JSON.stringify(settings));
+    const command = launchCommand(provider, start, { platform: this.platform, settingsFile, more });
+    return account ? accountCommand(account, command, this.platform) : command;
+  }
   async launch(job, clock, live) {
     // Saved before the command is typed: a restart never types it again.
     clock.waited = 0; this.setState(job, 'launching');
@@ -310,16 +326,7 @@ class ChatStarts {
     const account = job.start.account ? await this.collaboration.claudeAccount(job.start.account) : null;
     if (job.start.account && !account) return this.end(job, 'failed', 'ACCOUNT_NOT_FOUND');
     try {
-      // Elsewhere the provider adapter adds the terminal guard, the reply language and
-      // the earlier models; Windows has no adapter, so there this file brings them.
-      const windows = this.platform === 'win32' && job.provider === 'claude', earlier = windows ? earlierModelSettings(account ? accountEnv(account) : process.env) : {};
-      // The name says whether the earlier models are in it (hasEarlierModels).
-      const name = [earlier.modelPicker ? 'claude' : 'claude-own-models', job.start.speed === 'fast' && 'fast', job.start.ultracode && 'ultracode'].filter(Boolean).join('-');
-      const settings = windows ? { ...JSON.parse(startSettings(job.start) || '{}'), ...earlier, ...windowsGuardSettings() } : {};
-      const settingsFile = Object.keys(settings).length ? path.join(this.collaboration.directory, `${name}.settings.json`) : '';
-      if (settingsFile) fs.writeFileSync(settingsFile, JSON.stringify(settings));
-      const command = launchCommand(job.provider, job.start, { platform: this.platform, settingsFile });
-      sent = await this.collaboration.manager().command(live.id, account ? accountCommand(account, command, this.platform) : command, { deliveryId: `chat-start:${job.id}` });
+      sent = await this.collaboration.manager().command(live.id, this.commandFor(job.provider, job.start, account), { deliveryId: `chat-start:${job.id}` });
     } catch (error) { reason = String(error?.message || error); }
     if (!sent || sent.ok === false || sent.deliveryState === 'unknown') this.end(job, 'failed', 'LAUNCH_FAILED', reason);
   }
@@ -350,4 +357,4 @@ class ChatStarts {
   }
 }
 
-module.exports = { ChatStarts, undecorated, startupBlock, commandMissing, launchCommand, codeModeState, ERRORS };
+module.exports = { ChatStarts, undecorated, boxReady, tail, startupBlock, commandMissing, launchCommand, codeModeState, ERRORS };

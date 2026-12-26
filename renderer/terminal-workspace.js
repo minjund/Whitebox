@@ -193,7 +193,7 @@
   try { window.WhiteboxMotion?.details(root, { grow: '#wbSettings, #wbTrash' }); } catch (error) { console.warn('[whitebox] motion details failed', error); }
   // A Claude/Codex terminal can be read as a chat inside its own pane.
   const chat = window.WhiteboxTerminalChat({
-    root, api, t, esc, activeId: () => activeId(), session: id => sessions.get(id),
+    root, api, t, esc, activeId: () => activeId(), session: id => sessions.get(id), signIn: (profileId, name) => openSignInTerminal(profileId, name),
     member: id => aiMembers.get(id), groupId: id => panelFor(id)?.id,
     panes: () => panes, readTerminal: id => terminal.readTerminal(id), readInputBox: (id, provider) => terminal.readInputBox(id, provider),
     visibleIds: () => { try { return layout.ids(canvasLayout()); } catch { return []; } },

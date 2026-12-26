@@ -10,6 +10,7 @@ const { spawnSync } = require('node:child_process');
 const { ClaudeAccounts, accountCommand, accountEnv } = require('../../src/claudeAccounts');
 const { ClaudeProfileUsage, readClaudeLogin } = require('../../src/claudeProfileUsage');
 const { claudeProfileId } = require('../../src/claudeHomes');
+const { launchWords, readLaunch } = require('../../src/claudeLaunchArgs');
 const { ChatProviders } = require('../../src/chatProviders');
 const { chatStartOptions } = require('../../src/chatOptions');
 const { launchCommand, commandMissing } = require('../../src/chatStart');
@@ -85,6 +86,32 @@ function registerChatAccountTests({ test }) {
     assert.deepEqual(asked, [dirs.work, undefined], 'each account is asked once, on its own folder');
     assert.equal(await list.accepts('claude', { effort: 'high', account: work }), false, 'its default model has no levels');
     assert.equal(await list.accepts('claude', { effort: 'high', account: standard }), true);
+  });
+
+  scenario('the flags of a running Claude are carried or named, never lost silently', async root => {
+    const file = path.join(root, 'a file.json'), folder = path.join(root, 'two words'); fs.writeFileSync(file, '{}'); fs.mkdirSync(folder);
+    const read = (words, exact = true, more = {}) => { const { args, dropped, bypass } = readLaunch(words, { exact, cwd: root, platform: 'darwin', ...more }); return [args, dropped, bypass]; };
+    const words = ['--model', 'opus', '--add-dir', folder, 'gone', '--mcp-config', file, '--append-system-prompt', "it's --verbose", '--allowedTools', 'Read', 'Bash(git log:*)', '--ide', '--agents', '{}', '-c', '--dangerously-skip-permissions', '--', '--chrome'];
+    assert.deepEqual(read(words), [['--mcp-config', file, '--append-system-prompt', "it's --verbose", '--allowedTools', 'Read Bash(git log:*)', '--ide'], ['--add-dir', '--agents'], true]);
+    // From the process list the words are split at their spaces: free text and all after it are named only.
+    const split = list => list.join(' ').split(' ');
+    assert.deepEqual(read(split(['--add-dir', folder, '--mcp-config', file, '--allowedTools', 'Bash(git log:*)', '--append-system-prompt', 'say --ide', '--chrome']), false),
+      [['--add-dir', folder, '--mcp-config', file, '--allowedTools', 'Bash(git log:*)'], ['--append-system-prompt', '--ide', '--chrome'], false]);
+    assert.deepEqual(read(['--mcp-config', '{"key":"secret"}', '--settings', '{"fastMode": true}']), [[], ['--mcp-config'], false], 'written-out settings are never copied');
+    assert.deepEqual(readLaunch(['--settings', '{"fastMode": true, "ultracode": true}'], { exact: true }).settings, { fast: true, ultracode: true });
+    assert.deepEqual(readLaunch(split(['--settings', '{"fastMode": true, "ultracode": true}']), {}).settings, { fast: true, ultracode: true });
+    assert.deepEqual(readLaunch(['--settings', 'C:\\app\\claude-own-models-fast.settings.json'], { exact: true, platform: 'win32', directory: 'C:\\app' }).settings, { fast: true, ultracode: false });
+    assert.deepEqual(read(['--append-system-prompt', 'say "hi"', '--agent', 'x'], true, { platform: 'win32' }), [['--agent', 'x'], ['--append-system-prompt'], false], 'PowerShell would lose the quotes');
+    assert.deepEqual(read(['--append-system-prompt', 'two\nlines']), [[], ['--append-system-prompt'], false]);
+    // Whitebox's launcher left the exact words; those of an older process with the same number are not taken.
+    const child = { pid: 9, parentPid: 8, ancestorPids: [8, 7], startedAt: new Date().toISOString() }, saved = path.join(root, '8.launch.json');
+    const rows = [{ pid: 9, commandLine: `claude --ide --settings {"hooks":{}}` }, { pid: 7, commandLine: 'zsh -c node /app/bin/panel-provider.js claude --ide' }, { pid: 8, commandLine: '/x/node /app/bin/panel-provider.js claude --add-dir /a b' }];
+    fs.writeFileSync(saved, JSON.stringify({ at: Date.now(), args: words }));
+    assert.deepEqual(await launchWords(child, { activityRows: rows }, { directory: root, platform: 'darwin' }), { words, exact: true });
+    fs.writeFileSync(saved, JSON.stringify({ at: 5, args: words }));
+    assert.deepEqual(await launchWords(child, { activityRows: rows }, { directory: root, platform: 'darwin' }), { words: ['--add-dir', '/a', 'b'], exact: false }, "not the arguments Whitebox's launcher added");
+    assert.deepEqual(await launchWords(child, null, { directory: root, platform: 'win32', run: (_file, _args, _options, done) => done(null, '"C:\\Program Files\\claude.exe" --add-dir "C:\\a b"\r\n') }), { words: ['--add-dir', 'C:\\a b'], exact: true });
+    assert.equal(await launchWords(child, null, { directory: root, platform: 'darwin' }), null);
   });
 
   // The start itself, up to the command typed into the shell.

@@ -1243,6 +1243,7 @@ async function scanProcesses(monitor, force = false) {
 }
 
 module.exports = {
+  commandLineTokens,
   scanProcesses,
   ProcessMonitor,
   disposeProcessScanWorkers,

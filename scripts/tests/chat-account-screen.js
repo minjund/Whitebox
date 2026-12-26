@@ -14,7 +14,7 @@ async function run({ evaluate, waitFor, win, fixture, reload, setUsage, signIn }
   const json = value => JSON.stringify(value), pause = ms => new Promise(resolve => setTimeout(resolve, ms));
   const start = '#wbCanvas > .wb-chat-start', control = `document.querySelector('${start} [data-chat-control=account]')`, menu = `document.querySelector('${start} .wb-chat-menu')`;
   const shots = process.env.WHITEBOX_ACCOUNT_SHOTS;
-  const capture = async name => { if (!shots) return; await pause(350); fs.writeFileSync(path.join(shots, `${name}.png`), (await win.webContents.capturePage()).toPNG()); };
+  const capture = async name => { if (!shots) return; await pause(900); win.webContents.invalidate(); await win.webContents.capturePage(); await pause(150); fs.writeFileSync(path.join(shots, `${name}.png`), (await win.webContents.capturePage()).toPNG()); };
   const shown = `Boolean(${control} && !${control}.hidden)`, text = `${control}.querySelector('span').textContent`;
   const accounts = async profiles => { setUsage(usage(profiles)); await evaluate('window.WhiteboxUsage.refresh(undefined, { now: true })'); };
   const rows = () => evaluate(`[...${menu}.querySelectorAll('[role=menuitemradio]')].map(row => [row.dataset.chatRow, row.innerText.replace(/\\s*\\n\\s*/g, ' | '), row.getAttribute('aria-checked')])`);

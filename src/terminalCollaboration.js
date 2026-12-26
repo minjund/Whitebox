@@ -69,7 +69,7 @@ const IDLE_UNMATCHED_JOB_ERROR = '상대 AI가 입력을 기다리고 있지만 
 // Local CLI requests are scoped to the explicit renderer workspace roster.
 // No cwd guessing, global terminal discovery, shell input, or screen clicking.
 class TerminalCollaboration {
-  constructor({ manager, directory, createTerminal = options => manager().create(options), onTerminalClosed = () => {}, monitor = new ProcessMonitor({ scanTtlMs: 1500 }), completion = new TerminalReviewCompletion(), activity = null, backgroundSnapshot = () => null, now = Date.now, enableControl = true, viewers = null, onSlow = () => {}, onLog = () => {}, chatProviders = null, isProviderVisible = () => true, accounts = null }) {
+  constructor({ manager, directory, createTerminal = options => manager().create(options), onTerminalClosed = () => {}, monitor = new ProcessMonitor({ scanTtlMs: 1500 }), completion = new TerminalReviewCompletion(), activity = null, backgroundSnapshot = () => null, now = Date.now, enableControl = true, viewers = null, onSlow = () => {}, onLog = () => {}, chatProviders = null, isProviderVisible = () => true, accounts = null, accountSwitches = null }) {
     Object.assign(this, { manager, directory, monitor, completion, now, viewers, onSlow, accounts });
     // The operation now holding the queue, so a stale roster can say what it waits on.
     this.running = null;
@@ -80,6 +80,7 @@ class TerminalCollaboration {
     this.providers = chatProviders || new (require('./chatProviders').ChatProviders)({ isVisible: isProviderVisible });
     this.starts = new (require('./chatStart').ChatStarts)(this, { providers: this.providers });
     this.settings = new (require('./chatSettings').ChatSettings)(this, { providers: this.providers });
+    this.switches = new (require('./claudeAccountSwitch').AccountSwitches)(this, { store: accountSwitches || new (require('./accountSwitchStore').AccountSwitchStore)({ file: path.join(directory, 'account-switches.json') }) });
     this.control = enableControl ? new (require('./terminalPanelControl').TerminalPanelControl)(this) : null;
     this.groups = new Map(); this.frames = new Map(); this.jobs = new Map(); this.connected = new Map(); this.chatPromptReceipts = new Set(); this.continuedLogins = new Set(); this.settledJobs = new Map(); this.pinnedJobIds = new Set(); this.queue = Promise.resolve(); this.restoredConnections = []; this.accessSnapshots = new Map();
     fs.mkdirSync(directory, { recursive: true, mode: 0o700 });
@@ -93,6 +94,10 @@ class TerminalCollaboration {
     // only clutter.
     for (const name of fs.readdirSync(directory).filter(name => /^[a-zA-Z0-9_-]+\.seen\.json$/u.test(name))) {
       if (!fs.existsSync(path.join(directory, name.replace(/\.seen\.json$/u, '.access.json')))) fs.rmSync(path.join(directory, name), { force: true });
+    }
+    // What a Claude was started with (bin/panel-provider.js), left by one that did not end by itself.
+    for (const name of fs.readdirSync(directory).filter(name => /^\d+\.launch\.json$/u.test(name))) {
+      try { process.kill(Number.parseInt(name, 10), 0); } catch (error) { if (error.code === 'ESRCH') fs.rmSync(path.join(directory, name), { force: true }); }
     }
     // Restart never replays an uncertain delivery.
     for (const name of fs.readdirSync(directory).filter(name => /^[a-f0-9-]{36}\.job\.json$/u.test(name))) {
@@ -242,6 +247,7 @@ class TerminalCollaboration {
     await this.control?.start();
     await this.poll();
     await this.starts.advance();
+    await this.switches.advance();
     step(`jobs (${this.jobs.size})`);
     if (this.now() - startedAt > SLOW_SYNC_MS) {
       this.lastSlow = { at: this.now(), ms: this.now() - startedAt, steps };
@@ -275,7 +281,7 @@ class TerminalCollaboration {
         error: sameProcess ? '전송 기록을 확인하지 못했습니다. 터미널에서 확인해 주세요. 자동으로 재전송하지 않았습니다.'
           : 'AI 세션이 종료되거나 바뀌었습니다. 자동 전송하지 않았습니다.' });
     }
-    return { jobs: [...jobs.values()], connected: [...this.connected.keys()], panels: [...this.groups.values()].map(group => ({ id: group.id, name: group.name, members: group.members.map(member => ({ ...member, connected: this.connected.has(member.id), connectionError: '' })) })) };
+    return { jobs: [...jobs.values()], connected: [...this.connected.keys()], panels: [...this.groups.values()].map(group => ({ id: group.id, name: group.name, members: group.members.map(member => { const accountSwitch = this.switches.look(member.id, member.creationId); return { ...member, ...(accountSwitch ? { accountSwitch } : {}), connected: this.connected.has(member.id), connectionError: '' }; }) })) };
   }
   async writeAccessFile(file, value) {
     const tmp = file + '.tmp';
@@ -319,6 +325,7 @@ class TerminalCollaboration {
     return { member, live, child, frame };
   }
   async send(groupId, id, message, deliveryId, expected = null, submit = true, immediate = false, redrawing = false) {
+    if (this.switches.holds(id)) throw new Error('이 대화의 Claude 계정을 바꾸는 중입니다. 잠시 후 다시 시도해 주세요.');
     const target = await this.target(groupId, id, immediate);
     if (expected?.targetCreationId && (expected.targetCreationId !== target.live.creationId || expected.targetProviderPid !== target.child.pid || expected.targetProvider !== target.child.provider)) throw new Error('목록 조회 이후 상대 AI 세션이 바뀌었습니다. list를 다시 조회해 주세요.');
     if (target.frame.inputDraft || immediate && require('../renderer/terminal-prompt').detectChatPrompt(target.frame.text)
@@ -375,6 +382,8 @@ class TerminalCollaboration {
         || existing.expectedProviderPid !== targetProviderPid || existing.expectedProvider !== targetProvider) throw new Error('채팅 전송 식별자가 다른 요청에 사용되었습니다.');
       return { ok: ['running', 'completed'].includes(existing.state), job: existing };
     }
+    // Kept in the chat until the other account's Claude is ready.
+    if (this.switches.holds(targetId)) return { deferred: true, reason: 'account' };
     const interrupt = payload.interrupt === true;
     let target;
     // A working provider redraws constantly, so the frame is checked against
@@ -434,6 +443,10 @@ class TerminalCollaboration {
   // The running chat's effort, speed and Ultracode (src/chatSettings.js).
   chatSettings(payload) { return this.settings.read(payload); }
   chatSetting(payload) { return this.settings.set(payload); }
+  // Another Claude account for a running chat (src/claudeAccountSwitch.js).
+  accountPlan(payload) { return this.switches.plan(payload); }
+  accountSwitch(payload) { return this.switches.start(payload); }
+  accountReopen(payload) { return this.switches.reopen(payload); }
   chatRespond(payload) {
     return this.serialize(async () => {
       const { groupId, targetId, targetCreationId, targetProviderPid, targetProvider, fingerprint, choiceId } = payload || {};
