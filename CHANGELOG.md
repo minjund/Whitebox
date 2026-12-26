@@ -3,6 +3,13 @@
 Notable user-facing changes are documented here. Release tags and generated
 GitHub release notes remain the authoritative version history.
 
+## 2.26.0 - 2026-12-26
+
+- On first launch, choose chat or terminal view. Start Claude or Codex chats with a first message and choose the model, reasoning effort and speed from the chat interface. (#254)
+- The main window removes the title and top bars. Workspace controls remain available in the sidebar and status row. (#257)
+- Source checkouts run as Whitebox Dev with a separate app identity and profile. (#258)
+- Update node-pty, Electron and the packaging tools. (#182, #218)
+
 ## 2.25.0 - 2026-12-25
 
 - Settings › Connections shows the 5-hour and weekly limits, and when each starts over, for every Claude profile on this computer and for Codex. Profiles (`~/.claude`, `~/.claude-<name>`) are found by themselves, new ones too; a folder with no Claude login is not listed. Claude's login lasts only hours and Whitebox never renews it, so a profile left unused shows its last values with their age, or says it could not be read. A profile whose login can no longer renew itself is marked "Sign in again", with a button that opens a terminal running Claude's own sign-in for that profile. The chat's usage gauge now shows the profile that terminal runs on, and no account limits when that is unknown; it used to show the default profile's. (#253, by Mr-DooSun)
