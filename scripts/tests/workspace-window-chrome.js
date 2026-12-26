@@ -61,9 +61,15 @@ async function checkMotion({ evaluate, cdp, media }) {
   const theme = await run('return WhiteboxTheme.getTheme();'), { at } = await click('[data-theme-toggle]');
   const middle = await run(`await until(() => WhiteboxTheme.getTheme() !== '${theme}', 'the press reaches the light/dark button'); await until(hole, 'the circle'); const [, right, y, r] = hole().effect.getKeyframes()[1].clipPath.match(/Z ?M ?(-?[\\d.]+) (-?[\\d.]+) ?a ?([\\d.]+)/i).map(Number); const seen = { x: right + r, y }; hole().play(); return seen;`);
   assert(Math.abs(middle.x - at.x) <= 1 && Math.abs(middle.y - at.y) <= 1, `light and dark spread from their button: ${JSON.stringify({ middle, at })}`);
-  await run(`delete root.animate; window.setTimeout = window.themeTimer; delete window.themeTimer; await until(() => !hole() && !('motionSpread' in root.dataset), 'the spread is over'); WhiteboxTheme.setTheme(window.themeWas); delete window.themeWas; await until(() => !hole() && !('motionSpread' in root.dataset) && root.dataset.theme === WhiteboxTheme.getTheme(), 'the look of before');`);
-
+  await run(`delete root.animate; window.setTimeout = window.themeTimer; delete window.themeTimer; await until(() => !hole() && !('motionSpread' in root.dataset), 'the spread is over');`);
   await media('reduce');
+  // Restore the fixture preference while preparing the reduced-motion checks.
+  await run(`
+    const preference = window.themeWas;
+    delete window.themeWas;
+    WhiteboxTheme.setTheme(preference);
+    await until(() => WhiteboxTheme.getPreference() === preference && root.dataset.theme === WhiteboxTheme.getTheme() && !hole() && !('motionSpread' in root.dataset), 'the original theme is restored');
+  `);
   assert.deepEqual(await run(toggle), [false, true, 'none', false, true], 'reduced motion: the final state at once, the focus just the same');
 }
 
