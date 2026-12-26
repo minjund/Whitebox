@@ -30,6 +30,12 @@ app.on('quit', () => {
 
 app.whenReady().then(async () => {
   let win;
+  const { ClaudeProfileVisibilityStore } = require('../src/claudeProfileVisibilityStore');
+  const visibilityFile = path.join(profile, 'claude-profile-visibility.json');
+  const profileVisibility = { file: visibilityFile, fail: false, gate: null,
+    // What a restart does: the choice is read from its file again.
+    restart() { this.store = new ClaudeProfileVisibilityStore(visibilityFile); } };
+  profileVisibility.restart();
   const manager = new TerminalManager({ storeFile: path.join(profile, 'terminals.json') });
   const activityReader = new (require('../src/terminalActivity').TerminalActivity)();
   const firstRunOnly = process.argv.includes('--first-run-only');
@@ -147,7 +153,19 @@ app.whenReady().then(async () => {
     ipcMain.handle('terminals:jev-reveal', async () => { jevRevealCalls++; if(jevRevealDeferred) await new Promise(resolve=>setTimeout(resolve,250)); return {apiKey:jevSavedKey}; });
     ipcMain.handle('terminals:review-models', () => ({ codex: [{id:'fixture-model',label:'Fixture model'}], claude: [{id:'sonnet',label:'Sonnet'}] }));
     ipcMain.handle('terminals:slash-commands', (_event, payload) => require('../src/slashCommandCatalog').listSlashCommands({ provider: payload?.provider, home: profile }));
-    ipcMain.handle('providers:usage', () => { accountUsageCalls++; if (usageAnswer instanceof Error) throw usageAnswer; return usageAnswer || ({ providers: {codex:{available:true,updatedAt:new Date().toISOString(),weekly:{label:'주간 한도',usedPercent:12.3}},claude:{available:false}} }); });
+    // The real store on a file of this run's profile, as main.js uses it.
+    ipcMain.handle('providers:usage', async () => {
+      accountUsageCalls++; if (usageAnswer instanceof Error) throw usageAnswer;
+      const answer = profileVisibility.store.decorate(usageAnswer || ({ providers: {codex:{available:true,updatedAt:new Date().toISOString(),weekly:{label:'주간 한도',usedPercent:12.3}},claude:{available:false}} }));
+      await profileVisibility.gate; // An answer can be made before a change and arrive after it.
+      return answer;
+    });
+    ipcMain.handle('providers:set-claude-profile-hidden', (_event, id, hidden) => {
+      if (profileVisibility.fail) throw new Error('fixture: the setting could not be saved');
+      const saved = profileVisibility.store.setHidden(id, hidden);
+      win.webContents.send('providers:claude-profile-visibility', saved);
+      return saved;
+    });
     // The login terminal is main's (src/claudeLogin.js); here a plain shell
     // stands in for it, and no sign-in is ever started.
     ipcMain.handle('terminals:claude-login', async (_event, payload) => {
@@ -347,7 +365,7 @@ app.whenReady().then(async () => {
       timeAgain();
     }
     if (process.argv.includes('--chat-only') || process.argv.includes('--usage-only')) {
-      await require('./tests/usage-view')({ evaluate, waitFor, manager, win, fixture: chatFixture, setUsage: value => { usageAnswer = value; }, usageCalls: () => accountUsageCalls, signIn: signInFixture });
+      await require('./tests/usage-view')({ evaluate, waitFor, manager, win, fixture: chatFixture, setUsage: value => { usageAnswer = value; }, usageCalls: () => accountUsageCalls, signIn: signInFixture, profileVisibility });
       clearTimeout(deadline); await manager.dispose(); win.destroy();
       if (process.argv.includes('--usage-only')) { app.exit(0); return; }
       // Chats that start without a terminal, and the first-run choice, need profiles of their own: more runs of this file.

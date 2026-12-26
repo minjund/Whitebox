@@ -8,14 +8,33 @@
   const REFRESH_MS = 60_000, LOADING_MS = 2_000;
   const listeners = new Set();
   let data = null, readAt = 0, pending = false, failed = false;
+  // The hidden Claude profiles as last heard of, and how often that changed.
+  let hidden = new Set(), changes = 0;
+  const notify = () => { for (const listener of listeners) listener(); };
+  function withHidden(answer) {
+    const profiles = answer?.providers?.claude?.profiles;
+    if (!Array.isArray(profiles)) return answer;
+    return { ...answer, providers: { ...answer.providers, claude: { ...answer.providers.claude,
+      profiles: profiles.map(profile => ({ ...profile, hidden: hidden.has(profile.id) })) } } };
+  }
+  function applyHidden(choice) {
+    if (!Array.isArray(choice?.hidden)) return;
+    hidden = new Set(choice.hidden); changes += 1;
+    data = withHidden(data);
+    notify();
+  }
+  // Hides or shows a Claude profile. Nothing changes here unless it was saved.
+  const setProfileHidden = async (api, id, value) => applyHidden(await api.setClaudeProfileHidden(id, value));
 
   // `now` asks without waiting out the minute (a page opened after a sign-in).
   function refresh(api = window.whitebox, { now = false } = {}) {
     if (pending || document.hidden || typeof api?.providerUsage !== 'function') return;
     if (!now && Date.now() - readAt < (data?.providers?.claude?.profilesLoading ? LOADING_MS : REFRESH_MS)) return;
     pending = true;
-    Promise.resolve(api.providerUsage()).then(result => { failed = !result; if (result) data = result; }, () => { failed = true; })
-      .finally(() => { pending = false; readAt = Date.now(); for (const listener of listeners) listener(); });
+    const asked = changes;
+    // An answer asked for before a profile was hidden or shown does not undo that.
+    Promise.resolve(api.providerUsage()).then(result => { failed = !result; if (result) data = asked === changes ? result : withHidden(result); }, () => { failed = true; })
+      .finally(() => { pending = false; readAt = Date.now(); notify(); });
   }
   const subscribe = listener => { listeners.add(listener); return () => listeners.delete(listener); };
 
@@ -75,8 +94,10 @@
     return `<span class="wb-gauge" data-level="${level}"${gauge.stale ? ' data-stale="true"' : ''} title="${esc(gauge.title)}"><span class="wb-gauge-label">${esc(gauge.label)}</span><span class="wb-gauge-bar" aria-hidden="true"><i style="width:${gauge.percent || 0}%"></i></span><b>${value}</b>${gauge.reset ? `<span class="wb-gauge-reset" data-reset="${gauge.kind}">${esc(gauge.reset)}</span>` : ''}</span>`;
   }
 
+  window.whitebox?.onClaudeProfileVisibility?.(applyHidden);
+
   window.WhiteboxUsage = Object.freeze({
-    refresh, subscribe, claudeProfile, resetText, ageText, limitText, limitGauges, gaugeHtml,
+    refresh, subscribe, setProfileHidden, claudeProfile, resetText, ageText, limitText, limitGauges, gaugeHtml,
     data: () => data, failed: () => failed,
   });
 })();
