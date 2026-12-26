@@ -7,7 +7,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { randomUUID } = require('node:crypto');
 const { spawnSync } = require('node:child_process');
-const { ClaudeAccounts, accountCommand, accountEnv } = require('../../src/claudeAccounts');
+const { ClaudeAccounts, accountCommand, accountEnv, posixQuote } = require('../../src/claudeAccounts');
 const { ClaudeProfileUsage, readClaudeLogin } = require('../../src/claudeProfileUsage');
 const { claudeProfileId } = require('../../src/claudeHomes');
 const { launchWords, readLaunch } = require('../../src/claudeLaunchArgs');
@@ -159,7 +159,7 @@ function registerChatAccountTests({ test }) {
   }
   scenario('a new chat starts on the chosen account; without one the command is unchanged', async root => {
     const home = accountsHome(root);
-    for (const [account, before] of [[home.ids.work, ` env -u CLAUDE_SECURESTORAGE_CONFIG_DIR CLAUDE_CONFIG_DIR='${home.dirs.work}' claude`], [home.ids.standard, ' env -u CLAUDE_SECURESTORAGE_CONFIG_DIR -u CLAUDE_CONFIG_DIR claude'], [undefined, 'claude']]) {
+    for (const [account, before] of [[home.ids.work, ` env -u CLAUDE_SECURESTORAGE_CONFIG_DIR CLAUDE_CONFIG_DIR=${posixQuote(home.dirs.work)} claude`], [home.ids.standard, ' env -u CLAUDE_SECURESTORAGE_CONFIG_DIR -u CLAUDE_CONFIG_DIR claude'], [undefined, 'claude']]) {
       const w = world(path.join(root, randomUUID()), home), request = { ...w.request({ account, model: 'opus' }), cwd: root };
       assert.equal((await w.app.chatStart(request)).ok, true); await w.sync();
       assert.deepEqual(w.commands, [`${before} --model 'opus'`]);

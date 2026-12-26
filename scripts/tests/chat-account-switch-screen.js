@@ -28,7 +28,7 @@ function createFixture({ manager, profile, createTerminal }) {
 }
 
 async function run({ evaluate, waitFor: look, win, fixture, reload, setUsage }) {
-  const { usage, hide } = require('./chat-account-screen'), json = value => JSON.stringify(value), pause = ms => new Promise(resolve => setTimeout(resolve, ms));
+  const { usage, hide, literal: json } = require('./chat-account-screen'), pause = ms => new Promise(resolve => setTimeout(resolve, ms));
   const { ids, dirs } = fixture, profile = (id, name, extra = {}) => ({ id, name, folder: name ? `~/.claude-${name}` : '~/.claude', isDefault: !name, hidden: false, available: true, plan: 'max', ...extra });
   const MAIN = profile(ids.standard, ''), WORK = profile(ids.work, 'work'), OUT = profile(ids.out, 'out', { available: false, reason: 'login-required' });
   const pane = '#wbCanvas .wb-chat', $ = selector => `document.querySelector('${pane} ${selector}')`, control = $('[data-chat-control=account]'), menu = $('.wb-chat-menu');

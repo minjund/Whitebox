@@ -10,12 +10,14 @@ const MAIN = profile('aaaaaaaaaaaa', ''), WORK = profile('bbbbbbbbbbbb', 'work')
 const OUT = profile('cccccccccccc', 'out', { available: false, reason: 'login-required' }), HIDDEN = profile('dddddddddddd', 'secret', { hidden: true });
 const usage = profiles => ({ providers: { codex: { available: false }, claude: { available: true, updatedAt: new Date().toISOString(), profiles } } });
 
+// A value as code for the page.
+const literal = value => JSON.stringify(value).replace(/[<>/\u2028\u2029]/gu, char => `\\u${char.charCodeAt(0).toString(16).padStart(4, '0')}`);
 // Hidden or shown as Settings › 연결 does it, where this app has that setting; the usage
 // answer's own field alone where it does not.
-const hide = (evaluate, id, hidden) => evaluate(`Promise.resolve(window.whitebox.setClaudeProfileHidden?.(${JSON.stringify(id)}, ${hidden})).then(() => true)`);
+const hide = (evaluate, id, hidden) => evaluate(`Promise.resolve(window.whitebox.setClaudeProfileHidden?.(${literal(id)}, ${hidden})).then(() => true)`);
 
 async function run({ evaluate, waitFor, win, fixture, reload, setUsage, signIn }) {
-  const json = value => JSON.stringify(value), pause = ms => new Promise(resolve => setTimeout(resolve, ms));
+  const json = literal, pause = ms => new Promise(resolve => setTimeout(resolve, ms));
   const start = '#wbCanvas > .wb-chat-start', control = `document.querySelector('${start} [data-chat-control=account]')`, menu = `document.querySelector('${start} .wb-chat-menu')`;
   const shots = process.env.WHITEBOX_ACCOUNT_SHOTS;
   const capture = async name => { if (!shots) return; await pause(900); win.webContents.invalidate(); await win.webContents.capturePage(); await pause(150); fs.writeFileSync(path.join(shots, `${name}.png`), (await win.webContents.capturePage()).toPNG()); };
@@ -72,4 +74,4 @@ async function run({ evaluate, waitFor, win, fixture, reload, setUsage, signIn }
   console.log('PASS Claude account picker on the new-chat screen: hidden with one account and for Codex, hidden profiles left out, remembered, fallback, sign-in');
 }
 
-module.exports = { run, usage, hide, MAIN, WORK, OUT, HIDDEN };
+module.exports = { run, usage, hide, MAIN, WORK, OUT, HIDDEN, literal };

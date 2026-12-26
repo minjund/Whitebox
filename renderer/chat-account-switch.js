@@ -7,7 +7,8 @@ window.WhiteboxChatAccountSwitch = function createChatAccountSwitch({ api, t, es
   const PLAN_MS = 10_000, ACTIVE = ['leaving', 'launching', 'preparing', 'needs-user'];
   const own = new Map();     // id -> { account, name, switchId, oldPid } from the press until main's list has the change
   const plans = new Map();   // id -> { key, at, result } of the page that is open
-  const refused = new Map(); // id -> why the last wish came to nothing
+  const refused = new Map(); // id -> says why the last wish came to nothing, in the language of now
+  const refusal = id => { const say = refused.get(id); return typeof say === 'function' ? say() : ''; };
   const seen = new Map();    // id -> the change this window saw under way
   const asked = new Set();   // the panes whose first account the person opened again
   const names = new Map();   // account id -> its name when last listed
@@ -147,11 +148,11 @@ window.WhiteboxChatAccountSwitch = function createChatAccountSwitch({ api, t, es
     const now = active(id), going = own.get(id);
     const put = (text, buttons = '', kind = '') => `<div class="wb-chat-account-state${kind}" role="status"><span>${esc(text)}</span>${buttons}</div>`;
     const terminal = `<button type="button" data-chat-account="terminal">${esc(t('터미널에서 보기'))}</button>`;
-    if (now?.state === 'needs-user') return put(t(WAITING[now.blocked?.kind] || 'Claude가 시작하기 전에 묻고 있어요. 답하면 이어서 바꿔요.') + (refused.has(id) ? ` ${refused.get(id)()}` : ''),
+    if (now?.state === 'needs-user') return put(t(WAITING[now.blocked?.kind] || 'Claude가 시작하기 전에 묻고 있어요. 답하면 이어서 바꿔요.') + (refused.has(id) ? ` ${refusal(id)}` : ''),
       `${terminal}<button type="button" data-chat-account="back">${esc(now.leg === 'back' ? t('그만 기다리기') : t('{name} 계정으로 돌아가기').replace('{name}', nameOf(now.from.account, now.from.name)))}</button>`);
     if (now?.leg === 'back') return put(t('{name} 계정으로 돌아가는 중…').replace('{name}', nameOf(now.from.account, now.from.name)));
     if (now || going) return put(t('{name} 계정으로 바꾸는 중… 쓰는 글은 준비되면 보낼게요.').replace('{name}', nameOf(now?.to.account || going.account, now?.to.name || going?.name)));
-    const left = stranded(id), text = refused.get(id)?.();
+    const left = stranded(id), text = refusal(id);
     if (left) return put(`${text || why(left.code)} ${t('지금은 이 터미널에 Claude가 켜져 있지 않아요.')}`, `<button type="button" data-chat-account="reopen">${esc(t('{name} 계정으로 다시 열기').replace('{name}', nameOf(left.from.account, left.from.name)))}</button>${terminal}`, ' is-problem');
     return text ? put(text, `<button type="button" data-chat-account="close">${esc(t('닫기'))}</button>`, ' is-problem') : '';
   }
