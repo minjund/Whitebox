@@ -2,23 +2,42 @@
 
 const { app, BrowserWindow, ipcMain } = require('electron');
 const assert = require('node:assert/strict');
+const { spawn } = require('node:child_process');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { TerminalManager } = require('../src/terminalManager');
 const WhiteboxWorkspaceLayout = require('../renderer/terminal-workspace-layout');
+const { mainWindowChrome } = require('../src/mainWindowChrome');
 const root = path.resolve(__dirname, '..');
 const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'whitebox-workspace-check-'));
 app.setPath('userData', profile);
 app.disableHardwareAcceleration();
 app.on('window-all-closed', () => {});
+// Chromium writes the profile again while it shuts down, so removing it here leaves a new folder
+// behind on every run. A small process waits for this one to end (30s at most) and removes it then.
+app.on('quit', () => {
+  if (path.dirname(path.resolve(profile)) !== path.resolve(os.tmpdir()) || !path.basename(profile).startsWith('whitebox-workspace-check-')) return;
+  const remove = `const [, profile, pid] = process.argv, end = Date.now() + 30000;
+    const timer = setInterval(() => {
+      try { process.kill(Number(pid), 0); if (Date.now() < end) return; } catch {}
+      clearInterval(timer);
+      require('node:fs').rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+    }, 100);`;
+  spawn(process.execPath, ['-e', remove, profile, String(process.pid)], { cwd: os.tmpdir(), detached: true, stdio: 'ignore', windowsHide: true,
+    env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' } }).on('error', () => {}).unref();
+});
 
 app.whenReady().then(async () => {
   let win;
   const manager = new TerminalManager({ storeFile: path.join(profile, 'terminals.json') });
   const activityReader = new (require('../src/terminalActivity').TerminalActivity)();
+  const firstRunOnly = process.argv.includes('--first-run-only');
+  const startFixture = firstRunOnly || process.argv.includes('--chat-start-only') ? require('./tests/chat-start-screen').createFixture({ manager, profile }) : null;
+  // The language check covers the chat screens too, with the same fixture behind them.
+  const localeFixture = process.argv.includes('--locale-only') ? require('./tests/chat-start-screen').createFixture({ manager, profile }) : null;
   // --usage-only is the second half of --chat-only, for working on the usage views.
-  const chatFixture = process.argv.includes('--chat-only') || process.argv.includes('--usage-only') ? require('./tests/terminal-chat-mode').createFixture({ manager, profile, root }) : null;
+  const chatFixture = startFixture || localeFixture ? startFixture || localeFixture : process.argv.includes('--chat-only') || process.argv.includes('--usage-only') ? require('./tests/terminal-chat-mode').createFixture({ manager, profile, root }) : null;
   const errors = [];
   const captured = new Map();
   const adapterDirectory = path.join(profile, 'panel-bin');
@@ -58,7 +77,7 @@ app.whenReady().then(async () => {
   let reviewState, retainedReviewFailure = false, suppressReview = false, rejectRestoreIdentity = false, missingSessionId = '', rejectedCloseId = '', rejectedStopId = '', stopCalls = 0, collaborationFailure = '';
   const otherProject = path.join(profile, 'other-project');
   fs.mkdirSync(otherProject);
-  let workspaces = [{ name: 'Whitebox test', path: profile }, { name: 'Other project', path: otherProject }];
+  let workspaces = firstRunOnly ? [] : [{ name: 'Whitebox test', path: profile }, { name: 'Other project', path: otherProject }];
   let analysisStamp = 'first', analysisRevision = 1, accountUsageCalls = 0, usageAnswer = null;
   let reportedUsage = { input: 1200, output: 200, cachedInput: 900, cacheWrite: 0, total: 1400 };
   const initialAvailableUpdate = { status: 'available', currentVersion: '2.0.0', latestVersion: '2.0.1', installMode: 'automatic', asset: { name: 'fixture-installer' }, notes: '<script>release notes stay text</script>', checkedAt: '2026-10-22T08:00:00Z' };
@@ -75,7 +94,7 @@ app.whenReady().then(async () => {
   // The motion parts draw many frames, and a Windows runner without a graphics card draws
   // few in a second: there each finished part starts the time again (timeAgain).
   let deadline;
-  const timeAgain = () => { clearTimeout(deadline); deadline = setTimeout(() => { console.error('Workspace E2E timed out'); app.exit(1); }, slowFrame ? 900000 : 300000); };
+  const timeAgain = () => { clearTimeout(deadline); deadline = setTimeout(() => { console.error('Workspace E2E timed out'); app.exit(1); }, slowFrame ? 900000 : startFixture ? 75000 : 300000); };
   timeAgain();
   try {
     ipcMain.handle('app:bootstrap', event => { if (bootstrapPush) event.sender.send('app:update-state', bootstrapPush); return ({ update: bootstrapUpdate, versions: { app: '2.0.0' }, platform: { id: process.platform, localShell: process.platform === 'win32' ? 'powershell' : 'shell' }, workspaces, terminalWorkspace: { defaultCwd: profile } }); });
@@ -215,7 +234,7 @@ app.whenReady().then(async () => {
       const marker = observedText.includes('ONE_ONLY') ? 'ONE_ONLY' : observedText.includes('TWO_ONLY') ? 'TWO_ONLY' : observedText.includes('TRASH_KEPT') ? 'TRASH_KEPT' : '';
       return { failure: retainedReviewFailure ? { taskId: `${marker}:${analysisStamp}`, retainedAnalysisId: `${marker}:${analysisStamp}:${analysisRevision}`, retainedLifecycle: 'in-progress', kind: 'updated-evidence' } : null, startedAt, retryAt:reviewRetryAt, preview: startedAt ? { request: marker, lifecycle: 'in-progress', facts: ['AI의 현재 보고: 결과 표시를 수정했습니다.'] } : null, currentTaskId: reviewState ? 'new-pending-task' : `${marker}:${analysisStamp}`, elapsedSeconds: 17, state: reviewState || (marker ? 'ready' : 'shell'), provider: 'claude', providerPid: manager.get(payload.id)?.pid + 1, result: marker && !suppressReview ? { observedAt: '2026-10-21T12:00:00Z', usage: reportedUsage, analysisProvider: payload.analysis?.provider === 'claude' ? 'claude' : 'codex', analysisModel: payload.analysis?.models?.codex || '', tasks: [{ taskId: `${marker}:${analysisStamp}`, analysisId: `${marker}:${analysisStamp}:${analysisRevision}`, analysisUsage: reportedUsage, analysisGate: gateFixture, ...(legacyTyped ? { typedAnalysis: { findings: [{ text: 'JEV_OLD_CONCLUSION_SENTINEL' }], probabilities: { fulfilled: .987654321 } } } : {}), recordOnly, deferred, summary: requestSummary && marker === 'ONE_ONLY' ? `${requestSummary} ${marker}` : marker, reviewSchema, lifecycle, unverified, content: contentFixture, why: '요청한 결과를 이해할 수 있도록 변경했습니다.', toolEvidence, analysisProvider: recordOnly ? 'local' : 'codex', reviewEvidence: marker, request: deferred ? 'DEFERRED_USER_MESSAGE' : marker, requestQuote: marker, actual: `${marker} 출력`, evidenceQuote: marker, alignment: 'unknown', explanation: '테스트용 검토 데이터', understanding: '실제 PTY 출력 격리 확인', verification: '터미널 출력 관찰', remaining: '화면에서 확인 필요', impact: '다른 화면의 영향 미확인', nextStep: '방금 수정한 문구가 화면에 보이는지 확인해줘.' }] } : null };
     });
-    win = new BrowserWindow({ width: 1450, height: 900, show: false, webPreferences: { preload: path.join(root, 'preload.js'), contextIsolation: true, nodeIntegration: false, backgroundThrottling: false } });
+    win = new BrowserWindow({ width: 1450, height: 900, show: false, ...mainWindowChrome(process.platform, 'dark'), webPreferences: { preload: path.join(root, 'preload.js'), contextIsolation: true, nodeIntegration: false, backgroundThrottling: false } });
     win.setContentSize(1450, 900);
     win.webContents.on('console-message', event => { if (event.level === 'error') errors.push(event.message); });
     if (slowFrame) win.webContents.on('dom-ready', () => { win.webContents.executeJavaScript(`${slowFrame} true`).catch(error => errors.push(String(error))); });
@@ -272,7 +291,7 @@ app.whenReady().then(async () => {
     // Understand · Review is gone: at every width the canvas takes the space
     // next to the sidebar and only the sidebar keeps a settings entry.
     const checkResponsiveReview = async () => {
-    assert.equal(await evaluate('document.querySelectorAll(".wb-top-actions [data-action=settings]").length'), 0, 'topbar has no duplicate settings icon');
+    assert.equal(await evaluate('document.querySelectorAll(".wb-main [data-action=settings]").length'), 0, 'terminal area has no duplicate settings icon');
     assert.equal(await evaluate('document.querySelectorAll(".wb-sidebar-bottom [data-action=settings]").length'), 1, 'sidebar settings entry remains available');
     for (const width of [1000, 640, 360]) {
       win.setContentSize(width, 720);
@@ -284,8 +303,31 @@ app.whenReady().then(async () => {
     win.setContentSize(1450, 900);
     console.log('PASS responsive workspace without Understand · Review: the canvas reaches the right edge at 360/640/1000px and one sidebar settings entry');
     };
+    // A first run now opens in chat mode with no shell. These checks are about
+    // terminals, so their profile has terminal mode chosen before the first load.
+    if (!startFixture) {
+      const blank = path.join(profile, 'blank.html');
+      fs.writeFileSync(blank, '<!doctype html><title>profile</title>');
+      await win.loadFile(blank);
+      await evaluate(`localStorage.setItem('whitebox:workspace:v2', '{"viewMode":"terminal"}')`);
+    }
     await win.loadFile(path.join(root, 'renderer/index.html'));
     await waitFor('Boolean(window.WhiteboxWorkspace)', 'workspace bootstrap');
+    if (startFixture) {
+      // `seed` edits the saved profile between two loads, after the page's own last save.
+      const reload = async seed => {
+        await win.loadFile(path.join(root, 'renderer/brand-profile-recovery.html'));
+        if (seed) await evaluate(seed);
+        await win.loadFile(path.join(root, 'renderer/index.html'));
+        await waitFor('Boolean(window.WhiteboxWorkspace)', 'workspace after a reload');
+      };
+      await evaluate("WhiteboxI18n.setLocale('ko')");
+      await reload();
+      if (firstRunOnly) await require('./tests/first-run-choice').run({ evaluate, waitFor, manager, win, reload, setWorkspaces: value => { workspaces = value; },
+        creation: { hold: value => { delayCreation = value; if (!value) releaseCreation?.(); }, reject: value => { rejectCreation = value; } } });
+      else await require('./tests/chat-start-screen').run({ evaluate, waitFor, manager, win, fixture: startFixture, reload });
+      clearTimeout(deadline); await manager.dispose(); win.destroy(); app.exit(0); return;
+    }
     if (process.argv.includes('--startup-ready-only')) {
       await require('./tests/workspace-startup-ready')({ evaluate, waitFor, win, manager, readyCalls: () => rendererReadyCalls,
         holdReplay: id => { heldReplayId = id; }, releaseReplay: () => { heldReplayId = ''; releaseHeldReplay?.(); } });
@@ -306,7 +348,14 @@ app.whenReady().then(async () => {
     }
     if (process.argv.includes('--chat-only') || process.argv.includes('--usage-only')) {
       await require('./tests/usage-view')({ evaluate, waitFor, manager, win, fixture: chatFixture, setUsage: value => { usageAnswer = value; }, usageCalls: () => accountUsageCalls, signIn: signInFixture });
-      clearTimeout(deadline); await manager.dispose(); win.destroy(); app.exit(0); return;
+      clearTimeout(deadline); await manager.dispose(); win.destroy();
+      if (process.argv.includes('--usage-only')) { app.exit(0); return; }
+      // Chats that start without a terminal, and the first-run choice, need profiles of their own: more runs of this file.
+      const again = only => new Promise(resolve => {
+        const started = require('node:child_process').spawn(process.execPath, [__filename, only], { stdio: 'inherit' });
+        started.once('error', () => resolve(1)); started.once('exit', code => resolve(code ?? 1));
+      });
+      app.exit(await again('--chat-start-only') || await again('--first-run-only')); return;
     }
     if (process.argv.includes('--groups-only')) {
       await require('./tests/workspace-groups')({ evaluate, waitFor, win, manager });
@@ -317,13 +366,16 @@ app.whenReady().then(async () => {
       clearTimeout(deadline); await manager.dispose(); win.destroy(); app.exit(0); return;
     }
     if (process.argv.includes('--locale-only')) {
-      await require('./tests/workspace-locale-switch')({ evaluate, waitFor, manager, win });
+      await require('./tests/workspace-locale-switch')({ evaluate, waitFor, manager, win, fixture: localeFixture });
       clearTimeout(deadline); await manager.dispose(); win.destroy(); app.exit(0); return;
     }
     if (process.argv.includes('--responsive-only')) {
       await checkResponsiveReview(); timeAgain();
       await require('./tests/workspace-motion')({ evaluate, win }); timeAgain();
-      await require('./tests/workspace-motion-app')({ evaluate, waitFor, win, manager, timeAgain });
+      await require('./tests/workspace-motion-app')({ evaluate, waitFor, win, manager, timeAgain }); timeAgain();
+      await require('./tests/workspace-window-chrome')({ evaluate, waitFor, win, timeAgain, shot: async name => {
+        if (process.env.WHITEBOX_CHROME_SHOTS) fs.writeFileSync(path.join(process.env.WHITEBOX_CHROME_SHOTS, `${name}.png`), (await win.webContents.capturePage()).toPNG());
+      } }); timeAgain();
       clearTimeout(deadline); await manager.dispose(); win.destroy(); app.exit(0); return;
     }
     await evaluate("WhiteboxI18n.setLocale('ko')");
@@ -1872,7 +1924,7 @@ app.whenReady().then(async () => {
     app.exit(0);
   } catch (error) {
     console.error(error);
-    if (chatFixture) {
+    if (chatFixture?.controller) {
       console.error('Chat jobs:', [...chatFixture.controller.jobs.values()]);
       console.error('Chat UI:', await win.webContents.executeJavaScript(`JSON.stringify(Array.from(document.querySelectorAll('.wb-chat'), node => ({ hidden: node.hidden, log: node.querySelector('.wb-chat-log')?.textContent.slice(-600), notice: node.querySelector('.wb-chat-notice')?.textContent })))`).catch(error => String(error)));
     }

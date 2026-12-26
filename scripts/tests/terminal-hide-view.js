@@ -1,6 +1,7 @@
 'use strict';
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
 
 module.exports = async function hideViewChecks({ evaluate, waitFor, win, manager, profile }) {
@@ -130,7 +131,7 @@ module.exports = async function hideViewChecks({ evaluate, waitFor, win, manager
   await reopen(third); await hide(third);
   await evaluate('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))');
   assert.deepEqual(await visible(), []);
-  fs.writeFileSync(path.join(profile, 'hidden-canvas.png'), (await win.webContents.capturePage()).toPNG());
+  fs.writeFileSync(path.join(os.tmpdir(), 'whitebox-hidden-canvas.png'), (await win.webContents.capturePage()).toPNG());
   console.log('PASS right-side X hides only the view: project/standalone membership, live PTY identity and output, focus, reload, reopen, new panels, and explicit termination');
-  console.log(`Screenshot: ${path.join(profile, 'hidden-canvas.png')}`);
+  console.log(`Screenshot: ${path.join(os.tmpdir(), 'whitebox-hidden-canvas.png')}`);
 };

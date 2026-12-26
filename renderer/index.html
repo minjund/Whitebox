@@ -14,9 +14,11 @@
   <link rel="stylesheet" href="styles-workspace-clean.css" />
   <link rel="stylesheet" href="styles-workspace-settings.css" />
   <link rel="stylesheet" href="styles-terminal-chat.css" />
+  <link rel="stylesheet" href="styles-first-run-choice.css" />
   <link rel="stylesheet" href="styles-sidebar-tree.css" />
 </head>
 <body>
+  <div class="window-drag" aria-hidden="true"></div>
   <div id="terminalRuntimeMount" hidden></div>
   <div id="globalStatus" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></div>
   <script src="terminal-engine.js"></script>
@@ -39,10 +41,15 @@
   <script src="terminal-review-decision.js"></script>
   <script src="../src/terminalReviewTurns.js"></script>
   <script src="workspace-affectui.js"></script>
+  <script src="provider-logos.js"></script>
   <script src="chat-render.js"></script>
+  <script src="chat-composer.js"></script>
+  <script src="chat-controls.js"></script>
   <script src="usage-gauges.js"></script>
   <script src="settings-usage.js"></script>
   <script src="terminal-chat.js"></script>
+  <script src="chat-start.js"></script>
+  <script src="first-run-choice.js"></script>
   <script src="workspace-motion.js"></script>
   <script src="terminal-groups.js"></script>
   <script src="terminal-workspace.js"></script>

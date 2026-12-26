@@ -2073,6 +2073,10 @@ class TerminalManager extends EventEmitter {
       Number(options.tmuxProxyLargeDeliveryTimeoutMs) || TMUX_PROXY_LARGE_DELIVERY_TIMEOUT_MS,
     );
     this.platform = options.platform || process.platform;
+    // Where the claude/codex launchers and zsh startup files live, and the tmux
+    // server for new managed sessions. The dev app uses its own.
+    this.launcherHome = options.launcherHome || os.homedir();
+    this.tmuxSocket = options.tmuxSocket || DEFAULT_TMUX_SOCKET;
     this.agentProviders = options.agentProviders || AGENT_PROVIDERS;
     this.managedTmuxRuntime = options.managedTmuxRuntime || new ManagedTmuxRuntime({ platform: this.platform });
     this.fileSystem = options.fileSystem || fs;
@@ -3144,6 +3148,7 @@ class TerminalManager extends EventEmitter {
   create(rawOptions = {}) {
     const includeReplay = rawOptions.includeReplay !== false;
     const { launchOptions, separateStartupPrompt } = normalizeCreateLaunchOptions(rawOptions, this.platform);
+    if (launchOptions.sessionBackend === 'managed-tmux' && !rawOptions.tmuxSocket) launchOptions.tmuxSocket = this.tmuxSocket;
     if (launchOptions.type === 'agent'
       && launchOptions.sessionBackend === 'managed-tmux'
       && typeof this.managedTmuxRuntime?.available === 'function'
@@ -3856,13 +3861,13 @@ class TerminalManager extends EventEmitter {
         env: terminalEnvironment(session.spec.env || {}),
         useConpty: this.platform === 'win32',
       };
-      const panelCliDirectory = path.join(os.homedir(), '.whitebox', 'bin');
+      const panelCliDirectory = path.join(this.launcherHome, '.whitebox', 'bin');
       const pathKey = Object.keys(spawnOptions.env).find(key => key.toUpperCase() === 'PATH') || 'PATH';
       spawnOptions.env[pathKey] = [panelCliDirectory, spawnOptions.env[pathKey] || ''].join(path.delimiter);
       // zsh reads the user's startup files, which can put another claude first again;
       // its Whitebox startup files put the launchers back afterwards (src/zshStartup.js).
       if (this.platform !== 'win32' && session.options.type === 'shell' && !session.spec?.exactPaneProxy && zshStartup.isZsh(session.spec.file)) {
-        const directory = zshStartup.zshStartupDirectory(os.homedir());
+        const directory = zshStartup.zshStartupDirectory(this.launcherHome);
         if (zshStartup.ensureZshStartup(directory)) Object.assign(spawnOptions.env, zshStartup.zshStartupEnvironment(spawnOptions.env, { directory, binDirectory: panelCliDirectory }));
       }
       spawnOptions.env.WHITEBOX_SURFACE_ID = session.id;

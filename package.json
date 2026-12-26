@@ -1,6 +1,6 @@
 {
   "name": "whitebox-ai",
-  "version": "2.25.0",
+  "version": "2.26.0",
   "description": "A terminal workspace that connects every AI task to its own understanding and review.",
   "main": "main.js",
   "author": "wincube AX",
@@ -105,16 +105,16 @@
     "@crunchloop/ghostty-web": "0.4.6",
     "@xterm/addon-serialize": "0.14.0",
     "@xterm/headless": "6.0.0",
-    "node-pty": "1.2.0-beta.14",
+    "node-pty": "1.2.0-beta.19",
     "qrcode-generator": "2.0.4"
   },
   "peerDependencies": {
-    "electron": "^44.3.0"
+    "electron": "^45.8.1"
   },
   "devDependencies": {
     "@xterm/xterm": "^6.0.0",
-    "electron": "^44.3.0",
-    "electron-builder": "^26.15.3"
+    "electron": "^45.8.1",
+    "electron-builder": "^26.18.0"
   },
   "build": {
     "appId": "com.wincube.whitebox",

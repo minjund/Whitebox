@@ -48,7 +48,7 @@ module.exports = async function listChecks({ run, media, assert }) {
   // The second one that goes is out of view: no picture. The third time a project goes, or two rows of the trash.
   assert.deepEqual(quiet.pictures, [[1, 0, 1], [1, 0, 2]], JSON.stringify(quiet));
   for (const [plain, moved] of [quiet.sidebar, quiet.trash]) {
-    assert.deepEqual(moved, plain, 'pictures disturb nothing');
+    assert.deepEqual([...moved], [...plain], 'pictures disturb nothing');
     assert(plain[0][0] === 40 && plain[2][1] > 130, `the list can be scrolled: ${JSON.stringify(plain)}`);
   }
 
@@ -64,7 +64,7 @@ module.exports = async function listChecks({ run, media, assert }) {
     summary.click(); seen.push(layers().length); await until(() => !box.open && moving(box).length, 'closing'); seek(box, 0); seen.push(box.offsetHeight === full); await rest(box); seen.push(box.offsetHeight === shut, box.getAttribute('style')); box.hidden = true; $('#wbSettingsContent').scrollTop = 0; $('#wbSettings').close(); await rest($('#wbSettings')); await clear(); return seen;`),
   [0, 'page', true, 0, true, true, 1, true, true, null], 'settings');
   // The same words are no news, other ones are; a name is news in another place only.
-  assert.deepEqual(await page(`const node = document.createElement('b'); $('.wb-topbar').append(node); const motion = WhiteboxWorkspaceMotion({ root: document.querySelector('#terminalWorkspace'), ready: () => true }), seen = [], count = () => { const now = node.getAnimations().length; node.getAnimations().forEach(item => item.cancel()); return now; };
+  assert.deepEqual(await page(`const node = document.createElement('b'); $('.wb-status').append(node); const motion = WhiteboxWorkspaceMotion({ root: document.querySelector('#terminalWorkspace'), ready: () => true }), seen = [], count = () => { const now = node.getAnimations().length; node.getAnimations().forEach(item => item.cancel()); return now; };
     try { motion.text(node, 1); seen.push(count()); motion.text(node, 2); seen.push(count(), node.textContent); motion.text(node, 2); seen.push(count()); motion.here(node, 'a'); motion.here(node, 'a'); seen.push(count()); motion.here(node, 'b'); seen.push(count()); return seen; } finally { node.remove(); }`), [0, 1, '2', 0, 0, 1]);
 
   await media('reduce');

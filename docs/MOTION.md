@@ -270,7 +270,7 @@ CHAT = chat-motion, COMP = companion-motion. "Rebuilt" = written again with
 | SIDE-18 | "확인할 답" row: empty ↔ some | Stays, class; none | Colour, fast; the number rolls | WS | done |
 | SIDE-19 | "3일간 안 쓴 세션 정리" row: empty, some, disabled | Stays, class; none | Colour, fast; the number rolls, as does the one of the trash | WS | done |
 | SIDE-20 | Project's "새 패널" / trash on hover | `visibility` after 350 ms | Keep the wait, also with reduced motion. No fade: a half-visible button is still a target | WS | done |
-| SIDE-21 | Sidebar hidden / shown (button, ⌘K) | Class, grid changes at once | The grid settles once (terminals resize once). Shown: sidebar fades in from the left. Hidden: gone at once, its picture goes to the left; with more than about 17 terminals in it (300 elements), at once. Hidden by "넓게 보기": at once, with the panes | WS | done |
+| SIDE-21 | Sidebar hidden / shown (button in its header, button above the terminals, ⌘K) | Class, grid changes at once | The grid settles once (terminals resize once). Shown: sidebar fades in from the left. Hidden: gone at once, its picture goes to the left; with more than about 17 terminals in it (300 elements), at once. Hidden by "넓게 보기": at once, with the panes | WS | done |
 | SIDE-22 | "업데이트 있음" badge | `hidden` | Fades in once when it appears, its picture fades when it goes | WS | done |
 | SIDE-23 | "새 그룹" and "새 패널" rows while dragging | Class on the root | Still: they are drop targets and must not move under the pointer; their colour as the target fades (DRAG-04) | WS | still |
 | SIDE-24 | Counts, names, "↗" own-window mark, tooltips | Text | Still: a name is read, not watched, and changes only when the person renames it. Numbers: SIDE-08, 16-19. The browser draws the tooltips | WS | still |
@@ -309,7 +309,7 @@ CHAT = chat-motion, COMP = companion-motion. "Rebuilt" = written again with
 | WS-15 | Error banner: appears, other message, dismissed, resolved | `hidden`, in the layout above the terminals; the same failure is reported again every second | Fades in for a new message only. Its space is given back at once, so the terminals resize once; its picture fades out over them | WS | done |
 | WS-16 | "협업 연결 확인 필요" line | `hidden`, mostly gone again in the same refresh | Still: the next successful refresh, mostly within a second, removes it; it would only flicker | WS | still |
 | WS-17 | Terminal tab strip (`#wbTabs`) | Always `hidden` | Still: never shown | WS | still |
-| WS-18 | Path at the top: panel colour, names | Stays | Colour, fast; the names come up when another terminal, group or project is shown, not when a title changes | WS | done |
+| WS-18 | Path in the status row at the bottom: panel colour, names | Stays | Colour, fast; the names come up when another terminal, group or project is shown, not when a title changes | WS | done |
 | WS-19 | Light ↔ dark | The page and the terminals change at once, but every button fades its colours: for a moment button text is unreadable on the new background | See SET-15: page, terminals and buttons change in one step, under the spreading circle | WS | done |
 | WS-20 | Divider hover / focus | None | Colour, fast | WS | done |
 | WS-21 | "휴대폰에서 보는 중" label on a terminal | `::after` on the terminal's own element | Still: the element is taken out and put back with each render, so any CSS arrival would play again (rule 2) | WS | still |
@@ -387,7 +387,7 @@ CHAT = chat-motion, COMP = companion-motion. "Rebuilt" = written again with
 | CHAT-16 | Question / approval card: appears, another question, answered | Stays, `hidden`; content rebuilt | Card arrives when it opens and the log glides to make room; another question: the old contents leave as a picture, the new ones fade in; a pick, a tick or a moving screen is the same question; answered, it leaves as a picture. The buttons are never those of an earlier question | CHAT | done |
 | CHAT-17 | Choice picked, multi-select, buttons disabled | Rebuilt | Buttons sink when pressed. The choice itself is still: it counts at once, and the card is rebuilt with it | CHAT | done |
 | CHAT-18 | Slash menu opens, closes | Stays, `hidden`; rebuilt per key | `motion-pop` on the box; the arrow keys move the choice at once and the highlight travels to it (`M.travel`); a list changed by typing is still. The rows stay in the closed box, so it does not shrink while it fades | CHAT | done |
-| CHAT-19 | Model chip: name, hidden, disabled | Stays, colour | Colour, pressed; another model name changes with a small fade. The model menu itself is a question card (CHAT-16) | CHAT | done |
+| CHAT-19 | Model, reasoning and speed buttons: words, hidden, waiting, switch | Stays, colour | Colour, fast; another model name changes with a small fade; a switch slides, fast; a change on the way spins (status). Their menus open at once | CHAT | done |
 | CHAT-20 | Attachment added, thumbnail ready, removed | Rebuilt each time | Added fades in, removed leaves as a picture, the rest closes up (`M.update`, `data-chat-unattach`) | CHAT | done |
 | CHAT-21 | File dragged over the chat | Stays, `hidden` | `motion-fade` | CHAT | done |
 | CHAT-22 | Composer: focus ring | Shadow, fast | Keep | CHAT | done |

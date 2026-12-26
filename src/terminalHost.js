@@ -806,6 +806,8 @@ function launchTerminalHost(options = {}) {
     storeFile: options.storeFile,
     discoveryFile: options.discoveryFile,
     bridgeHome: options.bridgeHome,
+    launcherHome: options.launcherHome,
+    tmuxSocket: options.tmuxSocket,
   }), 'utf8').toString('base64');
   fs.mkdirSync(path.dirname(options.discoveryFile), { recursive: true });
   const child = (options.spawnProcess || spawn)(executable, [script, '--config', config], {

@@ -1,0 +1,36 @@
+/* The first-run choice between the chat and terminal views (first-run-choice.js). */
+#terminalWorkspace .wb-first-run { flex:1; min-width:0; min-height:0; display:flex; overflow-y:auto; background:var(--clean-bg); color:var(--clean-text); outline:0; }
+#terminalWorkspace .wb-first-run-body { width:100%; min-width:0; max-width:720px; margin:auto; padding:24px 20px; box-sizing:border-box; display:flex; flex-direction:column; gap:22px; }
+#terminalWorkspace .wb-first-run h2 { margin:0; font-size:22px; font-weight:600; line-height:1.4; text-align:center; word-break:keep-all; overflow-wrap:anywhere; }
+#terminalWorkspace .wb-first-run-cards { display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:14px; }
+#terminalWorkspace .wb-first-run-cards button { display:flex; flex-direction:column; align-items:stretch; justify-content:flex-start; gap:6px; width:auto; height:auto; padding:12px 12px 16px; border:1px solid var(--clean-line); border-radius:12px; background:var(--clean-surface); color:var(--clean-text); text-align:left; white-space:normal; cursor:pointer; }
+#terminalWorkspace .wb-first-run-cards button:hover { border-color:var(--clean-accent); background:var(--clean-surface); }
+#terminalWorkspace .wb-first-run-cards strong { margin-top:8px; padding:0 4px; font-size:15px; font-weight:600; line-height:1.4; }
+#terminalWorkspace .wb-first-run-cards button > span:last-child { padding:0 4px; color:var(--clean-secondary); font-size:13px; font-weight:400; line-height:1.55; word-break:keep-all; overflow-wrap:anywhere; }
+#terminalWorkspace .wb-first-run-body > p { margin:0; color:var(--clean-secondary); font-size:12.5px; line-height:1.5; text-align:center; word-break:keep-all; overflow-wrap:anywhere; }
+
+#terminalWorkspace .wb-first-run-picture { display:flex; flex-direction:column; height:132px; box-sizing:border-box; padding:12px; border-radius:8px; overflow:hidden; }
+#terminalWorkspace .wb-first-run-picture i, #terminalWorkspace .wb-first-run-picture b { display:block; box-sizing:border-box; }
+#terminalWorkspace .wb-first-run-picture.is-chat { gap:9px; background:var(--clean-wash); }
+#terminalWorkspace .is-chat > .is-me { align-self:flex-end; width:46%; height:20px; border-radius:9px 9px 3px 9px; background:color-mix(in srgb, var(--clean-accent) 45%, var(--clean-surface)); }
+#terminalWorkspace .is-chat > .is-ai { display:flex; flex-direction:column; gap:6px; width:72%; }
+#terminalWorkspace .is-chat > .is-ai b { height:5px; border-radius:3px; background:color-mix(in srgb, var(--clean-text) 24%, transparent); }
+#terminalWorkspace .is-chat > .is-ai b:last-child { width:60%; }
+#terminalWorkspace .is-chat > .is-box { display:flex; align-items:center; justify-content:flex-end; margin-top:auto; height:28px; padding:0 6px; border:1px solid var(--clean-line); border-radius:8px; background:var(--clean-surface); }
+#terminalWorkspace .is-chat > .is-box b { width:16px; height:16px; border-radius:5px; background:var(--clean-text); }
+/* A terminal is dark in both themes here, so the two pictures differ at a glance. */
+#terminalWorkspace .wb-first-run-picture.is-terminal { gap:8px; background:#101110; color:#d5ddd2; }
+[data-theme=dark] #terminalWorkspace .wb-first-run-picture.is-terminal { background:#050605; box-shadow:inset 0 0 0 1px var(--clean-line); }
+#terminalWorkspace .is-terminal > code { font:11px/1.4 var(--font-mono, ui-monospace, monospace); color:inherit; white-space:nowrap; }
+#terminalWorkspace .is-terminal > i { width:64%; height:5px; border-radius:3px; background:#ffffff2b; }
+#terminalWorkspace .is-terminal > i + i { width:42%; }
+#terminalWorkspace .is-terminal > code b { display:inline-block; width:6px; height:12px; margin-left:4px; vertical-align:-2px; background:currentColor; }
+
+@media (max-width:760px) {
+  #terminalWorkspace .wb-first-run-body { padding:18px 12px; gap:16px; }
+}
+@media (max-width:560px) {
+  #terminalWorkspace .wb-first-run h2 { font-size:19px; }
+  #terminalWorkspace .wb-first-run-cards { grid-template-columns:minmax(0, 1fr); }
+  #terminalWorkspace .wb-first-run-picture { height:96px; padding:10px; gap:6px; }
+}

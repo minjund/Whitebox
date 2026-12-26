@@ -35,8 +35,37 @@ function createFixture({ manager, profile, root }) {
   });
   let conversationReads = 0, longHistory = false, bump = 0, claudeProfileId = null;
   const olderCalls = [];
+  // Reasoning and speed, as main reads and changes them (contract v1.4).
+  const LEVELS = { claude: ['low', 'medium', 'high', 'xhigh', 'max'], codex: ['low', 'medium', 'high', 'ultra', 'persistent'] };
+  const SPEEDS = { claude: [{ id: 'fast', label: 'Fast', times: '', extraCost: true, runsOn: 'Opus 5.5' }], codex: [{ id: 'priority', label: 'Fast', times: '2', moreUsage: true }] };
+  const chosen = new Map(), settingCalls = [];
+  let settingReads = 0, settingFailure = null, settingHold = null, unread = null, model = '';
+  const settingsOf = id => { if (!chosen.has(id)) chosen.set(id, { effort: 'medium', ultracode: false, speed: '' }); return chosen.get(id); };
+  const MODELS = { claude: [{ id: 'opus', label: 'Opus 5.6' }, { id: 'sonnet', label: 'Sonnet 5.6' }, { id: 'claude-opus-5-5', label: 'Opus 5.5', earlier: true }, { id: 'claude-opus-4-6', label: 'Opus 4.6', earlier: true }], codex: [{ id: 'gpt-fixture', label: 'gpt-fixture' }, { id: 'gpt-other', label: 'gpt-other' }] };
+  const modelNow = provider => ({ hasUltracode: provider === 'claude', models: MODELS[provider], model: MODELS[provider].find(item => item.label === model)?.id || '', modelName: model });
+  async function setting(payload) {
+    const provider = providers.get(payload.targetId), now = settingsOf(payload.targetId);
+    assert.equal(payload.targetProviderPid, processes.get(payload.targetId), 'the exact AI process');
+    if (payload.operation === 'chat-settings') { settingReads += 1; return { ok: true, known: true, efforts: LEVELS[provider], defaultEffort: 'medium', speeds: SPEEDS[provider], ...modelNow(provider), ...now, ...unread }; }
+    settingCalls.push([payload.name, payload.value]);
+    if (settingHold) await settingHold;
+    if (settingFailure) { const failed = settingFailure; settingFailure = null; if (failed.throws) throw new Error('fixture: no answer'); return { ok: false, ...failed, ...now }; }
+    if (payload.name === 'model') { model = MODELS[provider].find(item => item.id === payload.value).label; bump += 1; }
+    else if (payload.name === 'speed') now.speed = payload.value;
+    else if (payload.name === 'ultracode') now.ultracode = payload.value === 'on';
+    else now.effort = payload.value;
+    return { ok: true, ...modelNow(provider), ...now };
+  }
   return {
-    controller, processes,
+    controller, processes, settingCalls,
+    get settingReads() { return settingReads; },
+    set model(value) { model = value; bump += 1; },
+    setSettings(id, value) { Object.assign(settingsOf(id), value); },
+    setProvider(id, value) { providers.set(id, value); bump += 1; },
+    // The AI's status row is off the screen, as main answers then.
+    unreadable(value) { unread = value ? { known: false, efforts: [], defaultEffort: '', speeds: [], effort: '', ultracode: false, speed: null } : null; },
+    failSetting(value) { settingFailure = value; },
+    holdSetting() { let release; settingHold = new Promise(resolve => { release = resolve; }); return () => { settingHold = null; release(); }; },
     get conversationReads() { return conversationReads; },
     get longHistory() { return longHistory; },
     bump() { bump += 1; },
@@ -57,6 +86,7 @@ function createFixture({ manager, profile, root }) {
       if (payload.operation === 'chat-stop') return controller.chatStop(payload);
       if (payload.operation === 'chat-code') return controller.chatCode(payload);
       if (payload.operation === 'chat-cancel') return controller.chatCancel(payload);
+      if (payload.operation === 'chat-settings' || payload.operation === 'chat-setting') return setting(payload);
       return controller.sync(payload);
     },
     review(payload) {
@@ -84,8 +114,8 @@ function createFixture({ manager, profile, root }) {
       if (payload.revision === revision) return { available: true, provider: providers.get(payload.id), providerPid: processes.get(payload.id), revision, unchanged: true, working: false };
       // A chat holding earlier rows asks from its first live row (src/terminalConversation.js).
       const from = payload.from ? messages.findIndex(message => message.id === payload.from) : -1;
-      if (from >= 0) return { available: true, provider: providers.get(payload.id), providerPid: processes.get(payload.id), revision, working: false, from: payload.from, liveFrom: payload.from, messages: messages.slice(from) };
-      return { available: true, provider: providers.get(payload.id), providerPid: processes.get(payload.id), revision, working: false, messages, liveFrom: messages[0].id, older: longHistory ? 'page-1' : null };
+      if (from >= 0) return { available: true, provider: providers.get(payload.id), providerPid: processes.get(payload.id), revision, model, working: false, from: payload.from, liveFrom: payload.from, messages: messages.slice(from) };
+      return { available: true, provider: providers.get(payload.id), providerPid: processes.get(payload.id), revision, model, working: false, messages, liveFrom: messages[0].id, older: longHistory ? 'page-1' : null };
     },
     async launch(id, waitFor, provider = 'codex') {
       const quote = value => "'" + value.replace(/'/gu, process.platform === 'win32' ? "''" : "'\"'\"'") + "'";
@@ -118,11 +148,10 @@ async function run({ evaluate, waitFor, manager, win, fixture }) {
     input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })); })()`);
   const log = () => evaluate(`document.querySelector(${q(`${pane} .wb-chat-log`)})?.textContent || ''`);
 
-  assert.equal(await evaluate('document.querySelector("[data-workspace-mode=chat]").disabled'), true, 'a plain shell cannot be shown as chat');
+  assert.equal(await evaluate('document.querySelector("[data-workspace-mode=chat]").disabled'), false, 'the switch is the app\'s own mode: chat can be chosen with only a plain shell');
   assert.equal(await evaluate(`document.querySelector(${q(`${pane} [data-chat-terminal]`)}).hidden`), true, 'the pane chat button is hidden for a plain shell');
   assert.equal(await evaluate('Boolean(document.querySelector("#wbSummary"))'), false, 'the Summary view is gone');
   await fixture.launch(id, waitFor);
-  await waitFor('!document.querySelector("[data-workspace-mode=chat]").disabled', 'an AI terminal enables the chat view');
   await waitFor(`!document.querySelector(${q(`${pane} [data-chat-terminal]`)}).hidden`, 'the pane chat button appears for the AI terminal');
   assert(await evaluate('Boolean(document.querySelector(".wb-mode-switch .ui-segc"))'), 'actual affectUI mode control mounted');
   const sizeBefore = (({ cols, rows }) => ({ cols, rows }))(manager.get(id));
@@ -243,6 +272,7 @@ async function run({ evaluate, waitFor, manager, win, fixture }) {
 
   // Messenger layout: the AI's answer is a bubble on the left under its name.
   assert.equal(await evaluate(`document.querySelector(${q(`${pane} .wb-chat-ai .wb-chat-sender`)})?.textContent`), 'Codex', 'the answer bubble names its AI');
+  assert.equal(await evaluate(`Boolean(document.querySelector(${q(`${pane} .wb-chat-ai .wb-chat-sender svg[data-logo=codex]`)}))`), true, 'with its mark');
   assert(await evaluate(`(() => { const log = document.querySelector(${q(`${pane} .wb-chat-log`)}).getBoundingClientRect(); const ai = document.querySelector(${q(`${pane} .wb-chat-ai-bubble`)}).getBoundingClientRect(); const me = [...document.querySelectorAll(${q(`${pane} .wb-chat-msg.is-user .wb-chat-bubble`)})].at(-1).getBoundingClientRect(); return ai.left - log.left < 40 && log.right - me.right < 40; })()`), 'the AI bubble sits on the left and mine on the right');
 
   // A question in the terminal shows in the chat with its options, and is answered there.
@@ -327,6 +357,189 @@ async function run({ evaluate, waitFor, manager, win, fixture }) {
   assert.ok(await evaluate(`${chatLog}.scrollTop`) > 40, 'rows added above keep the reader where they were');
   assert.deepEqual(fixture.olderCalls, ['page-1', 'page-2'], 'each page is asked once');
   console.log('PASS chat pane: reading back loads earlier rows at the top, keeps the place and the rows across refreshes, to the first conversation');
+
+  // Model, reasoning and speed in the composer's row, as on the start screen (chat-controls.js).
+  const control = name => `document.querySelector(${q(`${pane} [data-chat-control=${name}]`)})`, settingMenu = `document.querySelector(${q(`${pane} .wb-chat-menu`)})`;
+  const controls = () => evaluate(`Object.fromEntries([...document.querySelectorAll(${q(`${pane} [data-chat-control]`)})].filter(node => !node.hidden).map(node => [node.dataset.chatControl, node.textContent]))`);
+  const press = name => evaluate(`${control(name)}.click()`);
+  const menuKey = value => evaluate(`${settingMenu}.dispatchEvent(new KeyboardEvent('keydown', { key: ${lit(value)}, bubbles: true, cancelable: true }))`);
+  const menuRows = () => evaluate(`${settingMenu}.matches(':popover-open') ? [...${settingMenu}.querySelectorAll('[data-chat-row], p')].map(row => [row.dataset.chatRow ?? 'note', row.innerText.replace(/\\s*\\n\\s*/g, ' | '), row.getAttribute('aria-checked')]) : null`);
+  const choose = async (name, value) => { await press(name); await evaluate(`${settingMenu}.querySelector('[data-chat-row=${lit(value)}]').click()`); };
+  const reading = (name, text) => waitFor(`${control(name)}.textContent === ${lit(text)} && ${control(name)}.getAttribute('aria-disabled') === 'false'`, `${name}: ${text}`);
+  const failure = `document.querySelector(${q(`${pane} .wb-chat-setting-error`)})`;
+  const locale = await evaluate('WhiteboxI18n.getLocale()');
+  await evaluate(`WhiteboxI18n.setLocale('ko'); true`);
+  fixture.model = 'gpt-fixture';
+  await reading('model', 'gpt-fixture'); await reading('effort', '추론 보통');
+  assert.deepEqual(await controls(), { model: 'gpt-fixture', effort: '추론 보통', speed: '속도' }, 'Codex: model, reasoning and a speed menu, no code mode');
+  assert.equal(await evaluate(`Boolean(document.querySelector(${q(`${pane} .wb-chat-hint`)}))`), false);
+  assert.match(await evaluate(`document.querySelector(${q(`${pane} [data-chat-attach]`)}).title`), /끌어 놓거나|Drop or paste/u, 'the drop hint is the attach button\'s tooltip');
+  await press('effort');
+  assert.deepEqual((await menuRows()).map(row => [row[0], row[2]]), [['low', 'false'], ['medium', 'true'], ['high', 'false'], ['ultra', 'false'], ['persistent', 'false']], 'every level by its own name, the default too');
+  // The model has a menu of its own; nothing is sent to the terminal for it to open.
+  await menuKey('Escape'); await press('model');
+  assert.deepEqual(await menuRows(), [['gpt-fixture', 'gpt-fixture', 'true'], ['gpt-other', 'gpt-other', 'false'], ['note', '이 대화에만 적용돼요. 바꾸면 새 모델이 지금까지의 대화를 다시 읽어요.', null]]);
+  await menuKey('Escape'); await choose('model', 'gpt-other'); await reading('model', 'gpt-other');
+  await choose('model', 'gpt-fixture'); await reading('model', 'gpt-fixture');
+  assert.deepEqual(fixture.settingCalls.splice(0), [['model', 'gpt-other'], ['model', 'gpt-fixture']]);
+  assert(!manager.get(id, true).replay.includes('/model'), 'and no command shows up as a message');
+  await press('speed');
+  assert.deepEqual(await menuRows(), [['', '표준', 'true'], ['priority', 'Fast | 2배 빠름 · 사용량이 더 들어요', 'false'], ['note', '새로 여는 Codex 대화에도 적용돼요.', null]]);
+  await menuKey('Escape');
+  const quiet = fixture.settingReads;
+  await new Promise(resolve => setTimeout(resolve, 2500));
+  assert.equal(fixture.settingReads, quiet, 'nothing is read again while nothing happens');
+  await choose('effort', 'medium');
+  assert.deepEqual(fixture.settingCalls, [], 'the value it has already sends nothing');
+  // While main changes it: the new value with a waiting mark, and a message waits its turn.
+  let release = fixture.holdSetting();
+  await choose('effort', 'high');
+  await waitFor(`${control('effort')}.classList.contains('is-waiting')`, 'the change is on its way');
+  assert.deepEqual([await controls(), await evaluate(`[...document.querySelectorAll(${q(`${pane} .wb-chat-bar [data-chat-control]:not([hidden])`)})].map(node => node.getAttribute('aria-disabled'))`)],
+    [{ model: 'gpt-fixture', effort: '추론 높음', speed: '속도' }, ['true', 'true', 'true']], 'the pick shows at once');
+  await type('CHAT_AFTER_SETTING');
+  await waitFor(`document.querySelector(${q(`${pane} .is-pending .wb-chat-status`)})?.textContent.includes('설정을 바꾸고 나서 보낼게요')`, 'the message says what it waits for');
+  assert(!manager.get(id, true).replay.includes('CHAT_AFTER_SETTING'), 'and is not typed yet');
+  await press('speed'); assert.equal(await menuRows(), null, 'no other change meanwhile');
+  // What main types for the change is not the person's draft: switching views carries nothing.
+  await evaluate(`${input}.value = 'KEPT_IN_CHAT'; true`);
+  await manager.write(id, '/effort');
+  await waitFor(`WhiteboxTerminal.readInputBox(${lit(id)}, 'codex').draft === '/effort'`, 'main is typing');
+  for (const chat of [false, true]) {
+    await evaluate(`document.querySelector(${q(`${pane} [data-chat-terminal]`)}).click()`);
+    await waitFor(`document.querySelector(${q(pane)}).classList.contains('is-chat') === ${chat}`, 'the view switches');
+  }
+  await new Promise(resolve => setTimeout(resolve, 300));
+  assert.equal(await evaluate(`${input}.value`), 'KEPT_IN_CHAT');
+  await evaluate(`${input}.value = ''; true`);
+  await manager.write(id, '\x7f'.repeat(7));
+  await waitFor(`WhiteboxTerminal.readInputBox(${lit(id)}, 'codex').draft === ''`, 'main is done typing');
+  release();
+  await waitFor(`WhiteboxTerminal.readTerminal(${lit(id)}).includes('SUMMARY_REPLY CHAT_AFTER_SETTING')`, 'the message goes out after the change');
+  await reading('effort', '추론 높음');
+  // A refusal: the reason above the box, the real value on the button; the next change clears it.
+  fixture.failSetting({ code: 'DRAFT', error: 'x' });
+  await choose('effort', 'ultra');
+  await waitFor(`!${failure}.hidden && ${failure}.textContent.includes('쓰던 글이 있어서')`, 'the reason is shown');
+  await reading('effort', '추론 높음');
+  // A message written during a change that failed, or got no clear answer, waits for the person.
+  const pending = () => evaluate(`[...document.querySelectorAll(${q(`${pane} .is-pending`)})].map(row => [row.dataset.state, row.querySelector('.wb-chat-bubble').innerText, row.querySelector('.wb-chat-status').innerText])`);
+  const sentOut = text => manager.get(id, true).replay.includes(text);
+  const button = name => evaluate(`document.querySelector(${q(`${pane} .is-pending [data-chat-${name}]`)}).click()`);
+  const during = async (value, text, answer) => {
+    release = fixture.holdSetting(); if (answer) fixture.failSetting(answer);
+    await choose('effort', value); await type(text);
+    await waitFor(`document.querySelectorAll(${q(`${pane} .is-pending`)}).length > 0`, 'the message waits'); release();
+  };
+  const isHeld = () => waitFor(`document.querySelector(${q(`${pane} .is-pending[data-state=held]`)})?.innerText.includes('설정을 바꾸지 못해서 아직 보내지 않았어요')`, 'the message is held');
+  await during('ultra', 'CHAT_HELD_CANCEL', { code: 'REFUSED', error: 'x (usage credits required)' }); await isHeld();
+  assert.match(await evaluate(`${failure}.textContent`), /^AI가 바꾸지 않았어요\. \(usage credits required\)$/u, 'with what the AI said');
+  await new Promise(resolve => setTimeout(resolve, 2500));
+  assert.equal(sentOut('CHAT_HELD_CANCEL'), false, 'it never goes out by itself');
+  await button('discard');
+  assert.deepEqual([await pending(), await evaluate(`${input}.value`)], [[], 'CHAT_HELD_CANCEL'], 'cancel puts the text back in the box');
+  await evaluate(`${input}.value = ''; true`);
+  await during('ultra', 'CHAT_HELD_ANYWAY', { throws: true }); await isHeld();
+  assert.equal(sentOut('CHAT_HELD_ANYWAY'), false, 'an unclear answer holds it too');
+  await button('send-anyway');
+  await waitFor(`WhiteboxTerminal.readTerminal(${lit(id)}).includes('SUMMARY_REPLY CHAT_HELD_ANYWAY')`, 'sent when the person says so');
+  await reading('effort', '추론 높음');
+  // Another change does not let it go; the one it waited for does.
+  await during('ultra', 'CHAT_HELD_THEN_DONE', { code: 'NOT_CONFIRMED', error: 'x' }); await isHeld();
+  await choose('effort', 'low'); await reading('effort', '추론 낮음');
+  await new Promise(resolve => setTimeout(resolve, 1000));
+  assert.deepEqual([(await pending()).map(row => row[0]), sentOut('CHAT_HELD_THEN_DONE')], [['held'], false]);
+  await choose('effort', 'ultra');
+  await waitFor(`WhiteboxTerminal.readTerminal(${lit(id)}).includes('SUMMARY_REPLY CHAT_HELD_THEN_DONE')`, 'it goes out once that change is made');
+  await reading('effort', 'Ultra');
+  assert.equal(await evaluate(`${failure}.hidden`), true, 'a change that works clears the line');
+  await choose('speed', 'priority'); await reading('speed', 'Fast');
+  assert.deepEqual([await evaluate(`${control('effort')}.classList.contains('is-costly')`), await evaluate(`${control('speed')}.classList.contains('is-costly')`)], [true, true], 'what costs more is in the accent');
+  // While the AI works they are readable but cannot be pressed.
+  await type('CHAT_HOLD_SETTING');
+  await waitFor(`${control('effort')}.title.includes('작업이 끝나면')`, 'the tooltip says why', 8000);
+  await press('effort'); assert.equal(await menuRows(), null, 'a press opens nothing while the AI works');
+  await waitFor(`!${failure}.hidden && ${failure}.classList.contains('is-hint') && ${failure}.textContent.includes('작업이 끝나면')`, 'but says why');
+  // Changed in the terminal meanwhile: read when the turn is over.
+  fixture.setSettings(id, { effort: 'low' });
+  await waitFor(`WhiteboxTerminal.readTerminal(${lit(id)}).includes('SUMMARY_REPLY CHAT_HOLD_SETTING')`, 'the turn ends');
+  await reading('effort', '추론 낮음');
+  assert.equal(await evaluate(`${failure}.hidden`), true, 'until it can be changed again');
+  assert.deepEqual(fixture.settingCalls.splice(0), [['effort', 'high'], ['effort', 'ultra'], ['effort', 'ultra'], ['effort', 'ultra'], ['effort', 'ultra'], ['effort', 'low'], ['effort', 'ultra'], ['speed', 'priority']]);
+  // The status row off the screen for a moment: what was shown stays, and it is read again soon.
+  fixture.unreadable(true);
+  let before = fixture.settingReads; fixture.model = 'gpt-other';
+  await reading('model', 'gpt-other');
+  for (let attempt = 0; fixture.settingReads < before + 2 && attempt < 50; attempt++) await new Promise(resolve => setTimeout(resolve, 100));
+  assert(fixture.settingReads >= before + 2, 'read again by itself');
+  assert.deepEqual(await controls(), { model: 'gpt-other', effort: '추론 낮음', speed: 'Fast' }, 'not taken for the standard speed');
+  fixture.unreadable(false); fixture.setSettings(id, { effort: '', speed: '' });
+  await reading('speed', '속도'); await reading('effort', '추론 보통');
+  // Claude's Fast costs money and stays on for new chats: it is asked first, and off is one press.
+  fixture.setSettings(id, { effort: 'medium', ultracode: false, speed: '' });
+  fixture.setProvider(id, 'claude'); fixture.model = 'Sonnet 5.6';
+  await waitFor(`!${control('fast')}.hidden && ${control('speed')}.hidden`, 'Claude has a Fast button instead of the menu');
+  await reading('effort', '추론 보통');
+  await press('fast');
+  assert.deepEqual(await menuRows(), [['fast', 'Fast 켜기 | Opus 5.5로 바뀌고, 요금제와 별도로 추가 요금이 들어요. | 새로 여는 Claude 대화에도 켜진 채로 시작해요.', null]]);
+  await menuKey('Escape');
+  assert.deepEqual([await menuRows(), fixture.settingCalls.length], [null, 0], 'opening the question and closing it sends nothing');
+  // Nothing is chosen at first, so pressing twice in any way never turns it on.
+  const realKey = (keyCode, char) => { for (const type of ['keyDown', ...(char ? ['char'] : []), 'keyUp']) win.webContents.sendInputEvent({ type, keyCode: type === 'char' ? char : keyCode }); };
+  const settled = () => new Promise(resolve => setTimeout(resolve, 200));
+  for (const [name, code, char] of [['Enter', 'Return', '\r'], ['Space', 'Space', ' ']]) {
+    win.webContents.focus(); await evaluate(`${control('fast')}.focus()`);
+    realKey(code, char); await settled(); assert(await menuRows(), `${name} opens the question`);
+    assert.equal(await evaluate(`${settingMenu}.querySelector('.is-active')`), null, 'no row is active');
+    realKey(code, char); await settled(); assert.equal(fixture.settingCalls.length, 0, `${name} twice turns nothing on`);
+    await menuKey('Escape');
+  }
+  const at = await evaluate(`(() => { const box = ${control('fast')}.getBoundingClientRect(); return { x: Math.round(box.left + box.width / 2), y: Math.round(box.top + box.height / 2) }; })()`);
+  for (const clickCount of [1, 2]) for (const type of ['mouseDown', 'mouseUp']) win.webContents.sendInputEvent({ type, ...at, button: 'left', clickCount });
+  await settled(); assert.equal(fixture.settingCalls.length, 0, 'a double click turns nothing on');
+  await menuKey('Escape');
+  await press('fast'); await evaluate(`${settingMenu}.querySelector('[data-chat-row]').dispatchEvent(new PointerEvent('pointermove', { bubbles: true }))`); await menuKey('Enter');
+  assert.equal(fixture.settingCalls.length, 0, 'nor does pointing at the row and Enter');
+  // Read before it goes on: with reduced motion (Windows CI) the knob moves at once.
+  const knob = () => evaluate(`getComputedStyle(${control('fast')}.querySelector('.wb-chat-switch'), '::before').transform`), offKnob = await knob();
+  await menuKey('ArrowDown'); await menuKey('Enter');
+  await waitFor(`${control('fast')}.classList.contains('is-costly') && ${control('fast')}.getAttribute('aria-disabled') === 'false'`, 'Fast is on');
+  await settled(); assert.notEqual(await knob(), offKnob, 'its switch stands on the other side'); assert.equal(await evaluate(`${control('fast')}.getAttribute('aria-pressed')`), 'true');
+  assert.equal(await evaluate(`document.activeElement === ${control('fast')}`), true, 'picked by keyboard, the focus stays on the button');
+  await press('fast'); await waitFor(`!${control('fast')}.classList.contains('is-costly') && ${control('fast')}.getAttribute('aria-disabled') === 'false'`, 'off');
+  await choose('fast', 'fast'); await waitFor(`${control('fast')}.classList.contains('is-costly') && ${control('fast')}.getAttribute('aria-disabled') === 'false'`, 'on by a click on the row');
+  await press('fast');
+  await waitFor(`!${control('fast')}.classList.contains('is-costly') && ${control('fast')}.getAttribute('aria-disabled') === 'false'`, 'off again at one press');
+  // Earlier models are on a page of their own; the one in use is on the first one too.
+  const modelPage = () => menuRows().then(rows => rows.filter(row => row[0] !== 'note').map(row => row[0]));
+  const modelBefore = await evaluate(`${control('model')}.textContent`);
+  await press('model'); assert.deepEqual(await modelPage(), ['opus', 'sonnet', 'earlier']);
+  await menuKey('End'); await menuKey('Enter'); assert.deepEqual(await modelPage(), ['back', 'claude-opus-5-5', 'claude-opus-4-6']);
+  await menuKey('ArrowLeft'); assert.deepEqual(await modelPage(), ['opus', 'sonnet', 'earlier']);
+  await menuKey('ArrowRight'); await menuKey('ArrowDown'); await menuKey('Enter'); await reading('model', 'Opus 4.6');
+  await press('model'); assert.deepEqual(await modelPage(), ['opus', 'sonnet', 'claude-opus-4-6', 'earlier']); await menuKey('Escape');
+  const known = { 'Opus 5.6': 'opus', 'Sonnet 5.6': 'sonnet' }[modelBefore]; await choose('model', known || 'opus'); await reading('model', known ? modelBefore : 'Opus 5.6');
+  fixture.settingCalls.splice(0, Infinity, ...fixture.settingCalls.filter(([name]) => name !== 'model'));
+  // Ultracode is a switch under the levels: the level stays, and so does it when the level changes.
+  await press('effort');
+  assert.deepEqual((await menuRows()).at(-1), ['ultracode', 'Ultracode | 여러 에이전트로 나눠서 끝까지 처리해요 | 사용량이 많이 들어요', 'false']); await menuKey('Escape');
+  await choose('effort', 'ultracode'); await reading('effort', '추론 보통 · Ultracode');
+  await choose('effort', 'high'); await reading('effort', '추론 높음 · Ultracode');
+  await press('effort'); assert.deepEqual((await menuRows()).filter(row => row[2] === 'true').map(row => row[0]), ['high', 'ultracode'], 'both are marked'); await menuKey('Escape');
+  assert.deepEqual(fixture.settingCalls.splice(0), [['speed', 'fast'], ['speed', ''], ['speed', 'fast'], ['speed', ''], ['ultracode', 'on'], ['effort', 'high']]);
+  // In a narrow pane nothing leaves the box and no value is cut.
+  for (const width of [1200, 420, 300, 220, 170]) {
+    await evaluate(`${paneNode}.style.maxWidth = '${width}px'; true`);
+    assert.deepEqual(await evaluate(`(() => { const box = document.querySelector(${q(`${pane} form`)}).getBoundingClientRect();
+      return [...document.querySelectorAll(${q(`${pane} .wb-chat-bar > *`)})].filter(node => node.getClientRects().length).filter(node => { const at = node.getBoundingClientRect(); return at.right > box.right || at.left < box.left || at.bottom > box.bottom; }).map(node => node.className); })()`), [], `the row fits a ${width}px pane`);
+  }
+  await evaluate(`${paneNode}.style.maxWidth = ''; true`);
+  fixture.setProvider(id, 'codex');
+  await evaluate(`WhiteboxI18n.setLocale(${lit(locale)}); true`);
+  // The window of its own runs the same chat, so its page loads the same parts.
+  const page = name => fs.readFileSync(path.join(__dirname, '../../renderer', name), 'utf8');
+  for (const part of ['provider-logos.js', 'chat-render.js', 'chat-composer.js', 'chat-controls.js', 'terminal-chat.js', 'styles-terminal-chat.css']) for (const name of ['index.html', 'detached.html']) assert(page(name).includes(`"${part}"`), `${name} loads ${part}`);
+  console.log('PASS chat pane: reasoning and speed are shown, changed only as main confirms, refused with a reason, and Claude\'s Fast is asked first');
 
   await evaluate(`document.querySelector(${q(`${pane} [data-chat-terminal]`)}).click()`);
   await waitFor(`!document.querySelector(${q(pane)}).classList.contains('is-chat') && document.querySelector(${q(`${pane} .wb-chat`)}).hidden`, 'the pane button returns it to the terminal');

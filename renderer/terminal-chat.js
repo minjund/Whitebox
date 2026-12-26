@@ -19,7 +19,9 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
   const nodes = new Map();          // id -> chat element inside the pane
   const watchers = new Map();       // id -> ResizeObserver keeping the log's place
   const placed = new Map();         // id -> the element the pane was last laid out in
-  const attachments = new Map();    // id -> files picked, pasted or dropped, not sent yet
+  const composers = new Map();      // id -> the pane's message box (chat-composer.js), with its files not sent yet
+  const settings = new Map();       // id -> what the AI's reasoning and speed are now (main reads them)
+  const starts = new Map();         // request id -> a new chat whose first message main has not delivered yet
   // What motion goes by (showChanges); nothing else reads these.
   const drawnTurns = new Map();     // id -> the turns of the last drawn log
   const readAt = new Map();         // id -> when its conversation was last read
@@ -31,13 +33,11 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
   const copied = new WeakMap();     // chat node -> { index, text } of the copy button just pressed
   const greeted = new WeakSet();    // messages typed here that have been drawn once
   const entering = new Set();       // ids the person just turned into a chat
-  const MAX_FILES = 10, MAX_FILE_BYTES = 20 * 1024 * 1024;
   const CHAT_ICONS = {
-    plus: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>',
-    up: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6"/></svg>',
     stop: '<svg viewBox="0 0 24 24" width="12" height="12" fill="currentColor" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2.5"/></svg>',
-    down: '<svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>',
   };
+  const controls = new Map();       // id -> the model, reasoning and speed buttons of the pane (chat-controls.js)
+  const parts = window.WhiteboxChatControls({ t, esc });
   let modeKey = '';
 
   const session = id => context.session(id);
@@ -50,18 +50,27 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
   }
   function mode(id) {
     const s = session(id), saved = modes.get(id);
-    return saved && s && saved.creationId === s.creationId ? saved.mode : 'terminal';
+    // A terminal nobody chose a view for follows the app's own mode.
+    return saved && s && saved.creationId === s.creationId ? saved.mode : appMode();
   }
-  const isChat = id => mode(id) === 'chat' && supported(id);
+  const appMode = () => (context.appMode?.() === 'chat' ? 'chat' : 'terminal');
+  function starting(id) {
+    const s = session(id);
+    return s && [...starts.values()].find(value => value.terminalId === id && value.creationId === s.creationId) || null;
+  }
+  // A new chat is a chat from its first moment: its AI is not detected yet, and
+  // its terminal must not show in between. `peek`: the person went to the
+  // terminal to answer the AI's start question; the chat comes back by itself.
+  const isChat = id => mode(id) === 'chat' && (starting(id) ? !starting(id).peek : supported(id));
   function setMode(id, value) {
     const s = session(id);
     if (!s) return;
-    if (value === 'chat') modes.set(id, { creationId: s.creationId, mode: 'chat' });
-    else modes.delete(id);
+    if (starting(id)) starting(id).peek = false;
+    modes.set(id, { creationId: s.creationId, mode: value === 'chat' ? 'chat' : 'terminal' });
   }
 
   // An opened tool or thinking row reads its whole text from the transcript.
-  const chatRender = window.WhiteboxChatRender({ t, esc,
+  const chatRender = window.WhiteboxChatRender({ t, esc, logo: window.WhiteboxProviderLogo,
     loadDetail: (id, rowId) => api.terminalConversationDetail({ id, creationId: session(id)?.creationId || '', rowId }),
     onDetail: id => renderPane(id) });
   const { markdown, toggle, copies, workLabel, toolDetail, turnHtml, turnsOf, stepsOf, slashMenu } = chatRender;
@@ -79,13 +88,19 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
     prompt: '터미널의 질문에 먼저 답해 주세요',
     screen: '터미널 상태를 확인하는 중이에요',
     connection: '터미널 상태를 확인하는 중이에요',
+    setting: '설정을 바꾸고 나서 보낼게요',
   };
+  // A reason kept with a row is its Korean words or a function that says it, so it follows the language.
+  const say = reason => typeof reason === 'function' ? reason() : t(reason || '');
   const same = (a, b) => chatRender.sameMessage(a, b);
 
   function logHtml(id) {
     const view = views.get(id), parts = [];
-    if (!view) parts.push(`<p class="wb-chat-empty">${esc(t('대화를 불러오는 중…'))}</p>`);
-    else if (view.error) parts.push(`<p class="wb-chat-empty">${esc(view.error)}</p>`);
+    // A new chat has no conversation to read yet; its first message says where it is.
+    const first = (queues.get(id) || []).some(item => item.first);
+    if (first && (!view || view.error || !view.messages.length)) copies.set(id, []);
+    else if (!view) parts.push(`<p class="wb-chat-empty">${esc(t('대화를 불러오는 중…'))}</p>`);
+    else if (view.error) parts.push(`<p class="wb-chat-empty">${esc(say(view.error))}</p>`);
     else {
       // Earlier rows load as the log is scrolled to the top, back to the first conversation.
       if (view.history) parts.push(chatRender.history.topHtml(view.history));
@@ -103,13 +118,16 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
       // waiting line, and its buttons wait (disabled) for the answer.
       const retrying = item.state === 'sending' && Boolean(item.reason) && !item.interrupt;
       const state = retrying ? 'queued' : item.state, off = retrying ? ' disabled' : '';
-      const status = state === 'sending' ? t(item.interrupt ? '작업을 멈추고 보내는 중…' : '보내는 중…')
+      const status = state === 'starting' ? startText(starting(id)) : state === 'sending' ? t(item.interrupt ? '작업을 멈추고 보내는 중…' : '보내는 중…')
         : state === 'sent' && item.cancelling ? t('보내기를 취소하는 중…')
         : state === 'sent' ? t(item.job?.interrupted || item.stopping ? '작업을 멈추고 보냈어요' : item.taken ? 'AI가 이미 이 메시지를 읽고 작업 중이에요' : item.job?.midTurn ? '작업 중에 넣었어요 · AI가 틈이 나면 읽어요' : '보냈어요')
-          : state === 'failed' ? `${t('보내지 못했어요')} · ${item.error || ''}`
+          : state === 'held' ? t('설정을 바꾸지 못해서 아직 보내지 않았어요')
+          : state === 'failed' ? `${t('보내지 못했어요')} · ${say(item.error)}`
             : t(WAIT[item.reason] || '보낼 차례를 기다려요');
-      const actions = state === 'failed' ? `<button type="button" data-chat-retry="${esc(item.id)}">${esc(t('다시 보내기'))}</button><button type="button" data-chat-discard="${esc(item.id)}">${esc(t('지우기'))}</button>`
-        : state === 'queued' ? `${item.reason === 'draft' ? `<button type="button" data-chat-clear="${esc(item.id)}"${off}>${esc(t('그 글 지우고 보내기'))}</button>` : item.reason === 'prompt' ? '' : `<button type="button" data-chat-force="${esc(item.id)}"${off}>${esc(t('멈추고 보내기'))}</button>`}<button type="button" data-chat-discard="${esc(item.id)}"${off}>${esc(t('취소'))}</button>`
+      const actions = state === 'failed' ? `${item.uncertain ? '' : `<button type="button" data-chat-retry="${esc(item.id)}">${esc(t('다시 보내기'))}</button>`}<button type="button" data-chat-discard="${esc(item.id)}">${esc(t('지우기'))}</button>`
+        : state === 'held' ? `<button type="button" data-chat-send-anyway="${esc(item.id)}">${esc(t('그래도 보내기'))}</button><button type="button" data-chat-discard="${esc(item.id)}">${esc(t('취소'))}</button>`
+        : state === 'starting' ? `<button type="button" data-chat-start-cancel="${esc(item.id)}">${esc(t('취소'))}</button>`
+        : state === 'queued' ? `${item.reason === 'draft' ? `<button type="button" data-chat-clear="${esc(item.id)}"${off}>${esc(t('그 글 지우고 보내기'))}</button>` : ['prompt', 'setting'].includes(item.reason) ? '' : `<button type="button" data-chat-force="${esc(item.id)}"${off}>${esc(t('멈추고 보내기'))}</button>`}<button type="button" data-chat-discard="${esc(item.id)}"${off}>${esc(t('취소'))}</button>`
           // Sent while the AI works: it waits for the AI's next gap; this stops the turn so it goes now.
           // Claude still holds it in its queue: it can also be taken back (into the composer).
           : item.state === 'sent' && item.job?.midTurn && !item.stopping && !item.cancelling && !item.taken && working(id) && waitingInTerminal(id)
@@ -127,6 +145,20 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
     parts.push(backgroundHtml(activity));
     return parts.join('');
   }
+
+  // Where a new chat is, under its first message.
+  function startText(start) {
+    if (start?.phase === 'waiting') return t('터미널에서 답하면 이어서 보낼게요');
+    if (start?.phase === 'sending') return t('보내는 중…');
+    return t('{ai} 준비 중…').replace('{ai}', SENDER[start?.provider] || 'AI');
+  }
+  // job.blocked.kind of the start contract (src/chatStart.js).
+  const START_WAIT = {
+    trust: '{ai}가 이 폴더를 믿어도 되는지 묻고 있어요. 터미널에서 답해 주세요.',
+    login: '{ai}에 로그인해야 해요. 터미널에서 로그인해 주세요.',
+    update: '{ai}가 업데이트할지 묻고 있어요. 터미널에서 답해 주세요.',
+    question: '{ai}가 시작하기 전에 묻고 있어요. 터미널에서 답해 주세요.',
+  };
 
   // Work the AI started that runs on without it (a helper AI, a background
   // command, a monitor): its own row under the conversation, not "작업 중".
@@ -214,13 +246,14 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
   // The button's word, not the state "멈춤" (Stopped) the shared table already has.
   const stopLabel = () => ({ en: 'Stop', 'zh-CN': '停止' })[window.WhiteboxI18n?.getLocale?.()] || '멈춤';
   // The stop button's word is not in the shared table ('멈춤' there means stopped).
+  function labelStop(node) {
+    const button = node.querySelector('.wb-chat-stop');
+    button.setAttribute('aria-label', stopLabel());
+    button.querySelector('span').textContent = stopLabel();
+  }
   if (typeof window.addEventListener === 'function') window.addEventListener('whitebox:locale-changed', () => {
-    for (const node of nodes.values()) {
-      const button = node.querySelector('.wb-chat-stop');
-      if (!button) continue;
-      button.setAttribute('aria-label', stopLabel());
-      button.querySelector('span').textContent = stopLabel();
-    }
+    for (const node of nodes.values()) labelStop(node);
+    for (const composer of composers.values()) composer.relabel();
   });
   function chatNode(id) {
     let node = nodes.get(id);
@@ -233,51 +266,33 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
     // The composer follows affectUI's free parts: a 14px card with a 1px ring, a Text Area
     // (13.5px / 20px, growing with the text) and 32px icon buttons. Files and images ride
     // above the text; they reach the AI as file paths it can open.
-    window.WhiteboxWorkspaceI18n.mount(node)`<div class="wb-chat-log" role="log" aria-live="polite" tabindex="0"></div><div class="wb-chat-notice" hidden></div><div class="wb-chat-usage" hidden></div><form class="wb-chat-composer is-rich"><div class="wb-chat-slash motion-pop" role="listbox" aria-label="명령과 스킬" hidden></div><div class="wb-chat-files" hidden></div><textarea rows="1" aria-label="AI에게 보낼 메시지" placeholder="AI에게 보낼 메시지"></textarea><div class="wb-chat-bar"><button type="button" class="wb-chat-tool" data-chat-attach title="파일·이미지 첨부" aria-label="파일·이미지 첨부">${CHAT_ICONS.plus}</button><button type="button" class="wb-chat-model" data-chat-model hidden><span class="wb-chat-model-name"></span>${CHAT_ICONS.down}</button><span class="wb-chat-hint">이미지는 끌어 놓거나 붙여 넣어도 돼요</span><span class="wb-chat-spacer"></span><button type="button" class="wb-chat-stop" title="지금 하던 작업을 멈춰요" aria-label="${esc(stopLabel())}" hidden>${CHAT_ICONS.stop}<span>${esc(stopLabel())}</span></button><button type="submit" class="wb-chat-send" title="보내기 (Enter)">${CHAT_ICONS.up}<span class="wb-chat-sr">보내기</span></button></div><input type="file" multiple hidden data-chat-file-input></form><div class="wb-chat-drop motion-fade" hidden>여기에 놓으면 첨부돼요</div>`;
+    const kit = window.WhiteboxChatComposer({ api, t, esc });
+    window.WhiteboxWorkspaceI18n.mount(node)([`<div class="wb-chat-log" role="log" aria-live="polite" tabindex="0"></div><div class="wb-chat-notice" hidden></div><div class="wb-chat-usage" hidden></div><p class="wb-chat-setting-error" role="alert" hidden></p>${kit.html({
+      menu: '<div class="wb-chat-slash motion-pop" role="listbox" aria-label="명령과 스킬" hidden></div>',
+      actions: `${parts.rowHtml()}<button type="button" class="wb-chat-stop" title="지금 하던 작업을 멈춰요" hidden>${CHAT_ICONS.stop}<span></span></button>`,
+    })}`]);
+    labelStop(node);
     pane.node.querySelector('.wb-terminal-mount').after(node);
-    drawFileRows(node.querySelector('.wb-chat-files'), ''); // so that the first file is an arrival
     const input = node.querySelector('textarea');
     const slashBox = node.querySelector('.wb-chat-slash');
     const menu = slashMenu({ input, box: slashBox, load: () => slashCommands(id),
       paint: (write, rows) => { const M = window.WhiteboxMotion; if (M) M.travel(slashBox, { selected: '[aria-selected=true]', scope: rows }, write); else write(); } });
     menus.set(id, menu);
-    input.addEventListener('keydown', event => {
-      // A recalled "/command" would open the command list; ↑/↓ keep going through what was sent.
-      if (!(recalls.get(input)?.shown === input.value && /^Arrow(?:Up|Down)$/u.test(event.key)) && menu.keydown(event)) return;
-      // Tab takes the AI's own suggestion shown in the empty box, as in the terminal.
-      if (event.key === 'Tab' && !event.shiftKey && !input.value && node.dataset.suggestion) { event.preventDefault(); input.value = node.dataset.suggestion; input.dispatchEvent(new Event('input', { bubbles: true })); return; }
-      if ((event.key === 'ArrowUp' || event.key === 'ArrowDown') && !event.shiftKey && !event.altKey && !event.metaKey && !event.ctrlKey && !event.isComposing
-        && recall(id, input, event.key === 'ArrowUp')) { event.preventDefault(); return; }
-      if (event.key === 'Enter' && !event.shiftKey && !event.isComposing && event.keyCode !== 229) { event.preventDefault(); submit(id, input, { interrupt: event.metaKey || event.ctrlKey }); }
-    });
-    node.querySelector('form').addEventListener('submit', event => { event.preventDefault(); submit(id, input); });
+    const kept = composers.get(id)?.files() || [];
+    const composer = kit.attach({ node, submit: options => submit(id, input, options), report: problem => context.report(problem(), id),
+      keydown(event) {
+        // A recalled "/command" would open the command list; ↑/↓ keep going through what was sent.
+        if (!(recalls.get(input)?.shown === input.value && /^Arrow(?:Up|Down)$/u.test(event.key)) && menu.keydown(event)) return true;
+        // Tab takes the AI's own suggestion shown in the empty box, as in the terminal.
+        if (event.key === 'Tab' && !event.shiftKey && !input.value && node.dataset.suggestion) { event.preventDefault(); input.value = node.dataset.suggestion; input.dispatchEvent(new Event('input', { bubbles: true })); return true; }
+        if ((event.key === 'ArrowUp' || event.key === 'ArrowDown') && !event.shiftKey && !event.altKey && !event.metaKey && !event.ctrlKey && !event.isComposing
+          && recall(id, input, event.key === 'ArrowUp')) { event.preventDefault(); return true; }
+        return false;
+      } });
+    if (kept.length) composer.restoreFiles(kept);
+    composers.set(id, composer);
+    controls.set(id, parts.attach({ node, input, menus: settingMenus(id), press: name => pressSetting(id, name), refused: () => { settingsOf(id).asked = true; renderPane(id); } }));
     node.querySelector('.wb-chat-stop').addEventListener('click', () => stop(id));
-    // The text box grows with its text up to 10 lines, then scrolls.
-    const fit = () => { input.style.height = 'auto'; input.style.height = `${Math.min(input.scrollHeight, 220)}px`; };
-    input.addEventListener('input', fit);
-    const picker = node.querySelector('[data-chat-file-input]');
-    picker.addEventListener('change', () => { addFiles(id, [...picker.files]); picker.value = ''; });
-    input.addEventListener('paste', event => {
-      const files = [...(event.clipboardData?.files || [])];
-      if (!files.length) return;
-      event.preventDefault();
-      addFiles(id, files);
-    });
-    const form = node.querySelector('form'), drop = node.querySelector('.wb-chat-drop');
-    const carriesFiles = event => [...(event.dataTransfer?.types || [])].includes('Files');
-    node.addEventListener('dragover', event => { if (!carriesFiles(event)) return; event.preventDefault(); drop.hidden = false; });
-    node.addEventListener('dragleave', event => { if (!node.contains(event.relatedTarget)) drop.hidden = true; });
-    node.addEventListener('drop', event => {
-      if (!carriesFiles(event)) return;
-      event.preventDefault(); drop.hidden = true;
-      addFiles(id, [...event.dataTransfer.files]);
-      input.focus();
-    });
-    form.addEventListener('click', event => {
-      if (event.target.closest('[data-chat-attach]')) { picker.click(); return; }
-      const remove = event.target.closest('[data-chat-unattach]');
-      if (remove) { removeFile(id, remove.dataset.chatUnattach); input.focus(); }
-    });
     node.addEventListener('click', event => {
       const link = event.target.closest('a[data-chat-link]');
       if (link) { event.preventDefault(); if (/^https?:\/\//u.test(link.href)) api.openExternal?.(link.href)?.catch?.(() => {}); return; }
@@ -291,7 +306,6 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
         toggle(id, button.dataset.chatToggle); renderPane(id); return;
       }
       if (button.dataset.chatOlder !== undefined) { loadOlder(id); return; }
-      if (button.dataset.chatModel !== undefined) { pickModel(id); return; }
       if (button.dataset.chatCopy !== undefined) {
         const text = copies.get(id)?.[Number(button.dataset.chatCopy)];
         if (typeof text === 'string') Promise.resolve(api.writeClipboard ? api.writeClipboard(text) : navigator.clipboard?.writeText(text)).then(() => {
@@ -301,7 +315,8 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
         }).catch(() => {});
         return;
       }
-      if (button.dataset.chatTerminalView !== undefined) { setMode(id, 'terminal'); context.save(); render(); context.focusTerminal(id); }
+      if (button.dataset.chatTerminalView !== undefined) { if (starting(id)) starting(id).peek = true; else setMode(id, 'terminal'); context.save(); render(); context.focusTerminal(id); }
+      if (button.dataset.chatStartCancel) { button.disabled = true; cancelStart(button.dataset.chatStartCancel); return; }
       if (button.dataset.chatRetry) { const item = (queues.get(id) || []).find(entry => entry.id === button.dataset.chatRetry); if (item) retry(id, item); }
       if (button.dataset.chatSignin) { api.openExternal?.(button.dataset.chatSignin)?.catch?.(error => context.report(String(error.message || error), id)); return; }
       if (button.dataset.chatCodeSend !== undefined) { const input = node.querySelector('[data-chat-code-input]'); if (input) sendCode(id, input); return; }
@@ -320,6 +335,7 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
         return;
       }
       if (button.dataset.chatHookSend) { answerHeld(id, button.dataset.chatHookSend); return; }
+      if (button.dataset.chatSendAnyway) { const item = (queues.get(id) || []).find(entry => entry.id === button.dataset.chatSendAnyway); if (item?.state === 'held') { Object.assign(item, { state: 'queued', reason: '' }); renderPane(id); flush(id); } return; }
       if (button.dataset.chatUnsend) { const item = (queues.get(id) || []).find(entry => entry.id === button.dataset.chatUnsend); if (item?.state === 'sent') cancelSent(id, item); return; }
       if (button.dataset.chatStopsend) { const item = (queues.get(id) || []).find(entry => entry.id === button.dataset.chatStopsend); if (item?.state === 'sent') stop(id, item); return; }
       if (button.dataset.chatForce) { const item = (queues.get(id) || []).find(entry => entry.id === button.dataset.chatForce); if (item?.state === 'queued') { item.interrupt = true; renderPane(id); flush(id); } }
@@ -566,7 +582,7 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
     const stopButton = node.querySelector('.wb-chat-stop'), busy = working(id), stopShown = busy && stopButton.hidden;
     if (!busy && !stopButton.hidden && stages.get(node)?.show === showOf(id, node)) window.WhiteboxMotion?.leave(stopButton);
     stopButton.hidden = !busy;
-    renderModel(id, node);
+    renderSettings(id, node);
     suggest(id);
     const card = renderQuestion(id, node);
     usage.refresh(api); renderUsage(id);
@@ -886,6 +902,8 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
     return conversation ? hookQuestions.find(item => item.provider === m.provider && item.sessionId === conversation) || null : null;
   }
   function terminalQuestion(id) {
+    // A menu main has open for a change made here is no question to anyone.
+    if (settings.get(id)?.changing) return null;
     const prompt = window.WhiteboxTerminalPrompts?.detectChatPrompt?.(context.readTerminal(id) || '') || null;
     // A finished sign-in is answered by the app itself (Enter), not shown.
     return prompt?.kind === 'continue' ? null : prompt;
@@ -898,8 +916,18 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
   }
   function renderQuestion(id, node) {
     // What the terminal shows wins: a held question is answered there once its hook let go.
-    const box = node.querySelector('.wb-chat-notice'), shown = terminalQuestion(id), held = shown ? null : heldQuestion(id);
-    const unread = !held && !shown && member(id)?.activity?.state === 'waiting';
+    const box = node.querySelector('.wb-chat-notice'), start = starting(id);
+    if (start) {
+      box.hidden = start.phase !== 'waiting';
+      const words = t(START_WAIT[start.reason] || START_WAIT.question).replace('{ai}', SENDER[start.provider] || 'AI');
+      const html = `<div class="wb-chat-q-head"><b>${esc(words)}</b><button type="button" class="wb-chat-q-terminal" data-chat-terminal-view>${esc(t('터미널로 보기'))}</button></div>`;
+      if (!box.hidden && box.dataset.html !== html) { box.innerHTML = html; box.dataset.html = html; }
+      return false;
+    }
+    // A menu that main itself works through for a change is not the person's question.
+    const changing = Boolean(settings.get(id)?.changing);
+    const shown = changing ? null : terminalQuestion(id), held = shown ? null : heldQuestion(id);
+    const unread = !changing && !held && !shown && member(id)?.activity?.state === 'waiting';
     const wasHidden = box.hidden, hides = !held && !shown && !unread, before = asked.get(node), M = window.WhiteboxMotion;
     if (hides && !wasHidden && before?.show === (node.dataset.show || '')) M?.leave(box);
     box.hidden = hides;
@@ -983,7 +1011,7 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
     try {
       const result = await api.terminalCollaboration({ operation: 'chat-stop', groupId: context.groupId(id), targetId: id,
         targetCreationId: s.creationId, targetProviderPid: m.providerPid, targetProvider: m.provider, ...(keep ? { keepJobId: keep.id } : {}) });
-      for (const item of queues.get(id) || []) if (result?.stopped?.includes(item.id)) Object.assign(item, { state: 'failed', error: t('작업을 멈췄어요.') });
+      for (const item of queues.get(id) || []) if (result?.stopped?.includes(item.id)) Object.assign(item, { state: 'failed', error: '작업을 멈췄어요.' });
       if (keep && result?.taken) Object.assign(keep, { stopping: false, taken: true });
       if (!keep && result?.ok) clearRestored(id);
     } catch (error) {
@@ -1067,7 +1095,8 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
   // composer's text into an empty terminal input box (pasted, not sent).
   function carryDraft(id, to) {
     const m = member(id), node = nodes.get(id), input = node?.querySelector('.wb-chat-composer textarea');
-    if (!m || !input || !supported(id) || typeof api.terminalWrite !== 'function') return;
+    // While main changes a setting, the text in that box is main's own command.
+    if (!m || !input || !supported(id) || settings.get(id)?.changing || typeof api.terminalWrite !== 'function') return;
     const box = context.readInputBox?.(id, m.provider);
     if (!box?.found) return;
     const deliveryId = `chat-draft:${crypto.randomUUID()}`;
@@ -1094,67 +1123,6 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
     return promise;
   }
 
-  function addFiles(id, files) {
-    const list = attachments.get(id) || [];
-    for (const file of files) {
-      if (list.length >= MAX_FILES) { context.report(t('파일은 한 번에 10개까지 첨부할 수 있어요.'), id); break; }
-      if (file.size > MAX_FILE_BYTES) { context.report(`${file.name}: ${t('20MB보다 큰 파일은 첨부할 수 없어요.')}`, id); continue; }
-      const item = { key: crypto.randomUUID(), file, name: file.name || 'image.png', size: file.size, image: /^image\//u.test(file.type), url: '' };
-      list.push(item);
-      if (item.image) thumbnail(file).then(url => { item.url = url; drawFiles(id); }).catch(() => { item.image = false; drawFiles(id); });
-    }
-    attachments.set(id, list);
-    drawFiles(id);
-  }
-  // The page allows only data: images, so the preview is a small data: copy
-  // (128px), which also keeps a large screenshot out of memory.
-  async function thumbnail(file) {
-    const bitmap = await createImageBitmap(file);
-    const scale = Math.min(1, 128 / Math.max(bitmap.width, bitmap.height));
-    const canvas = document.createElement('canvas');
-    canvas.width = Math.max(1, Math.round(bitmap.width * scale)); canvas.height = Math.max(1, Math.round(bitmap.height * scale));
-    canvas.getContext('2d').drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-    bitmap.close?.();
-    return canvas.toDataURL('image/png');
-  }
-  function removeFile(id, key) {
-    attachments.set(id, (attachments.get(id) || []).filter(item => item.key !== key));
-    drawFiles(id);
-  }
-  function clearFiles(id) {
-    attachments.delete(id);
-    drawFiles(id);
-  }
-  const fileSize = bytes => bytes >= 1024 * 1024 ? `${(bytes / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`;
-  function drawFileRows(box, html) {
-    const write = () => { box.innerHTML = html; }, M = window.WhiteboxMotion;
-    if (!M) { write(); return; }
-    M.update(box, { items: '.wb-chat-file', key: item => item.querySelector('[data-chat-unattach]').dataset.chatUnattach, from: 'none', leave: true }, write);
-  }
-  function drawFiles(id) {
-    const box = nodes.get(id)?.querySelector('.wb-chat-files');
-    if (!box) return;
-    const list = attachments.get(id) || [];
-    if (list.length) box.hidden = false;
-    const pictures = list.filter(item => item.url && !item.seen);
-    drawFileRows(box, list.map(item => item.image
-      ? `<div class="wb-chat-file is-image" title="${esc(item.name)}">${item.url ? `<img src="${esc(item.url)}" alt="${esc(item.name)}">` : ''}<button type="button" data-chat-unattach="${esc(item.key)}" aria-label="${esc(item.name)} ${esc(t('첨부 빼기'))}">×</button></div>`
-      : `<div class="wb-chat-file" title="${esc(item.name)}"><i>${esc((item.name.split('.').pop() || 'FILE').slice(0, 4).toUpperCase())}</i><span><b>${esc(item.name)}</b><small>${esc(fileSize(item.size))}</small></span><button type="button" data-chat-unattach="${esc(item.key)}" aria-label="${esc(item.name)} ${esc(t('첨부 빼기'))}">×</button></div>`).join(''));
-    box.hidden = !list.length;
-    // A preview made a moment after its file takes the empty place.
-    for (const item of pictures) { item.seen = true; window.WhiteboxMotion?.enter(box.querySelector(`[data-chat-unattach="${item.key}"]`)?.parentElement.querySelector('img'), { from: 'none' }); }
-  }
-  // Each file is written next to the app's data and its path goes into the message:
-  // Claude and Codex open a path given in a request (an image as an image).
-  async function savedPaths(id) {
-    const list = attachments.get(id) || [];
-    const paths = [];
-    for (const item of list) {
-      const saved = await api.saveChatAttachment({ name: item.name, type: item.file.type || '', data: new Uint8Array(await item.file.arrayBuffer()) });
-      paths.push(saved.path);
-    }
-    return paths;
-  }
   // A cancelled message goes back first; anything already typed stays below it.
   // ↑ in the message box brings back what was sent before, newest first, as
   // the AI's own input does; ↓ goes forward and past the newest empties the box.
@@ -1189,17 +1157,19 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
     input.dispatchEvent(new Event('input', { bubbles: true }));
   }
   async function submit(id, input, { interrupt = false } = {}) {
-    let text = input.value.replace(/[\x00-\x08\x0b-\x0c\x0e-\x1f\x7f]/gu, '').trim();
-    const files = attachments.get(id) || [];
+    // A change under way when this was sent, even if it ends while the files are saved.
+    const composer = composers.get(id), files = composer.files(), change = settings.get(id)?.changing || null;
+    let text = composer.text();
     if (!text && !files.length) return;
+    if (starting(id)) { context.report(t('첫 메시지를 보내고 나면 이어서 보낼 수 있어요.'), id); return; }
     if (files.length) {
       if (!supported(id)) { context.report(t('이 터미널의 AI를 아직 확인하지 못했어요. 잠시 뒤 다시 보내 주세요.'), id); return; }
       const form = input.closest('form');
       form.classList.add('is-saving');
-      try { text = [text, ...await savedPaths(id)].filter(Boolean).join('\n'); }
+      try { text = [text, ...await composer.savedPaths()].filter(Boolean).join('\n'); }
       catch (error) { context.report(`${t('첨부한 파일을 저장하지 못했어요')}: ${error.message || error}`, id); return; }
       finally { form.classList.remove('is-saving'); }
-      clearFiles(id);
+      composer.clearFiles();
     }
     if (text.length > 60000) { context.report(t('메시지가 너무 길어요. 60000자 이하로 나눠 보내 주세요.'), id); return; }
     const m = member(id), s = session(id);
@@ -1207,13 +1177,105 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
     const queue = queues.get(id) || [];
     if (queue.filter(item => item.state === 'queued').length >= 20) { context.report(t('보낼 메시지가 너무 많이 쌓였어요.'), id); return; }
     menus.get(id)?.close();
-    queue.push({ id: crypto.randomUUID(), text, state: 'queued', reason: '', at: Date.now(), interrupt,
+    queue.push({ id: crypto.randomUUID(), text, state: change?.failed ? 'held' : 'queued', change, reason: '', at: Date.now(), interrupt,
       targetCreationId: s.creationId, targetProviderPid: m.providerPid, targetProvider: m.provider });
     queues.set(id, queue);
     input.value = '';
     input.style.height = '';
     renderPane(id);
     flush(id);
+  }
+  // ---- New chats: main opens the terminal, starts the AI and delivers the
+  // first message once. This side only shows where that is (from the jobs of
+  // each refresh) and never asks for the same start again.
+  const START_FAILED = {
+    PROVIDER_NOT_FOUND: '{ai}가 설치되어 있지 않아요.', PROVIDER_HIDDEN: '설정에서 {ai}를 숨겨 두었어요.',
+    CWD_INVALID: '작업 폴더를 찾을 수 없어요. 다른 폴더를 골라 주세요.', TERMINAL_CREATE_FAILED: '터미널을 열지 못했어요.',
+    TERMINAL_CLOSED: '터미널이 닫혀서 시작하지 못했어요.', LAUNCH_FAILED: '{ai}가 켜지지 않았어요. 터미널에서 이유를 볼 수 있어요.',
+    AI_EXITED: '{ai}가 시작하다가 꺼졌어요. 터미널에서 이유를 볼 수 있어요.', READY_TIMEOUT: '{ai}가 너무 오래 준비되지 않아서 보내지 않았어요.',
+    APP_RESTARTED: '앱이 다시 켜져서 보내지 않았어요.', DELIVERY_UNKNOWN: '메시지가 갔는지 확인하지 못했어요. 터미널에서 확인해 주세요.',
+  };
+  // Code mode was asked for but is not on; the message went the usual way (job.start.codeModeState).
+  const CODE_MODE_OFF = { unavailable: '여기서는 코드 모드를 쓸 수 없어서 보통 방식으로 보냈어요.', 'next-start': '코드 모드는 다음에 Claude를 켤 때부터 적용돼요. 이번에는 보통 방식으로 보냈어요.' };
+  // Says why a start failed, in the language of the moment it is asked.
+  function startFailure(code, error, provider) {
+    return () => START_FAILED[code] ? t(START_FAILED[code]).replace('{ai}', SENDER[provider] || 'AI') : error || t('새 채팅을 시작하지 못했어요.');
+  }
+  // `text` is the whole first message; `draft` the person's own words and files.
+  function beginStart({ id, provider, choice = null, text, draft = null }) {
+    starts.set(id, { id, provider, choice, text, draft, terminalId: '', creationId: '', phase: 'opening', reason: '', at: Date.now(), peek: false, open: true });
+  }
+  function bindStart(id, terminalId, creationId) {
+    const start = starts.get(id);
+    if (!start) return;
+    Object.assign(start, { terminalId, creationId, open: false });
+    if (!modes.has(terminalId) || modes.get(terminalId).creationId !== creationId) modes.set(terminalId, { creationId, mode: 'chat' });
+    const queue = queues.get(terminalId) || [];
+    if (!queue.some(item => item.id === id)) queue.unshift({ id, text: start.text, state: 'starting', first: true, reason: '', at: start.at, interrupt: false,
+      targetCreationId: creationId, targetProviderPid: 0, targetProvider: start.provider });
+    queues.set(terminalId, queue);
+  }
+  function endStart(id) {
+    const start = starts.get(id);
+    starts.delete(id);
+    if (start?.terminalId) queues.set(start.terminalId, (queues.get(start.terminalId) || []).filter(item => item.id !== id));
+    return start;
+  }
+  // Not delivered for certain: the words go back to a message box. The AI may
+  // be up after all (it was only slow); then that is this chat's own box.
+  function returnStart(id, reason) {
+    const start = endStart(id), terminalId = start?.terminalId;
+    if (!start) return;
+    context.save();
+    const text = start.draft ? start.draft.text : start.text, files = start.draft?.files || [];
+    const composer = terminalId && supported(terminalId) && mode(terminalId) === 'chat' && chatNode(terminalId) && composers.get(terminalId);
+    if (composer) {
+      composer.restoreText(text); composer.restoreFiles(files);
+      if (reason) context.report(reason(), terminalId);
+    } else context.startFailed?.(terminalId, { provider: start.provider, choice: start.choice, text, files }, reason);
+  }
+  async function cancelStart(id) {
+    try {
+      const result = await api.terminalCollaboration({ operation: 'chat-start-cancel', id });
+      if (result?.ok) returnStart(id, '');
+    } catch (error) { context.report(String(error.message || error), starts.get(id)?.terminalId); }
+    render();
+  }
+  function observeStarts(byId) {
+    for (const job of byId.values()) {
+      if (job.operation !== 'chat-start' || ['failed', 'stopped'].includes(job.state) || !job.targetId) continue;
+      // A start this window does not know (it was reloaded, or this is a window of its own).
+      if (!starts.has(job.id) && session(job.targetId)?.creationId === job.start?.creationId) {
+        beginStart({ id: job.id, provider: job.provider, choice: job.start && { model: job.start.model, effort: job.start.effort, ultracode: job.start.ultracode, speed: job.start.speed, codeMode: job.start.codeMode }, text: job.request });
+        bindStart(job.id, job.targetId, job.start.creationId);
+      }
+    }
+    for (const start of [...starts.values()]) {
+      if (start.open) continue; // The request itself has not answered yet.
+      const job = byId.get(start.id);
+      if (!job) {
+        // Main has no record of it, so nothing was sent.
+        if (Date.now() - start.at > 15000) returnStart(start.id, startFailure('', '', start.provider));
+        continue;
+      }
+      if (!start.terminalId && job.targetId && job.start?.creationId) bindStart(start.id, job.targetId, job.start.creationId);
+      const ended = ['failed', 'stopped', 'interrupted'].includes(job.state);
+      if (ended && job.returnText !== false && (job.operation === 'chat-start' || job.returnText === true)) {
+        returnStart(start.id, job.state === 'stopped' ? '' : startFailure(job.code, job.error, start.provider));
+      } else if (ended || job.operation === 'chat' && ['running', 'completed'].includes(job.state)) {
+        const item = (queues.get(start.terminalId) || []).find(entry => entry.id === start.id);
+        if (item && ended) Object.assign(item, { state: 'failed', uncertain: true, error: startFailure(job.code, job.error, start.provider) });
+        else if (item) Object.assign(item, { state: 'sent', sentAt: job.sentAt || Date.now(), job, targetProviderPid: job.expectedProviderPid, targetProvider: job.expectedProvider || start.provider });
+        starts.delete(start.id); context.save();
+        const codeMode = !ended && Object.hasOwn(CODE_MODE_OFF, job.start?.codeModeState || '') && CODE_MODE_OFF[job.start.codeModeState];
+        if (codeMode) context.report(t(codeMode), start.terminalId);
+        // The chat is back after the terminal's question was answered.
+        if (start.peek && context.activeId() === start.terminalId) { render(); focus(start.terminalId); }
+      } else {
+        start.phase = job.operation === 'chat' ? 'sending' : job.state === 'needs-user' ? 'waiting' : 'preparing';
+        start.reason = job.blocked?.kind || '';
+      }
+    }
   }
   function retry(id, item) {
     const m = member(id), s = session(id), view = views.get(id);
@@ -1227,45 +1289,143 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
     renderPane(id); flush(id);
   }
 
-  // The model chip: the model this conversation uses now (from its own log). Pressing it
-  // sends "/model" to the terminal, so the AI's own model menu (Claude's, Codex's model
-  // and effort) comes up as the choice card above the composer: the real list, not one
-  // Whitebox keeps. Not while the AI works or waits on a question, or while a message
-  // from here is still on its way.
-  function modelBusy(id) {
-    return working(id) || Boolean(terminalQuestion(id) || heldQuestion(id)) || (queues.get(id) || []).some(item => item.state !== 'failed');
+  // The model, reasoning and speed of this conversation, read and changed by main (which works
+  // the AI's own menus): a new value is kept only once main has confirmed it. The models are the
+  // ones the AI itself lists; until they are read, the name in its log is shown.
+  // None of them while the AI works or waits on a question, or while a message from here is
+  // still on its way.
+  function settingsOff(id) {
+    if (settings.get(id)?.changing) return t('바꾸는 중이에요');
+    if (terminalQuestion(id) || heldQuestion(id) || member(id)?.activity?.state === 'waiting') return t('질문에 답하고 나면 바꿀 수 있어요');
+    if (working(id)) return t('작업이 끝나면 바꿀 수 있어요');
+    return (queues.get(id) || []).some(item => !['failed', 'held'].includes(item.state)) ? t('메시지를 보내고 나면 바꿀 수 있어요') : '';
   }
-  function renderModel(id, node) {
-    const chip = node.querySelector('[data-chat-model]');
-    if (!chip) return;
-    chip.hidden = !supported(id);
-    if (chip.hidden) return;
-    const name = views.get(id)?.model || '', busy = modelBusy(id);
-    const label = name || t('모델');
-    const title = busy ? t('작업이 끝나면 모델을 바꿀 수 있어요') : name ? t('모델 바꾸기 · 지금 {model}').replace('{model}', name) : t('모델 바꾸기');
-    const text = chip.querySelector('.wb-chat-model-name');
-    if (text.textContent !== label) { const old = text.textContent; text.textContent = label; if (old && old !== t('모델')) window.WhiteboxMotion?.value(text, old); }
-    if (chip.title !== title) { chip.title = title; chip.setAttribute('aria-label', title); }
-    chip.disabled = busy;
+  // Kept for one AI process: another one in the same terminal has its own.
+  function settingsOf(id) {
+    const key = `${session(id)?.creationId}:${member(id)?.providerPid}:${member(id)?.provider}`;
+    if (settings.get(id)?.key !== key) settings.set(id, { key, readFor: null, turns: 0, free: false, reading: 0, looks: 0, value: null, changing: null, refused: null, asked: false });
+    return settings.get(id);
   }
-  function pickModel(id) {
-    if (!supported(id) || modelBusy(id)) return;
-    const m = member(id), s = session(id), queue = queues.get(id) || [];
+  const settingTarget = id => ({ groupId: context.groupId(id), targetId: id, targetCreationId: session(id).creationId, targetProviderPid: member(id).providerPid, targetProvider: member(id).provider });
+  // `known: false`: the AI's status row is not on its screen now (Codex names its model only
+  // there, so main has no lists either), and what was shown stays.
+  // A fresh chat that names no level yet runs at the default one.
+  function keepSettings(id, state, result) {
+    const text = value => typeof value === 'string' ? value : null, before = state.value;
+    if (result.known === false && before?.efforts.length) return;
+    const models = Array.isArray(result.models) ? result.models.filter(item => item && typeof item.id === 'string' && item.id) : before?.models || [], named = typeof result.model === 'string';
+    state.value = { ...(Array.isArray(result.efforts) || !before ? parts.abilities(result) : { efforts: before.efforts, defaultEffort: before.defaultEffort, speeds: before.speeds }),
+      ultracode: result.ultracode === true, hasUltracode: typeof result.hasUltracode === 'boolean' ? result.hasUltracode : before?.hasUltracode === true,
+      effort: text(result.effort) || (result.known === true && text(result.defaultEffort) || before?.effort || ''),
+      speed: text(result.speed), models, model: named ? result.model : before?.model || '', modelName: named ? models.find(item => item.id === result.model)?.label || text(result.modelName) || '' : before?.modelName || '', logged: views.get(id)?.model || '' };
+  }
+  async function readSettings(id, state) {
+    const turn = ++state.reading;
+    try {
+      const result = await api.terminalCollaboration({ operation: 'chat-settings', ...settingTarget(id) });
+      // A change that began meanwhile, or a newer read, knows better.
+      if (settings.get(id) !== state || turn !== state.reading || state.changing || !result?.ok) return;
+      keepSettings(id, state, result); renderPane(id);
+      // Its status row is back in a moment (an animation, a redraw): a few more looks, not one at each refresh.
+      if (result.known !== false) state.looks = 0;
+      else if (state.looks < 4) { state.looks += 1; setTimeout(() => { if (settings.get(id) === state && turn === state.reading && isChat(id)) readSettings(id, state); }, 1500); }
+    } catch (error) { console.warn('chat-settings:', error); }
+  }
+  // Shown again: read once more, as the person may have changed it in the terminal.
+  function staleSettings(id) { const state = settings.get(id); if (state) state.readFor = null; }
+  async function changeSetting(id, name, value) {
+    const state = settingsOf(id);
+    if (!supported(id) || settingsOff(id) || value === (name === 'ultracode' ? (state.value?.ultracode ? 'on' : '') : state.value?.[name])) return;
     menus.get(id)?.close();
-    queue.push({ id: crypto.randomUUID(), text: '/model', state: 'queued', reason: '', at: Date.now(), interrupt: false, model: true,
-      targetCreationId: s.creationId, targetProviderPid: m.providerPid, targetProvider: m.provider });
-    queues.set(id, queue);
-    renderPane(id);
-    flush(id);
+    const change = { name, value, failed: false };
+    state.changing = change; state.refused = null; state.reading += 1; renderPane(id);
+    let result;
+    try { result = await api.terminalCollaboration({ operation: 'chat-setting', id: crypto.randomUUID(), name, value, ...settingTarget(id) }); }
+    catch (error) { console.warn('chat-setting:', error); }
+    if (settings.get(id) !== state) return;
+    state.changing = null; state.readFor = null;
+    // A message written meanwhile counted on the change (Fast or Ultracode turned off costs
+    // nothing more), so without a clear yes it stays here until the person sends it. The
+    // same change made after all lets it go.
+    const queue = queues.get(id) || [];
+    if (result?.ok === true) {
+      keepSettings(id, state, result);
+      for (const item of queue) if (item.state === 'held' && item.change.name === name && item.change.value === value) Object.assign(item, { state: 'queued', reason: '' });
+    } else {
+      change.failed = true; state.refused = result || {};
+      for (const item of queue) if (item.state === 'queued') Object.assign(item, { state: 'held', change });
+    }
+    renderPane(id); flush(id);
   }
-
+  const SETTING_FAILED = {
+    BUSY: '지금은 AI가 바빠서 바꾸지 않았어요. 잠시 뒤 다시 골라 주세요.', QUESTION: '터미널의 질문에 먼저 답해 주세요', DRAFT: '터미널 입력창에 쓰던 글이 있어서 바꾸지 않았어요. 그 글을 보내거나 지운 뒤 다시 골라 주세요.',
+    SCREEN: '터미널 화면을 읽지 못해서 바꾸지 않았어요. 잠시 뒤 다시 골라 주세요.', SESSION_CHANGED: 'AI가 다시 시작돼서 바꾸지 않았어요. 다시 골라 주세요.',
+    UNSUPPORTED: '이 AI에서는 여기서 바꿀 수 없어요.', REFUSED: 'AI가 바꾸지 않았어요.', NOT_CONFIRMED: '바뀌었는지 확인하지 못했어요. 터미널에서 확인해 주세요.',
+    MENU_OPEN: '터미널에 설정 메뉴가 열려 있어요. 터미널에서 닫아 주세요.',
+  };
+  function settingFailure(result) {
+    if (!Object.hasOwn(SETTING_FAILED, result?.code || '')) return t('바꾸지 못했어요. 다시 골라 주세요.');
+    // What the AI itself said about a refusal comes in brackets after main's own words.
+    const said = result.code === 'REFUSED' && / (\(.+\))$/u.exec(result.error || '')?.[1];
+    return [t(SETTING_FAILED[result.code]), said].filter(Boolean).join(' ');
+  }
+  const plainName = value => String(value || '').toLowerCase().replace(/[^a-z0-9]/gu, '');
+  function settingMenus(id) {
+    const value = () => settings.get(id)?.value || { ...parts.abilities(), effort: '', speed: null, models: [], model: '' };
+    return {
+      model: page => ({ label: t('모델'), value: value().model, rows: parts.modelRows(value().models, value().model, page),
+        note: t(value().models.length ? '이 대화에만 적용돼요. 바꾸면 새 모델이 지금까지의 대화를 다시 읽어요.' : '모델 목록을 불러오지 못했어요.'), pick: next => changeSetting(id, 'model', next) }),
+      effort: () => ({ label: t('추론 강도'), value: value().effort, rows: [...parts.effortRows(value(), { explicit: true }), ...(value().hasUltracode ? [parts.ultracodeRow(value().ultracode)] : [])],
+        pick: next => next === 'ultracode' ? changeSetting(id, 'ultracode', value().ultracode ? '' : 'on') : changeSetting(id, 'effort', next) }),
+      speed: () => ({ label: t('속도'), value: value().speed, rows: parts.speedRows(value().speeds), note: t('새로 여는 Codex 대화에도 적용돼요.'), pick: next => changeSetting(id, 'speed', next) }),
+      // Claude's Fast costs money beside the plan and is saved in its own settings, so turning it on is asked first.
+      fast() {
+        const item = value().speeds[0] || { id: 'fast' }, model = item.runsOn && !plainName(views.get(id)?.model).includes(plainName(item.runsOn)) ? item.runsOn : '';
+        const note = `${t(model ? '{model}로 바뀌고, 요금제와 별도로 추가 요금이 들어요.' : '요금제와 별도로 추가 요금이 들어요.').replace('{model}', model)}\n${t('새로 여는 Claude 대화에도 켜진 채로 시작해요.')}`;
+        return { label: 'Fast', value: null, rows: [{ id: item.id, name: t('Fast 켜기'), note, action: true }], pick: next => changeSetting(id, 'speed', next) };
+      },
+    };
+  }
+  // Fast turns off at once; the rest open their menu.
+  function pressSetting(id, name) {
+    if (name === 'fast' && settings.get(id)?.value?.speed) { changeSetting(id, 'speed', ''); return true; }
+    return false;
+  }
+  function renderSettings(id, node) {
+    const row = controls.get(id), shown = supported(id), line = node.querySelector('.wb-chat-setting-error');
+    if (!row) return;
+    if (!shown) { for (const name of ['model', 'effort', 'speed', 'fast']) row.draw(name, { shown: false, text: '' }); line.hidden = true; return; }
+    const state = settingsOf(id), off = settingsOff(id), logged = views.get(id)?.model || '';
+    // Read when first shown, when the chat is free again (a turn, a question or a change is over) and when the model changes.
+    if (!off && !state.free) state.turns += 1;
+    state.free = !off;
+    const due = `${state.turns}:${logged}`;
+    // The log names a new one (changed in the terminal) before main has read the screen again.
+    let model = state.value?.modelName && state.value.logged === logged ? state.value.modelName : logged.split(' · ')[0];
+    // Why a pressed control does nothing now, until it can be used again.
+    if (!off || state.changing) state.asked = false;
+    if (state.readFor !== due && !state.changing) { state.readFor = due; readSettings(id, state); }
+    // What was just picked shows at once, marked as on its way; a refused change goes back.
+    const { changing } = state, { efforts, defaultEffort, speeds, effort, ultracode, speed } = { ...(state.value || { ...parts.abilities(), effort: '', speed: null }), ...(changing && changing.name !== 'model' ? { [changing.name]: changing.name === 'ultracode' ? changing.value === 'on' : changing.value } : {}) };
+    if (changing?.name === 'model') model = state.value?.models.find(item => item.id === changing.value)?.label || model;
+    const claude = member(id).provider === 'claude', fast = speeds.find(item => item.id === speed), speedName = fast ? fast.label || fast.id : speed;
+    const waiting = name => state.changing?.name === name;
+    row.draw('model', { text: model || t('모델'), title: model ? t('모델 바꾸기 · 지금 {model}').replace('{model}', model) : t('모델'), off, waiting: waiting('model') });
+    row.draw('effort', { ...parts.effortLook(effort, ultracode), shown: efforts.length > 0, changed: Boolean(effort && defaultEffort && effort !== defaultEffort), off, waiting: waiting('effort') || waiting('ultracode') });
+    row.draw('fast', { shown: claude && Boolean(speeds.length || speed), text: 'Fast', title: ['Fast', speed !== null && t(speed ? '켜짐' : '꺼짐'), speed && fast?.extraCost && t('추가 요금이 들어요')].filter(Boolean).join(' · '), costly: Boolean(speed), off, waiting: waiting('speed') });
+    row.draw('speed', { shown: !claude && speeds.length > 0, text: speed ? speedName : t('속도'), title: speed === null ? t('속도') : parts.now(t('속도'), speed ? speedName : t('표준')), costly: Boolean(speed), off, waiting: waiting('speed') });
+    row.redraw();
+    const said = state.asked ? off : state.refused ? settingFailure(state.refused) : '';
+    if (line.textContent !== said) line.textContent = said;
+    line.classList.toggle('is-hint', state.asked); line.hidden = !said;
+  }
   async function flush(id) {
     const queue = queues.get(id) || [];
     const item = queue.find(entry => entry.state === 'queued');
     if (!item || flushing.has(id)) return;
     const s = session(id), m = member(id);
     if (!s || s.creationId !== item.targetCreationId || (m?.providerPid > 0 && (m.providerPid !== item.targetProviderPid || m.provider !== item.targetProvider))) {
-      Object.assign(item, { state: 'failed', error: t('AI 세션이 바뀌어서 보내지 않았어요.') }); renderPane(id); return;
+      Object.assign(item, { state: 'failed', error: 'AI 세션이 바뀌어서 보내지 않았어요.' }); renderPane(id); return;
     }
     // Main checks the terminal's own screen (under 10 s old) before typing and
     // answers 'screen' when it cannot; waiting here for a roster under 5 s old
@@ -1273,6 +1433,8 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
     if (!supported(id)) { item.reason = 'connection'; renderPane(id); return; }
     // One delivery at a time; a message typed while the AI works goes in now.
     if (queue.some(entry => entry.state === 'sending')) return;
+    // Main is typing a change of reasoning or speed into this terminal; it is sent right after.
+    if (settings.get(id)?.changing) { if (item.reason !== 'setting') { item.reason = 'setting'; renderPane(id); } return; }
     // Text in the AI's own input box would be sent with this message.
     if (m?.provider === 'claude' && context.readInputBox?.(id, 'claude')?.draft) { if (item.reason !== 'draft') { item.reason = 'draft'; renderPane(id); } return; }
     flushing.add(id); Object.assign(item, { state: 'sending', tried: true }); renderPane(id);
@@ -1281,7 +1443,7 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
         targetCreationId: item.targetCreationId, targetProviderPid: item.targetProviderPid, targetProvider: item.targetProvider });
       if (result?.deferred) Object.assign(item, { state: 'queued', reason: result.reason });
       else if (result?.ok) { Object.assign(item, { state: 'sent', sentAt: Date.now(), job: result.job, divider: lastDivider(views.get(id)) }); context.submitted?.(result.job); }
-      else Object.assign(item, { state: 'failed', error: result?.job?.error || t('터미널을 확인해 주세요.') });
+      else Object.assign(item, { state: 'failed', error: result?.job?.error || '터미널을 확인해 주세요.' });
     } catch (error) {
       Object.assign(item, { state: 'failed', error: String(error.message || error) });
     } finally {
@@ -1301,7 +1463,7 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
       if (session(id)?.creationId !== s.creationId) return;
       // Rows read back while this request was out stay.
       const current = views.get(id)?.creationId === s.creationId ? views.get(id).history || held : held;
-      if (!result?.available) views.set(id, { creationId: s.creationId, revision: '', history: current, messages: previous?.messages || [], error: previous?.messages?.length ? '' : t('이 터미널의 대화 기록을 아직 찾지 못했어요.') });
+      if (!result?.available) views.set(id, { creationId: s.creationId, revision: '', history: current, messages: previous?.messages || [], error: previous?.messages?.length ? '' : '이 터미널의 대화 기록을 아직 찾지 못했어요.' });
       else if (result.unchanged) views.set(id, { ...previous, working: result.working });
       else {
         const history = chatRender.history.live(current, result);
@@ -1313,8 +1475,6 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
       const queue = queues.get(id);
       // A mid-turn message shows up when the AI takes it in, which can take a long tool run.
       if (queue) queues.set(id, queue.filter(item => !gone(item, views.get(id), users)));
-      // The model chip's "/model" has done its part once the AI's menu is up (Codex does not log it).
-      if (queues.get(id)) queues.set(id, queues.get(id).filter(item => !(item.model && item.state === 'sent' && (terminalQuestion(id) || Date.now() - item.sentAt > 10000))));
     } catch (error) {
       views.set(id, { ...(views.get(id) || { messages: [] }), error: String(error.message || error) });
     } finally {
@@ -1340,33 +1500,39 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
 
   function renderMode() {
     const host = root.querySelector('.wb-mode-switch');
-    const visible = context.visibleIds().filter(supported);
-    // Every AI terminal on screen as chat: 채팅. None: 터미널. Some of each:
-    // neither is lit, so pressing either one turns them all that way (a lit
-    // button would ignore the press).
-    const chats = visible.filter(isChat).length;
-    const mode = chats && chats === visible.length ? 'chat' : chats ? '' : 'terminal';
-    const key = JSON.stringify([mode, visible.length > 0, t('터미널'), t('채팅')]);
-    if (host && ui?.choices && key !== modeKey) {
-      ui.choices(host, { value: mode, label: t('보기 방식'),
-        options: [{ value: 'terminal', label: t('터미널') }, { value: 'chat', label: t('채팅'), disabled: !visible.length }],
+    if (!host) return;
+    // The switch is the app's own mode, so it works with no AI on screen. A
+    // pane turned the other way by its own button leaves neither lit, so
+    // pressing either one turns them all that way (a lit button would ignore
+    // the press).
+    const mixed = context.visibleIds().some(id => (supported(id) || starting(id)) && mode(id) !== appMode());
+    const value = mixed || context.choosing?.() ? '' : appMode();
+    const key = JSON.stringify([value, t('터미널'), t('채팅')]);
+    if (ui?.choices && key !== modeKey) {
+      ui.choices(host, { value, label: t('보기 방식'),
+        options: [{ value: 'terminal', label: t('터미널') }, { value: 'chat', label: t('채팅') }],
         onChange: switchAll });
       host.removeAttribute('role'); host.removeAttribute('aria-label');
       host.querySelectorAll('[role="radio"]').forEach((button, index) => { button.dataset.workspaceMode = index ? 'chat' : 'terminal'; });
       modeKey = key;
     }
-    for (const button of root.querySelectorAll('[data-workspace-mode]')) {
-      button.disabled = button.dataset.workspaceMode === 'chat' && !visible.length;
-      button.setAttribute('aria-pressed', String(button.dataset.workspaceMode === mode));
-      button.title = button.disabled ? t('Claude나 Codex를 실행한 터미널이 화면에 있으면 채팅으로 볼 수 있어요.') : button.textContent;
+    for (const button of host.querySelectorAll('[data-workspace-mode]')) {
+      button.disabled = false;
+      button.setAttribute('aria-pressed', String(button.dataset.workspaceMode === value));
+      button.title = t(button.dataset.workspaceMode === 'chat' ? '채팅으로 시작하고 봐요' : '터미널로 시작하고 봐요');
     }
   }
-  // The switch turns every Claude/Codex terminal on screen at once.
+  // The switch changes the app's mode and every Claude/Codex terminal on screen.
   function switchAll(value) {
-    const switched = context.visibleIds().filter(id => supported(id) && isChat(id) !== (value === 'chat'));
-    for (const id of switched) { if (value === 'terminal') carryDraft(id, 'terminal'); setMode(id, value); if (value === 'chat') entering.add(id); }
+    const next = value === 'chat' ? 'chat' : 'terminal';
+    const visible = context.visibleIds().filter(id => supported(id) || starting(id));
+    const switched = visible.filter(id => isChat(id) !== (next === 'chat'));
+    context.setAppMode?.(next);
+    for (const id of visible) { if (next === 'terminal' && switched.includes(id)) carryDraft(id, 'terminal'); setMode(id, next); if (next === 'chat' && switched.includes(id)) entering.add(id); }
     context.save(); render();
-    if (value === 'chat') for (const id of switched) carryDraft(id, 'chat');
+    if (next === 'chat') for (const id of switched) carryDraft(id, 'chat');
+    // The workspace shows its start screen (or leaves it) for the new mode.
+    if (context.modeChanged?.(next, visible.length)) return;
     const id = context.activeId();
     if (isChat(id)) focus(id); else if (id) context.focusTerminal(id);
   }
@@ -1378,7 +1544,7 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
       pane.node.classList.toggle('is-chat', chat);
       const toggle = pane.node.querySelector('[data-chat-terminal]');
       if (toggle) {
-        toggle.hidden = !supported(id);
+        toggle.hidden = !supported(id) && !starting(id);
         toggle.setAttribute('aria-pressed', String(chat));
         toggle.title = chat ? t('터미널로 보기') : t('채팅으로 보기');
         toggle.setAttribute('aria-label', toggle.title);
@@ -1389,7 +1555,7 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
         // Switching to chat opens at the latest message. A hidden log also
         // loses its scroll position, so a log the user left at the bottom stays there.
         const opens = node.hidden || node.dataset.shown !== 'true', moved = !opens && placed.get(id) !== pane.node.parentElement;
-        if (opens) { node.dataset.pinned = 'true'; newShow(node); }
+        if (opens) { node.dataset.pinned = 'true'; newShow(node); staleSettings(id); }
         // Laid out again (a panel switch parks every pane and puts it back): a new showing too.
         else if (moved) newShow(node);
         placed.set(id, pane.node.parentElement);
@@ -1402,7 +1568,7 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
         // for any other reason (a start, another panel) is just there.
         if (opens && entering.has(id)) window.WhiteboxMotion?.enter(node, { from: 'none' });
         if (moved) window.WhiteboxMotion?.keepBeat(node);
-      } else if (nodes.get(id)) { if (!nodes.get(id).hidden) newShow(nodes.get(id)); nodes.get(id).hidden = true; delete nodes.get(id).dataset.shown; }
+      } else if (nodes.get(id)) { if (!nodes.get(id).hidden) newShow(nodes.get(id)); nodes.get(id).hidden = true; controls.get(id)?.close(); delete nodes.get(id).dataset.shown; }
     }
     entering.clear();
     renderMode();
@@ -1419,7 +1585,6 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
       if (next === 'chat') focus(id); else context.focusTerminal(id);
     }
   });
-  root.querySelectorAll('[data-workspace-mode]').forEach(button => button.addEventListener('click', () => switchAll(button.dataset.workspaceMode === 'chat' ? 'chat' : 'terminal')));
   setInterval(() => {
     const shown = context.visibleIds().filter(isChat);
     for (const id of shown) load(id);
@@ -1457,13 +1622,14 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
     markdown, turnsOf, workLabel, toolDetail, gone,
     // Called after each collaboration sync with the backend's job list.
     observe(jobs) {
-      const byId = new Map((jobs || []).filter(job => job.operation === 'chat').map(job => [job.id, job]));
+      const byId = new Map((jobs || []).filter(job => ['chat', 'chat-start'].includes(job.operation)).map(job => [job.id, job]));
+      observeStarts(byId);
       for (const [id, queue] of queues) {
         for (const item of queue) {
           const job = byId.get(item.id);
           if (!job || item.state !== 'sent') continue;
           item.job = job;
-          if (['failed', 'interrupted', 'stopped'].includes(job.state)) Object.assign(item, { state: 'failed', error: job.error || (job.state === 'stopped' ? t('작업을 멈췄어요.') : t('터미널을 확인해 주세요.')) });
+          if (['failed', 'interrupted', 'stopped'].includes(job.state)) Object.assign(item, { state: 'failed', error: job.error || (job.state === 'stopped' ? '작업을 멈췄어요.' : '터미널을 확인해 주세요.') });
         }
         if (queue.some(item => item.state === 'queued')) flush(id);
       }
@@ -1475,12 +1641,24 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
       return [...queues].flatMap(([id, queue]) => queue.filter(item => ['sending', 'sent'].includes(item.state))
         .map(item => ({ id: item.id, targetId: id, targetCreationId: item.targetCreationId, targetProviderPid: item.targetProviderPid, targetProvider: item.targetProvider })));
     },
-    forget(id) { clearFiles(id); modes.delete(id); queues.delete(id); views.delete(id); commands.delete(id); menus.delete(id); drawnTurns.delete(id); readAt.delete(id); watchers.get(id)?.disconnect(); watchers.delete(id); placed.delete(id); nodes.get(id)?.remove(); nodes.delete(id); },
+    forget(id) { composers.delete(id); controls.get(id)?.close(); controls.delete(id); settings.delete(id); for (const start of [...starts.values()]) if (start.terminalId === id) returnStart(start.id, startFailure('TERMINAL_CLOSED')); modes.delete(id); queues.delete(id); views.delete(id); commands.delete(id); menus.delete(id); drawnTurns.delete(id); readAt.delete(id); watchers.get(id)?.disconnect(); watchers.delete(id); placed.delete(id); nodes.get(id)?.remove(); nodes.delete(id); },
     // Only the chosen view is kept; typed messages are never resent after a restart.
+    beginStart, bindStart, endStart, startFailure,
+    // The new chat a terminal is still starting: its AI and first line, for the sidebar.
+    starting(id) { const start = starting(id); return start && { provider: start.provider, title: start.text.split('\n')[0].slice(0, 80) }; },
+    serializeStarts() { return [...starts.values()].map(({ id, provider, choice, text, terminalId, creationId }) => ({ id, provider, choice, text, terminalId, creationId })); },
+    // After a reload the start is drawn from here until main's jobs say more; it is never sent again.
+    restoreStarts(saved) {
+      for (const value of Array.isArray(saved) ? saved.slice(0, 20) : []) {
+        if (typeof value?.id !== 'string' || typeof value.text !== 'string' || !PROVIDERS.includes(value.provider)) continue;
+        beginStart(value); starts.get(value.id).open = false;
+        if (typeof value.terminalId === 'string' && value.terminalId && session(value.terminalId)?.creationId === value.creationId) bindStart(value.id, value.terminalId, value.creationId);
+      }
+    },
     serialize() { return [...modes].map(([id, value]) => ({ id, creationId: value.creationId, mode: value.mode })); },
     restore(saved) {
       for (const value of Array.isArray(saved) ? saved.slice(0, 200) : []) {
-        if (typeof value?.id === 'string' && typeof value.creationId === 'string' && value.mode === 'chat') modes.set(value.id, { creationId: value.creationId, mode: 'chat' });
+        if (typeof value?.id === 'string' && typeof value.creationId === 'string' && ['chat', 'terminal'].includes(value.mode)) modes.set(value.id, { creationId: value.creationId, mode: value.mode });
       }
     },
   };

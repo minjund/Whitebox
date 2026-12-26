@@ -2,7 +2,7 @@
 
 const { execFile } = require('child_process');
 const { promisify } = require('util');
-const { posixProcessRows, providerFromPosixProcess, utilityProcess } = require('./processMonitor');
+const { posixProcessRows, providerFromPosixProcess, restartedAs, markRestarted, utilityProcess } = require('./processMonitor');
 const { TerminalReviewCompletion } = require('./terminalReviewCompletion');
 const { conversationBackground, shellBackground, screenAgents } = require('./terminalBackground');
 const { detectPendingPrompt, detectDialogPrompt } = require('../renderer/terminal-prompt');
@@ -15,11 +15,15 @@ const BACKGROUND_HOLD_MS = 60_000;
 
 // `npx @openai/codex` runs node, then node again, then the native binary that
 // owns the session log. A package-runner root is followed down to the deepest
-// process of the same AI; an AI binary at the root is kept as is.
+// process of the same AI; an AI binary at the root is kept as is, unless it
+// restarted itself.
 const LAUNCHERS = new Set(['node', 'npx', 'npm', 'pnpm', 'bun', 'bunx']);
 function nativeAgent(root, providers) {
   let current = root;
-  while (LAUNCHERS.has(String(current.name || '').split('/').pop())) {
+  for (;;) {
+    const again = restartedAs(current, providers);
+    if (again) { current = again; continue; }
+    if (!LAUNCHERS.has(String(current.name || '').split('/').pop())) break;
     const next = providers.find(row => row.provider === current.provider && row.ancestorPids?.[0] === current.pid)
       || providers.find(row => row.provider === current.provider && row.ancestorPids?.includes(current.pid));
     if (!next) break;
@@ -38,7 +42,7 @@ async function eachLimited(items, limit, task) {
 // successfully completed. Silence and the shell's existence are not work signals.
 // Gemini CLI's input row is " > " ("* " in YOLO mode); Grok Build's "❯ " can sit
 // inside its boxed composer ("│ ❯ │"). Claude and Codex use "❯"/"›".
-const PROMPT_ROW = { gemini: /^ ?[>*!] /u, grok: /^\s*(?:│\s?)?[❯›]/u };
+const PROMPT_ROW = { codex: /^\s*[❯›»]/u, gemini: /^ ?[>*!] /u, grok: /^\s*(?:│\s?)?[❯›]/u };
 // Approval dialogs: Gemini "Allow execution of [Shell]?" / "Apply this change?"
 // with "● 1. Allow once"; Grok "Allow command?" with "Yes, proceed"; Codex
 // "Implement this plan?" with "1. Yes, implement this plan" and its MCP tool
@@ -51,7 +55,7 @@ function providerActivity({ text = '', native = {}, provider = '' } = {}) {
   const screen = tail.join('\n');
   const promptRow = PROMPT_ROW[provider] || /^\s*[❯›]/u;
   const trustChoice = tail.findLastIndex(line => /^\s*[❯›>]?\s*[1-3][.)]\s*\S/u.test(line) && isStartupRequest(line));
-  if (trustChoice >= 0 && !tail.slice(trustChoice + 1).some(line => /^\s*[❯›]/u.test(line))) return 'waiting';
+  if (trustChoice >= 0 && !tail.slice(trustChoice + 1).some(line => /^\s*[❯›»]/u.test(line))) return 'waiting';
   // Claude's question, sign-in or account dialog can be taller than the last 20 rows.
   if (detectPendingPrompt(screen) || detectDialogPrompt(text)
     || /(?:would you like to|do you want to|allow this|waiting for (?:approval|permission)|press (?:enter|return) to (?:continue|confirm))/iu.test(screen)
@@ -160,7 +164,7 @@ function processTable(output, now = Date.now()) {
     }
     row.provider = providerFromPosixProcess(row);
   }
-  return rows;
+  return markRestarted(rows);
 }
 
 class TerminalActivity {

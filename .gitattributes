@@ -1,3 +1,5 @@
 # Preserve the exact pinned upstream bytes on every platform.
 src/assets/lucide/LICENSE -text
 src/assets/lucide/square-menu.svg -text
+# cmd.exe reads batch files with Windows line endings.
+*.cmd -text

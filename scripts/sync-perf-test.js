@@ -85,6 +85,14 @@ const at = second => new Date(Date.UTC(2026, 10, 30, 0, 0, second)).toISOString(
   await npx.observe([{ id: 'n', creationId: 'c', pid: 100 }], new Map());
   assert.deepEqual(observed, [302], 'the native codex under npx is the one whose log is read');
 
+  // Claude that restarted itself: the inner process owns the log.
+  const restarted = ['100 1 100 100 Ss 00:10 /bin/zsh /bin/zsh', '400 100 400 400 S+ 00:09 /Users/me/.loca /Users/me/.local/bin/claude --model haiku',
+    '401 400 400 400 S+ 00:05 /Users/me/.loca /Users/me/.local/share/claude/versions/2.1.357 --model haiku'].join('\n');
+  const again = new TerminalActivity({ platform: 'darwin', now: () => 10000, execute: async () => ({ stdout: restarted }),
+    completion: { observe: async child => { observed.push(child.pid); return { available: false }; } } });
+  await again.observe([{ id: 'n', creationId: 'c', pid: 100 }], new Map());
+  assert.equal(observed.at(-1), 401, 'the restarted Claude is the one whose log is read');
+
   // At most three terminals are observed at once.
   let active = 0, peak = 0;
   const shells = Array.from({ length: 10 }, (_, index) => `${500 + index} 1 ${500 + index} ${500 + index} Ss 00:10 /bin/zsh /bin/zsh\n${600 + index} ${500 + index} ${600 + index} ${600 + index} S+ 00:09 /opt/bin/claude claude`).join('\n');

@@ -143,6 +143,22 @@ async function clickPackagedUpdate(driver, installer, version, options = {}) {
     if (Date.now() >= deadline) throw new Error('Packaged renderer bootstrap did not finish');
     await new Promise(resolve => setTimeout(resolve, 200));
   }
+  // A first run that starts in chat opens no shell by itself; open one the way
+  // its own button does, so there is a real session to preserve. The workspace
+  // is published only after its startup terminal exists, so an older version,
+  // or terminal mode, always has one here and is left alone.
+  if (workspace && await renderer(`(() => { const state = WhiteboxWorkspace.getState(); return state.viewMode === 'chat' && !state.activeId; })()`)) {
+    while (await renderer('WhiteboxWorkspace.getState().busy')) {
+      if (Date.now() >= deadline) throw new Error('Chat-first workspace stayed busy before the update check');
+      await new Promise(resolve => setTimeout(resolve, 200));
+    }
+    await renderer('WhiteboxWorkspace.createTerminal().then(() => true)');
+    while (!await renderer('Boolean(WhiteboxWorkspace.getState().activeId)')) {
+      if (Date.now() >= deadline) throw new Error('Chat-first workspace did not open the shell for the update check');
+      await new Promise(resolve => setTimeout(resolve, 200));
+    }
+    console.log('PASS chat-first profile opened one shell for the packaged update check');
+  }
   await renderer(`(${select('settings')}.click(), true)`);
   // Native .click() is ignored while the startup check disables this button.
   // Wait for the same enabled state a person needs, then click exactly once.

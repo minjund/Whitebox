@@ -94,7 +94,7 @@ check uses scripted activity counters; it never invokes a paid AI provider.
 - **새 패널** starts a separate panel. **⌘/Ctrl D** and
   **⌘/Ctrl Shift D** split right and down.
 - Drag a terminal from the sidebar or its terminal header onto a panel in the
-  sidebar or top bar to join it. Drop onto the left, right, top, or bottom of a
+  sidebar to join it. Drop onto the left, right, top, or bottom of a
   visible terminal to choose the split position. The highlighted region shows
   the destination.
 - Drop onto **새 패널 · 여기로 끌어 분리** to move the terminal out into a
@@ -139,6 +139,158 @@ restoration. It also checks delayed creation/mount feedback, failure rollback,
 reconnect without duplicate shells, disclosure arrows, sidebar trash and real shell
 exit state. Its review responses are fixtures rather than live model calls.
 
+## The first run
+
+A new profile first asks whether to start in the chat view or the terminal view
+(`renderer/first-run-choice.js`). Chat opens the new-chat screen; terminal opens
+one shell. The switch in the status row, a new chat, or any terminal that opens also
+answers the question, and the switch changes the view later.
+
+- Until it is answered, `whitebox:workspace:v2` holds `startChoice: "pending"`
+  beside the default `viewMode: "chat"`, so the next run asks again. The answer
+  removes the field and is written at once.
+- It is not shown when the profile has a saved workspace without that field, a
+  terminal, something in the trash, a project from before the workspace was
+  first saved, or `whitebox:dashboard-preferences:v2`, which LoadToAgent 1.6 and
+  Whitebox 1.7 wrote at every start.
+- The rest of the app starts behind it: `window.WhiteboxWorkspace` is available
+  and `createTerminal()` closes it.
+
+Validation: `scripts/tests/first-run-choice.js`, run by
+`electron scripts/terminal-workspace-check.js --chat-only` (alone with
+`--first-run-only`).
+
+## Starting a new chat
+
+A new chat is a Whitebox terminal with Claude or Codex in it. The main process
+owns the start (`src/chatStart.js`); the window calls `terminalCollaboration`:
+
+- `chat-providers` lists Claude and Codex with `available` and `reason`
+  (`ready`, `not-installed`, `hidden`, `unknown`). A CLI the app cannot see is
+  looked up once more in the login shell (`src/chatProviders.js`), whose answer is
+  kept for 30 minutes unless a new look is asked for. `models`
+  (`[{ id, label }]`) are the names to offer, `[]` when they cannot be read.
+  `efforts`, `defaultEffort` (`''` when it cannot be told) and `speeds` (beyond
+  the standard one, `[]` for none: `{ id, label, times }` with `moreUsage` for
+  Codex, `extraCost` and `runsOn` for Claude) stand on the provider for
+  its own default model and on each model. `codeMode` is true for Claude Code
+  2.1.323 and newer. They are read in `src/chatOptions.js`: Codex's from its
+  model list and `config.toml`, Claude's from a fixed list.
+- `chat-start` `{ id, provider, cwd, message, model?, effort?, speed?, codeMode?,
+  cols?, rows? }` makes the terminal and returns `{ ok, id, job, terminal }`, or `{ ok: false, code, error,
+  returnText }`. The same `id` never makes or sends anything twice.
+- `chat-start-cancel` `{ id }` ends a start that has not been delivered.
+
+The window puts the terminal in a panel. Only then is `claude` or `codex` typed
+into its login shell, with no permission option added. A picked `model` is added
+as a quoted `--model` for that session only; without one the CLI's own default
+applies. Claude starts with a model it does not have and answers the first
+message with an error, so that chat job ends `interrupted`.
+
+`effort`, `ultracode`, `speed` and `codeMode` last for that one process too; the AI's
+settings are not touched, and a value the list does not have is `INVALID_REQUEST`:
+
+- Effort: Claude `--effort`, Codex `-c model_reasoning_effort=`.
+- Ultracode (Claude 2.1.203 and newer): on or off beside the level, which stays:
+  `--settings '{"ultracode": true}'`, in one object with Fast's.
+- Earlier Claude models (`src/claudeEarlierModels.js`): `/model <id>` would save one
+  as the person's default, so Claude's `modelPicker` setting (2.1.242 and newer)
+  adds them to its own menu, for every Claude started in a Whitebox terminal. The
+  provider adapter passes it; on Windows the new chat's settings file has it. It is
+  left out when the person's `settings.json` has a `modelPicker`, and a chat whose
+  process was started without it is offered the current models only.
+- Speed: Codex `-c service_tier=`, with the ids its model list has (`priority`
+  is Fast). Claude's `fast` exists on Opus 5.5 only, so it
+  is `--model claude-opus-5-5 --settings '{"fastMode": true}'`; it draws from
+  usage credits. The start screen asks before Fast is turned on, as a running chat
+  does, and never keeps a speed: it is for the next message only. The provider
+  adapter joins that one setting with the terminal guard hooks. On Windows the
+  setting is a file, because Windows PowerShell drops the quotes.
+- Terminal guard and reply language: the provider adapter's (see "Terminal guard
+  hook"). Windows has no adapter, so there the settings file of every new Claude chat has
+  the hooks. One line works in Git Bash and in PowerShell and runs
+  `bin/terminal-guard-hook.cmd`; a guard that cannot run never blocks Claude. A
+  `claude` typed by hand on Windows has no guard.
+- Code Mode: `CLAUDE_CODE_EXPERIMENTAL_CODE_MODE=1` in front of the command.
+  Claude asks once whether to turn it on (`needs-user`, `question`); Whitebox
+  never answers. After a yes Claude runs itself again as its own child, and that
+  child is the terminal's AI (`restartedAs` in `src/processMonitor.js`).
+  `job.start.codeModeState` is what Claude then says: `on`, `off`,
+  `unavailable` or `next-start`. The message goes in with any of them. Whitebox
+  never resumes these terminals itself; a resume typed without the variable goes
+  on with the ordinary tools, and Claude prints the command that keeps Code Mode.
+
+The refresh result's
+`jobs` carry the state: `creating`, `opening`, `launching`, `preparing`,
+`needs-user` (`blocked.kind`: `trust`, `login`, `update`, `question`,
+`unknown`), `failed` (`code`), `stopped`. The message is sent as one guarded
+paste after the AI's own empty input box is seen on two screens. When decoration
+keeps redrawing the screen, the terminal itself is read right before the write, and
+the write is refused if anything came after that; it is tried again, and in the end
+the message is given back. The job then
+becomes the ordinary `chat` job of the same `id`. It is never typed into a
+question or put on a command line. `returnText: true` means it was certainly
+not sent; `DELIVERY_UNKNOWN` means it may have been, and nothing repeats it. An
+app restart ends a start with `APP_RESTARTED` and keeps the text to give back.
+
+Validation: `scripts/tests/chat-start.js` (part of `npm test`) covers both
+providers, the waiting screens, each failure, restarts, cancels and duplicates
+with a fake terminal host.
+
+
+## Model, effort and speed of a running chat
+
+`src/chatSettings.js` reads and changes the model, reasoning effort, speed and Ultracode
+of a chat that is already running, through `terminalCollaboration`:
+
+- `chat-settings` types nothing. It answers `models` (`{ id, label }`), `model`
+  (`''` when the one in use is not in that list) and `modelName`, `efforts`, `defaultEffort` and
+  `speeds` for the model the chat uses now, and `effort`, `ultracode`, `speed`.
+  The AI's screen comes first (Claude's input box border and footer, Codex's
+  status row), then the later of the session log and the last confirmed change.
+  What cannot be read is `''` (effort) or `null` (speed), and `known` is false
+  while the input box or status row is not on the screen.
+- `chat-setting` `{ id, name: 'model' | 'effort' | 'ultracode' | 'speed', value }` answers once the
+  terminal itself confirmed the change. The same `id` never types twice. Codes:
+  `INVALID_REQUEST`, `SESSION_CHANGED`, `SCREEN`, `BUSY`, `QUESTION`, `DRAFT`,
+  `UNSUPPORTED`, `REFUSED` (with the AI's own words), `NOT_CONFIRMED`,
+  `MENU_OPEN` (a menu or typed text could not be taken back) and `FAILED`.
+
+| | Model | Effort | Speed |
+| --- | --- | --- | --- |
+| Claude | `/model`, arrows, `s` (this session only); yes to reading the conversation again | `/effort`, arrows, `s` (this session only); `/effort ultracode` and `/effort ultracode off` | `/fast on`, `/fast off` |
+| Codex | `/model`, the model, the level in use or the model's own, `s` | `/model`, the current model, the level, `s` (this session only) | the speed's own command, a toggle |
+
+The model names come from the AIs themselves: Claude Code answers an SDK
+`initialize` request with its list and default (`src/chatModels.js`; no message is
+sent), Codex keeps its list in `models_cache.json`.
+
+Neither AI has a session-only speed: Claude writes `fastMode` to `settings.json`
+and Codex `service_tier` to `config.toml`, so each speed carries `saved: true`.
+Turning Claude's Fast off leaves the chat on the model Fast switched it to.
+
+A pick shows at once, marked as on its way, and goes back if it is refused. Arrows
+for a row that is already known go in together.
+
+Every key follows a look at the terminal's own output, drawn again in the main
+process, and is refused by the terminal host if new output came since. Enter is
+given to a command only when the AI's command list shows it and the input box
+holds exactly it: Codex sends an unknown command with arguments to the model as a
+message. Codex commands therefore never get arguments, a speed is typed only as one of the
+commands known here (`/fast`, `/ultrafast`), never by the name in Codex's list, and number keys, which
+save a level as the default, are never used. On any other screen Whitebox closes
+its own menu with Escape, takes its own text back and reports the failure.
+
+After "ultra" and "max" Codex plays an animation over its status row for about
+2 s. A screen that is only unsettled is looked at again for up to 3 s before the
+answer is `BUSY`; a question, a draft or a working AI is answered at once.
+
+While a change runs the terminal is held: messages wait, a second change is
+`BUSY`, and the panels keep the screen from before the menu, so it is not taken
+for a question. `/effort`, `/effort ultracode`, `/effort ultracode off`,
+`/fast on` and `/fast off` are not shown as messages in the chat; any other form,
+such as `/effort high`, is the person's and stays.
+
 ## Panel control
 
 Panel membership is registered automatically when terminals are added or moved.
@@ -162,7 +314,8 @@ terminals through Whitebox (the `whitebox_panel` MCP tools or the `whitebox` CLI
   Whitebox PTYs have.
 
 Claude receives the hooks per session through `--settings` from the provider
-adapter; a user-supplied `--settings` flag is left unchanged and Claude's global
+adapter, joined with the fast mode setting of a new chat; a user-supplied
+`--settings` flag is left unchanged and Claude's global
 settings are not edited. Codex ignores hooks passed with `-c`, so Whitebox
 registers the guard in `~/.codex/hooks.json` and records its reviewed hash in
 `config.toml` at startup. Existing hook groups keep their positions.

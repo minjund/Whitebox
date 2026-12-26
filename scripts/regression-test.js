@@ -61,6 +61,8 @@ require('./tests/summary-shape-content').registerSummaryShapeContentTests(contex
 require('./tests/monitor-scan-cost').registerMonitorScanCostTests(context);
 require('./tests/summary-providers').registerSummaryProviderTests(context);
 require('./tests/terminal-conversation').registerTerminalConversationTests(context);
+require('./tests/chat-start').registerChatStartTests(context);
+require('./tests/chat-settings').registerChatSettingsTests(context);
 registerAutomationMonitorTests(context);
 registerSessionIntelligenceTests(context);
 registerTerminalInteractionTests(context);
@@ -78,6 +80,9 @@ registerSourcePluginActivationTests(context);
 registerCodexSharedAppServerTests(context);
 require('./tests/terminal-startup-recovery').registerTerminalStartupRecoveryTests(context);
 registerBrandMigrationTests(context);
+require('./tests/app-identity').registerAppIdentityTests(context);
+require('./tests/app-shared-state').registerAppSharedStateTests(context);
+require('./tests/dev-appearance').registerDevAppearanceTests(context);
 registerComprehensionPacketTests(context);
 registerComprehensionParserProjectionTests(context);
 require('./tests/background-questionnaire').registerBackgroundQuestionnaireTests(context);
