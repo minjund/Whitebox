@@ -239,7 +239,7 @@
    buttons on the left. */
 @media (prefers-color-scheme:dark){[data-theme=light] #terminalWorkspace::before{content:'';position:absolute;left:0;top:0;width:var(--wb-buttons-left);height:var(--wb-lights);pointer-events:none;
   --wb-dot:#b4bbb0 0 calc(var(--wb-lights)*.17),transparent calc(var(--wb-lights)*.19);
-  background:radial-gradient(circle at 23.9% 50%,var(--wb-dot)),radial-gradient(circle at 50% 50%,var(--wb-dot)),radial-gradient(circle at 76.1% 50%,var(--wb-dot));z-index:1}}
+  background:radial-gradient(circle at 23.9% 50%,var(--wb-dot)),radial-gradient(circle at 50% 50%,var(--wb-dot)),radial-gradient(circle at 76.1% 50%,var(--wb-dot));z-index:4}}
 .wb-sidebar-bottom>[data-action=settings]{min-width:0;display:flex;align-items:center;gap:3px}.wb-sidebar-bottom>[data-action=settings]>.wb-icon{flex:none}.wb-sidebar-bottom>[data-action=settings]>span{min-width:0;word-break:keep-all;overflow-wrap:anywhere}
 /* The top row, beside the window buttons: where you are, the view switch and
    light/dark. Its middle is the middle of the window buttons, whose places are

@@ -94,6 +94,10 @@ async function run({ evaluate, waitFor, manager, win, reload, creation, setWorks
       await idle();
     }
   }
+  // The sidebar beside it slides whole.
+  await cdp.sendCommand('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'no-preference' }] });
+  await fresh();
+  await require('./sidebar-edge')({ evaluate, win, name: 'first run' });
   await cdp.sendCommand('Emulation.setEmulatedMedia', { features: [] }); cdp.detach();
 
   // Chat, by keyboard. The next run does not ask.

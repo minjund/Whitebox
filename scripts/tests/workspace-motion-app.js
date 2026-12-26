@@ -29,7 +29,7 @@ module.exports = async function workspaceMotionChecks({ evaluate, waitFor, win, 
     await require('./workspace-motion-dialogs')({ run, watch, media, assert, win }); timeAgain();
     await require('./workspace-motion-lists')({ run, media, assert }); timeAgain();
     await require('./workspace-motion-theme')({ run, media, assert, win, manager }); timeAgain();
-    await require('./workspace-motion-slide')({ run, media, assert, win, manager }); timeAgain();
+    await require('./workspace-motion-slide')({ run, media, assert, win, manager, evaluate }); timeAgain();
   } finally {
     await cdp.sendCommand('Emulation.setEmulatedMedia', { features: [] }).catch(() => {});
     if (!attached) cdp.detach();

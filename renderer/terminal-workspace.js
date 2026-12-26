@@ -2526,8 +2526,9 @@
       if (!found.tabs.length) await openNew(viewMode === 'chat' ? '' : 'row');
     }
     if (action === 'expand') {
-      showWide(!expanded, layout.ids(canvasLayout()).length === 1);
-      renderLayout();
+      if (!expanded) { showWide(true, layout.ids(canvasLayout()).length === 1); renderLayout(); }
+      // Back: the terminals are arranged first, so that all of them come along with the sidebar.
+      else { expanded = false; renderLayout(); motion.sidebarMoves({}, () => { root.classList.remove('terminal-expanded'); }); }
     }
     if (action === 'trash') {
       renderTrash(true); trashNotice(''); $('#wbTrash').showModal(); motion.opened($('#wbTrashList').children);

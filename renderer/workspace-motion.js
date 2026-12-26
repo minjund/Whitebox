@@ -145,11 +145,12 @@ window.WhiteboxWorkspaceMotion = function createWorkspaceMotion({ root, ready })
   // fitted once), and each part comes from where the eye last saw it, so a second
   // press halfway turns the same way back. The hidden sidebar is out of reach at
   // once (CSS); only its picture, the element itself, is drawn until it is outside.
-  // `write` changes the class. `wide`: "넓게 보기" where other panes come or go.
+  // `write` changes the class. `wide`: "넓게 보기" where other panes go; the one that stays grows with the next panes().
   const EDGE = 12; // px of a pane's right border and its corners
   const px = (x, more) => ({ translate: `${x}px 0px`, ...more });
   let slide = [], sides = null; // Animations; the element that holds the right sides
   const rights = new Map(); // pane -> its right side while it slides: { edge, held, from }
+  let widening = null; // the pane that stays, and where it was, until it is drawn
   function settle() {
     for (const animation of slide) animation.finish();
     for (const { held } of rights.values()) held?.cancel();
@@ -159,7 +160,7 @@ window.WhiteboxWorkspaceMotion = function createWorkspaceMotion({ root, ready })
   const box = node => node.getBoundingClientRect();
   const middle = node => box(node).left + box(node).width / 2;
   const contentLeft = canvas => Math.min(...[...canvas.querySelectorAll('h2, p, button, textarea, .wb-chat-bubble')].filter(node => node.getClientRects().length).map(node => box(node).left));
-  const centred = canvas => [...canvas.querySelectorAll('.wb-start-body > *, .wb-empty > *')].filter(node => node.getClientRects().length);
+  const centred = canvas => [...canvas.querySelectorAll('.wb-start-body > *, .wb-empty > *, .wb-first-run-body > *')].filter(node => node.getClientRects().length);
   const paneButtons = pane => [...pane.querySelectorAll(':scope > header > :is(button, .wb-pane-state)')];
   function sidebarMoves({ wide = false } = {}, write) {
     const side = root.querySelector('.wb-sidebar'), crumbs = root.querySelector('.wb-breadcrumbs'), canvas = root.querySelector('#wbCanvas');
@@ -167,22 +168,27 @@ window.WhiteboxWorkspaceMotion = function createWorkspaceMotion({ root, ready })
     // A composition stays where it is: nothing slides under it.
     const was = shown(), still = !ready() || composing || M.reduced() || document.hidden;
     const panes = wide || still ? [] : [...canvas.querySelectorAll('.wb-pane')], dividers = panes.length ? [...canvas.querySelectorAll('.wb-divider')] : [];
-    const seen = still ? null : { side: box(side), crumbs: box(crumbs).left, content: contentLeft(canvas), centred: new Map(centred(canvas).map(node => [node, { at: middle(node), width: box(node).width }])), dividers: dividers.map(middle), panes: panes.map(pane => {
-      const { left, right, width } = box(pane), running = rights.get(pane)?.edge.isConnected && rights.get(pane);
-      return { left, width, right: running ? box(running.edge).right : right, held: running?.held?.playState === 'running' ? running : null };
-    }) };
-    const pictures = panes.map((pane, index) => (seen.panes[index].held ? null : M.leave(paneButtons(pane), { ...STEP, frames: [px(0), px(0)] })));
+    // A picture of buttons without a right side to go with: the real ones are back before anything is measured.
+    if (!still) for (const [pane, { edge, held }] of rights) if (!edge) { held?.cancel(); rights.delete(pane); for (const button of paneButtons(pane)) for (const animation of button.getAnimations()) if (slide.includes(animation)) animation.cancel(); }
+    // A pane that is just coming in only fades from here on: it comes with the sidebar, not on a way of its own.
+    for (const pane of panes) if (arriving(pane)) sliding.get(pane.dataset.terminalId).animation.effect.setKeyframes([{ opacity: 0 }, { opacity: 1 }]);
+    const grows = wide && was && !still ? canvas.querySelector('.wb-pane.is-selected') : null, grown = grows && paneSeen(grows);
+    const seen = still ? null : { side: box(side), crumbs: box(crumbs).left, content: contentLeft(canvas), centred: new Map(centred(canvas).map(node => [node, { at: middle(node), width: box(node).width }])), dividers: dividers.map(middle), panes: panes.map(paneSeen) };
+    const picture = (pane, { held }) => (held ? null : M.leave(paneButtons(pane), { ...STEP, frames: [px(0), px(0)] }));
+    const pictures = panes.map((pane, index) => picture(pane, seen.panes[index])), taken = grown && picture(grows, grown);
     write();
     const now = shown();
-    if (now === was) { for (const picture of pictures) picture?.cancel(); return; }
+    if (now === was) { for (const item of [...pictures, taken]) item?.cancel(); return; }
     for (const animation of slide) animation.cancel();
-    if (!panes.length) for (const { held } of rights.values()) held?.cancel();
+    if (!panes.length) for (const { held } of rights.values()) if (held !== grown?.held?.held) held?.cancel();
     slide = []; rights.clear(); sides?.remove(); sides = null;
     if (still) return;
     const keep = animation => { if (animation) slide.push(animation); return animation; };
     const move = (node, from) => Math.abs(from) >= 1 && node.getClientRects().length ? keep(M.play(node, [px(from), px(0)], STEP)) : null;
     const width = now ? side.offsetWidth : seen.side.width, edge = seen.side.width ? seen.side.right : 0;
-    const drawn = now ? {} : { display: 'flex', width: `${width}px` };
+    // Over everything beside it: what stands in the middle goes half as far, and the
+    // background it stands on would cover the sidebar (a chat in a pane has z-index 2).
+    const drawn = { zIndex: 3, ...(now ? {} : { display: 'flex', width: `${width}px` }) };
     keep(M.play(side, [px(edge - width, drawn), px(now ? 0 : -width, drawn)], STEP));
     const from = edge - (now ? width : 0), along = seen.crumbs - box(crumbs).left, back = root.querySelector('.wb-sidebar-show');
     move(crumbs, along);
@@ -198,24 +204,41 @@ window.WhiteboxWorkspaceMotion = function createWorkspaceMotion({ root, ready })
       const by = wide ? from : seen.content - contentLeft(canvas), rest = [];
       if (!wide) for (const node of centred(canvas)) {
         const old = seen.centred.get(node);
-        if (old && Math.abs(old.width - box(node).width) < 1) rest.push([node, old.at - middle(node) - by]);
+        if (old && (node.matches('h2, p') || Math.abs(old.width - box(node).width) < 1)) rest.push([node, old.at - middle(node) - by]);
       }
       move(canvas, by);
       for (const [node, more] of rest) move(node, more);
+      if (grown) widening = { ...grown, node: grows, by, held: grown.held?.held || taken, from: grown.held?.from ?? grown.right };
       return;
     }
     [canvas, ...canvas.querySelectorAll('.wb-split')].forEach(open);
     dividers.forEach((node, index) => move(node, seen.dividers[index] - middle(node)));
     rightSides(canvas, panes, seen.panes, pictures, keep);
   }
+  const arriving = pane => { const item = sliding.get(pane.dataset.terminalId); return Boolean(item?.enter && item.animation.playState === 'running'); };
+  // What the eye sees of a pane that may be sliding.
+  function paneSeen(pane) {
+    const { left, right, width, top, bottom } = box(pane), running = rights.get(pane)?.edge?.isConnected && rights.get(pane);
+    return { left, width, top, bottom, right: running ? box(running.edge).right : right, held: running?.held?.playState === 'running' ? running : null };
+  }
+  // The picture of buttons goes from where they were seen to their place, and the real ones wait for it.
+  function buttonsGo(pane, held, start, end) {
+    const copies = held.effect.target.parentNode;
+    copies.host.style.clipPath = 'none';
+    for (const copy of copies.children) for (const animation of copy.getAnimations()) { animation.effect.setKeyframes([start, end].map(([x, y]) => ({ translate: `${x}px ${y}px` }))); animation.currentTime = 0; }
+    for (const button of paneButtons(pane)) slide.push(M.play(button, [{ opacity: 0 }, { opacity: 0 }], STEP));
+    return copies.host;
+  }
   // A pane goes with its left side. Its right side has a way of its own (none at
   // the end of the window), so it is cut off the pane and drawn under it, and its
   // buttons are a picture until the real ones are there.
-  function rightSides(canvas, panes, seen, pictures, keep) {
+  function rightSides(canvas, panes, was, pictures, keep) {
     const layer = document.createElement('div'), cut = right => ({ clipPath: `inset(0px ${right}px 0px 0px)` });
     layer.setAttribute('aria-hidden', 'true'); layer.inert = true;
     layer.style.cssText = 'position:absolute;inset:0;pointer-events:none';
-    const places = panes.map(box), outer = box(root);
+    const places = panes.map(box), outer = box(root), last = Math.max(...places.map(place => place.right));
+    // Nothing goes over the end: turned back out of "넓게 보기", the canvas was still on its way.
+    const seen = was.map(old => ({ ...old, right: Math.min(old.right, last), from: old.held?.from ?? old.right }));
     panes.forEach((pane, index) => {
       const old = seen[index], place = places[index], left = old.left - place.left, right = old.right - place.right, gap = Math.max(0, right - left);
       const own = getComputedStyle(pane), header = pane.querySelector(':scope > header'), head = getComputedStyle(header);
@@ -224,15 +247,19 @@ window.WhiteboxWorkspaceMotion = function createWorkspaceMotion({ root, ready })
       edge.style.cssText = `position:absolute;box-sizing:border-box;overflow:hidden;left:${place.right - outer.left - width}px;top:${place.top - outer.top}px;width:${width}px;height:${place.height}px;background:${body.backgroundColor};border:${own.borderTopWidth} solid ${own.borderRightColor};border-left:0;border-radius:0 ${own.borderTopRightRadius} ${own.borderBottomRightRadius} 0`;
       top.style.cssText = `box-sizing:border-box;height:${header.offsetHeight}px;background:${head.backgroundColor};border-bottom:${head.borderBottomWidth} solid ${head.borderBottomColor}`;
       edge.append(top); layer.append(edge);
-      const held = old.held?.held || pictures[index], first = old.held?.from ?? old.right;
+      const held = old.held?.held || pictures[index], first = old.from;
       rights.set(pane, { edge, held, from: first });
       keep(M.play(pane, [px(left, cut(Math.max(0, left - right) + EDGE)), px(0, cut(EDGE))], STEP));
-      if (!held) return;
       // The picture was taken at `first`, before the first press; turned back, it goes on from where it is.
-      const copies = held.effect.target.parentNode;
-      copies.host.style.clipPath = 'none';
-      for (const copy of copies.children) for (const animation of copy.getAnimations()) { animation.effect.setKeyframes([px(old.right - first), px(place.right - first)]); animation.currentTime = 0; }
-      for (const button of paneButtons(pane)) keep(M.play(button, [{ opacity: 0 }, { opacity: 0 }], STEP));
+      const host = held && buttonsGo(pane, held, [old.right - first, 0], [place.right - first, 0]);
+      // A pane that comes in meanwhile ("넓게 보기" is over) comes in with all its parts.
+      // Half transparent, two parts must not lie on each other: the right side shows only what is cut off the pane.
+      if (arriving(pane)) {
+        const left = more => ({ clipPath: `inset(0px 0px 0px ${width - EDGE - 1 - more}px)` });
+        keep(M.play(edge, [left(gap), left(0)], STEP));
+        for (const part of [edge, host]) if (part) keep(M.enter(part, { from: 'none' }));
+        for (const copy of host?.shadowRoot.children || []) copy.style.opacity = '1'; // taken when the pane was still to come
+      }
     });
     canvas.before(layer); sides = layer;
     panes.forEach((pane, index) => keep(M.play(rights.get(pane).edge, [px(seen[index].right - places[index].right), px(0)], STEP)));
@@ -249,7 +276,8 @@ window.WhiteboxWorkspaceMotion = function createWorkspaceMotion({ root, ready })
   for (const type of ['compositionstart', 'compositionupdate']) root.addEventListener(type, () => { composing = true; settle(); for (const [id, item] of sliding) if (item.grow) stop(id); }, true);
   root.addEventListener('compositionend', () => { composing = false; }, true);
   // Places count from the canvas's own corner: with the sidebar the whole canvas moves (SIDE-21), and that is no change of a pane.
-  function panePlaces(canvas) {
+  // `wider`: where a pane was before the sidebar left and the canvas got its room.
+  function panePlaces(canvas, wider) {
     const result = new Map(), at = canvas.getBoundingClientRect();
     for (const node of canvas.querySelectorAll('.wb-pane')) {
       const id = node.dataset.terminalId, rect = node.getBoundingClientRect();
@@ -257,6 +285,10 @@ window.WhiteboxWorkspaceMotion = function createWorkspaceMotion({ root, ready })
       const running = sliding.get(id)?.animation.playState === 'running';
       const [dx = 0, dy = 0] = running ? (getComputedStyle(node).translate.match(/-?[\d.]+/gu) || []).map(Number) : [];
       result.set(id, { node, dx, dy, x: rect.left - at.left - dx, y: rect.top - at.top - dy, w: rect.width, h: rect.height, seen: seen(node, running && sliding.get(id).grow, { x: rect.left - at.left, y: rect.top - at.top, w: rect.width, h: rect.height }) });
+    }
+    if (wider) {
+      const full = { x: wider.left - at.left, y: wider.top - at.top, w: wider.right - wider.left, h: wider.bottom - wider.top };
+      result.set(wider.node.dataset.terminalId, { node: wider.node, dx: 0, dy: 0, ...full, seen: seen(wider.node, false, full) });
     }
     return result;
   }
@@ -316,7 +348,9 @@ window.WhiteboxWorkspaceMotion = function createWorkspaceMotion({ root, ready })
   // `still`: the panes are being held (a divider), so they only take their places.
   function panes(canvas, { screen, still = false }, write) {
     const quiet = still || composing || !ready() || M.reduced();
-    const before = quiet ? null : panePlaces(canvas), known = onCanvas, sent = quiet ? null : sentFrom(canvas);
+    const wider = widening; widening = null;
+    if (quiet) wider?.held?.cancel();
+    const before = quiet ? null : panePlaces(canvas, wider), known = onCanvas, sent = quiet ? null : sentFrom(canvas);
     // The first-run choice was made: its picture goes while the next screen comes.
     if (!quiet && screenWas === 'choice' && screen() !== 'choice') M.leave(canvas.querySelector('.wb-first-run-body'));
     write();
@@ -344,6 +378,12 @@ window.WhiteboxWorkspaceMotion = function createWorkspaceMotion({ root, ready })
         // The splits cut off what is outside them; not while a pane passes from one to another.
         if (animation && !enter && !grow) for (let split = node.parentElement; split && split !== canvas; split = split.parentElement) M.play(split, [{ overflow: 'visible' }, { overflow: 'visible' }], { duration: 'slow' });
       }
+      const place = wider?.held && after.get(wider.node.dataset.terminalId);
+      if (place) {
+        const at = canvas.getBoundingClientRect();
+        buttonsGo(wider.node, wider.held, [wider.right - wider.from, 0], [at.left - wider.by + place.x + place.w - wider.from, at.top + place.y - wider.top]);
+        rights.set(wider.node, { edge: null, held: wider.held });
+      } else wider?.held?.cancel();
       // An empty or waiting screen comes in once, not with every render.
       if (screenNow && screenNow !== screenWas) M.stagger((canvas.querySelector(':scope > .wb-chat-start > .wb-start-body') || canvas.firstElementChild)?.children || [], { from: 'none' });
     }
