@@ -41,7 +41,12 @@ async function run({ evaluate, waitFor: look, win, fixture, reload, setUsage }) 
   const chip = `(${control} && !${control}.hidden ? ${control}.querySelector('span').textContent : null)`, told = `(${$('.wb-chat-account')}?.innerText || '')`;
   const free = () => waitFor(`${control} && !${control}.hidden && ${control}.getAttribute('aria-disabled') !== 'true' && !${control}.disabled`, 'the account can be changed');
   const open = async (account = '') => { await free(); await evaluate(`${control}.click()`); if (account) await evaluate(`${menu}.querySelector('[data-chat-row="${account}"]').click()`); };
-  const go = async account => { await open(account); await waitFor(`${menu}.querySelector('[data-chat-row=go]')`, 'the page that asks'); await evaluate(`${menu}.querySelector('[data-chat-row=go]').click()`); };
+  // An answer is on the screen a moment before the app's next look ends its message; until then a change is refused, as it should be.
+  const idle = async () => {
+    const running = () => [...fixture.app.jobs.values()].filter(job => ['opening', 'launching', 'preparing', 'starting', 'sending', 'running'].includes(job.state));
+    for (const end = Date.now() + 15_000; running().length; await pause(50)) if (Date.now() > end) throw new Error(`a message never ended: ${json(running())}`);
+  };
+  const go = async account => { await idle(); await open(account); await waitFor(`${menu}.querySelector('[data-chat-row=go]')`, 'the page that asks'); await evaluate(`${menu}.querySelector('[data-chat-row=go]').click()`); };
   const asked = () => Object.values(dirs).flatMap(dir => fs.readdirSync(path.join(dir, 'projects'), { recursive: true }).filter(file => file.endsWith('.jsonl')).map(file => path.join(dir, 'projects', file)))
     .map(file => [file, fs.readFileSync(file, 'utf8').trim().split('\n').map(line => JSON.parse(line)).filter(row => row.type === 'user').map(row => row.message.content)]);
   const language = locale => evaluate(`(() => { const list = document.querySelector('#wbLanguage'); list.value = '${locale}'; list.dispatchEvent(new Event('change', { bubbles: true })); })()`).then(() => pause(300));
@@ -62,6 +67,7 @@ async function run({ evaluate, waitFor: look, win, fixture, reload, setUsage }) 
   assert.match(await evaluate(`${menu}.innerText`), /지금까지의 대화 전체가 work 계정으로 전달되고, 그 계정의 사용량을 써요/u);
   await capture('running-chat-confirm');
   assert.equal(fixture.calls.some(call => call.operation === 'chat-account-switch'), false, 'nothing was changed yet');
+  await idle();
   await evaluate(`${menu}.querySelector('[data-chat-row=go]').click()`);
   await waitFor(`${told}.includes('work 계정으로 바꾸는 중')`, 'the change is shown');
   // Written meanwhile: it waits here and goes to the other account, once.
