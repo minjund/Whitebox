@@ -110,7 +110,9 @@ function run() {
     const marker = document.querySelector('.wb-dev-marker');
     const box = marker.getBoundingClientRect();
     const covered = [...document.querySelectorAll('button, input, a, [role=tab]')].filter(control => {
-      const other = control.getBoundingClientRect();
+      // What is scrolled out of the canvas is not drawn at its place.
+      const place = control.getBoundingClientRect(), canvas = control.closest('#wbCanvas')?.getBoundingClientRect();
+      const other = canvas ? { left: place.left, right: place.right, top: Math.max(place.top, canvas.top), bottom: Math.min(place.bottom, canvas.bottom), width: place.width, height: Math.max(0, Math.min(place.bottom, canvas.bottom) - Math.max(place.top, canvas.top)) } : place;
       return other.width && other.height && other.left < box.right && other.right > box.left && other.top < box.bottom && other.bottom > box.top
         && getComputedStyle(control).visibility !== 'hidden';
     }).map(control => control.outerHTML.slice(0, 80));

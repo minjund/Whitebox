@@ -16,7 +16,7 @@ html[data-platform="win32"] .wb-detached-head { padding-right: 208px; justify-co
 .wb-detached-head.is-dragging { cursor: grabbing; }
 .wb-detached-title { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 12px; font-weight: 500; color: var(--det-title); }
 /* The chat switch sits at the header's right end (left of Windows' caption buttons). */
-.wb-detached-chat, .wb-detached-pin { position: absolute; right: 36px; top: 50%; transform: translateY(-50%); display: grid; place-items: center; width: 24px; height: 22px; padding: 0; border: 0; border-radius: 5px; background: transparent; color: var(--det-icon); cursor: pointer; }
+.wb-detached-chat, .wb-detached-pin { position: absolute; right: 36px; top: 50%; transform: translateY(-50%); display: grid; place-items: center; border: 0; background: transparent; color: var(--det-icon); cursor: pointer; }
 /* The pin sits at the far right, the chat switch left of it (Windows: left of its caption buttons). */
 .wb-detached-pin { right: 8px; }
 html[data-platform="win32"] .wb-detached-pin { right: 146px; }

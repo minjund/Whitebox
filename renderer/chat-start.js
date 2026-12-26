@@ -214,13 +214,18 @@ window.WhiteboxChatStart = function createChatStart(context) {
     if (message.length > 60000) { sending = false; draw(); showError(() => t('메시지가 너무 길어요. 60000자 이하로 나눠 보내 주세요.')); return; }
     // The person's words and files are kept until the AI has them.
     const draft = { provider, choice: choiceFor(provider), message, text, files, folder: folderKey };
+    const written = composer.input.getBoundingClientRect();
     controls.close(); composer.clearText(); composer.clearFiles();
     log.innerHTML = `<div class="wb-chat-column"><div class="wb-chat-msg is-user is-pending" data-state="starting"><div class="wb-chat-bubble">${esc(message).replace(/\n/gu, '<br>')}</div><div class="wb-chat-status">${esc(preparing(provider))}</div></div></div>`;
-    log.dataset.provider = provider; body.hidden = true; log.hidden = false;
+    // The box stays where it is, out of use, until the chat is there: the workspace then
+    // moves it and the message on to their places in it (workspace-motion.js, WS-24).
+    log.dataset.provider = provider; body.inert = true; node.classList.add('is-sending'); log.hidden = false;
+    const bubble = log.querySelector('.wb-chat-bubble').getBoundingClientRect();
+    window.WhiteboxMotion?.play(log, [{ translate: `${written.left - bubble.left}px ${written.top - bubble.top}px` }, { translate: '0px 0px' }], { duration: 'slow', easing: 'move' });
     let failed = false;
     try { await context.start(draft); forgetSpeed(provider); }
     catch (failure) { failed = true; giveBack(draft, failure.say || String(failure.message || failure)); }
-    finally { sending = false; body.hidden = false; log.hidden = true; log.innerHTML = ''; draw(); }
+    finally { sending = false; body.inert = false; node.classList.remove('is-sending'); log.hidden = true; log.innerHTML = ''; draw(); }
     // Hiding the box took its focus: back to the words that came back, unless the person went elsewhere.
     if (failed && node.isConnected && document.activeElement === document.body) composer.input.focus({ preventScroll: true });
   }
@@ -240,7 +245,11 @@ window.WhiteboxChatStart = function createChatStart(context) {
   }
 
   node.addEventListener('change', event => {
-    if (event.target.name === 'wbStartProvider') { picked = event.target.value; savePicked(); draw(); composer.input.focus(); }
+    if (event.target.name === 'wbStartProvider') {
+      const absent = [...node.querySelectorAll('[data-chat-control][hidden]')];
+      picked = event.target.value; savePicked(); draw(); composer.input.focus();
+      for (const button of absent) if (!button.hidden) window.WhiteboxMotion?.enter(button, { from: 'none' });
+    }
   });
   node.addEventListener('keydown', event => { if (event.key === 'Escape' && !event.isComposing && !sending) context.leave(); });
   node.addEventListener('click', event => { if (event.target.closest('[data-start-recheck]')) check(true); });

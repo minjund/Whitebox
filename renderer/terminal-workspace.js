@@ -113,15 +113,15 @@
       <nav id="wbInstances" aria-label="독립 패널"></nav>
       </div>
       <p class="wb-panel-help">터미널을 끌어 패널에 넣거나 새 패널로 꺼내세요. 숨겨진 터미널도 계속 실행됩니다.</p>
-      <div class="wb-sidebar-bottom"><button type="button" id="wbStaleCleanup" class="wb-stale-row is-empty" data-action="clean-stale">${icon('trash')}<span>3일간 안 쓴 세션 정리</span><b id="wbStaleCount">0</b></button><button data-action="trash">${icon('trash')} <span>휴지통</span><small id="wbTrashCount">0</small></button><hr class="wb-sidebar-separator"/><div class="wb-settings-row"><button data-action="settings">${icon('settings')} <span>설정 · 단축키</span></button><button data-theme-toggle class="wb-theme-button"><span class="wb-theme-moon">${icon('moon')}</span><span class="wb-theme-sun">${icon('sun')}</span></button></div><div class="wb-version-row"><small id="wbVersion"></small><button id="wbUpdateBadge" data-action="update-settings" hidden></button></div></div>
+      <div class="wb-sidebar-bottom"><button type="button" id="wbStaleCleanup" class="wb-stale-row is-empty" data-action="clean-stale">${icon('trash')}<span>3일간 안 쓴 세션 정리</span><b id="wbStaleCount">0</b></button><button data-action="trash">${icon('trash')} <span>휴지통</span><small id="wbTrashCount">0</small></button><hr class="wb-sidebar-separator"/><button data-action="settings">${icon('settings')} <span>설정 · 단축키</span></button><div class="wb-version-row"><small id="wbVersion"></small><button id="wbUpdateBadge" data-action="update-settings" hidden></button></div></div>
     </aside>
     <main class="wb-main">
-      <div class="wb-top-gap"><button type="button" class="wb-sidebar-show" data-action="toggle-sidebar" aria-label="사이드바 펼치기">${icon('panel')}</button></div>
-      <footer class="wb-status"><div class="wb-breadcrumbs"><span id="wbBreadcrumbPanel" class="wb-crumb-panel" aria-hidden="true" hidden></span>${icon('folder')}<span id="wbBreadcrumbProject"></span><span class="wb-slash">/</span><strong id="wbBreadcrumbLeaf">작업 공간</strong></div><span id="wbTerminalStatus"></span><span id="wbConnection"><i></i>터미널 연결 중</span><span class="wb-status-keys"><span id="wbNewHint">⌘/Ctrl T 터미널 추가</span> <b>·</b> ⌘/Ctrl D 분할</span><div class="wb-mode-switch" role="group" aria-label="작업 모드"><button data-workspace-mode="terminal" aria-pressed="true">터미널</button><button data-workspace-mode="chat" aria-pressed="false">채팅</button></div></footer>
+      <header class="wb-top-row"><i class="wb-window-lights" aria-hidden="true"></i><div class="wb-top-line"><i class="wb-top-drag" aria-hidden="true"></i><button type="button" class="wb-sidebar-show" data-action="toggle-sidebar" aria-label="사이드바 펼치기">${icon('panel')}</button><div class="wb-breadcrumbs"><span id="wbBreadcrumbPanel" class="wb-crumb-panel" aria-hidden="true" hidden></span>${icon('folder')}<span id="wbBreadcrumbProject"></span><span class="wb-slash">/</span><strong id="wbBreadcrumbLeaf">작업 공간</strong></div><div class="wb-top-actions"><div class="wb-mode-switch" role="group" aria-label="작업 모드"><button data-workspace-mode="terminal" aria-pressed="true">터미널</button><button data-workspace-mode="chat" aria-pressed="false">채팅</button></div><button data-theme-toggle class="wb-theme-button"><span class="wb-theme-moon">${icon('moon')}</span><span class="wb-theme-sun">${icon('sun')}</span></button></div></div><i class="wb-window-captions" aria-hidden="true"></i></header>
       <div id="wbTabs" role="tablist" aria-label="이 패널의 터미널" hidden></div>
       <div id="wbError" class="wb-error" role="alert" hidden></div>
       <div id="wbCollaborationStatus" class="wb-collaboration-status" aria-live="polite" hidden></div>
       <section id="wbCanvas" aria-label="터미널 작업 공간"></section>
+      <footer class="wb-status"><span id="wbTerminalStatus"></span><span id="wbConnection"><i></i>터미널 연결 중</span><span class="wb-status-keys"><span id="wbNewHint">⌘/Ctrl T 터미널 추가</span> <b>·</b> ⌘/Ctrl D 분할</span></footer>
     </main>
     <div id="wbParking" hidden></div>
     <dialog id="wbArrange" class="motion-pop"><form method="dialog"><header><h2>패널 분리 · 화면 배치</h2><button aria-label="닫기">${icon('close')}</button></header><p>패널을 분리해도 같은 화면에서 함께 봅니다. 다른 패널은 테두리 색으로 구분합니다.</p><label>함께 볼 패널<select id="wbMoveTarget"></select></label><label>배치<select id="wbMoveDirection"><option value="right">오른쪽에 배치</option><option value="down">아래에 배치</option><option value="left">왼쪽에 배치</option><option value="up">위에 배치</option></select></label><div class="wb-dialog-actions"><button type="button" data-action="detach-panel">패널 분리</button><button type="button" data-action="join-panel">같은 패널로 묶기</button><button value="cancel">취소</button><button type="button" data-action="move-terminal">분할 배치</button></div></form></dialog>
@@ -200,7 +200,7 @@
     save: () => save(), report: (message, id) => report(new Error(message), 'chat', id),
     choosing: () => choosing, appMode: () => viewMode, setAppMode: value => { viewMode = value; renderModeWords(); },
     modeChanged: (mode, shown) => {
-      if (choosing) { startWith(mode); return true; } // The switch in the status row is the same choice.
+      if (choosing) { startWith(mode); return true; } // The switch at the top is the same choice.
       // Nothing on screen can be a chat: a new one starts here. Terminal mode leaves that screen.
       if (mode === 'chat' && !shown) { beginChat(); return true; }
       if (mode === 'terminal' && (composing || !canvasLayout())) { composing = null; renderLayout(); return true; }
@@ -398,7 +398,7 @@
     owner.activeSurface = layout.ids(owner.viewLayout).includes(id) ? id : layout.ids(panel.layout)[0] || '';
     panel.activePane = owner.activeSurface;
     soloUngroupedSplit(owner);
-    expanded = false; root.classList.remove('terminal-expanded');
+    showWide(false);
     markUsed(owner.activeSurface);
   }
   // A split that mixes panels is a group, and a group brings its split back. A
@@ -683,6 +683,12 @@
   window.addEventListener('resize', positionBackgroundPopover);
   new ResizeObserver(positionBackgroundPopover).observe($('.wb-sidebar'));
   $('.wb-sidebar-scroll').addEventListener('scroll', () => closeBackgroundPopover(), { passive: true });
+  // "넓게 보기": only the selected terminal, without the sidebar.
+  // `alone`: it is the only one on screen anyway, so no other pane comes or goes.
+  function showWide(wide, alone = false) {
+    if (expanded === wide) return;
+    motion.sidebarMoves({ wide: !alone }, () => { expanded = wide; root.classList.toggle('terminal-expanded', wide); });
+  }
   function renderPaneTabs() {
     const markup = layout.ids(canvasLayout()).map(id => `<button role="tab" aria-selected="${id === activeId()}" tabindex="${id === activeId() ? 0 : -1}" class="wb-tab ${id === activeId() ? 'active' : ''}" data-pane-tab="${esc(id)}" aria-controls="${esc(panes.get(id)?.node.id || '')}"><span class="wb-tab-icon">${icon('terminal')}</span><span class="wb-tab-title" title="${esc(title(id))}">${esc(title(id))}</span></button>`).join('');
     if ($('#wbTabs').innerHTML !== markup) $('#wbTabs').innerHTML = markup;
@@ -776,7 +782,7 @@
       badge.title = value.label;
     }
     const crumbPanel = $('#wbBreadcrumbPanel'), active = activeId(), activePanel = active && panelFor(active);
-    // Path in the status row: [panel colour] project / selected terminal. A narrow
+    // Path in the top row: [panel colour] project / selected terminal. A narrow
     // row cuts it short, so its tooltip always has all of it.
     crumbPanel.hidden = !activePanel;
     if (activePanel) crumbPanel.style.setProperty('--wb-panel-color', panelColor(activePanel));
@@ -1160,7 +1166,7 @@
     activatePanel(owner, panel, id);
     owner.viewLayout = panel.viewLayout = { id };
     owner.activeSurface = panel.activePane = id;
-    expanded = false; root.classList.remove('terminal-expanded');
+    showWide(false);
     pinnedPanels = [];
     renderLayout();
   }
@@ -1215,7 +1221,7 @@
         destination.activePane = id; destination.collapsed = false;
         if (!shown.includes(id) || chosen) space().viewLayout = place(layout.remove(canvasLayout(), id));
         rememberCanvas(); space().activeSurface = id;
-        expanded = false; root.classList.remove('terminal-expanded');
+        showWide(false);
         renderLayout();
         return;
       }
@@ -1255,7 +1261,7 @@
     owner.activeSurface = id;
     composing = null;
     selectedSpace = owner.id; owner.canvasHidden = false; owner.collapsed = false;
-    expanded = false; root.classList.remove('terminal-expanded');
+    showWide(false);
     renderLayout();
   }
   function openArrange(id) {
@@ -1325,7 +1331,7 @@
       ['up', 'down'].includes(direction) ? 'column' : 'row', ['left', 'up'].includes(direction), target.chosen);
     pinnedPanels = [...new Set([...layout.ids(space().viewLayout).map(id => panelFor(id)?.id)].filter(Boolean))];
     rememberCanvas();
-    expanded = false; root.classList.remove('terminal-expanded'); renderLayout(false);
+    showWide(false); renderLayout(false);
   }
   const pointerDropTarget = event => {
     const node = document.elementFromPoint(event.clientX, event.clientY);
@@ -1627,8 +1633,10 @@
     const banner = $('#wbError');
     if (!banner.hidden && banner.dataset.terminalId && banner.dataset.terminalId !== activeId()) motion.appear(banner, false);
   }
+  // The new-chat start screen is up, also while its first message opens the terminal.
+  const startScreen = () => Boolean(composing || pendingCreation?.launch) || viewMode === 'chat' && !canvasLayout() && !tab()?.pending;
   // What the canvas shows instead of terminals, if anything.
-  const emptyScreen = () => tab()?.pending ? 'creating' : canvasLayout() ? '' : space()?.canvasHidden ? 'hidden' : 'empty';
+  const emptyScreen = () => choosing && !composing && !pendingCreation && !sessions.size ? 'choice' : startScreen() ? 'start' : tab()?.pending ? 'creating' : canvasLayout() ? '' : space()?.canvasHidden ? 'hidden' : 'empty';
   // `held`: a divider is under the pointer, so nothing may slide.
   function renderLayout(focus = true, held = false) {
     motion.panes($('#wbCanvas'), { screen: emptyScreen, still: held }, () => drawLayout(focus));
@@ -1647,7 +1655,7 @@
     // A chat or terminal that begins any other way answers the first-run choice too.
     if (choosing && (composing || pendingCreation || sessions.size)) choosing = false;
     // The start screen stays in place across redraws: moving it would cut the typing in it.
-    const starting = Boolean(composing || pendingCreation?.launch) || viewMode === 'chat' && !view && !current?.pending;
+    const starting = startScreen();
     const screen = choosing ? firstRun.node : chatStart.node;
     const kept = starting && screen.parentElement === $('#wbCanvas');
     for (const child of [...$('#wbCanvas').childNodes]) if (!kept || child !== screen) child.remove();
@@ -1705,7 +1713,7 @@
     if (!composing) rememberCanvas();
     composing = { ownerId: owner.id, panelId, axis };
     selectedSpace = owner.id; owner.collapsed = false;
-    expanded = false; root.classList.remove('terminal-expanded');
+    showWide(false);
     renderLayout(false);
     chatStart.show(owner.id); chatStart.focus();
   }
@@ -1746,7 +1754,7 @@
       owner.canvasHidden = false;
       owner.viewLayout = splitting ? previousTab.viewLayout || previousTab.layout : null;
       if (splitting && !layout.ids(owner.viewLayout).includes(selected)) owner.viewLayout = previousTab.layout;
-      expanded = false; root.classList.remove('terminal-expanded');
+      showWide(false);
       owner.activeTab = next.id; owner.collapsed = false; next.collapsed = false; selectedSpace = owner.id;
       renderLayout(false);
     }
@@ -1863,7 +1871,7 @@
     owner.canvasHidden = !owner.viewLayout;
     owner.activeSurface = layout.ids(owner.viewLayout).includes(activeId()) ? activeId() : layout.ids(owner.viewLayout)[0] || '';
     rememberCanvas(owner);
-    expanded = false; root.classList.remove('terminal-expanded');
+    showWide(false);
     renderLayout(false);
   }
 
@@ -1898,7 +1906,7 @@
         rememberCanvas(item);
       }
     }
-    expanded = false; root.classList.remove('terminal-expanded');
+    showWide(false);
     renderLayout(false);
     try {
       await api.terminalWindowOpen(id, { title: title(id), color: panelColor(panel), point, size });
@@ -1940,7 +1948,7 @@
     }
     owner.viewLayout = next; owner.activeSurface = id;
     rememberCanvas(owner);
-    expanded = false; root.classList.remove('terminal-expanded');
+    showWide(false);
     renderLayout();
     return true;
   }
@@ -2485,9 +2493,8 @@
     if (action === 'toggle-sidebar') {
       // The button that was pressed goes away with (or for) the sidebar: the keyboard moves to its other half.
       const pressed = document.activeElement?.matches('[data-action="toggle-sidebar"]');
-      motion.sidebarHides();
-      const hidden = root.classList.toggle('sidebar-hidden');
-      motion.sidebarShown();
+      const hidden = !root.classList.contains('sidebar-hidden');
+      motion.sidebarMoves({}, () => { root.classList.toggle('sidebar-hidden', hidden); });
       if (pressed) $(hidden ? '.wb-sidebar-show' : '.wb-sidebar-hide').focus({ preventScroll: true });
     }
 
@@ -2519,8 +2526,9 @@
       if (!found.tabs.length) await openNew(viewMode === 'chat' ? '' : 'row');
     }
     if (action === 'expand') {
-      expanded = !expanded; root.classList.toggle('terminal-expanded', expanded);
-      renderLayout();
+      if (!expanded) { showWide(true, layout.ids(canvasLayout()).length === 1); renderLayout(); }
+      // Back: the terminals are arranged first, so that all of them come along with the sidebar.
+      else { expanded = false; renderLayout(); motion.sidebarMoves({}, () => { root.classList.remove('terminal-expanded'); }); }
     }
     if (action === 'trash') {
       renderTrash(true); trashNotice(''); $('#wbTrash').showModal(); motion.opened($('#wbTrashList').children);
@@ -2613,7 +2621,7 @@
   document.addEventListener('keydown', event => {
     if (event.isComposing || !(event.metaKey || event.ctrlKey) || event.altKey || root.querySelector('dialog[open]')) return;
     const key = event.key.toLowerCase();
-    if (key === 'k') { event.preventDefault(); event.stopImmediatePropagation(); root.classList.remove('sidebar-hidden'); motion.sidebarShown(); $('#wbProjectSearch').focus(); return; }
+    if (key === 'k') { event.preventDefault(); event.stopImmediatePropagation(); if (root.classList.contains('sidebar-hidden')) motion.sidebarMoves({}, () => { root.classList.remove('sidebar-hidden'); }); $('#wbProjectSearch').focus({ preventScroll: true }); return; }
     let action = '';
     if (key === 't') action = 'new';
     if (key === 'd') action = event.shiftKey ? 'split-down' : 'split';

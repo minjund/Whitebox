@@ -27,7 +27,7 @@
 #terminalWorkspace .wb-inbox-row.is-empty b { background:var(--tv-wash); color:var(--tv-faint); }
 #terminalWorkspace :is(.wb-inbox-row, .wb-stale-row) b { transition:background-color var(--motion-fast) var(--motion-ease-out), color var(--motion-fast) var(--motion-ease-out); }
 /* Section headings: label, quiet count, add button */
-#terminalWorkspace .wb-sidebar .wb-side-heading { display:flex; align-items:center; gap:6px; height:var(--tv-h); margin-top:8px; padding:0 14px; font-size:12px; font-weight:500; letter-spacing:0; text-transform:none; color:var(--tv-muted); }
+#terminalWorkspace .wb-sidebar .wb-side-heading { display:flex; align-items:center; gap:6px; height:var(--tv-h); margin-top:8px; padding:0 12px 0 14px; font-size:12px; font-weight:500; letter-spacing:0; text-transform:none; color:var(--tv-muted); }
 #terminalWorkspace .wb-sidebar .wb-side-heading small { color:var(--tv-faint); font-size:12px; font-variant-numeric:tabular-nums; }
 #terminalWorkspace .wb-sidebar .wb-side-heading button { margin-left:auto; }
 #terminalWorkspace .wb-sidebar .wb-side-description, #terminalWorkspace .wb-sidebar .wb-panel-help { display:none; }
@@ -87,12 +87,12 @@
    them at once. Nothing changes the row's height. The chip lies over the end of a long name, so
    its fill is opaque: a see-through fill let the name's letters show through "+ 새 패널". */
 #terminalWorkspace .wb-sidebar .wb-space-row > .wb-project-add, #terminalWorkspace .wb-sidebar .wb-space-row > .wb-remove-project { position:absolute; top:50%; transform:translateY(-50%); z-index:1; visibility:hidden; transition:visibility 0s; }
-#terminalWorkspace .wb-sidebar .wb-space-row > .wb-project-add { right:28px; display:inline-flex; align-items:center; gap:2px; width:auto; min-width:0; max-width:none; height:22px; min-height:22px; padding:0 5px; border:0; border-radius:5px; background:color-mix(in srgb, var(--clean-text) 8%, var(--clean-side, var(--wb-side))); color:var(--tv-ink); font-size:11px; white-space:nowrap; cursor:pointer; box-shadow:-10px 0 8px -2px var(--clean-side, var(--wb-side)); }
-#terminalWorkspace .wb-sidebar .wb-space-row > .wb-project-add .wb-icon { width:11px; height:11px; }
+#terminalWorkspace .wb-sidebar .wb-space-row > .wb-project-add { right:28px; display:inline-flex; align-items:center; gap:3px; width:auto; max-width:none; justify-content:center; height:var(--wb-hit-sm); min-width:var(--wb-hit-sm); min-height:var(--wb-hit-sm); padding:0 7px; border:0; border-radius:var(--wb-hit-r); background:color-mix(in srgb, var(--clean-text) 8%, var(--clean-side, var(--wb-side))); color:var(--tv-ink); font-size:11px; white-space:nowrap; cursor:pointer; box-shadow:-10px 0 8px -2px var(--clean-side, var(--wb-side)); }
+#terminalWorkspace .wb-sidebar .wb-space-row > .wb-project-add .wb-icon { flex:none; width:12px; height:12px; }
 /* The chip must stay right of the project button's middle (a press there is the project's):
    a narrow sidebar keeps only its "+". */
-@container (max-width: 215px) { #terminalWorkspace .wb-sidebar .wb-space-row > .wb-project-add > span { display:none; } }
-#terminalWorkspace .wb-sidebar .wb-space-row > .wb-remove-project { right:4px; display:grid; place-items:center; width:22px; min-width:22px; height:22px; min-height:22px; padding:0; border:0; border-radius:5px; background:var(--clean-side, var(--wb-side)); color:var(--tv-muted); cursor:pointer; box-shadow:-3px 0 0 var(--clean-side, var(--wb-side)); }
+@container (max-width: 215px) { #terminalWorkspace .wb-sidebar .wb-space-row > .wb-project-add > span { display:none; } #terminalWorkspace .wb-sidebar .wb-space-row > .wb-project-add { width:var(--wb-hit-sm); padding:0; } }
+#terminalWorkspace .wb-sidebar .wb-space-row > .wb-remove-project { right:4px; display:grid; place-items:center; border:0; background:var(--clean-side, var(--wb-side)); color:var(--tv-muted); cursor:pointer; box-shadow:-3px 0 0 var(--clean-side, var(--wb-side)); }
 #terminalWorkspace .wb-sidebar .wb-space-row > .wb-remove-project:hover { background:var(--tv-fill); color:var(--tv-ink); }
 #terminalWorkspace .wb-sidebar .wb-space-row .wb-space-meta { transition:visibility 0s; }
 #terminalWorkspace .wb-sidebar .wb-space-row:hover > :is(.wb-project-add, .wb-remove-project) { visibility:visible; transition-delay:var(--motion-hover-wait); }
@@ -167,7 +167,7 @@
 #terminalWorkspace .wb-sidebar .wb-panel-actions > .wb-panel-add > span { display:inline-block; padding-right:1px; overflow:visible; text-overflow:clip; white-space:nowrap; }
 
 /* "3일간 안 쓴 세션 정리" sits right above the trash: a neutral count, not an alert. */
-#terminalWorkspace .wb-sidebar-bottom .wb-stale-row { display:flex; align-items:center; width:100%; padding:0; border:0; background:none; cursor:pointer; }
+#terminalWorkspace .wb-sidebar-bottom .wb-stale-row { display:flex; align-items:center; width:100%; padding:0 0 0 8px; border:0; background:none; cursor:pointer; }
 #terminalWorkspace .wb-sidebar-bottom .wb-stale-row span { flex:1; min-width:0; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
 #terminalWorkspace .wb-stale-row b { min-width:18px; height:18px; padding:0 6px; border-radius:999px; display:inline-grid; place-items:center; background:var(--tv-wash); color:var(--tv-muted); font-size:11px; font-weight:600; font-variant-numeric:tabular-nums; }
 #terminalWorkspace .wb-stale-row.is-empty { cursor:default; }
@@ -183,16 +183,16 @@
    panel colour button, the line itself is the panel's drag handle, and
    "+ 터미널" sits at its end (shown for the selected panel, or on hover: the
    line keeps its height either way). */
-#terminalWorkspace .wb-sidebar .wb-panel-head { display:flex; align-items:center; gap:4px; height:26px; margin:1px 0 0; padding:0 4px 0 4px; border-radius:var(--tv-r); color:var(--tv-muted); font-size:12px; cursor:grab; }
+#terminalWorkspace .wb-sidebar .wb-panel-head { display:flex; align-items:center; gap:4px; height:26px; margin:1px 0 0; padding:0 4px 0 3px; border-radius:var(--tv-r); color:var(--tv-muted); font-size:12px; cursor:grab; }
 #terminalWorkspace .wb-sidebar .wb-panel-head:hover { background:var(--tv-wash); }
 #terminalWorkspace .wb-sidebar .wb-panel-group.active > .wb-panel-head { color:var(--tv-ink); background:var(--tv-wash); }
-#terminalWorkspace .wb-sidebar .wb-panel-head > .wb-panel-color-button { flex:none; width:20px; min-width:20px; height:20px; padding:0; display:grid; place-items:center; border:0; border-radius:5px; background:none; cursor:pointer; }
+#terminalWorkspace .wb-sidebar .wb-panel-head > .wb-panel-color-button { display:grid; place-items:center; border:0; background:none; cursor:pointer; }
 #terminalWorkspace .wb-sidebar .wb-panel-head > .wb-panel-color-button:hover { background:var(--tv-fill); }
 #terminalWorkspace .wb-sidebar .wb-panel-head > .wb-panel-color-button i { width:10px; height:10px; border-radius:3px; }
 #terminalWorkspace .wb-sidebar .wb-panel-name { flex:0 1 auto; min-width:0; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
 #terminalWorkspace .wb-sidebar .wb-panel-count { flex:none; color:var(--tv-faint); font-variant-numeric:tabular-nums; }
-#terminalWorkspace .wb-sidebar .wb-panel-head > .wb-panel-add { margin-left:auto; display:inline-flex; align-items:center; gap:3px; flex:0 0 auto; width:auto; min-width:0; max-width:none; height:22px; min-height:22px; padding:0 7px; border:0; border-radius:5px; background:var(--tv-fill); color:var(--tv-ink); font-size:11.5px; cursor:pointer; visibility:hidden; }
-#terminalWorkspace .wb-sidebar .wb-panel-head > .wb-panel-add .wb-icon { width:12px; height:12px; }
+#terminalWorkspace .wb-sidebar .wb-panel-head > .wb-panel-add { margin-left:auto; display:inline-flex; align-items:center; gap:3px; flex:0 0 auto; width:auto; min-width:0; max-width:none; height:var(--wb-hit-sm); min-height:var(--wb-hit-sm); padding:0 7px; border:0; border-radius:var(--wb-hit-r); background:var(--tv-fill); color:var(--tv-ink); font-size:11.5px; cursor:pointer; visibility:hidden; }
+#terminalWorkspace .wb-sidebar .wb-panel-head > .wb-panel-add .wb-icon { flex:none; width:12px; height:12px; }
 #terminalWorkspace .wb-sidebar .wb-panel-head > .wb-panel-add > span { display:inline-block; padding-right:1px; white-space:nowrap; }
 #terminalWorkspace .wb-sidebar .wb-panel-group.active > .wb-panel-head > .wb-panel-add, #terminalWorkspace .wb-sidebar .wb-panel-head:hover > .wb-panel-add, #terminalWorkspace .wb-sidebar .wb-panel-head:focus-within > .wb-panel-add { visibility:visible; }
 /* "새 패널" now sits on the project row (hover). The row at the end of a project only

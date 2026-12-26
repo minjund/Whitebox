@@ -26,7 +26,7 @@ html[data-workspace="terminal"] body { margin: 0; overflow: hidden; }
 .wb-sidebar-bottom { border-top: 1px solid var(--wb-line); padding: 10px 14px 12px; display: grid; gap: 4px; }
 #terminalWorkspace .wb-sidebar-bottom button { min-height: 34px; }
 .wb-sidebar-bottom button { text-align: left; color: var(--wb-muted) !important; }
-.wb-sidebar-bottom button span { padding-left: 6px; }
+.wb-sidebar-bottom button:not(.wb-theme-button) span { padding-left: 6px; }
 .wb-sidebar-bottom small { padding-left: 8px; font-size: 10px; color: var(--wb-muted); letter-spacing: .5px; }
 .wb-version-row { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 4px; }
 #terminalWorkspace #wbUpdateBadge { min-height: 26px; color: var(--wb-accent) !important; border: 1px solid color-mix(in srgb, var(--wb-accent) 40%, var(--wb-line)); background: color-mix(in srgb, var(--wb-accent) 8%, transparent); font-size: 11px; padding: 3px 8px; }
@@ -68,7 +68,6 @@ html[data-workspace="terminal"] body { margin: 0; overflow: hidden; }
 .wb-pane-project.is-none { border-style: dashed; opacity: .75; }
 .wb-pane-tokens:focus-visible { outline: 1px solid var(--wb-accent); outline-offset: 2px; border-radius: 3px; }
 .wb-pane-state { margin-left: auto; font: 9px monospace; letter-spacing: .5px; }
-.wb-pane > header button { min-height: 20px !important; padding: 0 5px !important; font-size: 16px !important; }
 .wb-terminal-mount { flex: 1; min-height: 0; min-width: 0; overflow: hidden; padding: 8px 0 0 8px; position: relative; }
 .wb-terminal-mount > .terminal-screen { position: absolute; inset: 8px 4px 4px 8px; width: auto; height: auto; min-height: 0; border: 0; border-radius: 0; overflow: hidden; }
 .wb-terminal-mount > .terminal-screen > .ghostty-terminal { padding: 0; border: 0; border-radius: 0; }
@@ -197,7 +196,7 @@ html[data-workspace="terminal"] body { margin: 0; overflow: hidden; }
 #terminalWorkspace .wb-trash-instance { flex: 0 0 28px; width: 28px; min-width: 28px; max-width: 28px; padding: 4px; color: var(--wb-muted); }
 .wb-project-terminals { padding-left: 6px; margin: 4px 3px 8px 14px; border-left: 1px solid var(--wb-line); }
 .wb-project-terminals:empty { display: none; }
-#terminalWorkspace .wb-space-row > button:not(.wb-space) { flex: 0 0 28px; width: 28px; min-width: 28px; max-width: 28px; padding: 4px; color: var(--wb-muted); }
+#terminalWorkspace .wb-space-row > button:not(.wb-space, .wb-remove-project) { flex: 0 0 28px; width: 28px; min-width: 28px; max-width: 28px; padding: 4px; color: var(--wb-muted); }
 
 #wbTrashCount { margin-left: auto; padding: 0; }
 .wb-sidebar-bottom [data-action="trash"] { display: flex; align-items: center; }

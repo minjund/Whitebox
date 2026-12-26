@@ -58,7 +58,11 @@ module.exports = async function chatMotionChecks({ evaluate, win }) {
     const press = () => $('[data-chat-terminal]').click();
     const open = async messages => { Object.assign(state.result, { messages, liveFrom: messages[0]?.id || '', revision: 'r' + ++state.rev }); press(); await done(); const first = plays(); await frame(); await poll(); await settle(); return first; };
     const past = count => Array.from({ length: count }, (_, i) => say('p' + i, 'PAST ' + i + '\\n\\nline', i % 4 ? 'assistant' : 'user', { timestamp: old }));
-    const bottom = () => Math.round(log().scrollHeight - log().clientHeight - log().scrollTop);
+    // The height fields are integers, while scrollTop is fractional.
+    const bottom = () => {
+      const pixels = Math.round(log().scrollHeight - log().clientHeight - log().scrollTop);
+      return Math.abs(pixels) <= 1 ? 0 : pixels;
+    };
     const type = text => { const input = $('textarea'); input.value = text; input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })); };
     const toggle = key => [...host.querySelectorAll('[data-chat-toggle]')].find(item => item.dataset.chatToggle === key);
     try { ${body} } finally { chat.forget('cm'); host.remove(); }

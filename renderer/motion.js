@@ -7,8 +7,8 @@
 // leaves the finished page, and no class, attribute or inline style is added,
 // so markup comparisons that guard a rebuild stay true.
 (() => {
-  const FALLBACK = { fast: 120, base: 180, slow: 240, spread: 440 };
-  const EASING = { out: 'cubic-bezier(.25, .9, .3, 1)', in: 'cubic-bezier(.4, 0, 1, 1)', move: 'cubic-bezier(.3, 0, .2, 1)' };
+  const FALLBACK = { fast: 120, base: 180, slow: 240, glide: 360, spread: 440 };
+  const EASING = { out: 'cubic-bezier(.25, .9, .3, 1)', in: 'cubic-bezier(.4, 0, 1, 1)', move: 'cubic-bezier(.3, 0, .2, 1)', glide: 'cubic-bezier(.35, .1, .4, 1)' };
   const FROM = { above: [0, -1], below: [0, 1], left: [-1, 0], right: [1, 0], none: [0, 0] };
   const still = window.matchMedia?.('(prefers-reduced-motion: reduce)');
   const reduced = () => still?.matches === true;

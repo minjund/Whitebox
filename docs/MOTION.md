@@ -1,8 +1,8 @@
 # Motion
 
 How Whitebox moves, and every place where it does or deliberately does not.
-Motion explains a change that already happened. It is calm, short (120-240 ms,
-only light ↔ dark takes 440), never bounces, and never makes the program wait.
+Motion explains a change that already happened. It is calm, short (120-240 ms;
+only the sidebar slide takes 360 and light ↔ dark 440), never bounces, and never makes the program wait.
 
 Shared files:
 
@@ -31,10 +31,12 @@ that use it. How each page gets them:
 | `--motion-fast` | 120 ms | 0 | Leaving, hover, pressed, small marks |
 | `--motion-base` | 180 ms | 0 | Arriving, expanding |
 | `--motion-slow` | 240 ms | 0 | Moving to another place, whole screens |
+| `--motion-glide` | 360 ms | 0 | Only the sidebar with everything beside it (SIDE-21, WS-07). 230 px for most of the window: in 240 ms on the usual curve 85% of the way is over in 130 ms, up to 18% in one frame, and it looks like a jump. Here no 60 Hz frame takes 10% |
 | `--motion-spread` | 440 ms | 0 | Only light ↔ dark: the new look spreads over the window |
 | `--motion-ease-out` | `cubic-bezier(.25,.9,.3,1)` | same | Arriving, colours |
 | `--motion-ease-in` | `cubic-bezier(.4,0,1,1)` | same | Leaving |
 | `--motion-ease-move` | `cubic-bezier(.3,0,.2,1)` | same | From one place to another |
+| `--motion-ease-glide` | `cubic-bezier(.35,.1,.4,1)` | same | The same, more even, only with `--motion-glide` |
 | `--motion-shift` | 6 px | 0 | How far an arriving item travels |
 | `--motion-press` | .97 | 1 | `scale` of a pressed button |
 | `--motion-press-wide` | .985 | 1 | The same for something wide: a row, a tab |
@@ -167,7 +169,9 @@ file loads.
    its content, and in a chat log only together with the code that keeps the
    reader's place.
 8. **Only `opacity` and `translate`, plus colours.** Four exceptions, each with one
-   job: `clip-path` where a sliding neighbour uncovers something (SIDE-01) and for
+   job: `clip-path` where a sliding neighbour uncovers something (SIDE-01, SIDE-14,
+   SIDE-21), on a pane that grew, opening from its old place while its terminal already
+   has the final size, never with a composition open in it (WS-04, WS-07), and for
    light ↔ dark (SET-15), the `inset` of a travelling highlight, the height of a
    section (rule 7), and `scale` on what is pressed. Use the `translate` property,
    not `transform`: many components already use `transform` for their position.
@@ -250,7 +254,7 @@ CHAT = chat-motion, COMP = companion-motion. "Rebuilt" = written again with
 
 | ID | Surface and change | Today | Motion, or why not | Owner | Status |
 |---|---|---|---|---|---|
-| SIDE-01 | Project opened / closed | Rebuilt; the chevron's `transition` never plays | Panels arrive, uncovered as the projects below slide down; chevron turns. Closing is the same way back: the rows are gone at once, their picture is covered as the rest slides up. The headings and buttons below move along | WS | done |
+| SIDE-01 | Project opened / closed | Rebuilt; the chevron's `transition` never plays | Panels arrive, uncovered as the projects below slide down; chevron turns. Closing is the same way back: the rows are gone at once, their picture is covered as the rest slides up. The headings and buttons below move along. Closing, the edge that covers the rows runs one frame ahead: what slides is drawn that much earlier than a `clip-path` | WS | done |
 | SIDE-02 | Project added | Rebuilt, none | Arrives, later ones and the headings below slide | WS | done |
 | SIDE-03 | Project removed | Rebuilt, none | Gone at once, its picture fades, the rest closes up | WS | done |
 | SIDE-04 | Projects reordered (drag, Alt+↑/↓) | Rebuilt, none | Slide to the new place; focus stays on the moved one | WS | done |
@@ -262,15 +266,15 @@ CHAT = chat-motion, COMP = companion-motion. "Rebuilt" = written again with
 | SIDE-10 | Group name field opens / closes | Rebuilt, focus moves in | Still: the field is in the place of the name, and typing starts at once | WS | still |
 | SIDE-11 | Group "⋯" menu | Rebuilt, none | Arrives; gone at once on closing, its picture fades | WS | done |
 | SIDE-12 | "⋯" and trash buttons appear on hover / focus | `opacity`, no transition | Fade, fast | WS | done |
-| SIDE-13 | Panel added: "터미널 연결 중…", then its rows; creation failed | Rebuilt, none | Placeholder arrives; its rows replace it in the same place; failure: gone at once, its picture fades | WS | done |
-| SIDE-14 | Terminal row added, removed, moved to another panel, back from its own window | Rebuilt, none | Added arrives, moved slides, removed is gone at once and its picture fades | WS | done |
+| SIDE-13 | Panel added: "터미널 연결 중…", then its rows; creation failed | Rebuilt, none | Placeholder arrives, uncovered as what is below moves down (SIDE-14); its rows replace it in the same place; failure: gone at once, its picture fades | WS | done |
+| SIDE-14 | Terminal row added, removed, moved to another panel, back from its own window | Rebuilt, none | Added arrives; the panel, its project and the list show the new room only as far as what is below has moved down. Moved slides, removed is gone at once and its picture fades | WS | done |
 | SIDE-15 | Terminal state mark: working, waiting, to check, failed, none | Rebuilt; spinner starts over each time | Spinner keeps its beat; a new mark fades in | WS | done |
 | SIDE-16 | Project's end mark: spinner, dot, count | Rebuilt | Same as SIDE-15; the number rolls when it really changed | WS | done |
 | SIDE-17 | Background-work and monitor badges appear / go / count | Rebuilt, none | Badge fades in and leaves as a picture; its number rolls | WS | done |
 | SIDE-18 | "확인할 답" row: empty ↔ some | Stays, class; none | Colour, fast; the number rolls | WS | done |
 | SIDE-19 | "3일간 안 쓴 세션 정리" row: empty, some, disabled | Stays, class; none | Colour, fast; the number rolls, as does the one of the trash | WS | done |
 | SIDE-20 | Project's "새 패널" / trash on hover | `visibility` after 350 ms | Keep the wait, also with reduced motion. No fade: a half-visible button is still a target | WS | done |
-| SIDE-21 | Sidebar hidden / shown (button in its header, button above the terminals, ⌘K) | Class, grid changes at once | The grid settles once (terminals resize once). Shown: sidebar fades in from the left. Hidden: gone at once, its picture goes to the left; with more than about 17 terminals in it (300 elements), at once. Hidden by "넓게 보기": at once, with the panes | WS | done |
+| SIDE-21 | Sidebar hidden / shown (button in its header, button in the top row, ⌘K) | Class, grid changes at once | The sidebar and everything beside it slide as one piece, edge to edge (360 ms, glide; judge it at its real speed); showing is the same way back, and a second press turns where it is. The grid settles first, so a terminal gets its final size once. Each pane goes with its left side; its right side is drawn under it on a way of its own, so nothing opens at the end of the window or between two panes, and the buttons there are a picture meanwhile. The browser may draw a clip a frame or two late, so 60 px of the right side lie under the pane. What stands in the middle (new chat) goes half as far. Where a small window gives its message box another width, the box goes with its left side and the rest with its middle. Hidden counts at once: `interactivity: inert`, focus and the button that brings it back, which stands still. The sidebar itself is drawn until it is outside (`display` in the animation), however long it is, and over everything beside it (`z-index`), so no background covers it inside its edge. Not while composing text | WS | done |
 | SIDE-22 | "업데이트 있음" badge | `hidden` | Fades in once when it appears, its picture fades when it goes | WS | done |
 | SIDE-23 | "새 그룹" and "새 패널" rows while dragging | Class on the root | Still: they are drop targets and must not move under the pointer; their colour as the target fades (DRAG-04) | WS | still |
 | SIDE-24 | Counts, names, "↗" own-window mark, tooltips | Text | Still: a name is read, not watched, and changes only when the person renames it. Numbers: SIDE-08, 16-19. The browser draws the tooltips | WS | still |
@@ -295,10 +299,10 @@ CHAT = chat-motion, COMP = companion-motion. "Rebuilt" = written again with
 | WS-01 | Empty screens: no terminal, none shown | Rebuilt by `renderLayout` | When the screen becomes empty its picture, words and button come one after the other, not on later renders | WS | done |
 | WS-02 | "패널 생성 중…" | Pulse | The parts come once, one after the other; pulse stays (status) | WS | done |
 | WS-03 | Terminal added beside another (split) | None | New pane fades in from the side it was added; the others take their final size once | WS | done |
-| WS-04 | Pane hidden, trashed, pulled out | None | Gone at once, without a picture: a terminal is never pictured, and the rest takes its final size in the same step. A pane that keeps its size slides (WS-05) | WS | done |
-| WS-05 | Panes change place (drag, arrange, back from a window) | None | Slide to the new place at the final size; a pane whose size changes is simply there. Not while composing text or holding a divider | WS | done |
+| WS-04 | Pane hidden, trashed, pulled out | None | Gone at once, without a picture: a terminal is never pictured. The rest takes its final size in the same step, once; a pane that grew opens from its old place to the new one (`clip-path`, slow). A pane that keeps its size slides (WS-05) | WS | done |
+| WS-05 | Panes change place (drag, arrange, back from a window) | None | Slide to the new place at the final size; one that grew around its old place opens (WS-04), any other size is simply there. Places count from the corner of `#wbCanvas`, so the canvas may move as a whole. Not while composing text or holding a divider | WS | done |
 | WS-06 | Another terminal, group or project shown | None | Panes that were not on screen fade in, fast; ready for typing at once | WS | done |
-| WS-07 | "넓게 보기" and back | None | The wide pane: at once, its terminal takes its final size once (rule 7). Back: the others and the sidebar fade in | WS | done |
+| WS-07 | "넓게 보기" and back | None | The wide pane opens from its old place (WS-04) while the canvas goes with the sidebar (SIDE-21, the same length and curve), and its buttons go as a picture from their old place to the new one; its terminal takes its final size once (rule 7). Back: the panes are arranged first, then all of them slide with the sidebar, touching it and the end of the window, and the others fade in on the way | WS | done |
 | WS-08 | Selected pane: ring and header colour | Stays, class; none | Colour, fast | WS | done |
 | WS-09 | Pane title, tokens, project name, header buttons shown / hidden | Text, `hidden` | Still: titles and tokens change by themselves while a program works, and buttons must not move under the pointer | WS | still |
 | WS-10 | Pane state mark | Written again when any header value changes, so the spinner starts over | Spinner keeps its beat; a new mark fades in | WS | done |
@@ -309,12 +313,16 @@ CHAT = chat-motion, COMP = companion-motion. "Rebuilt" = written again with
 | WS-15 | Error banner: appears, other message, dismissed, resolved | `hidden`, in the layout above the terminals; the same failure is reported again every second | Fades in for a new message only. Its space is given back at once, so the terminals resize once; its picture fades out over them | WS | done |
 | WS-16 | "협업 연결 확인 필요" line | `hidden`, mostly gone again in the same refresh | Still: the next successful refresh, mostly within a second, removes it; it would only flicker | WS | still |
 | WS-17 | Terminal tab strip (`#wbTabs`) | Always `hidden` | Still: never shown | WS | still |
-| WS-18 | Path in the status row at the bottom: panel colour, names | Stays | Colour, fast; the names come up when another terminal, group or project is shown, not when a title changes | WS | done |
+| WS-18 | Path in the top row: panel colour, names | Stays | Colour, fast; the names come up when another terminal, group or project is shown, not when a title changes | WS | done |
 | WS-19 | Light ↔ dark | The page and the terminals change at once, but every button fades its colours: for a moment button text is unreadable on the new background | See SET-15: page, terminals and buttons change in one step, under the spreading circle | WS | done |
 | WS-20 | Divider hover / focus | None | Colour, fast | WS | done |
 | WS-21 | "휴대폰에서 보는 중" label on a terminal | `::after` on the terminal's own element | Still: the element is taken out and put back with each render, so any CSS arrival would play again (rule 2) | WS | still |
 | WS-22 | Terminal text, cursor, IME text, scrollbar | Engine; the cursor blinks | Still: rule 7, no motion inside the canvas. Scrollbar colour is the engine's own | WS | still |
 | WS-23 | Startup, reload, window resize, narrow layouts | At once | Still: rule 4 | WS | still |
+| WS-24 | New chat: the first message is sent and its terminal opens | The start screen was hidden at once and the canvas was empty for up to 0.3 s | The box stays where it is, out of use, and the message comes out of it. When the chat is there, both go on to their places in it (`translate`, slow) and its header and border fade in. Starting the app's first terminal keeps the page busy, so this picture waits for frames to come again, 0.6 s at most; sending, state and focus wait for nothing. The box takes its new width at once. Not started: the box is usable again with the words in it | WS | done |
+| WS-25 | First-run choice between chat and terminal | Rebuilt | The app's first picture stands still (rule 4). Chosen: it is gone at once, its picture fades, and the parts of the next screen come one after the other | WS | done |
+| WS-26 | New-chat start screen opens | Stays, put into the canvas | Its parts come one after the other, once; asked for again it stays as it is | WS | done |
+| WS-27 | Start screen: Claude ↔ Codex | Stays | The light behind the chosen one slides, base; a control that only the other one has fades in, one it lacks is gone at once | WS | done |
 
 ### Dialogs, menus, popovers
 
@@ -337,7 +345,7 @@ CHAT = chat-motion, COMP = companion-motion. "Rebuilt" = written again with
 
 | ID | Surface and change | Today | Motion, or why not | Owner | Status |
 |---|---|---|---|---|---|
-| SET-01 | Settings open / close | Stays, `showModal` | `motion-pop`, backdrop fades | WS | done |
+| SET-01 | Settings open / close | Stays, `showModal` | `motion-pop`, backdrop fades. The words and icons of its buttons come with it: the button component's own entrance is off here, it left them empty for a moment each time | WS | done |
 | SET-02 | Another section | `hidden`, in the layout | The parts of the new section come one after the other. The old one is gone at once: two texts in one place could not be read | WS | done |
 | SET-03 | Current section, hovered section | Stays | The light travels to the pressed section (180 ms); hover is colour | WS | done |
 | SET-04 | Theme choice | affectUI sliding pill, 160-220 ms | Keep the component's own motion: the pill slides, also while the new look spreads (SET-15) | CHAT | done |
@@ -387,7 +395,7 @@ CHAT = chat-motion, COMP = companion-motion. "Rebuilt" = written again with
 | CHAT-16 | Question / approval card: appears, another question, answered | Stays, `hidden`; content rebuilt | Card arrives when it opens and the log glides to make room; another question: the old contents leave as a picture, the new ones fade in; a pick, a tick or a moving screen is the same question; answered, it leaves as a picture. The buttons are never those of an earlier question | CHAT | done |
 | CHAT-17 | Choice picked, multi-select, buttons disabled | Rebuilt | Buttons sink when pressed. The choice itself is still: it counts at once, and the card is rebuilt with it | CHAT | done |
 | CHAT-18 | Slash menu opens, closes | Stays, `hidden`; rebuilt per key | `motion-pop` on the box; the arrow keys move the choice at once and the highlight travels to it (`M.travel`); a list changed by typing is still. The rows stay in the closed box, so it does not shrink while it fades | CHAT | done |
-| CHAT-19 | Model, reasoning and speed buttons: words, hidden, waiting, switch | Stays, colour | Colour, fast; another model name changes with a small fade; a switch slides, fast; a change on the way spins (status). Their menus open at once | CHAT | done |
+| CHAT-19 | Model, reasoning and speed buttons: words, hidden, waiting, switch | Stays, colour | Colour, fast; another model name changes with a small fade; a switch slides, fast; a change on the way spins (status). Their menus, and the folder menu of the start screen, come in from the side of the button; closed, they are gone at once for keys, clicks and focus and leave a picture | CHAT | done |
 | CHAT-20 | Attachment added, thumbnail ready, removed | Rebuilt each time | Added fades in, removed leaves as a picture, the rest closes up (`M.update`, `data-chat-unattach`) | CHAT | done |
 | CHAT-21 | File dragged over the chat | Stays, `hidden` | `motion-fade` | CHAT | done |
 | CHAT-22 | Composer: focus ring | Shadow, fast | Keep | CHAT | done |
@@ -433,7 +441,7 @@ One window is reused. The main process hides it first and tells the page after.
 |---|---|---|---|---|---|
 | TRAY-01 | Opens | Opacity 180 ms, position 240 ms | Keep opacity and position (now `translate` only, no `scale`); the height reported is `offsetHeight`. The very first opening after start is drawn while still hidden, as before | COMP | done |
 | TRAY-02 | Closes | Hidden at once | Still: the main process hides the window before the page knows | COMP | still |
-| TRAY-03 | Recent rows: new, gone, reordered, "외 N개" | Rebuilt on every refresh | `M.update` with `item.id`, scope per opening: new rows fade, moved rows slide, gone ones go at once. "외 N개" just changes | COMP | done |
+| TRAY-03 | Recent rows: new, gone, reordered, "외 N개" | Rebuilt on every refresh | `M.update` with `item.id`, scope per opening: new rows fade, moved rows slide, gone ones go at once. "외 N개" just changes. In the first frames a new row and the one it pushes down lie over each other a little; left so on purpose: the timing is in `M.update`, shared with the phone and the sidebar, and it is over in about 60 ms | COMP | done |
 | TRAY-04 | Counts, summary, times, notes | Text | The counts and the summary roll when they really change while the popover is open (`M.value`). Notes and relative times (time passing) are still | COMP | done |
 | TRAY-05 | Recent section empty ↔ filled | `hidden`, in the layout | Fades in while the popover is open | COMP | done |
 | TRAY-06 | Quit confirmation opens / closes | `hidden`, in the layout; the window follows its height | Rises into its final height; closes at once: the window shrinks at once, so a leaving picture would be cut off | COMP | done |

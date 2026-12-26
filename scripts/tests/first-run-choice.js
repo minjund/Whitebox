@@ -5,9 +5,9 @@ const assert = require('node:assert/strict');
 
 const KEY = 'whitebox:workspace:v2', OLDER = 'whitebox:dashboard-preferences:v2';
 const WORDS = {
-  ko: ['어떤 화면으로 시작할까요?', '채팅 화면', '메시지를 써서 Claude나 Codex에게 일을 맡겨요. 답변도 대화로 보여요.', '터미널 화면', '셸을 열고 명령어를 직접 입력해요. claude, codex도 여기서 실행해요.', '나중에 아래쪽의 ‘터미널 / 채팅’ 버튼으로 언제든 바꿀 수 있어요.'],
-  en: ['How do you want to start?', 'Chat view', 'Write a message to give Claude or Codex a task. Answers appear as a conversation.', 'Terminal view', 'Open a shell and type commands yourself. Run claude or codex here too.', 'You can switch any time with the Terminal / Chat buttons at the bottom.'],
-  'zh-CN': ['想用哪种界面开始？', '聊天界面', '发消息把任务交给 Claude 或 Codex，回答也以对话形式显示。', '终端界面', '打开 Shell，自己输入命令。claude、codex 也在这里运行。', '之后可随时用底部的“终端 / 聊天”按钮切换。'],
+  ko: ['어떤 화면으로 시작할까요?', '채팅 화면', '메시지를 써서 Claude나 Codex에게 일을 맡겨요. 답변도 대화로 보여요.', '터미널 화면', '셸을 열고 명령어를 직접 입력해요. claude, codex도 여기서 실행해요.', '나중에 위쪽의 ‘터미널 / 채팅’ 버튼으로 언제든 바꿀 수 있어요.'],
+  en: ['How do you want to start?', 'Chat view', 'Write a message to give Claude or Codex a task. Answers appear as a conversation.', 'Terminal view', 'Open a shell and type commands yourself. Run claude or codex here too.', 'You can switch any time with the Terminal / Chat buttons at the top.'],
+  'zh-CN': ['想用哪种界面开始？', '聊天界面', '发消息把任务交给 Claude 或 Codex，回答也以对话形式显示。', '终端界面', '打开 Shell，自己输入命令。claude、codex 也在这里运行。', '之后可随时用顶部的“终端 / 聊天”按钮切换。'],
 };
 
 async function run({ evaluate, waitFor, manager, win, reload, creation, setWorkspaces }) {
@@ -81,6 +81,25 @@ async function run({ evaluate, waitFor, manager, win, reload, creation, setWorks
   await shown('a project added before the choice changes nothing');
   setWorkspaces([]);
 
+  // How it moves: the first picture stands still; the choice goes as a picture and the next screen comes in part after part, or at once with less motion.
+  const { debugger: cdp } = win.webContents;
+  cdp.attach('1.3');
+  for (const [value, expected] of [['no-preference', [0, 1, true]], ['reduce', [0, 0, false]]]) {
+    await cdp.sendCommand('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value }] });
+    for (const mode of ['chat', 'terminal']) {
+      await fresh();
+      const seen = await evaluate(`(() => { const canvas = document.querySelector('#wbCanvas'), own = () => [...canvas.querySelectorAll('*')].filter(node => node.getAnimations().some(item => !item.transitionProperty && item.effect.getTiming().iterations !== Infinity)).length;
+        const seen = [own()]; ${card(mode)}.click(); seen.push([...document.body.children].filter(item => item.shadowRoot && item.inert).length, own() > 1); return seen; })()`);
+      assert.deepEqual(seen, expected, `${mode}, ${value}: ${JSON.stringify(seen)}`);
+      await idle();
+    }
+  }
+  // The sidebar beside it slides whole.
+  await cdp.sendCommand('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'no-preference' }] });
+  await fresh();
+  await require('./sidebar-edge')({ evaluate, win, name: 'first run' });
+  await cdp.sendCommand('Emulation.setEmulatedMedia', { features: [] }); cdp.detach();
+
   // Chat, by keyboard. The next run does not ask.
   await fresh();
   win.webContents.focus();
@@ -130,7 +149,7 @@ async function run({ evaluate, waitFor, manager, win, reload, creation, setWorks
   await idle();
   assert.equal(manager.list().length, 1);
 
-  // The switch in the status row is the same choice.
+  // The switch at the top is the same choice.
   await fresh();
   await evaluate('document.querySelector("[data-workspace-mode=terminal]").click()');
   await waitFor('Boolean(WhiteboxWorkspace.getState().activeId)', 'the switch opens the first terminal');

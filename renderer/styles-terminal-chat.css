@@ -1,10 +1,11 @@
-/* "터미널 | 채팅" switch at the end of the status row. React (affectUI) owns only the segmented control. */
+/* "터미널 | 채팅" switch at the right of the top row. React (affectUI) owns only the segmented control. */
 #terminalWorkspace .wb-mode-switch { display:block; flex:none; }
 #terminalWorkspace .wb-mode-switch .ui-segc { --ui-segc-ink:var(--wb-text); --ui-segc-text:var(--wb-muted); --ui-segc-hover-text:var(--wb-text); --ui-segc-line:var(--wb-line); --ui-segc-fill:var(--wb-soft); --ui-segc-wash:var(--wb-soft); --ui-segc-focus:var(--wb-accent); }
-#terminalWorkspace .wb-status .wb-mode-switch button { width:auto; flex:none; height:26px; min-height:26px; padding:0 11px; border-radius:6px; font-size:11px; line-height:16px; color:var(--wb-muted); background:transparent; white-space:nowrap; box-shadow:inset 0 0 0 .5px var(--wb-line); }
+#terminalWorkspace .wb-top-row .wb-mode-switch button { width:auto; flex:none; height:26px; min-height:26px; padding:0 11px; border-radius:6px; font-size:11px; line-height:16px; color:var(--wb-muted); background:transparent; white-space:nowrap; box-shadow:inset 0 0 0 .5px var(--wb-line); }
 #terminalWorkspace .wb-mode-switch .ui-segc__opt[data-active] { color:var(--wb-text); }
 #terminalWorkspace .wb-mode-switch button:disabled { opacity:.4; cursor:not-allowed; }
-@media(max-width:850px) { #terminalWorkspace .wb-status .wb-mode-switch button { padding:0 9px; } }
+/* The narrowest top row (.wb-top-line): room for a few letters of the path. */
+@container (max-width:240px) { #terminalWorkspace .wb-top-row .wb-mode-switch button { padding:0 5px; font-size:10px; } }
 
 /* Colours the review panel's result shapes use (moved from the removed Summary styles). */
 #terminalWorkspace { --wb-summary-good:#387a60; --wb-usage-warn:#b7791f; --wb-summary-risk:#c2483b; }
@@ -170,7 +171,7 @@
 /* A long request, short like the terminal's paste: two lines, then a chip that opens the rest. */
 #terminalWorkspace .wb-chat-trailing { display:flex; align-items:center; gap:8px; height:24px; margin-top:4px; color:var(--chat-muted); font-size:13px; opacity:0; transition:opacity var(--motion-fast) var(--motion-ease-out); }
 #terminalWorkspace .wb-chat-msg.is-user:hover .wb-chat-trailing, #terminalWorkspace .wb-chat-trailing:focus-within { opacity:1; }
-#terminalWorkspace .wb-chat-copy { display:grid; place-items:center; width:24px; min-height:24px; height:24px; padding:4px; border:0; border-radius:6px; background:none; color:var(--chat-muted); cursor:pointer; }
+#terminalWorkspace .wb-chat-copy { display:grid; place-items:center; border:0; background:none; color:var(--chat-muted); cursor:pointer; }
 #terminalWorkspace .wb-chat-copy:hover, #terminalWorkspace .wb-chat-copy[data-copied] { color:var(--chat-text); background:var(--chat-s2); }
 #terminalWorkspace .wb-chat-copy svg { width:14px; height:14px; }
 /* The answer: Markdown with no bubble. */
@@ -418,17 +419,26 @@
 /* A low window starts higher, so the longest menu still fits under the box. */
 @media (max-height:760px) { #terminalWorkspace .wb-chat-start:has(> .wb-start-body:not([hidden]))::before { flex-basis:14%; } }
 #terminalWorkspace .wb-start-body[hidden] { display:none; }
+/* The first message is on its way: only the box stays, and the message goes to its place above it. */
+#terminalWorkspace .wb-chat-start.is-sending .wb-start-body > :not(.wb-chat-composer) { opacity:0; }
+#terminalWorkspace .wb-chat-start.is-sending textarea::placeholder { color:transparent; }
+#terminalWorkspace .wb-chat-start.is-sending .wb-chat-log { position:absolute; inset:0 0 auto; z-index:1; max-height:100%; background:none; }
 #terminalWorkspace .wb-start-body h2 { font-size:22px; font-weight:600; line-height:1.4; text-align:center; }
 #terminalWorkspace .wb-start-body .wb-chat-composer.is-rich { align-self:stretch; margin:0; }
 #terminalWorkspace .wb-start-body .wb-chat-composer.is-rich textarea { min-height:76px; font-size:15px; line-height:1.5; }
-#terminalWorkspace .wb-start-providers { display:grid; grid-auto-flow:column; grid-auto-columns:minmax(0, 1fr); width:212px; max-width:100%; box-sizing:border-box; padding:3px; border-radius:10px; background:var(--chat-s2); }
+#terminalWorkspace .wb-start-providers { position:relative; isolation:isolate; display:grid; grid-auto-flow:column; grid-auto-columns:minmax(0, 1fr); width:212px; max-width:100%; box-sizing:border-box; padding:3px; border-radius:10px; background:var(--chat-s2); }
 #terminalWorkspace .wb-start-providers label { position:relative; display:grid; place-items:center; min-width:0; height:28px; padding:0 10px; border-radius:7px; color:var(--chat-muted); font-size:13px; font-weight:500; cursor:pointer; }
 #terminalWorkspace .wb-start-providers label > span { display:inline-flex; align-items:center; gap:6px; }
 #terminalWorkspace .wb-start-providers label:hover { color:var(--chat-text); }
 #terminalWorkspace .wb-start-providers input { position:absolute; inset:0; width:100%; height:100%; margin:0; opacity:0; cursor:inherit; }
-#terminalWorkspace .wb-start-providers label:has(input:checked) { background:var(--chat-s1); color:var(--chat-text); box-shadow:0 1px 2px #0002; }
+/* The light behind the chosen AI slides to the other one. */
+#terminalWorkspace .wb-start-providers::before { content:""; position:absolute; z-index:-1; top:3px; bottom:3px; left:3px; width:calc(50% - 3px); border-radius:7px; background:var(--chat-s1); box-shadow:0 1px 2px #0002; transition:translate var(--motion-base) var(--motion-ease-move); }
+#terminalWorkspace .wb-start-providers:has(label:nth-child(2) input:checked)::before { translate:100% 0; }
+#terminalWorkspace .wb-start-providers:not(:has(input:checked))::before { opacity:0; }
+#terminalWorkspace .wb-start-providers label { transition:color var(--motion-base) var(--motion-ease-out); }
+#terminalWorkspace .wb-start-providers label:has(input:checked) { color:var(--chat-text); }
 [data-theme=dark] #terminalWorkspace .wb-start-providers { background:var(--chat-s1); }
-[data-theme=dark] #terminalWorkspace .wb-start-providers label:has(input:checked) { background:color-mix(in srgb, var(--chat-text) 14%, var(--chat-s1)); }
+[data-theme=dark] #terminalWorkspace .wb-start-providers::before { background:color-mix(in srgb, var(--chat-text) 14%, var(--chat-s1)); }
 #terminalWorkspace .wb-start-providers label:has(input:focus-visible) { outline:2px solid var(--wb-accent); outline-offset:1px; }
 #terminalWorkspace .wb-start-providers label:has(input:disabled) { opacity:.45; cursor:not-allowed; }
 #terminalWorkspace .wb-start-note, #terminalWorkspace .wb-start-error, #terminalWorkspace .wb-start-cost { display:flex; flex-wrap:wrap; align-items:center; justify-content:center; gap:4px 8px; margin:0; font-size:12.5px; line-height:1.5; text-align:center; word-break:keep-all; overflow-wrap:anywhere; color:var(--chat-muted); }

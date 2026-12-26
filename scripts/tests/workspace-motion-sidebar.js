@@ -23,13 +23,27 @@ module.exports = async function sidebarChecks({ run, watch, media, assert, win }
     const edge = () => { const rows = $('.wb-project-terminals'), box = rows.getBoundingClientRect(), hidden = parseFloat(getComputedStyle(rows).clipPath.split(' ')[2]) / 100; return Math.round(box.bottom - box.height * hidden - (all('.wb-project')[1].getBoundingClientRect().top)); };
     const seen = []; seek($('#wbSpaces'), 70); seen.push(edge()); seek($('#wbSpaces'), 130); seen.push(edge()); await settled(); seen.push(getComputedStyle($('.wb-project-terminals')).clipPath, $('.wb-project-terminals').getBoundingClientRect().bottom - all('.wb-project')[1].getBoundingClientRect().top); return seen;`);
   assert(uncovered[2] === 'none' && Math.abs(uncovered[0] - uncovered[3]) <= 2 && Math.abs(uncovered[1] - uncovered[3]) <= 2, JSON.stringify(uncovered));
+  // Closing: the edge that covers the rows runs a frame ahead of what slides up over them, never behind it.
+  const lead = await run(`const toggle = () => all('[data-toggle-project]')[0]; toggle().click();
+    const picture = [...document.body.children].flatMap(item => (item.shadowRoot && item.inert ? item.shadowRoot.getAnimations() : [])).find(item => item.effect.getKeyframes()[0].clipPath);
+    const ahead = picture.currentTime - (all('.wb-project')[1].getAnimations()[0].currentTime || 0); await settled(); toggle().click(); await settled(); return ahead;`);
+  assert(lead >= 10 && lead <= 30, `the picture of the rows is covered first: ${lead} ms`);
+  // A terminal added to a panel in a list: its row shows only as far as the parts below have moved down.
+  const added = await run(`const side = $('#wbSpaces'), below = $('.wb-add-project') || $('#wbInstances'), count = all('.wb-instance-row').length;
+    const gap = () => { const box = side.getBoundingClientRect(), style = getComputedStyle(side).clipPath, hidden = style === 'none' ? 0 : parseFloat(style.split(' ')[2]); return Math.round(below.getBoundingClientRect().top - (box.bottom - hidden)); };
+    const list = $('.wb-panel-group'), extra = list.querySelector('.wb-instance-row').cloneNode(true), still = gap(), motion = WhiteboxWorkspaceMotion({ root: document.querySelector('#terminalWorkspace'), ready: () => true });
+    extra.querySelectorAll('[data-instance]').forEach(node => { node.dataset.instance = 'extra'; }); const html = side.innerHTML, seen = [];
+    motion.selection($('.wb-sidebar-scroll'), {}, () => motion.sidebar(side, {}, () => { list.append(extra); side.innerHTML = side.innerHTML; }));
+    const clip = getComputedStyle(side).clipPath; for (const ms of [0, 70, 130]) { seek($('.wb-sidebar'), ms); seen.push(gap() - still); }
+    await rest($('.wb-sidebar')); const end = [gap() - still, getComputedStyle(side).clipPath]; side.innerHTML = html; await settled(); return { clip, seen, end };`);
+  assert(/px/u.test(added.clip) && added.seen.every(value => Math.abs(value) <= 2) && added.end[0] === 0 && added.end[1] === 'none', JSON.stringify(added));
   assert.deepEqual(await run(`const seen = [], move = async (id, key) => { const at = $('.wb-space[data-space="' + id + '"]'); at.focus(); at.dispatchEvent(new KeyboardEvent('keydown', { key, altKey: true, bubbles: true, cancelable: true })); };
     const id = state().spaces[0].id; await move(id, 'ArrowDown'); seen.push(state().spaces[1].id === id, playing('.wb-project').join(), document.activeElement.dataset.space === id);
     await settled(); await move(id, 'ArrowUp'); seen.push(state().spaces[0].id === id, playing('.wb-project').join()); await settled(); return seen;`), [true, 'move,move', true, true, 'move,move'], 'reordering by keyboard');
-  // The sidebar: hidden at once, shown from its side; the columns settle once.
+  // The sidebar: the columns settle at once, it slides out and in (workspace-motion-slide.js has the way itself).
   assert.deepEqual(await run(`const seen = [], button = $('[data-action=toggle-sidebar]'), main = () => Math.round($('.wb-main').getBoundingClientRect().left), rest = main();
     button.click(); seen.push(main() < rest, playing('.wb-sidebar').join()); button.click(); seen.push(main() === rest, playing('.wb-sidebar').join());
-    await settled(); seen.push(main() === rest, playing('.wb-sidebar').join()); return seen;`), [true, '', true, 'enter', true, ''], 'sidebar hidden and shown');
+    await settled(); seen.push(main() === rest, playing('.wb-sidebar').join()); return seen;`), [true, 'move', true, 'move', true, ''], 'sidebar hidden and shown');
   // The update badge arrives once, not with every message.
   const update = value => win.webContents.send('app:update-state', value);
   await run(`$('#wbUpdateBadge').hidden = true;`);
@@ -56,7 +70,7 @@ module.exports = async function sidebarChecks({ run, watch, media, assert, win }
     draw(project('p', instance('a', 'idle'))); seen.push(plays());
     draw(project('p', instance('a', 'needs-review', 'job'))); seen.push(plays()); await settled();
     draw(project('p', instance('b') + instance('a', 'needs-review', 'job'))); seen.push(plays()); return seen;`),
-  [[], [], ['wb-space-meta', 'wb-terminal-state'], ['wb-meta-count'], 0, [], ['wb-terminal-state', 'wb-background-badge'], ['wb-instance-row', 'wb-instance-row']], 'marks are news once');
+  [[], [], ['wb-space-meta', 'wb-terminal-state'], ['wb-meta-count'], 0, [], ['wb-terminal-state', 'wb-background-badge'], ['wb-panel-group', 'wb-instance-row', 'wb-instance-row']], 'marks are news once');
   // A new group's highlight goes on after a rebuild, does not arrive a second time and shows no more once it is over.
   const born = await fixture(`ready = true; let bornAt = Date.now(); const list = (name, extra = '') => motion.groups(box, () => bornAt, {}, () => { box.innerHTML = '<div class="wb-side-heading"></div><div class="wb-group-list">' + (name ? '<div class="wb-group-row is-born" data-group-row="g"><span class="wb-group-name">' + name + '</span><small class="wb-group-born">new</small></div>' : '') + extra + '</div>'; });
     list(''); list('one'); const own = () => box.querySelector('.is-born').getAnimations(), first = own().map(item => item.animationName || 'enter'), time = () => Math.max(...own().map(item => item.currentTime));

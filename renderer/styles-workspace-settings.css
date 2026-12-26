@@ -159,6 +159,7 @@
 #terminalWorkspace #wbSettings #wbSettingsClose .ui-buttonc{--h:44px;--px:10px;min-height:44px;width:44px;min-width:44px;border-radius:8px}
 #terminalWorkspace #wbSettings #wbSettingsClose .wb-icon{width:18px;height:18px}
 #terminalWorkspace #wbSettings .wb-settings-footer{min-height:80px;padding:18px 28px;gap:24px}
+#terminalWorkspace #wbSettings :is(#wbFontDecrease,#wbFontIncrease) .ui-buttonc{--h:var(--wb-hit);width:var(--wb-hit);min-width:var(--wb-hit);padding:0;border-radius:var(--wb-hit-r)}
 #terminalWorkspace #wbSettings #wbSettingsDone .ui-buttonc{--h:44px;--px:24px;min-height:44px;min-width:88px;border-radius:7px;font-size:13px}
 @media(max-width:420px){#terminalWorkspace #wbSettings .wb-settings-header{height:84px;padding:18px 20px}#terminalWorkspace #wbSettings .wb-settings-footer{padding:16px 20px;gap:16px}}
 #terminalWorkspace #wbSettings #wbRemote .wb-remote-address{display:flex;gap:18px;align-items:flex-start;padding:18px 0;border-bottom:1px solid var(--settings-line)}
@@ -173,3 +174,6 @@
 #terminalWorkspace #wbSettings #wbRemote .wb-remote-ssh summary{cursor:pointer;font-weight:500}
 #terminalWorkspace #wbSettings #wbRemote .wb-remote-ssh p{margin:8px 0}
 @media(max-width:520px){#terminalWorkspace #wbSettings #wbRemote .wb-remote-address{flex-direction:column}}
+/* The button component lets its words and icons come in by themselves, each time the
+   dialog or a section is shown: they come with the dialog instead. */
+#terminalWorkspace #wbSettings .ui-buttonc[data-ready] :is(.ui-buttonc__label,.ui-buttonc__icon){animation:none}

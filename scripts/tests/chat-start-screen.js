@@ -359,6 +359,7 @@ async function run({ evaluate, waitFor, manager, win, fixture, reload }) {
   assert.equal(old.viewMode, 'terminal', 'an existing workspace stays in terminal mode');
   assert.equal(old.sessions.length, before, 'and keeps its terminals');
   assert((await saved()).chatModes.some(item => item.mode === 'chat'), 'and its chat views');
+  await require('./start-motion')({ evaluate, waitFor, manager, win, fixture, reload });
   console.log('PASS app-wide chat mode and new-chat start screen: first run, provider, model and option choice, sending, trust, reload, cancel, failures, sidebar and migration');
 }
 
