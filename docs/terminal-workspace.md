@@ -143,7 +143,7 @@ exit state. Its review responses are fixtures rather than live model calls.
 
 A new profile first asks whether to start in the chat view or the terminal view
 (`renderer/first-run-choice.js`). Chat opens the new-chat screen; terminal opens
-one shell. The switch at the top, a new chat, or any terminal that opens also
+one shell. The switch in the status row, a new chat, or any terminal that opens also
 answers the question, and the switch changes the view later.
 
 - Until it is answered, `whitebox:workspace:v2` holds `startChoice: "pending"`

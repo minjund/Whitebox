@@ -200,7 +200,7 @@
     save: () => save(), report: (message, id) => report(new Error(message), 'chat', id),
     choosing: () => choosing, appMode: () => viewMode, setAppMode: value => { viewMode = value; renderModeWords(); },
     modeChanged: (mode, shown) => {
-      if (choosing) { startWith(mode); return true; } // The switch at the top is the same choice.
+      if (choosing) { startWith(mode); return true; } // The switch in the status row is the same choice.
       // Nothing on screen can be a chat: a new one starts here. Terminal mode leaves that screen.
       if (mode === 'chat' && !shown) { beginChat(); return true; }
       if (mode === 'terminal' && (composing || !canvasLayout())) { composing = null; renderLayout(); return true; }

@@ -6,6 +6,7 @@
 // values only (the caption buttons themselves need Windows).
 const assert = require('node:assert/strict');
 const page = require('./motion-page');
+const windowDrag = require('./window-drag');
 const { mainWindowChrome, syncMainWindowChrome } = require('../../src/mainWindowChrome');
 
 function checkOptions() {
@@ -84,19 +85,7 @@ module.exports = async function windowChromeChecks({ evaluate, waitFor, win, tim
 async function checkWindow({ evaluate, waitFor, win, shot, motion }) {
   checkOptions();
   const settle = () => evaluate('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(resolve, 60))))');
-  // Chromium adds the drag and no-drag boxes up in tree order, open dialogs
-  // last, whatever is drawn on top: the last box over a point decides.
-  await evaluate(`window.__dragAt = (x, y) => {
-    const all = [...document.querySelectorAll('*')], top = all.filter(node => node.matches('dialog:modal'));
-    let region = 'none';
-    for (const node of [...all.filter(node => !top.includes(node)), ...top]) {
-      const value = getComputedStyle(node).webkitAppRegion || getComputedStyle(node).getPropertyValue('app-region');
-      if (!['drag', 'no-drag'].includes(value)) continue;
-      const box = node.getBoundingClientRect();
-      if (box.width && box.height && x >= box.left && x < box.right && y >= box.top && y < box.bottom) region = value;
-    }
-    return region === 'drag';
-  }; true`);
+  await evaluate(windowDrag);
   // right: where the strip ends in a layout made up below; otherwise env() says.
   const read = right => evaluate(`(() => {
     const root = document.querySelector('#terminalWorkspace');
@@ -237,6 +226,24 @@ async function checkWindow({ evaluate, waitFor, win, shot, motion }) {
   // The path can always be read in full, however short the row cuts it.
   const path = await evaluate(`(() => { const p = document.querySelector('#wbBreadcrumbProject'), l = document.querySelector('#wbBreadcrumbLeaf'); return { want: p.textContent + ' / ' + l.textContent, got: [p.title, l.title] }; })()`);
   assert.deepEqual(path.got, [path.want, path.want]);
+
+  // The new-chat screen takes the place of the terminals: below the strip, and the status row stays as it was.
+  await evaluate("document.querySelector('[data-workspace-mode=chat]').click()");
+  await waitFor("document.querySelector('#wbCanvas .wb-chat-start')", 'the new-chat screen');
+  for (const width of [1200, 360]) {
+    win.setContentSize(width, 520); await waitFor(`innerWidth === ${width}`, `new chat at ${width}`); await settle();
+    for (const shown of bothStates()) {
+      await sidebar(shown); verify(await read(), shown, `new chat ${width} ${shown ? 'open' : 'hidden'}`);
+      const reach = await evaluate("__reach('#wbCanvas .wb-chat-start')");
+      assert(reach.count >= 3 && !reach.missed.length, `new chat ${width}: ${JSON.stringify(reach)}`);
+      await shot(`chat-${width}-${shown ? 'open' : 'hidden'}`);
+    }
+  }
+  assert.equal(await evaluate("document.querySelector('#wbBreadcrumbLeaf').textContent"), await evaluate("WhiteboxWorkspaceI18n.t('새 채팅')"), 'the path names the new chat');
+  assert.deepEqual(await evaluate("[...document.querySelectorAll('.wb-status [data-workspace-mode]')].map(node => [node.dataset.workspaceMode, node.disabled, node.getAttribute('aria-pressed')])"), [['terminal', false, 'false'], ['chat', false, 'true']]);
+  await sidebar(true); win.setContentSize(1450, 900); await waitFor('innerWidth === 1450', 'size restored');
+  await evaluate("document.querySelector('[data-workspace-mode=terminal]').click()");
+  await waitFor("!document.querySelector('#wbCanvas .wb-chat-start') && document.querySelector('#wbCanvas .wb-pane')", 'back to the terminals');
 
   // Dialogs and popups over the strip get their clicks, and so does the strip beside an open popup.
   if ((await read()).area.height) {

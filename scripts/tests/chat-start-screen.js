@@ -336,7 +336,13 @@ async function run({ evaluate, waitFor, manager, win, fixture, reload }) {
   await press('effort'); await waitFor(`document.activeElement === ${menu}`, 'the menu in a small window');
   assert(await evaluate(`(() => { const box = ${menu}.getBoundingClientRect(), row = ${menu}.querySelector('.is-active').getBoundingClientRect();
     return box.left >= 0 && box.top >= 0 && box.right <= innerWidth && box.bottom <= innerHeight && ${menu}.scrollWidth <= ${menu}.clientWidth && ${menu}.contains(document.elementFromPoint(row.left + 20, row.top + 10)); })()`), 'nothing cuts the menu');
+  // The window is dragged by the strip above the canvas; a menu that reaches it still gets its clicks.
+  await evaluate(require('./window-drag'));
+  const reach = await evaluate("__reach('.wb-chat-menu:popover-open')");
+  assert(reach.count && !reach.missed.length, `every row of the menu gets its click: ${JSON.stringify(reach)}`);
+  assert.equal(await evaluate('__dragAt(innerWidth - 60, 8)'), false, 'a press above the canvas reaches the page while the menu is open');
   await key(menu, 'Escape');
+  assert.equal(await evaluate('__dragAt(innerWidth - 60, 8)'), process.platform !== 'linux', 'and moves the window again after it');
   win.setContentSize(1450, 900);
 
   // An existing workspace saved before this setting keeps terminal mode, its
