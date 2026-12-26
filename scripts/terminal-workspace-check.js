@@ -1796,7 +1796,11 @@ app.whenReady().then(async () => {
           await waitFor(`!WhiteboxWorkspace.getState().sessions.some(s=>s.id===${JSON.stringify(target)}) && !document.querySelector('[data-terminal-id="${target}"]')`, 'closed terminal removed from renderer and canvas');
           assert.equal(await client.get(target, false), null, 'host removal acknowledged');
           assert.equal(await evaluate('WhiteboxWorkspace.getState().trash.length'), trashBeforeClose, 'direct close does not archive the terminal');
-          assert.equal(await evaluate(`JSON.stringify(JSON.parse(localStorage.getItem('whitebox:workspace:v2'))).includes(${JSON.stringify(target)})`), false, 'closed pane is removed from saved layout and review records');
+          // Persistence is deferred until the workspace has finished the close operation.
+          await waitFor(`(() => {
+            const saved = localStorage.getItem('whitebox:workspace:v2');
+            return saved !== null && !JSON.stringify(JSON.parse(saved)).includes(${JSON.stringify(target)});
+          })()`, 'closed pane is removed from saved layout and review records');
         };
         const [xTarget, cliTarget, stoppedTarget] = newIds;
         await evaluate(`WhiteboxWorkspace.selectPane(${JSON.stringify(xTarget)},true)`);
