@@ -1073,7 +1073,7 @@ const TERMINAL_WINDOW_CHANNELS = new Map([
   ['terminals:conversation-older', ownTerminal],
   ['terminals:conversation-detail', ownTerminal],
   ['terminals:slash-commands', ownTerminal],
-  ['terminals:collaboration', payload => (/^chat-(send|respond|stop|code|cancel)$/.test(String(payload?.operation || '')) ? String(payload?.targetId || '') : null)],
+  ['terminals:collaboration', payload => (/^chat-(send|respond|stop|code|cancel|settings?)$/.test(String(payload?.operation || '')) ? String(payload?.targetId || '') : null)],
   ['terminals:chat-attachment', () => ANY_TERMINAL_WINDOW],
   ['providers:usage', () => ANY_TERMINAL_WINDOW],
   ['attention:hook-questions', () => ANY_TERMINAL_WINDOW],
@@ -3098,6 +3098,7 @@ function registerIpcHandlers() {
       backgroundSnapshot: () => lastSnapshot,
       onSlow: ({ ms, steps }) => reportRecoverableError('collaboration-slow', new Error(`panel refresh took ${ms}ms: ${steps.join(', ')}`)),
       onLog: entry => terminalLogHistory().remember(entry),
+      isProviderVisible,
       createTerminal: options => require('./bin/panel-provider').createWorkspaceTerminal(terminalManager, options, path.join(bridgeHome, '.whitebox', 'bin')),
       onTerminalClosed: terminal => {
         terminalReview?.forget(terminal.id);
@@ -3109,7 +3110,12 @@ function registerIpcHandlers() {
       return synced;
     }
     if (payload?.operation === 'connect') return terminalCollaboration.connect(payload.groupId, payload.sourceId);
+    if (payload?.operation === 'chat-providers') return terminalCollaboration.chatProviders(payload);
+    if (payload?.operation === 'chat-start') return terminalCollaboration.chatStart(payload);
+    if (payload?.operation === 'chat-start-cancel') return terminalCollaboration.chatStartCancel(payload);
     if (payload?.operation === 'chat-send') return terminalCollaboration.chatSend(payload);
+    if (payload?.operation === 'chat-settings') return terminalCollaboration.chatSettings(payload);
+    if (payload?.operation === 'chat-setting') return terminalCollaboration.chatSetting(payload);
     if (payload?.operation === 'chat-respond') return terminalCollaboration.chatRespond(payload);
     if (payload?.operation === 'chat-stop') return terminalCollaboration.chatStop(payload);
     if (payload?.operation === 'chat-code') return terminalCollaboration.chatCode(payload);

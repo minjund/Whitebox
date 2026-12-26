@@ -145,6 +145,8 @@
 [data-theme=dark] #terminalWorkspace .wb-provider-chip[data-provider="claude"] { background:hsl(22 40% 22%); color:hsl(22 80% 74%); }
 [data-theme=dark] #terminalWorkspace .wb-provider-chip[data-provider="codex"] { background:hsl(214 36% 22%); color:hsl(214 80% 80%); }
 [data-theme=dark] #terminalWorkspace .wb-provider-chip[data-provider="gemini"] { background:hsl(268 30% 24%); color:hsl(268 70% 82%); }
+/* An AI with its own mark shows the mark alone, without the letter's tile. */
+#terminalWorkspace .wb-terminal-icon.wb-provider-chip[data-provider]:has(> .wb-provider-logo) { background:none; }
 #terminalWorkspace .wb-provider-chip[data-provider="shell"] + .wb-instance-copy strong { color:var(--tv-muted); }
 /* Panel actions: quiet, under the panel's last row; the colour button keeps its swatch */
 #terminalWorkspace .wb-sidebar .wb-panel-actions { display:flex; align-items:center; gap:2px; margin:0 0 2px; padding:0 0 0 24px; border:0; }

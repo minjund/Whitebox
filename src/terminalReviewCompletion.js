@@ -324,11 +324,15 @@ class TerminalReviewCompletion {
         // work; its own linked turn-end record says how many it left.
         const finishedWithBackgroundAgents = current.status === 'busy' && state.complete
           && Number.isFinite(state.turnFinishedAt) && state.turnFinishedAt >= state.completedAt && state.pendingBackgroundAgents > 0;
+        // A menu open after the turn's end (/model, /effort) makes it "waiting";
+        // that is no work either.
+        const finishedWithMenu = current.status === 'waiting' && state.complete
+          && Number.isFinite(state.turnFinishedAt) && state.turnFinishedAt >= state.completedAt;
         // A conversation with no request and no model call yet does no work of its
         // own. After /clear Claude starts one while the background shells and
         // helper AIs of the cleared one keep its status "shell" or "busy".
         const nothingAsked = !state.requestId && !state.engaged;
-        return { ...project(state, current.status === 'idle' || finishedWithBackgroundShell || finishedWithBackgroundAgents || nothingAsked), conversationId: metadata.sessionId, source: state.source };
+        return { ...project(state, current.status === 'idle' || finishedWithBackgroundShell || finishedWithBackgroundAgents || finishedWithMenu || nothingAsked), conversationId: metadata.sessionId, source: state.source };
       }
       if (child.provider === 'codex' && ['darwin', 'linux'].includes(this.platform)) {
         const key = `${child.pid}:${child.startedAt}`;

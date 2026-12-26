@@ -12,6 +12,8 @@ const promptPattern = /^\s*[❯›]\s?(.*)$/u;
 // "│ ❯ draft │", or bare in minimal mode.
 const promptPatterns = {
   gemini: /^ ?[>*!] (.*)$/u,
+  // Codex marks its input box "»" at the "ultra" effort.
+  codex: /^\s*[❯›»]\s?(.*)$/u,
   grok: /^\s*(?:│\s?)?[❯›]\s?(.*?)(?:\s*│)?\s*$/u,
 };
 const promptFor = provider => promptPatterns[provider] || promptPattern;
@@ -56,7 +58,7 @@ function isStartupRequest(request) {
 // is summarized like any other; without content it stays a control. Paths
 // such as `/Users/me/a.js` are not commands: the token has no inner slash.
 const CONTROL_COMMANDS = new Set(['add-dir', 'agents', 'approvals', 'btw', 'bug', 'clear', 'compact', 'config', 'context', 'cost',
-  'diff', 'doctor', 'exit', 'export', 'fast', 'feedback', 'help', 'hooks', 'ide', 'init', 'login', 'logout', 'mcp', 'memory',
+  'diff', 'doctor', 'effort', 'exit', 'export', 'fast', 'feedback', 'help', 'hooks', 'ide', 'init', 'login', 'logout', 'mcp', 'memory',
   'mention', 'model', 'new', 'permissions', 'plugin', 'pr-comments', 'quit', 'release-notes', 'reload-skills', 'resume',
   'reset', 'review', 'rewind', 'skills', 'status', 'statusline', 'terminal-setup', 'theme', 'undo', 'upgrade', 'usage', 'vim']);
 function slashCommand(request) {
@@ -230,7 +232,7 @@ function currentTurnEvidence(screen, request, provider) {
 
 // Codex's status row: the model, its effort when set, optional short items
 // such as "Fast", then the folder ("gpt-6.2-sol · Fast · ~/project").
-const CODEX_STATUS_ROW = /^\s*[\w.:-]+(?:\s+(?:none|minimal|low|medium|high|xhigh|max))?(?:\s+·\s+[A-Za-z][\w-]*(?: [\w-]+){0,2}){0,3}\s+·\s+(?:~|\/|[A-Za-z]:\\)/u;
+const CODEX_STATUS_ROW = /^\s*[\w.:-]+(?:\s+(?:none|minimal|low|medium|high|xhigh|max|ultra|persistent))?(?:\s+fast)?(?:\s+·\s+[A-Za-z][\w-]*(?: [\w-]+){0,2}){0,3}\s+·\s+(?:~|\/|[A-Za-z]:\\)/u;
 // Codex footer rows below an empty composer: the key hint shown after one Esc
 // ("esc again to edit previous message") and the /goal status ("Pursuing goal · 3m").
 const CODEX_FOOTER_ROW = /^\s*(?:\S+(?: again)? to edit previous message|(?:Pursuing goal|Goal (?:paused|unmet|achieved))(?:\s+[·(]|$))/u;
@@ -316,7 +318,7 @@ function readinessText(buffer) {
 function inputBox(buffer, provider) {
   const empty = { found: false, draft: '', suggestion: '', atEnd: false };
   if (!buffer || !['claude', 'codex'].includes(provider)) return empty;
-  const start = Math.max(0, buffer.length - 200);
+  const promptPattern = promptFor(provider), start = Math.max(0, buffer.length - 200);
   const rows = Array.from({ length: buffer.length - start }, (_, offset) => buffer.getLine(start + offset));
   const lines = rows.map(row => row?.translateToString(true) || '');
   let prompt = -1;
@@ -328,7 +330,7 @@ function inputBox(buffer, provider) {
   let end = lines.findIndex((line, row) => row > prompt && (provider === 'claude' ? /^\s*[─━]{8,}\s*$/u.test(line) : codexEnd(line)));
   if (end < 0) end = provider === 'claude' ? -1 : lines.length;
   if (end < 0 || end - prompt > 30) return empty;
-  const marker = lines[prompt].search(/[❯›]/u);
+  const marker = lines[prompt].search(/[❯›»]/u);
   const typed = [], faint = [];
   let lastTyped = null;
   for (let row = prompt; row < end; row++) {
@@ -338,7 +340,10 @@ function inputBox(buffer, provider) {
       if (!cell?.getWidth?.() && cell?.getWidth) continue; // the right half of a wide character
       // A blank cell belongs to the run it sits in (faint words keep their spaces).
       if (!text.trim()) { if (last === 'dim') dim += ' '; else solid += ' '; continue; }
-      if (cell.isDim?.()) { dim += text; last = 'dim'; }
+      // Claude draws its cursor on the suggestion's first letter: that letter is
+      // not faint, but the text it begins is.
+      const onCursor = !solid.trim() && !typed.some(item => item.text) && (cell.isInverse?.() || start + row === buffer.baseY + buffer.cursorY && col === buffer.cursorX);
+      if (cell.isDim?.() || onCursor && rows[row].getCell(col + 1)?.isDim?.()) { dim += text; last = 'dim'; }
       else { solid += text; last = 'solid'; lastTyped = { row, col: col + Math.max(1, cell.getWidth?.() || 1) }; }
     }
     typed.push({ text: solid.replace(/^ {1,2}/u, '').replace(/\s+$/u, ''), full: lines[row].replace(/\s+$/u, '').length >= (rows[row]?.length || 80) - 16 });

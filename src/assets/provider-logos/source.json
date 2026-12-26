@@ -1,0 +1,23 @@
+{
+  "project": "Lobe Icons",
+  "package": "@lobehub/icons-static-svg",
+  "version": "1.107.0",
+  "repository": "https://github.com/lobehub/lobe-icons",
+  "license": "MIT",
+  "note": "The license covers the SVG drawings. Claude and Codex names and marks belong to Anthropic and OpenAI; they are shown only to say which AI a chat runs.",
+  "files": {
+    "claude-color.svg": {
+      "url": "https://unpkg.com/@lobehub/icons-static-svg@1.107.0/icons/claude-color.svg",
+      "sha256": "a3101f3047a119aa11825ad9369510f0c472428c8c52d420e31bc62db44a8364"
+    },
+    "codex.svg": {
+      "url": "https://unpkg.com/@lobehub/icons-static-svg@1.107.0/icons/codex.svg",
+      "sha256": "d08b4e824cd6727e89617f59e4737273ff53e44c1da849d016dd64dfd08b33e1"
+    },
+    "LICENSE": {
+      "url": "https://raw.githubusercontent.com/lobehub/lobe-icons/master/LICENSE",
+      "sha256": "add9d7531d1b21646317a8958e38fc727506fa39d24bdecb44154d943c82753a"
+    }
+  },
+  "usedBy": "renderer/provider-logos.js"
+}

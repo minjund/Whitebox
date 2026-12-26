@@ -10,7 +10,7 @@ const esc = value => String(value ?? '').replace(/[&<>"']/gu, c => ({ '&': '&amp
 const root = { addEventListener() {}, querySelectorAll: () => [], querySelector: () => null };
 const sandbox = { window: {}, setInterval() {}, requestAnimationFrame() {}, crypto: { randomUUID: () => 'x' } };
 vm.createContext(sandbox);
-for (const file of ['chat-render.js', 'usage-gauges.js', 'terminal-chat.js']) vm.runInContext(fs.readFileSync(path.join(__dirname, '../../renderer', file), 'utf8'), sandbox);
+for (const file of ['chat-render.js', 'chat-controls.js', 'usage-gauges.js', 'terminal-chat.js']) vm.runInContext(fs.readFileSync(path.join(__dirname, '../../renderer', file), 'utf8'), sandbox);
 const chat = sandbox.window.WhiteboxTerminalChat({ root, api: {}, t: value => value, esc, session: () => null, member: () => null, panes: () => new Map(), visibleIds: () => [] });
 
 const nested = chat.markdown('- 원인\n  - 하위 항목\n  - https://github.com/minjund/Whitebox/pull/191\n- 다음');

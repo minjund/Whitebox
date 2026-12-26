@@ -99,6 +99,8 @@ function toolActivity(name, input) {
     const detail = clip(typeof value.target === 'string' ? value.target : '', 40);
     return { kind: 'agent', ...(detail ? { detail } : {}) };
   }
+  // Claude's Code Mode: its script's own short description, never its code.
+  if (tool === 'REPL') return { kind: 'tool', ...(clip(value.description, 40) ? { detail: clip(value.description, 40) } : {}) };
   // Codex app control: the script's own short title, never its code.
   if (tool === 'js') return { kind: 'tool', ...(clip(value.title, 40) ? { detail: clip(value.title, 40) } : {}) };
   if (/^write_stdin$/u.test(tool) && !value.chars) return { kind: 'wait' };

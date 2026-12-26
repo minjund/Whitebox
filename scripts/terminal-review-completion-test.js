@@ -78,6 +78,8 @@ module.exports = async function completionChecks() {
     assert.match((await reader.observe(child)).tools.items[0].excerpt, /200 OK/u, 'native projection retains tool evidence');
     await append([{ type: 'user', sessionId, uuid: 'tool', timestamp: stamp(7000), message: { role: 'user', content: [{ type: 'tool_result', content: 'result' }] } }]);
     assert.equal((await reader.observe(child)).requestId, 'new', 'tool result is not a submitted chat request');
+    await setMeta({ status: 'waiting', waitingFor: 'dialog open', statusUpdatedAt: start + 8000 });
+    assert.equal((await reader.observe(child)).state, 'working', 'a dialog before the turn end is still in the turn');
     await setMeta({ status: 'shell', statusUpdatedAt: start + 8000 });
     assert.equal((await reader.observe(child)).state, 'working', 'a shell plus end_turn alone cannot prove the turn ended');
     const turnEnd = { type: 'system', subtype: 'turn_duration', sessionId, uuid: 'duration', parentUuid: 'hook-summary', timestamp: stamp(8000) };
@@ -90,6 +92,9 @@ module.exports = async function completionChecks() {
     assert.equal((await reader.observe(child)).state, 'working', 'busy with no helper AI left running is still work');
     await append([{ ...turnEnd, uuid: 'duration-agents', timestamp: stamp(8000), pendingBackgroundAgentCount: 1 }]);
     assert.equal((await reader.observe(child)).state, 'completed', 'a turn that ended with helper AIs left running is over while Claude stays busy');
+    // Its own /model or /effort menu is open after the turn: "waiting", not work.
+    await setMeta({ status: 'waiting', waitingFor: 'dialog open', statusUpdatedAt: start + 8000 });
+    assert.equal((await reader.observe(child)).state, 'completed', 'a menu open after the turn is no work');
     await setMeta({ status: 'working', statusUpdatedAt: start + 8000 });
     assert.equal((await reader.observe(child)).state, 'working', 'active inference still blocks analysis');
     await setMeta({ status: 'shell', statusUpdatedAt: start + 5000 });

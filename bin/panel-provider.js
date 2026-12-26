@@ -4,6 +4,7 @@ const fs = require('fs');
 const path = require('path');
 const { spawn } = require('child_process');
 const { main: control } = require('./panel-control');
+const { earlierModelSettings } = require('../src/claudeEarlierModels');
 const marker = '# Whitebox panel provider adapter';
 const quote = value => "'" + value.replace(/'/g, "'\"'\"'") + "'";
 function install({ directory, runtime = process.execPath, script = __filename, platform = process.platform }) {
@@ -50,14 +51,28 @@ function resolveProvider(provider, env = process.env, directory = path.join(requ
   throw new Error(`${provider} executable was not found outside the Whitebox adapter directory`);
 }
 // Session-scoped Claude hooks that keep terminal operations inside Whitebox.
-function guardSettings(command) {
+function guardSettings(command, tools = 'Bash') {
   const handler = [{ type: 'command', command, timeout: 30 }];
-  return { hooks: { PreToolUse: [{ matcher: 'Bash', hooks: handler }], SessionStart: [{ hooks: handler }], UserPromptSubmit: [{ hooks: handler }] } };
+  return { hooks: { PreToolUse: [{ matcher: tools, hooks: handler }], SessionStart: [{ hooks: handler }], UserPromptSubmit: [{ hooks: handler }] } };
 }
+// The settings Whitebox itself passes to Claude, for a new chat with fast mode or
+// Ultracode (src/chatStart.js), exactly as they are typed. '' for neither.
+const startSettings = ({ speed = '', ultracode = false } = {}) => speed === 'fast' || ultracode ? `{${[speed === 'fast' && '"fastMode": true', ultracode && '"ultracode": true'].filter(Boolean).join(', ')}}` : '';
+const FAST_SETTINGS = startSettings({ speed: 'fast' }), OWN_SETTINGS = [FAST_SETTINGS, startSettings({ ultracode: true }), startSettings({ speed: 'fast', ultracode: true })];
 function guardHookCommand(runtime = process.execPath) {
   return `ELECTRON_RUN_AS_NODE=1 ${quote(runtime)} ${quote(path.join(__dirname, 'terminal-guard-hook.js'))} --whitebox-terminal-guard`;
 }
-function providerArgs(provider, args, server, guardCommand = '') {
+// The same guard for a new chat on Windows, where no adapter stands before Claude
+// (src/chatStart.js puts it in the chat's settings file). Claude runs a hook there in
+// Git Bash, or in PowerShell without it: this line means the same in both. The .cmd
+// makes PowerShell wait for Electron, a window program. {} for a path that a shell
+// would read as something else.
+function windowsGuardSettings(runtime = process.execPath, script = path.join(__dirname, 'terminal-guard-hook.cmd').replace(/([\\/])app\.asar([\\/])/iu, '$1app.asar.unpacked$2')) {
+  if (/["$`]/u.test(runtime + script)) return {};
+  const [file, electron] = [script, runtime].map(value => `'${value.replace(/\\/gu, '/').replace(/'/gu, "''")}'`);
+  return guardSettings(`powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command "& ${file} ${electron}; exit 0"`, 'Bash|PowerShell');
+}
+function providerArgs(provider, args, server, guardCommand = '', extra = {}) {
   // Utilities, nested providers and one-shot calls are not interactive panel peers.
   const utility = args.some(arg => ['--help', '-h', '--version', '-v', '-p', '--print'].includes(arg))
     || args.some(arg => ['exec', 'e', 'review', 'mcp', 'plugin', 'plugins', 'login', 'logout', 'app', 'app-server', 'agents', 'update', 'doctor', 'completion'].includes(arg));
@@ -68,9 +83,12 @@ function providerArgs(provider, args, server, guardCommand = '') {
     if (existing >= 0) result.splice(existing + 1, 0, config);
     else { const separator = result.indexOf('--'); result.splice(separator < 0 ? result.length : separator, 0, '--mcp-config', config); }
     // The user's own --settings flag is kept as-is; global settings are never modified.
-    if (guardCommand && !result.includes('--settings')) {
+    // Whitebox's own is joined with the guard and `extra`, since Claude takes one --settings.
+    const settings = result.indexOf('--settings');
+    if (guardCommand && settings >= 0 && OWN_SETTINGS.includes(result[settings + 1])) result[settings + 1] = JSON.stringify({ ...JSON.parse(result[settings + 1]), ...extra, ...guardSettings(guardCommand) });
+    else if (guardCommand && settings < 0) {
       const separator = result.indexOf('--');
-      result.splice(separator < 0 ? result.length : separator, 0, '--settings', JSON.stringify(guardSettings(guardCommand)));
+      result.splice(separator < 0 ? result.length : separator, 0, '--settings', JSON.stringify({ ...extra, ...guardSettings(guardCommand) }));
     }
     return result;
   }
@@ -88,7 +106,7 @@ async function main(provider, args, options = {}) {
       const identity = await (options.control || control)(['identify']);
       env.WHITEBOX_SURFACE_ID = identity.surface_id;
       env.WHITEBOX_PANEL_BRIDGE_ACTIVE = '1';
-      launchArgs = providerArgs(provider, args, { command: process.execPath, args: [path.join(__dirname, 'panel-mcp.js')], env: { ELECTRON_RUN_AS_NODE: '1', WHITEBOX_SURFACE_ID: identity.surface_id, WHITEBOX_PANEL_DIRECTORY: require('./panel-control').directory(env) } }, guardHookCommand());
+      launchArgs = providerArgs(provider, args, { command: process.execPath, args: [path.join(__dirname, 'panel-mcp.js')], env: { ELECTRON_RUN_AS_NODE: '1', WHITEBOX_SURFACE_ID: identity.surface_id, WHITEBOX_PANEL_DIRECTORY: require('./panel-control').directory(env) } }, guardHookCommand(), provider === 'claude' ? earlierModelSettings(env) : {});
     } catch { /* Outside a live Whitebox panel: preserve the original CLI behavior. */ }
   }
   delete env.ELECTRON_RUN_AS_NODE; delete env.WHITEBOX_SOURCE_LAUNCHER;
@@ -99,4 +117,4 @@ async function main(provider, args, options = {}) {
   return child;
 }
 if (require.main === module) main(process.argv[2], process.argv.slice(3)).catch(error => { process.stderr.write(`${error.message}\n`); process.exitCode = 1; });
-module.exports = { install, workspaceOptions, createWorkspaceTerminal, resolveProvider, providerArgs, guardSettings, guardHookCommand, main };
+module.exports = { install, workspaceOptions, createWorkspaceTerminal, resolveProvider, providerArgs, FAST_SETTINGS, startSettings, guardSettings, windowsGuardSettings, guardHookCommand, main };

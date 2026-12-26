@@ -6,7 +6,7 @@
 (function exposeChatRender(root, factory) {
   if (typeof module === 'object' && module.exports) module.exports = factory;
   if (root) root.WhiteboxChatRender = factory;
-})(typeof window !== 'undefined' ? window : globalThis, function createChatRender({ t, esc, loadDetail = null, onDetail = null }) {
+})(typeof window !== 'undefined' ? window : globalThis, function createChatRender({ t, esc, loadDetail = null, onDetail = null, logo = () => '' }) {
   // Minimal, escaped Markdown: paragraphs, headings, nested lists (numbering
   // kept across blank lines), fenced code, quotes, rules, inline code, bold and
   // tables. https links open in the browser; other links show their text only.
@@ -131,7 +131,7 @@
   }
   function clock(value) {
     const date = new Date(value);
-    return Number.isFinite(date.getTime()) ? date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '';
+    return Number.isFinite(date.getTime()) ? date.toLocaleTimeString((typeof window !== 'undefined' && window.WhiteboxI18n?.getLocaleTag?.()) || [], { hour: '2-digit', minute: '2-digit' }) : '';
   }
   const fmt = (key, count) => t(key).replace('{n}', String(count));
   // What a tool call did and on what, from its name and recorded input.
@@ -286,7 +286,7 @@
       const time = clock(rows[last].timestamp);
       parts.push(`<div class="wb-chat-footer">${copyButton(id, rows[last].text, t('답 복사'))}${time ? `<time>${esc(time)}</time>` : ''}</div>`);
     }
-    const name = sender ? `<div class="wb-chat-sender">${esc(sender)}</div>` : '';
+    const name = sender ? `<div class="wb-chat-sender">${logo(sender)}${esc(sender)}</div>` : '';
     return `<section class="wb-chat-turn">${user}<div class="wb-chat-ai">${name}<div class="wb-chat-ai-bubble">${parts.join('')}</div></div></section>`;
   }
   function turnsOf(messages) {

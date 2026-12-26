@@ -136,10 +136,14 @@ function createClaudeParser(dependencies) {
   // the chat shows otherwise: /clear and its kin are the new-conversation line,
   // /model is the model chip's own step, /login its card.
   const HIDDEN_COMMANDS = /^\/(?:clear|new|reset|resume|model|login|logout|compact)$/iu;
+  // The commands Whitebox itself types for the chat's effort and speed buttons
+  // (src/chatSettings.js); their value stands on the buttons. "/effort high" or
+  // "/fast" is never typed by it and stays.
+  const SETTING_COMMANDS = /^\/(?:effort(?: ultracode(?: off)?)?|fast (?:on|off))$/iu;
   function commandTyped(raw, limit) {
     const name = (String(raw).match(/<command-name>\s*(\/[^<\s]{1,80})\s*<\/command-name>/u) || [])[1] || '';
     const args = ((String(raw).match(/<command-args>([\s\S]*?)<\/command-args>/u) || [])[1] || '').trim();
-    return name && !HIDDEN_COMMANDS.test(name) ? compactText(args ? `${name} ${args}` : name, limit) : '';
+    return name && !HIDDEN_COMMANDS.test(name) && !SETTING_COMMANDS.test(`${name} ${args}`.trim()) ? compactText(args ? `${name} ${args}` : name, limit) : '';
   }
 
   // `limit` is lifted for the chat (full history), which shows every word typed.

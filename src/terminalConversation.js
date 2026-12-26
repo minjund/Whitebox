@@ -543,6 +543,8 @@ function inputText(input) {
   if (typeof input.command === 'string' && Object.keys(input).every(key => ['command', 'description', 'timeout', 'run_in_background'].includes(key))) return input.command;
   if (Array.isArray(input.command) && input.command.every(part => typeof part === 'string')) return input.command.join(' ');
   if (typeof input.cmd === 'string' && Object.keys(input).length <= 4) return input.cmd;
+  // Claude's Code Mode: the script it ran.
+  if (typeof input.code === 'string' && Object.keys(input).every(key => ['code', 'description'].includes(key))) return input.code;
   return jsonText(input);
 }
 // Claude rows are "<line uuid>:<content index>".
@@ -555,15 +557,18 @@ function claudeDetail(bytes, rowId) {
   if (item.type === 'thinking') return { kind: 'thinking', text: String(item.thinking || '') };
   if (item.type !== 'tool_use') return null;
   // The output is in the next user row naming the call (other records repeat it).
-  let block = null;
+  let block = null, made = null;
   for (let from = found.end; typeof item.id === 'string' && item.id && !block;) {
     const next = lineWith(bytes, `"tool_use_id":"${item.id}"`, from);
     if (!next) break;
     const content = next.row?.type === 'user' && Array.isArray(next.row.message?.content) ? next.row.message.content : [];
     block = content.find(part => part?.type === 'tool_result' && part.tool_use_id === item.id) || null;
+    // A call made by Code Mode's script: its output is only in this field.
+    if (block && next.row.isVirtual && !block.content) made = next.row.toolUseResult;
     from = next.end;
   }
-  return { kind: 'tool', input: inputText(item.input), output: block ? outputText(block.content) : null, failed: block?.is_error === true };
+  const printed = made && typeof made === 'object' ? [made.stdout, made.stderr, made.file?.content].filter(text => typeof text === 'string' && text).join('\n') : typeof made === 'string' ? made : '';
+  return { kind: 'tool', input: inputText(item.input), output: block ? printed || outputText(block.content) : null, failed: block?.is_error === true };
 }
 // Codex rows are "<call id>" or "<call id>:<n>" (the nth call of a code-mode cell).
 function codexDetail(bytes, rowId) {

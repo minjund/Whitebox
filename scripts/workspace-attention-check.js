@@ -90,6 +90,10 @@ app.whenReady().then(async () => {
     manager.on('state', payload => { if (!win.isDestroyed()) win.webContents.send('terminals:state', payload); });
     const evaluate = code => win.webContents.executeJavaScript(code, true);
     stage('load renderer');
+    // A first run opens in chat mode with no shell; this check needs shells.
+    fs.writeFileSync(path.join(profile, 'blank.html'), '<!doctype html><title>profile</title>');
+    await win.loadFile(path.join(profile, 'blank.html'));
+    await evaluate(`localStorage.setItem('whitebox:workspace:v2', '{"viewMode":"terminal"}')`);
     await win.loadFile(path.join(root, 'renderer/index.html'));
     await waitFor(() => evaluate('Boolean(window.WhiteboxWorkspace)'), 'workspace ready');
     stage('create second terminal');
@@ -133,7 +137,9 @@ app.whenReady().then(async () => {
     // Click the actual popup button, then inspect the byte read by the PTY fixture.
     const current = [...popups.windows.values()][0];
     stage('click approval and verify PTY byte');
-    await current.window.webContents.executeJavaScript(`document.querySelector('.terminal-actions .popup-button').click()`, true);
+    // The click closes this popup, and a closed window may never answer the
+    // call. Do not wait for it; the byte and the closed popup below prove it.
+    current.window.webContents.executeJavaScript(`document.querySelector('.terminal-actions .popup-button').click()`, true).catch(() => {});
     await waitFor(() => manager.get(first.id, true).replay.includes('APPROVAL_RECEIVED:79'), 'approval byte delivered');
     await waitFor(() => resolutions.length === 1 && popups.windows.size === 0, 'resolved popup removed');
     assert.equal(manager.get(second.id, true).replay.includes('APPROVAL_RECEIVED'), false, 'other shell untouched');

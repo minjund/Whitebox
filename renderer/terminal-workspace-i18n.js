@@ -32,9 +32,55 @@
   ["명령·스킬", "Commands and skills", "命令和技能"],
   ["이미지는 끌어 놓거나 붙여 넣어도 돼요", "Drop or paste images too", "也可以拖放或粘贴图片"],
   ["모델", "Model", "模型"],
-  ["모델 바꾸기", "Change model", "更换模型"],
+  ["더 높음", "Extra high", "更高"],
+  ["최대", "Max", "最高"],
+  ["여기서는 코드 모드를 쓸 수 없어서 보통 방식으로 보냈어요.", "Code mode is not available here, so the message was sent the usual way.", "此处无法使用代码模式，已按普通方式发送。"],
+  ["코드 모드는 다음에 Claude를 켤 때부터 적용돼요. 이번에는 보통 방식으로 보냈어요.", "Code mode starts the next time Claude opens. This message was sent the usual way.", "代码模式将在下次启动 Claude 时生效。本次已按普通方式发送。"],
+  ["추론 {value}", "{value} effort", "推理：{value}"],
+  ["표준", "Standard", "标准"],
+  ["속도", "Speed", "速度"],
+  ["켜짐", "On", "已开启"],
+  ["꺼짐", "Off", "已关闭"],
+  ["{n}배 빠름", "{n}x faster", "快 {n} 倍"],
+  ["{model}로 실행돼요", "runs on {model}", "使用 {model} 运行"],
+  ["추가 요금이 들어요", "billed as extra usage", "额外收费"],
+  ["사용량이 더 들어요", "uses more of your limit", "消耗更多用量"],
+  ["이전 모델", "Earlier models", "早期模型"],
+  ["여러 에이전트로 나눠서 끝까지 처리해요\n사용량이 많이 들어요", "Splits the work across many agents\nUses a lot of your limit", "分给多个代理并处理到底\n用量消耗较大"],
+  ["작업을 나눠 동시에 처리해요\n사용량이 많이 들어요", "Splits the work and runs it in parallel\nUses a lot of your limit", "拆分任务并行处理\n用量消耗较大"],
+  ["오래 걸리는 작업을 계속해요", "Keeps going on long work", "持续处理耗时较长的任务"],
+  ["Fast는 {model}로 실행되고, 요금제와 별도로 추가 사용량 요금이 들어요.", "Fast runs on {model} and is billed as extra usage, separate from your plan.", "Fast 使用 {model} 运行，并在套餐之外按额外用量收费。"],
+  ["Fast는 요금제와 별도로 추가 사용량 요금이 들어요.", "Fast is billed as extra usage, separate from your plan.", "Fast 会在套餐之外按额外用量收费。"],
+  ["코드 모드", "Code mode", "代码模式"],
+  ["실험 기능", "Experimental", "实验功能"],
+  ["Claude가 코드를 써서 여러 작업을 한 번에 처리해요.", "Claude writes code to do several steps at once.", "Claude 通过编写代码一次处理多项操作。"],
+  ["기본", "Default", "默认"],
+  ["기본 모델", "Default model", "默认模型"],
+  ["모델 목록을 불러오는 중…", "Loading models…", "正在加载模型…"],
+  ["모델 목록을 불러오지 못했어요.", "Could not load the models.", "无法加载模型列表。"],
+  ["이 대화에만 적용돼요. 바꾸면 새 모델이 지금까지의 대화를 다시 읽어요.", "Only for this chat. The new model reads the conversation so far again.", "仅应用于此对话。更换后，新模型会重新读取之前的对话。"],
   ["모델 바꾸기 · 지금 {model}", "Change model · now {model}", "更换模型 · 当前 {model}"],
-  ["작업이 끝나면 모델을 바꿀 수 있어요", "You can change the model when the work is done", "工作结束后可以更换模型"],
+  ["작업이 끝나면 바꿀 수 있어요", "You can change this when the work is done", "工作结束后可以更改"],
+  ["질문에 답하고 나면 바꿀 수 있어요", "You can change this after answering the question", "回答问题后可以更改"],
+  ["메시지를 보내고 나면 바꿀 수 있어요", "You can change this once the message is sent", "消息发送后可以更改"],
+  ["바꾸는 중이에요", "Changing…", "正在更改"],
+  ["설정을 바꾸지 못해서 아직 보내지 않았어요", "Not sent yet: the setting could not be changed", "设置未能更改，消息尚未发送"],
+  ["그래도 보내기", "Send anyway", "仍然发送"],
+  ["설정을 바꾸고 나서 보낼게요", "Sends after the setting has changed", "更改设置后发送"],
+  ["터미널 입력창에 쓰던 글이 있어서 바꾸지 않았어요. 그 글을 보내거나 지운 뒤 다시 골라 주세요.", "Not changed: there is unsent text in the terminal's input box. Send or clear it, then choose again.", "未更改：终端输入框中有未发送的文字。请发送或清除后重新选择。"],
+  ["터미널 화면을 읽지 못해서 바꾸지 않았어요. 잠시 뒤 다시 골라 주세요.", "Not changed: the terminal screen could not be read. Please choose again in a moment.", "未更改：无法读取终端画面。请稍后重新选择。"],
+  ["AI가 다시 시작돼서 바꾸지 않았어요. 다시 골라 주세요.", "Not changed: the AI was restarted. Please choose again.", "未更改：AI 已重新启动。请重新选择。"],
+  ["지금은 AI가 바빠서 바꾸지 않았어요. 잠시 뒤 다시 골라 주세요.", "Not changed: the AI is busy right now. Please choose again in a moment.", "未更改：AI 正忙。请稍后重新选择。"],
+  ["이 AI에서는 여기서 바꿀 수 없어요.", "This AI does not let it be changed here.", "此 AI 不支持在此更改。"],
+  ["AI가 바꾸지 않았어요.", "The AI did not change it.", "AI 未更改。"],
+  ["바뀌었는지 확인하지 못했어요. 터미널에서 확인해 주세요.", "Could not confirm the change. Please check the terminal.", "无法确认是否已更改，请在终端中查看。"],
+  ["터미널에 설정 메뉴가 열려 있어요. 터미널에서 닫아 주세요.", "A settings menu is still open in the terminal. Please close it there.", "终端中仍打开着设置菜单，请在终端中关闭。"],
+  ["바꾸지 못했어요. 다시 골라 주세요.", "Could not change it. Please choose again.", "未能更改，请重新选择。"],
+  ["Fast 켜기", "Turn on Fast", "开启 Fast"],
+  ["{model}로 바뀌고, 요금제와 별도로 추가 요금이 들어요.", "Switches to {model} and is billed as extra usage, separate from your plan.", "将切换到 {model}，并在套餐之外额外收费。"],
+  ["요금제와 별도로 추가 요금이 들어요.", "Billed as extra usage, separate from your plan.", "在套餐之外额外收费。"],
+  ["새로 여는 Claude 대화에도 켜진 채로 시작해요.", "New Claude chats will start with it on too.", "新打开的 Claude 对话也会默认开启。"],
+  ["새로 여는 Codex 대화에도 적용돼요.", "Also applies to new Codex chats.", "也会应用于新打开的 Codex 对话。"],
   ["여기에 놓으면 첨부돼요", "Drop to attach", "放在这里即可附加"],
   ["첨부 빼기", "remove attachment", "移除附件"],
   ["파일은 한 번에 10개까지 첨부할 수 있어요.", "Attach up to 10 files at a time.", "一次最多附加 10 个文件。"],
@@ -333,10 +379,47 @@
   ["{n}회 검색", "Searches: {n}", "搜索了 {n} 次"],
   ["기타 도구 {n}개", "Other tools: {n}", "其他工具 {n} 个"],
   ["채팅", "Chat", "聊天"],
+  ["어떤 화면으로 시작할까요?", "How do you want to start?", "想用哪种界面开始？"],
+  ["채팅 화면", "Chat view", "聊天界面"],
+  ["메시지를 써서 Claude나 Codex에게 일을 맡겨요. 답변도 대화로 보여요.", "Write a message to give Claude or Codex a task. Answers appear as a conversation.", "发消息把任务交给 Claude 或 Codex，回答也以对话形式显示。"],
+  ["터미널 화면", "Terminal view", "终端界面"],
+  ["셸을 열고 명령어를 직접 입력해요. claude, codex도 여기서 실행해요.", "Open a shell and type commands yourself. Run claude or codex here too.", "打开 Shell，自己输入命令。claude、codex 也在这里运行。"],
+  ["나중에 위쪽의 ‘터미널 / 채팅’ 버튼으로 언제든 바꿀 수 있어요.", "You can switch any time with the Terminal / Chat buttons at the top.", "之后可随时用顶部的“终端 / 聊天”按钮切换。"],
   ["보기 방식", "View", "查看方式"],
   ["채팅으로 보기", "Show as chat", "以聊天查看"],
   ["터미널로 보기", "Show terminal", "查看终端"],
-  ["Claude나 Codex를 실행한 터미널이 화면에 있으면 채팅으로 볼 수 있어요.", "A terminal running Claude or Codex on screen can be shown as a chat.", "屏幕上运行 Claude 或 Codex 的终端可以以聊天查看。"],
+  ["채팅으로 시작하고 봐요", "Start and view as chats", "以聊天方式开始和查看"],
+  ["터미널로 시작하고 봐요", "Start and view as terminals", "以终端方式开始和查看"],
+  ["새 채팅", "New chat", "新建聊天"],
+  ["프로젝트 없이 새 채팅", "New chat without a project", "新建无项目聊天"],
+  ["에 새 채팅 추가", ": add a chat", "：添加聊天"],
+  ["이 패널에 새 채팅 추가", "Add a chat to this panel", "在此面板添加聊天"],
+  ["⌘/Ctrl T 새 채팅", "⌘/Ctrl T New chat", "⌘/Ctrl T 新建聊天"],
+  ["무엇을 할까요?", "What should we work on?", "要做什么？"],
+  ["AI 고르기", "Choose an AI", "选择 AI"],
+  ["첫 메시지를 써 주세요", "Write your first message", "输入第一条消息"],
+  ["다른 폴더 고르기…", "Choose another folder…", "选择其他文件夹…"],
+  ["다시 확인", "Check again", "重新检查"],
+  ["{ai}가 설치되어 있지 않아요.", "{ai} is not installed.", "未安装 {ai}。"],
+  ["설정에서 {ai}를 숨겨 두었어요.", "{ai} is hidden in settings.", "已在设置中隐藏 {ai}。"],
+  ["{ai} 준비 중…", "Getting {ai} ready…", "正在准备 {ai}…"],
+  ["터미널에서 답하면 이어서 보낼게요", "Will be sent after you answer in the terminal", "在终端回答后会继续发送"],
+  ["{ai}가 이 폴더를 믿어도 되는지 묻고 있어요. 터미널에서 답해 주세요.", "{ai} asks whether to trust this folder. Answer in the terminal.", "{ai} 询问是否信任此文件夹。请在终端中回答。"],
+  ["{ai}에 로그인해야 해요. 터미널에서 로그인해 주세요.", "Sign in to {ai} in the terminal.", "需要登录 {ai}。请在终端中登录。"],
+  ["{ai}가 업데이트할지 묻고 있어요. 터미널에서 답해 주세요.", "{ai} asks about an update. Answer in the terminal.", "{ai} 询问是否更新。请在终端中回答。"],
+  ["{ai}가 시작하기 전에 묻고 있어요. 터미널에서 답해 주세요.", "{ai} has a question before it starts. Answer in the terminal.", "{ai} 在启动前有问题。请在终端中回答。"],
+  ["첫 메시지를 보내고 나면 이어서 보낼 수 있어요.", "You can send more once the first message is delivered.", "第一条消息送达后即可继续发送。"],
+  ["작업 폴더를 찾을 수 없어요. 다른 폴더를 골라 주세요.", "The folder was not found. Choose another one.", "找不到工作文件夹。请选择其他文件夹。"],
+  ["터미널을 열지 못했어요.", "Could not open a terminal.", "无法打开终端。"],
+  ["터미널이 닫혀서 시작하지 못했어요.", "The terminal was closed before the chat started.", "终端已关闭，未能开始。"],
+  ["{ai}가 켜지지 않았어요. 터미널에서 이유를 볼 수 있어요.", "{ai} did not start. The terminal shows why.", "{ai} 未能启动。可在终端查看原因。"],
+  ["{ai}가 시작하다가 꺼졌어요. 터미널에서 이유를 볼 수 있어요.", "{ai} closed while starting. The terminal shows why.", "{ai} 在启动时退出。可在终端查看原因。"],
+  ["{ai}가 너무 오래 준비되지 않아서 보내지 않았어요.", "{ai} took too long to get ready, so nothing was sent.", "{ai} 准备时间过长，未发送。"],
+  ["앱이 다시 켜져서 보내지 않았어요.", "The app restarted, so it was not sent.", "应用已重启，未发送。"],
+  ["메시지가 갔는지 확인하지 못했어요. 터미널에서 확인해 주세요.", "Could not confirm whether the message arrived. Check the terminal.", "无法确认消息是否送达。请在终端中检查。"],
+  ["새 채팅을 시작하지 못했어요.", "Could not start the chat.", "未能开始聊天。"],
+  ["쓴 글은 새 채팅 화면에 있어요.", "Your text is on the new chat screen.", "你写的内容在新建聊天页面。"],
+  ["다른 터미널을 여는 중이에요. 잠시 뒤 다시 보내 주세요.", "Another terminal is opening. Send again shortly.", "正在打开另一个终端。请稍后再发送。"],
   ["대화를 불러오는 중…", "Loading the conversation…", "正在加载对话…"],
   ["이전 대화 더 보기", "Show earlier messages", "查看更早的对话"],
   ["이전 대화를 불러오는 중…", "Loading earlier messages…", "正在加载更早的对话…"],
@@ -1639,19 +1722,22 @@
   /** Translate remembered markup into the current language. Text the app has since changed is left alone. */
   function retranslate() {
     for (const element of [...tracked]) {
-      if (!element.isConnected) { tracked.delete(element); continue; }
-      const walker = document.createTreeWalker(element, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT);
-      for (let node = walker.currentNode; node; node = walker.nextNode()) {
-        const entry = sources.get(node);
-        if (!entry) continue;
-        for (const [key, value] of Object.entries(entry)) {
-          const current = key === 'text' ? node.data : node.getAttribute(key);
-          if (current !== value.shown) continue;
-          value.shown = t(value.source);
-          if (key === 'text') node.data = value.shown; else node.setAttribute(key, value.shown);
-        }
+      if (!element.isConnected) tracked.delete(element); else translate(element);
+    }
+  }
+  /** The same for one element, also while it is off the page (a screen kept for its next showing). */
+  function translate(element) {
+    const walker = document.createTreeWalker(element, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT);
+    for (let node = walker.currentNode; node; node = walker.nextNode()) {
+      const entry = sources.get(node);
+      if (!entry) continue;
+      for (const [key, value] of Object.entries(entry)) {
+        const current = key === 'text' ? node.data : node.getAttribute(key);
+        if (current !== value.shown) continue;
+        value.shown = t(value.source);
+        if (key === 'text') node.data = value.shown; else node.setAttribute(key, value.shown);
       }
     }
   }
-  window.WhiteboxWorkspaceI18n = Object.freeze({ t, msg, mount, retranslate });
+  window.WhiteboxWorkspaceI18n = Object.freeze({ t, msg, mount, retranslate, translate });
 })();

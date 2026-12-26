@@ -5,7 +5,7 @@
 // Chinese. Interpolated user text (a terminal's name) is never translated.
 const assert = require('node:assert/strict');
 
-module.exports = async function localeSwitchChecks({ evaluate, waitFor, manager, win }) {
+module.exports = async function localeSwitchChecks({ evaluate, waitFor, manager, win, fixture }) {
   const pids = () => manager.list().map(item => item.pid).sort();
   // Start from a window drawn in Korean, as a Korean user's app is.
   await evaluate('WhiteboxI18n.setLocale("ko")');
@@ -98,5 +98,6 @@ module.exports = async function localeSwitchChecks({ evaluate, waitFor, manager,
   await waitFor('document.documentElement.dataset.locale === "en"', 'english again');
   assert.equal(await evaluate('localStorage.getItem("whitebox:locale:v1")'), 'en', 'the language is saved');
   await evaluate('WhiteboxI18n.setLocale("ko")');
+  await require('./chat-locale-switch')({ evaluate, waitFor, win, fixture });
   console.log('PASS language switch translates in place: no reload, settings stays open, terminals untouched, no Korean chrome left in en/zh-CN');
 };

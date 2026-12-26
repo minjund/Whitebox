@@ -49,6 +49,8 @@ const FINISHED_JOB_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 // A job that just finished stays readable for a CLI `wait` (at most 60s) and
 // the next panel sync, whatever the count or age limits say.
 const FINISHED_JOB_GRACE_MS = 10 * 60 * 1000;
+// Arrows a menu has not followed after this long were lost.
+const MENU_LOST_MS = 1000;
 const MAX_CHAT_PROMPT_RECEIPTS = 256;
 const jobStamp = job => Math.max(Number(job.finishedAt) || 0, Number(job.sentAt) || 0, Number(job.createdAt) || 0);
 // A delivered job ends on evidence only: its finished turn, a stop, a changed
@@ -67,7 +69,7 @@ const IDLE_UNMATCHED_JOB_ERROR = '상대 AI가 입력을 기다리고 있지만 
 // Local CLI requests are scoped to the explicit renderer workspace roster.
 // No cwd guessing, global terminal discovery, shell input, or screen clicking.
 class TerminalCollaboration {
-  constructor({ manager, directory, createTerminal = options => manager().create(options), onTerminalClosed = () => {}, monitor = new ProcessMonitor({ scanTtlMs: 1500 }), completion = new TerminalReviewCompletion(), activity = null, backgroundSnapshot = () => null, now = Date.now, enableControl = true, viewers = null, onSlow = () => {}, onLog = () => {} }) {
+  constructor({ manager, directory, createTerminal = options => manager().create(options), onTerminalClosed = () => {}, monitor = new ProcessMonitor({ scanTtlMs: 1500 }), completion = new TerminalReviewCompletion(), activity = null, backgroundSnapshot = () => null, now = Date.now, enableControl = true, viewers = null, onSlow = () => {}, onLog = () => {}, chatProviders = null, isProviderVisible = () => true }) {
     Object.assign(this, { manager, directory, monitor, completion, now, viewers, onSlow });
     // The operation now holding the queue, so a stale roster can say what it waits on.
     this.running = null;
@@ -75,6 +77,9 @@ class TerminalCollaboration {
     this.onTerminalClosed = onTerminalClosed;
     this.activity = activity || new (require('./terminalActivity').TerminalActivity)({ completion, now, backgroundSnapshot, onLog });
     this.activityAt = new Map();
+    this.providers = chatProviders || new (require('./chatProviders').ChatProviders)({ isVisible: isProviderVisible });
+    this.starts = new (require('./chatStart').ChatStarts)(this, { providers: this.providers });
+    this.settings = new (require('./chatSettings').ChatSettings)(this, { providers: this.providers });
     this.control = enableControl ? new (require('./terminalPanelControl').TerminalPanelControl)(this) : null;
     this.groups = new Map(); this.frames = new Map(); this.jobs = new Map(); this.connected = new Map(); this.chatPromptReceipts = new Set(); this.continuedLogins = new Set(); this.settledJobs = new Map(); this.pinnedJobIds = new Set(); this.queue = Promise.resolve(); this.restoredConnections = []; this.accessSnapshots = new Map();
     fs.mkdirSync(directory, { recursive: true, mode: 0o700 });
@@ -95,7 +100,7 @@ class TerminalCollaboration {
         const job = JSON.parse(fs.readFileSync(path.join(directory, name), 'utf8'));
         if (!safeId(job.id)) continue;
         if (FINISHED_JOB_STATES.has(job.state)) this.settledJobs.set(job.id, Math.min(this.now(), jobStamp(job)));
-        else { Object.assign(job, { state: 'interrupted', error: '앱이 다시 시작되어 전달 상태를 재확인해야 합니다. 자동으로 재전송하지 않았습니다.' }); this.save(job); }
+        else if (!this.starts.restore(job)) { Object.assign(job, { state: 'interrupted', error: '앱이 다시 시작되어 전달 상태를 재확인해야 합니다. 자동으로 재전송하지 않았습니다.' }); this.save(job); }
         this.jobs.set(job.id, job);
       } catch { /* Malformed local records are never executed. */ }
     }
@@ -179,6 +184,13 @@ class TerminalCollaboration {
     }
     for (const frame of frames.slice(0, 256)) {
       const member = currentMembers.get(frame.id);
+      // Whitebox's own settings menu is open there (src/chatSettings.js): the
+      // screen before it stands, so it is no question and no finished turn.
+      if (member && this.settings.passing(frame)) {
+        const stored = this.frames.get(frame.id);
+        if (stored) stored.at = this.now();
+        continue;
+      }
       // An unchanged pane sends only its identity. When it still matches the
       // stored screen exactly, that screen is current again: refresh its time.
       if (member && frame.unchanged === true && typeof frame.text !== 'string') {
@@ -229,6 +241,7 @@ class TerminalCollaboration {
     this.updatedAt = this.now();
     await this.control?.start();
     await this.poll();
+    await this.starts.advance();
     step(`jobs (${this.jobs.size})`);
     if (this.now() - startedAt > SLOW_SYNC_MS) {
       this.lastSlow = { at: this.now(), ms: this.now() - startedAt, steps };
@@ -240,7 +253,9 @@ class TerminalCollaboration {
     const visible = new Set([...this.groups.values()].flatMap(group => group.members.map(member => member.id)));
     // A terminal the phone asked for has no source terminal; its panel adopts it.
     const jobs = new Map([...this.jobs.values()].filter(job => visible.has(job.sourceId) || visible.has(job.targetId)
-      || job.origin === 'phone' && this.groups.has(job.groupId)).slice(-80).map(job => [job.id, job]));
+      || job.origin === 'phone' && this.groups.has(job.groupId)
+      // A new chat's terminal is not in a panel yet, or its window was reloaded first.
+      || job.operation === 'chat-start').slice(-80).map(job => [job.id, job]));
     // The display window must not hide a delivery needed to archive a reply.
     // Look up only exact, app-owned submissions; missing records never authorize replay.
     for (const request of (Array.isArray(chatJobs) ? chatJobs : []).slice(0, 100)) {
@@ -248,6 +263,7 @@ class TerminalCollaboration {
       if (!/^[a-f0-9-]{36}$/u.test(request?.id || '') || !member || member.creationId !== request.targetCreationId) continue;
       if (!snapshot.available) continue;
       const job = this.jobs.get(request.id);
+      if (job?.operation === 'chat-start') { jobs.set(request.id, job); continue; }
       const matches = job?.operation === 'chat' && job.targetId === member.id
         && job.expectedCreationId === request.targetCreationId && job.expectedProviderPid === request.targetProviderPid
         && job.expectedProvider === request.targetProvider;
@@ -293,6 +309,7 @@ class TerminalCollaboration {
   // would never hold. Identity and freshness are still required.
   async target(groupId, id, immediate = false) {
     const { member } = this.member(groupId, id);
+    if (this.settings.holds(id)) throw Object.assign(new Error('이 대화의 설정을 바꾸는 중입니다. 잠시 후 다시 시도해 주세요.'), { code: 'TERMINAL_FRAME_STALE' });
     const live = await this.manager().get(id, false);
     if (!live || live.creationId !== member.creationId || live.pid !== member.pid || live.status !== 'running') throw new Error('터미널 실행 세션이 바뀌었습니다.');
     const child = exactProcess(live, await scanProcesses(this.monitor));
@@ -301,7 +318,7 @@ class TerminalCollaboration {
     if (!frame || frame.creationId !== member.creationId || this.now() - frame.at > 10000 || !immediate && frame.outputSequence !== live.outputSequence) throw Object.assign(new Error('터미널의 최신 입력 상태를 확인한 후 다시 시도해 주세요.'), { code: 'TERMINAL_FRAME_STALE' });
     return { member, live, child, frame };
   }
-  async send(groupId, id, message, deliveryId, expected = null, submit = true, immediate = false) {
+  async send(groupId, id, message, deliveryId, expected = null, submit = true, immediate = false, redrawing = false) {
     const target = await this.target(groupId, id, immediate);
     if (expected?.targetCreationId && (expected.targetCreationId !== target.live.creationId || expected.targetProviderPid !== target.child.pid || expected.targetProvider !== target.child.provider)) throw new Error('목록 조회 이후 상대 AI 세션이 바뀌었습니다. list를 다시 조회해 주세요.');
     if (target.frame.inputDraft || immediate && require('../renderer/terminal-prompt').detectChatPrompt(target.frame.text)
@@ -317,67 +334,100 @@ class TerminalCollaboration {
     // the AI reads the file, and an Enter arriving meanwhile is dropped: the
     // message then sat in the input box. Enter follows once the image is in.
     const image = submit && IMAGE_PATH_LINE.test(message);
-    await this.manager().write(id, `\x1b[200~${message}\x1b[201~${submit && !image ? '\r' : ''}`, { deliveryId, ...(immediate ? {} : { expectedOutputSequence: target.frame.outputSequence }) });
+    const text = `\x1b[200~${message}\x1b[201~${submit && !image ? '\r' : ''}`;
+    if (redrawing) await this.writeToEmptyBox(target, text, deliveryId);
+    else await this.manager().write(id, text, { deliveryId, ...(immediate ? {} : { expectedOutputSequence: target.frame.outputSequence }) });
     if (image) {
       await new Promise(resolve => setTimeout(resolve, this.imageSettleMs ?? 1500));
-      await this.manager().write(id, '\r', { deliveryId: `${deliveryId}:enter` });
+      // Without this Enter the message is still in the input box: not "never sent".
+      try { await this.manager().write(id, '\r', { deliveryId: `${deliveryId}:enter` }); }
+      catch (error) { throw Object.assign(error, { pasted: true }); }
     }
     return { baseline: native.requestId || '', stamp: completionStamp(target.frame.text, target.child.provider), provider: target.child.provider, providerPid: target.child.pid, creationId: target.member.creationId, pid: target.member.pid };
   }
-  chatSend(payload) {
-    return this.serialize(async () => {
-      const { id, groupId, targetId, message, targetCreationId, targetProviderPid, targetProvider } = payload || {};
-      if (!/^[a-f0-9-]{36}$/u.test(id || '') || !safeId(groupId) || !safeId(targetId)
-        || typeof message !== 'string' || !message.trim() || message.length > CHAT_MAX_CHARS || /[\x00-\x08\x0b-\x1f\x7f]/u.test(message)
-        || typeof targetCreationId !== 'string' || !Number.isSafeInteger(targetProviderPid) || targetProviderPid <= 0
-        || !CHAT_PROVIDERS.includes(targetProvider)) throw new Error('올바른 채팅 요청과 실행 세션이 필요합니다.');
-      const existing = this.jobs.get(id);
-      if (existing) {
-        if (existing.operation !== 'chat' || existing.targetId !== targetId || existing.groupId !== groupId
-          || existing.request !== message || existing.expectedCreationId !== targetCreationId
-          || existing.expectedProviderPid !== targetProviderPid || existing.expectedProvider !== targetProvider) throw new Error('채팅 전송 식별자가 다른 요청에 사용되었습니다.');
-        return { ok: ['running', 'completed'].includes(existing.state), job: existing };
-      }
-      const interrupt = payload.interrupt === true;
-      let target;
-      // A working provider redraws constantly, so the frame is checked against
-      // the live output only for an idle send (below).
-      try { target = await this.target(groupId, targetId, true); }
-      // A deferred send stays queued in the chat; `reason` tells the user what it waits for.
-      // A missed process scan is as transient as a lagging frame.
-      catch (error) { if (['TERMINAL_FRAME_STALE', 'AI_PROCESS_MISSING'].includes(error.code)) return { deferred: true, reason: 'screen' }; throw error; }
-      if (target.live.creationId !== targetCreationId || target.child.pid !== targetProviderPid || target.child.provider !== targetProvider) throw new Error('채팅을 작성한 AI 세션이 바뀌었습니다.');
-      if (target.frame.inputDraft) return { deferred: true, reason: 'draft' };
-      if (require('../renderer/terminal-prompt').detectChatPrompt(target.frame.text)) return { deferred: true, reason: 'prompt' };
-      const native = await this.completion.observe(target.child);
-      const running = [...this.jobs.values()].filter(job => job.targetId === targetId && job.operation === 'chat' && ['sending', 'running'].includes(job.state));
-      // While Claude or Codex works, a message typed into it is taken in at the
-      // next gap (between tool calls), as when the person types in the terminal.
-      const busy = running.length > 0 || !inputReady(target.frame.readinessText ?? target.frame.text, target.child.provider)
-        || native.available && native.state === 'working';
-      // Gemini and Grok drop text typed mid-turn; they still wait for the answer.
-      if (busy && !interrupt && payload.sendNow !== true && !MID_TURN_PROVIDERS.includes(target.child.provider)) {
-        return { deferred: true, reason: running.length ? 'previous' : 'working' };
-      }
-      const immediate = busy || interrupt || payload.sendNow === true;
-      if (!immediate && target.frame.outputSequence !== target.live.outputSequence) return { deferred: true, reason: 'screen' };
-      // Persist before the first write. A lost acknowledgement is never replayed.
-      const job = { id, operation: 'chat', sourceId: targetId, targetId, groupId, request: message,
-        expectedCreationId: targetCreationId, expectedProviderPid: targetProviderPid, expectedProvider: targetProvider,
-        immediate, midTurn: busy && !interrupt, interrupted: busy && interrupt, state: 'sending', createdAt: this.now(), sentAt: this.now() };
-      this.jobs.set(id, job); this.save(job);
-      // "Stop and send": one Escape ends the current turn, then the message goes in.
-      if (busy && interrupt) {
-        await this.manager().respond(targetId, 'Escape', { deliveryId: `chat-stop:${randomUUID()}` });
-        for (const item of running) { Object.assign(item, { state: 'stopped', error: '', finishedAt: this.now() }); this.save(item); }
-        await new Promise(resolve => setTimeout(resolve, this.interruptSettleMs ?? 800));
-      }
-      try { Object.assign(job, await this.send(groupId, targetId, message, `chat:${id}`, payload, true, immediate), { state: 'running' }); }
-      catch (error) { Object.assign(job, { state: error.deliveryState === 'unknown' ? 'interrupted' : 'failed', error: String(error.message || error) }); }
-      this.save(job);
-      return { ok: job.state === 'running', job };
-    }, 'chatSend');
+  // The first message of a chat whose screen never stops redrawing (Codex's snow): the
+  // panel's frame is always a little old, so the terminal itself is read here, and the
+  // write is refused by the terminal when anything came after that. A question, a menu
+  // or text in the box stops it; nothing was written then.
+  async writeToEmptyBox({ member, live, child }, text, deliveryId) {
+    const run = { id: member.id, provider: child.provider, creationId: member.creationId, pid: live.pid, view: null };
+    const until = performance.now() + (this.emptyBoxMs ?? 3000);
+    for (let count = 0; ; count += 1) {
+      const view = await this.settings.look(run);
+      if (!view.idle || view.question || view.menu || view.box.draft) throw new Error('AI의 입력창이 비어 있지 않아 메시지를 넣지 않았습니다.');
+      try { return await this.manager().write(run.id, text, { deliveryId: `${deliveryId}:${count}`, expectedOutputSequence: view.sequence }); }
+      catch (error) { if (error.code !== 'TERMINAL_PROMPT_STALE' || performance.now() > until) throw error; }
+    }
   }
+  chatSend(payload) { return this.serialize(() => this.chatSendNow(payload), 'chatSend'); }
+  // `starting`: the new chat this message opens (src/chatStart.js). Its job is
+  // replaced by the chat job of the same id when the delivery begins.
+  async chatSendNow(payload, starting = null) {
+    const { id, groupId, targetId, message, targetCreationId, targetProviderPid, targetProvider } = payload || {};
+    if (!/^[a-f0-9-]{36}$/u.test(id || '') || !safeId(groupId) || !safeId(targetId)
+      || typeof message !== 'string' || !message.trim() || message.length > CHAT_MAX_CHARS || /[\x00-\x08\x0b-\x1f\x7f]/u.test(message)
+      || typeof targetCreationId !== 'string' || !Number.isSafeInteger(targetProviderPid) || targetProviderPid <= 0
+      || !CHAT_PROVIDERS.includes(targetProvider)) throw new Error('올바른 채팅 요청과 실행 세션이 필요합니다.');
+    const existing = this.jobs.get(id);
+    if (existing && existing !== starting) {
+      if (existing.operation !== 'chat' || existing.targetId !== targetId || existing.groupId !== groupId
+        || existing.request !== message || existing.expectedCreationId !== targetCreationId
+        || existing.expectedProviderPid !== targetProviderPid || existing.expectedProvider !== targetProvider) throw new Error('채팅 전송 식별자가 다른 요청에 사용되었습니다.');
+      return { ok: ['running', 'completed'].includes(existing.state), job: existing };
+    }
+    const interrupt = payload.interrupt === true;
+    let target;
+    // A working provider redraws constantly, so the frame is checked against
+    // the live output only for an idle send (below).
+    try { target = await this.target(groupId, targetId, true); }
+    // A deferred send stays queued in the chat; `reason` tells the user what it waits for.
+    // A missed process scan is as transient as a lagging frame.
+    catch (error) { if (['TERMINAL_FRAME_STALE', 'AI_PROCESS_MISSING'].includes(error.code)) return { deferred: true, reason: 'screen' }; throw error; }
+    if (target.live.creationId !== targetCreationId || target.child.pid !== targetProviderPid || target.child.provider !== targetProvider) throw new Error('채팅을 작성한 AI 세션이 바뀌었습니다.');
+    if (target.frame.inputDraft) return { deferred: true, reason: 'draft' };
+    if (require('../renderer/terminal-prompt').detectChatPrompt(target.frame.text)) return { deferred: true, reason: 'prompt' };
+    const native = await this.completion.observe(target.child);
+    const running = [...this.jobs.values()].filter(job => job.targetId === targetId && job.operation === 'chat' && ['sending', 'running'].includes(job.state));
+    // While Claude or Codex works, a message typed into it is taken in at the
+    // next gap (between tool calls), as when the person types in the terminal.
+    // A starting chat's input box was already seen empty and idle.
+    const busy = !starting && (running.length > 0 || !inputReady(target.frame.readinessText ?? target.frame.text, target.child.provider)
+      || native.available && native.state === 'working');
+    // Gemini and Grok drop text typed mid-turn; they still wait for the answer.
+    if (busy && !interrupt && payload.sendNow !== true && !MID_TURN_PROVIDERS.includes(target.child.provider)) {
+      return { deferred: true, reason: running.length ? 'previous' : 'working' };
+    }
+    const immediate = busy || interrupt || payload.sendNow === true;
+    if (!immediate && target.frame.outputSequence !== target.live.outputSequence) return { deferred: true, reason: 'screen' };
+    // Persist before the first write. A lost acknowledgement is never replayed.
+    const job = { id, operation: 'chat', sourceId: targetId, targetId, groupId, request: message,
+      expectedCreationId: targetCreationId, expectedProviderPid: targetProviderPid, expectedProvider: targetProvider,
+      immediate, midTurn: busy && !interrupt, interrupted: busy && interrupt, state: 'sending', createdAt: this.now(), sentAt: this.now(),
+      ...(starting ? { provider: starting.provider, start: starting.start } : {}) };
+    this.jobs.set(id, job); this.save(job);
+    // "Stop and send": one Escape ends the current turn, then the message goes in.
+    if (busy && interrupt) {
+      await this.manager().respond(targetId, 'Escape', { deliveryId: `chat-stop:${randomUUID()}` });
+      for (const item of running) { Object.assign(item, { state: 'stopped', error: '', finishedAt: this.now() }); this.save(item); }
+      await new Promise(resolve => setTimeout(resolve, this.interruptSettleMs ?? 800));
+    }
+    let uncertain = false;
+    try { Object.assign(job, await this.send(groupId, targetId, message, `chat:${id}`, payload, true, immediate, Boolean(starting) && immediate), { state: 'running' }); }
+    catch (error) {
+      uncertain = error.deliveryState === 'unknown' || error.pasted === true;
+      Object.assign(job, { state: error.deliveryState === 'unknown' ? 'interrupted' : 'failed', error: String(error.message || error) });
+    }
+    this.save(job);
+    return { ok: job.state === 'running', job, ...(starting ? { uncertain } : {}) };
+  }
+  // A new chat (src/chatStart.js). Making its terminal does not hold the queue:
+  // the panels go on refreshing meanwhile.
+  chatStart(payload) { return this.starts.start(payload); }
+  chatStartCancel(payload) { return this.serialize(async () => this.starts.cancel(payload?.id), 'chatStartCancel'); }
+  async chatProviders(payload) { return { providers: await this.providers.list({ refresh: payload?.refresh === true }) }; }
+  // The running chat's effort, speed and Ultracode (src/chatSettings.js).
+  chatSettings(payload) { return this.settings.read(payload); }
+  chatSetting(payload) { return this.settings.set(payload); }
   chatRespond(payload) {
     return this.serialize(async () => {
       const { groupId, targetId, targetCreationId, targetProviderPid, targetProvider, fingerprint, choiceId } = payload || {};
@@ -438,15 +488,20 @@ class TerminalCollaboration {
       await this.manager().respond(member.id, 'Enter', { deliveryId, expectedOutputSequence: frame.outputSequence }).catch(() => {});
       return;
     }
-    if (plan.steps) {
-      const sent = await this.manager().write(member.id, (plan.steps > 0 ? '\x1b[B' : '\x1b[A').repeat(Math.abs(plan.steps)), { deliveryId, expectedOutputSequence: frame.outputSequence }).then(() => true, () => false);
-      if (!sent) return;
-    }
+    const move = (steps, { outputSequence }, id) => this.manager().write(member.id, (steps > 0 ? '\x1b[B' : '\x1b[A').repeat(Math.abs(steps)), { deliveryId: id, expectedOutputSequence: outputSequence }).then(() => true, () => false);
+    if (plan.steps && !await move(plan.steps, frame, deliveryId)) return;
+    // A question that has just come up can lose the arrows: they go in again while
+    // the same screen still stands with its mark elsewhere.
+    let tries = 0;
+    const again = async now => {
+      const next = startupTrust(now.text, child.provider);
+      if (++tries <= 3 && next?.fingerprint === plan.fingerprint && next.steps) await move(next.steps, now, `${deliveryId}:${tries}`);
+    };
     // Enter once a later frame shows the mark on that row; not awaited (frames come through sync()).
-    this.confirmMenu(member.id, plan.fingerprint, plan.choiceId, deliveryId, plan.steps ? this.now() : 0).catch(() => false);
+    this.confirmMenu(member.id, plan.fingerprint, plan.choiceId, deliveryId, plan.steps ? this.now() : 0, again).catch(() => false);
   }
   // Outside the queue: the frames it waits for arrive through sync().
-  async confirmMenu(targetId, fingerprint, choiceId, deliveryId, since) {
+  async confirmMenu(targetId, fingerprint, choiceId, deliveryId, since, again = null) {
     for (let attempt = 0; attempt < 20; attempt++) {
       const frame = this.frames.get(targetId);
       if (frame && frame.at > since) {
@@ -454,9 +509,12 @@ class TerminalCollaboration {
         if (prompt?.kind !== 'menu' || prompt.fingerprint !== fingerprint) return false;
         if (prompt.choices.find(item => item.id === choiceId)?.current) {
           const live = await this.manager().get(targetId, false);
+          // Its frame is from before a settings change that runs now: an Enter would land in that menu.
+          if (this.settings.holds(targetId)) return false;
           await this.manager().respond(targetId, 'Enter', { deliveryId: `${deliveryId}:enter`, expectedOutputSequence: live?.outputSequence ?? frame.outputSequence });
           return true;
         }
+        if (again && frame.at - since >= MENU_LOST_MS) { await again(frame); since = frame.at; }
       }
       await new Promise(resolve => setTimeout(resolve, this.menuPollMs ?? 300));
     }
@@ -491,6 +549,7 @@ class TerminalCollaboration {
       const child = live && exactProcess(live, await scanProcesses(this.monitor));
       if (!live || live.status !== 'running' || live.creationId !== member.creationId || live.pid !== member.pid
         || live.creationId !== targetCreationId || child?.pid !== targetProviderPid || child.provider !== targetProvider) throw new Error('멈추려는 AI 세션이 바뀌었습니다.');
+      if (this.settings.holds(targetId)) throw new Error('멈출 작업이 없습니다.');
       const running = [...this.jobs.values()].filter(job => job.targetId === targetId && job.operation === 'chat' && ['sending', 'running'].includes(job.state));
       const native = await this.completion.observe(child);
       if (!running.length && !(native.available && native.state === 'working') && member.activity?.state !== 'working') throw new Error('멈출 작업이 없습니다.');
@@ -539,11 +598,12 @@ class TerminalCollaboration {
       if (!frame || frame.at < since + 300) continue;
       const lines = String(frame.readinessText ?? frame.text ?? '').split('\n');
       let prompt = -1;
-      for (let row = 0; row < lines.length; row++) if (/^\s*[›❯]/u.test(lines[row])) prompt = row;
+      for (let row = 0; row < lines.length; row++) if (/^\s*[›❯»]/u.test(lines[row])) prompt = row;
       // The box runs to Claude's closing rule or Codex's next blank row.
       const end = lines.findIndex((line, row) => row > prompt && (!line.trim() || /^\s*[─━]{8,}\s*$/u.test(line)));
-      const box = prompt >= 0 ? lines.slice(prompt, end > prompt ? end : prompt + 12).join(' ').replace(/^\s*[›❯]\s?/u, '').replace(/\s+/gu, ' ') : '';
+      const box = prompt >= 0 ? lines.slice(prompt, end > prompt ? end : prompt + 12).join(' ').replace(/^\s*[›❯»]\s?/u, '').replace(/\s+/gu, ' ') : '';
       if (!box.includes(start)) continue;
+      if (this.settings.holds(targetId)) return false; // As in confirmMenu.
       await this.manager().write(targetId, '\r', { deliveryId: `chat-resubmit:${job.id}` });
       return true;
     }
