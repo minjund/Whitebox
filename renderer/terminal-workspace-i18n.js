@@ -118,6 +118,7 @@
   ['보내기 취소', 'Unsend', '撤回'],
   ['여기서 멈췄어요', 'Stopped here', '在这里停止了'],
   ['Claude 계정', 'Claude account', 'Claude 账户'],
+  ['Claude 계정을 {from}에서 {to}로 바꿨어요', 'Claude account changed from {from} to {to}', 'Claude 账号已从 {from} 更换为 {to}'],
   ['다시 로그인해야 쓸 수 있어요 · 누르면 로그인 터미널이 열려요', 'Sign in again to use it · press to open its sign-in terminal', '需要重新登录才能使用 · 点按可打开登录终端'],
   ['고른 Claude 계정의 폴더를 찾을 수 없어요. 다른 계정을 골라 주세요.', 'The folder of the chosen Claude account was not found. Choose another account.', '找不到所选 Claude 账户的文件夹。请选择其他账户。'],
   ['고른 Claude 계정은 다시 로그인해야 해요. 계정 목록에서 누르면 로그인 터미널이 열려요.', 'The chosen Claude account has to be signed in again. Press it in the account list to open its sign-in terminal.', '所选 Claude 账户需要重新登录。在账户列表中点按它可打开登录终端。'],

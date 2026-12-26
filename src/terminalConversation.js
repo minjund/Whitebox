@@ -14,6 +14,7 @@ const path = require('path');
 const crypto = require('crypto');
 const { exactProcess } = require('./terminalReview');
 const { scanProcesses } = require('./processMonitor');
+const { SwitchCopies, changesBefore } = require('./accountSwitchCopies');
 const { clipToolText, codeModeCalls } = require('./agentMonitor/codexCodeMode');
 
 const CHAT_PROVIDERS = new Set(['claude', 'codex']);
@@ -268,8 +269,9 @@ function mergeQueued(messages, queued) {
 }
 
 class TerminalConversation {
-  constructor({ manager, monitor, completion, parsers = null, logs = null, tailBytes = TAIL_BYTES, liveMaxBytes = LIVE_MAX_BYTES, pageBytes = PAGE_BYTES } = {}) {
-    Object.assign(this, { manager, monitor, completion, parsers, logs, tailBytes, liveMaxBytes, pageBytes });
+  constructor({ manager, monitor, completion, parsers = null, logs = null, switches = () => [], tailBytes = TAIL_BYTES, liveMaxBytes = LIVE_MAX_BYTES, pageBytes = PAGE_BYTES } = {}) {
+    Object.assign(this, { manager, monitor, completion, parsers, logs, switches, tailBytes, liveMaxBytes, pageBytes });
+    this.copies = new SwitchCopies();
     this.cache = new Map();
     this.pages = new Map();
     // The transcript last read for each terminal (when no log list is kept).
@@ -340,7 +342,7 @@ class TerminalConversation {
         messages = mergeQueued(messages, queued.rows.filter(row => !said.has(cleanUserText(row.text))));
       } catch { /* the parsed rows stand */ }
     }
-    return chatRows(messages);
+    return provider === 'claude' ? this.withChanges(file, start, end, chatRows(messages)) : chatRows(messages);
   }
 
   // The latest part of a transcript, parsed again only when the file changed.
@@ -381,6 +383,33 @@ class TerminalConversation {
     return rows;
   }
 
+  // The changes of the Claude account in a conversation (src/claudeAccountSwitch.js), the newest first.
+  changes(file) { return changesBefore(this.switches(), path.basename(file, '.jsonl')); }
+  // A line where the account changed. No transcript says so: it goes behind the
+  // last message before the change, in the one part of the file that holds it.
+  withChanges(file, start, end, rows) {
+    for (const record of this.changes(file)) {
+      if (record.after ? !rangeText(file, start, end).includes(`"uuid":"${record.after}"`) : start > 0) continue;
+      const at = record.after ? rows.findIndex(row => Date.parse(row.timestamp) > record.at) : 0;
+      rows = at < 0 ? [...rows, changeRow(record)] : [...rows.slice(0, at), changeRow(record), ...rows.slice(at)];
+    }
+    return rows;
+  }
+  // One transcript and those it goes on from with another account, as one
+  // conversation: a first one whose whole text was copied is not read again, of
+  // one copied from a compaction on only the part before that is.
+  whole(entry) {
+    const parts = [entry], used = [];
+    let file = entry.file;
+    for (const record of entry.provider === 'claude' ? this.changes(file) : []) {
+      const copy = this.copies.check(record.to.file === file ? record : { ...record, to: { ...record.to, file } });
+      if (!copy) break;
+      used.push(record.from.sessionId); file = record.from.file;
+      if (copy.until > 0) parts.push({ provider: 'claude', file, until: copy.until, copied: copy.uuids });
+    }
+    return { parts, used };
+  }
+
   // This terminal's transcripts, newest first. An earlier transcript that a
   // later one carries as a copy (Claude's fork or branch) is the same
   // conversation, already read in the copy: it is left out, so no divider and
@@ -392,8 +421,9 @@ class TerminalConversation {
     const copied = new Set(), out = [];
     for (const item of listed.reverse()) {
       if (item.provider === 'claude' && copied.has(path.basename(item.file, '.jsonl'))) continue;
-      out.push(item);
-      for (const sessionId of this.copiedFrom(item)) copied.add(sessionId);
+      const { parts, used } = this.whole(item);
+      out.push(...parts);
+      for (const sessionId of [...this.copiedFrom(item), ...used]) copied.add(sessionId);
     }
     return out;
   }
@@ -403,7 +433,7 @@ class TerminalConversation {
     if (hidden > 0) return encodeCursor({ h: fileKey(file), e: 'live', a: anchor, k: hidden });
     if (anchor > 0) return encodeCursor({ h: fileKey(file), e: anchor, k: -1 });
     const older = this.transcripts(id, creationId).find(item => item.file !== file);
-    return older ? encodeCursor({ h: fileKey(older.file), e: null, k: -1, d: 1 }) : null;
+    return older ? encodeCursor(before(older)) : null;
   }
 
   async read({ id, creationId, revision = '', limit = LIVE_MESSAGES, from = '' } = {}) {
@@ -413,7 +443,7 @@ class TerminalConversation {
     const child = exactProcess(live, await scanProcesses(this.monitor));
     if (!child || !CHAT_PROVIDERS.has(child.provider)) return { available: false, reason: 'provider', provider: child?.provider || '' };
     const observed = await this.completion.observe(child);
-    let file = observed?.source?.file || '';
+    let file = observed?.source?.file || '', moved = null;
     let stat = file ? await fs.promises.stat(file).catch(() => null) : null;
     if (stat?.isFile()) {
       this.current.set(`${id}|${creationId}`, { file, provider: child.provider });
@@ -422,15 +452,20 @@ class TerminalConversation {
       // The AI's own log can be out of sight for a while: Claude rewrites its
       // session file, an idle Codex holds no log open (after Whitebox restarts
       // too). The transcript this same terminal's AI wrote last stands in.
-      const last = this.transcripts(id, creationId).find(item => item.provider === child.provider);
+      // Another Claude account since the last message: its copy of the conversation is
+      // written with the next one, and until then the change ends the first transcript.
+      const change = child.provider === 'claude' ? this.switches().findLast(item => item.terminalId === id) : null;
+      moved = change && !fs.existsSync(change.to.file) ? change : null;
+      const last = moved && !moved.fresh ? { file: moved.from.file } : this.transcripts(id, creationId).find(item => item.provider === child.provider);
       stat = last ? await fs.promises.stat(last.file).catch(() => null) : null;
-      if (!stat?.isFile()) return { available: false, reason: 'log', provider: child.provider };
-      file = last.file;
+      file = stat?.isFile() ? last.file : '';
+      if (!file && moved) return { available: true, provider: child.provider, providerPid: child.pid, revision: moved.id, working: false, waiting: [], model: '', liveFrom: '', older: null, truncated: false, messages: [changeRow(moved)], ...(revision === moved.id ? { unchanged: true } : {}) };
+      if (!file) return { available: false, reason: 'log', provider: child.provider };
     }
-    const next = `${child.provider}:${child.pid}:${fileKey(file)}:${stat.mtimeMs}:${stat.size}`;
+    const next = `${child.provider}:${child.pid}:${fileKey(file)}:${stat.mtimeMs}:${stat.size}${moved ? `:${moved.id}` : ''}`;
     const base = { available: true, provider: child.provider, providerPid: child.pid, revision: next, working: observed.available && observed.state === 'working' };
     if (revision === next) return { ...base, unchanged: true };
-    const part = this.live(child.provider, file, stat);
+    const newest = this.live(child.provider, file, stat), part = moved ? { ...newest, rows: [...newest.rows, changeRow(moved)] } : newest;
     // Only while it works, and only what was typed to this run of the AI.
     base.waiting = base.working && part.waiting ? waitingRows(part.waiting.queue, Date.parse(child.startedAt) || 0) : [];
     // The model it uses now, for the chat's model chip ('' until the transcript names one).
@@ -476,14 +511,15 @@ class TerminalConversation {
       const index = files.findIndex(item => fileKey(item.file) === position.h);
       const entry = files[index];
       if (!entry) { position = null; break; }
-      const stat = await fs.promises.stat(entry.file).catch(() => null);
+      const found = await fs.promises.stat(entry.file).catch(() => null), stat = found && entry.until ? { mtimeMs: found.mtimeMs, size: Math.min(found.size, entry.until), isFile: () => found.isFile() } : found;
       if (!stat?.isFile()) { position = this.next(files, index); continue; }
       if (position.d) { out = [divider(files[index - 1] || entry), ...out]; position = { ...position, d: 0 }; if (out.length >= want) break; }
       // The live part from its start: the rows keep their numbers while the file grows.
       const start = position.e === 'live' ? Math.max(0, Number(position.a) || 0) : Math.max(0, (position.e == null ? stat.size : Math.min(stat.size, position.e)) - this.pageBytes);
       const end = position.e === 'live' ? Math.min(stat.size, start + this.liveMaxBytes) : position.e == null ? stat.size : Math.min(stat.size, position.e);
       const cached = position.e === 'live' ? this.cache.get(entry.file) : null;
-      const rows = cached && cached.anchor === start ? cached.rows : this.page(entry.provider, entry.file, stat, start, end);
+      const all = cached && cached.anchor === start ? cached.rows : this.page(entry.provider, entry.file, stat, start, end);
+      const rows = entry.copied ? all.filter(row => !entry.copied.has(row.id.slice(0, 36))) : all;
       const upTo = position.k >= 0 ? Math.min(position.k, rows.length) : rows.length;
       const take = Math.min(upTo, want - out.length);
       out = [...rows.slice(upTo - take, upTo), ...out];
@@ -513,8 +549,7 @@ class TerminalConversation {
 
   // After the start of one transcript: the end of the one before it, behind a divider.
   next(files, index) {
-    const before = files[index + 1];
-    return before ? { h: fileKey(before.file), e: null, k: -1, d: 1 } : null;
+    return files[index + 1] ? before(files[index + 1]) : null;
   }
 }
 
@@ -616,6 +651,11 @@ function clipDetail(found) {
   return out;
 }
 
+// Reading goes on at the end of this one; the same conversation has no divider.
+const before = entry => ({ h: fileKey(entry.file), e: null, k: -1, d: entry.until ? 0 : 1 });
+// The two accounts' names as they were then; the screen knows the newer ones by id.
+const changeRow = ({ id, at, from, to }) => ({ id: `account-switch:${id}`, role: 'event', kind: 'account-switch', text: '', title: '', timestamp: new Date(at).toISOString(),
+  from: { account: from.account, name: from.name }, to: { account: to.account, name: to.name } });
 // Where an earlier transcript ends and a later one (after /clear or a restart) begins.
 function divider(entry) {
   return { id: `divider:${fileKey(entry?.file || '')}`, role: 'divider', text: '', title: '', timestamp: '' };

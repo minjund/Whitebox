@@ -115,6 +115,8 @@
 #terminalWorkspace .wb-chat-older { min-height:0; margin:0; padding:4px 10px; border:1px solid var(--chat-line, var(--clean-line, var(--wb-line))); border-radius:999px; background:none; color:inherit; font:inherit; cursor:pointer; }
 #terminalWorkspace .wb-chat-older:hover { color:var(--chat-text, inherit); }
 #terminalWorkspace .wb-chat-divider { display:flex; align-items:center; gap:10px; margin:18px 0; font-size:12px; color:var(--clean-muted, var(--wb-muted)); }
+/* The Claude account changed here; its names can be long. */
+#terminalWorkspace .wb-chat-divider.is-switched span { text-align:center; line-height:1.5; overflow-wrap:anywhere; }
 #terminalWorkspace .wb-chat-divider::before, #terminalWorkspace .wb-chat-divider::after { content:""; flex:1; height:1px; background:var(--chat-line, var(--clean-line, var(--wb-line))); }
 #terminalWorkspace .wb-chat-working { display:flex; align-items:center; gap:8px; margin:4px 0 8px; font-size:12px; color:var(--clean-muted, var(--wb-muted)); }
 #terminalWorkspace .wb-chat-working i { width:7px; height:7px; border-radius:50%; background:var(--wb-panel-color); animation:wb-chat-pulse var(--motion-pulse) ease-in-out infinite; }

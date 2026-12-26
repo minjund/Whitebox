@@ -1039,13 +1039,20 @@ function requireTrustedSender(event) {
 let terminalConversationReader = null;
 // The transcripts each terminal's AI has written (src/terminalLogHistory.js).
 let terminalLogs = null;
+// Which chats went on with another Claude account (src/claudeAccountSwitch.js).
+let accountSwitchStore = null;
+function claudeAccountSwitches() {
+  if (!accountSwitchStore) accountSwitchStore = new (require('./src/accountSwitchStore').AccountSwitchStore)({ file: userFile('claude-account-switches.json'),
+    onChange: records => monitorWorker?.postMessage({ type: 'account-switches', records }) });
+  return accountSwitchStore;
+}
 function terminalLogHistory() {
   if (!terminalLogs) terminalLogs = new (require('./src/terminalLogHistory').TerminalLogHistory)({ file: userFile('terminal-logs.json') });
   return terminalLogs;
 }
 function terminalConversation() {
   if (!terminalConversationReader) terminalConversationReader = new (require('./src/terminalConversation').TerminalConversation)({
-    manager: () => terminalManager, monitor: terminalReview.monitor, completion: terminalReview.completion, logs: terminalLogHistory(),
+    manager: () => terminalManager, monitor: terminalReview.monitor, completion: terminalReview.completion, logs: terminalLogHistory(), switches: () => claudeAccountSwitches().finished(),
   });
   return terminalConversationReader;
 }
@@ -1479,7 +1486,7 @@ function cmuxObservedSessions() {
 function startMonitorWorker() {
   if (isQuitting || demoCapture || !monitorWorkerConfig) return null;
   const worker = new Worker(path.join(__dirname, 'src', 'monitorWorker.js'), {
-    workerData: { ...monitorWorkerConfig, bridges: bridgePresence(), cmuxSessions: cmuxObservedSessions() },
+    workerData: { ...monitorWorkerConfig, bridges: bridgePresence(), cmuxSessions: cmuxObservedSessions(), accountSwitches: claudeAccountSwitches().finished() },
     // A runaway monitor heap ends in ERR_WORKER_OUT_OF_MEMORY; the error/exit
     // handlers below report it and restart the worker with backoff.
     resourceLimits: { maxOldGenerationSizeMb: 1024 },
