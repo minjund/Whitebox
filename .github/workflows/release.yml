@@ -207,7 +207,8 @@ jobs:
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: "false"
         run: |
-          set -uo pipefail
+          # The runner starts Bash with -e, which would stop at the first failed build.
+          set +e -uo pipefail
           sudo mdutil -a -i off >/dev/null 2>&1 || true
           for attempt in 1 2 3; do
             ${{ matrix.command }} 2>&1 | tee "$RUNNER_TEMP/package-mac.log"

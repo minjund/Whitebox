@@ -203,12 +203,12 @@ function registerCiRetryTests({ test, temp, root }) {
     assert(offline.seen.runs.length * 15_000 + offline.seen.sleeps.reduce((sum, ms) => sum + ms, 0) <= 300_000 + 15_000);
   });
 
-  test('CI의 Mac 패키징은 디스크 이미지가 사용 중일 때만 빈 폴더에서 다시 만들고, 다른 실패와 반복 실패는 실패로 남긴다', () => {
+  for (const name of ['desktop-ci', 'release']) test(`${name}의 Mac 패키징은 디스크 이미지가 사용 중일 때만 빈 폴더에서 다시 만들고, 다른 실패와 반복 실패는 실패로 남긴다`, () => {
     if (process.platform === 'win32') return; // The step runs in bash on a Mac.
-    const workflow = fs.readFileSync(path.join(root, '.github/workflows/desktop-ci.yml'), 'utf8').replace(/\r\n/g, '\n');
+    const workflow = fs.readFileSync(path.join(root, `.github/workflows/${name}.yml`), 'utf8').replace(/\r\n/g, '\n');
     const step = workflow.match(/- name: Package macOS \(repackage only after a busy DMG eject\)\n[\s\S]*?run: \|\n((?: {10}.*\n)+)/);
     assert(step, 'the Mac build has its packaging step');
-    const script = step[1].replace(/^ {10}/gm, '');
+    const script = step[1].replace(/^ {10}/gm, '').replace('${{ matrix.command }}', 'npm run dist:mac');
     const busy = 'dmgbuild.core.DMGError: Unable to detach device cleanly: hdiutil: couldn\'t eject "disk2" - Resource busy';
     // Use functions in the test shell so the runner never has to execute files from its temp directory.
     const build = results => {
@@ -231,7 +231,8 @@ function registerCiRetryTests({ test, temp, root }) {
       `;
       const work = path.join(directory, 'work');
       fs.mkdirSync(work);
-      const result = spawnSync('/bin/bash', ['--noprofile', '--norc', '-c', fixture + script], {
+      // The same options as the runner's "shell: bash": -e ends the step at the first unchecked failure.
+      const result = spawnSync('/bin/bash', ['--noprofile', '--norc', '-e', '-o', 'pipefail', '-c', fixture + script], {
         cwd: work, encoding: 'utf8', env: { PATH: '/usr/bin:/bin', RUNNER_TEMP: directory },
       });
       assert.ifError(result.error);
@@ -242,7 +243,10 @@ function registerCiRetryTests({ test, temp, root }) {
     assert.deepEqual(build([[0, 'done']]), { code: 0, builds: 1, files: ['build-1'] });
     assert.deepEqual(build([[1, busy], [0, 'done']]), { code: 0, builds: 2, files: ['build-2'] }, 'nothing of the failed build is left');
     assert.deepEqual(build([[1, busy]]), { code: 1, builds: 3, files: ['build-3'] }, 'busy to the end is a failure');
-    for (const text of ['Error: notarization failed', 'hdiutil: create failed - Resource busy', 'DMGError: Unable to detach device cleanly: no such device']) {
+    const others = ['Error: notarization failed', 'hdiutil: create failed - Resource busy'];
+    // The release repackages after any failed detach of the image it just built.
+    if (name === 'desktop-ci') others.push('DMGError: Unable to detach device cleanly: no such device');
+    for (const text of others) {
       assert.deepEqual(build([[7, text], [0, 'done']]), { code: 7, builds: 1, files: ['build-1'] }, text);
     }
   });
