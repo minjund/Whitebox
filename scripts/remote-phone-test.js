@@ -158,15 +158,23 @@ async function main() {
     rpcOut.on('data', chunk => { rpcText += chunk; });
     const rpc = remote.connect({ input: rpcIn, output: rpcOut, call, open: params => remote.attach(params, { dir: directory }) });
     const rpcFrames = () => rpcText.trim().split('\n').filter(Boolean).map(line => JSON.parse(line));
-    rpcIn.write('{"jsonrpc":"2.0","id":1,"method":"terminal.attach","params":{"terminal":"terminal:one","cols":30,"rows":12,"observe":true}}\n');
-    await wait(() => rpcFrames().some(frame => frame.method === 'terminal.output' && frame.params.paint), 'rpc paint');
-    assert.equal(rpcFrames()[0].result.channel, 1);
-    assert.deepEqual(sizes.at(-1), [two.id, 120, 40], 'an observing app does not resize');
-    emitOutput(one.id, 'RPC_LIVE');
-    await wait(() => rpcFrames().some(frame => frame.params?.data === 'RPC_LIVE'), 'rpc output');
-    rpcIn.write('{"jsonrpc":"2.0","id":2,"method":"terminal.detach","params":{"channel":1}}\n');
-    rpcIn.end(); await rpc;
-    assert.equal(rpcFrames().find(frame => frame.id === 2).result.ok, true);
+    const paint = frame => frame.method === 'terminal.output' && frame.params.paint;
+    const response = id => rpcFrames().find(frame => frame.id === id);
+    try {
+      rpcIn.write('{"jsonrpc":"2.0","id":1,"method":"terminal.attach","params":{"terminal":"terminal:one","cols":30,"rows":12,"observe":true}}\n');
+      // A buffered paint can be delivered before the attach response.
+      await wait(() => response(1) && rpcFrames().some(paint), 'rpc attach response and paint');
+      assert.equal(response(1).result.channel, 1);
+      assert.deepEqual(sizes.at(-1), [two.id, 120, 40], 'an observing app does not resize');
+      emitOutput(one.id, 'RPC_LIVE');
+      await wait(() => rpcFrames().some(frame => frame.params?.data === 'RPC_LIVE'), 'rpc output');
+      rpcIn.write('{"jsonrpc":"2.0","id":2,"method":"terminal.detach","params":{"channel":1}}\n');
+      await wait(() => response(2), 'rpc detach response');
+      assert.equal(response(2).result.ok, true);
+    } finally {
+      rpcIn.end();
+      await rpc;
+    }
     console.log('PASS remote: whitebox connect attaches, streams and detaches over JSON-RPC');
 
     // The phone screen: list, open the real terminal live, type, Ctrl+\ back.
