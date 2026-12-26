@@ -55,7 +55,7 @@ module.exports = async function dialogChecks({ run, media, assert, win }) {
   await media('reduce');
   assert.deepEqual(await run(`const seen = [], dialog = $('#wbSettings'); $('.wb-sidebar-bottom [data-action=settings]').click(); seen.push(look(dialog)); $('[data-settings-section=remote]').click(); await until(() => $('#wbRemoteEnabled'), 'phone page'); $('#wbRemoteEnabled').click(); await until(() => !$('.wb-remote-address'), 'phone page off');
     seen.push(dialog.getAnimations({ subtree: true }).length, getComputedStyle($('#wbRemoteEnabled + span')).translate); dialog.close(); seen.push(look(dialog)); return seen;`), ['full', 0, '0px', 'gone'], 'reduced');
-  assert.equal(await press('.wb-topbar button, .wb-sidebar-bottom button'), 'none');
+  assert.equal(await press('.wb-status button, .wb-sidebar-bottom button'), 'none');
   await run(`$('#wbSettings').close?.();`);
   await media('no-preference');
   console.log('PASS motion, dialogs: dialogs and popovers arrive and let go at once, the phone page is written only when it changes, light and dark change everywhere together, a colour fades on the pane that stays, trash rows close up, buttons sink, reduced motion shows final states');

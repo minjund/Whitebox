@@ -94,7 +94,7 @@ check uses scripted activity counters; it never invokes a paid AI provider.
 - **새 패널** starts a separate panel. **⌘/Ctrl D** and
   **⌘/Ctrl Shift D** split right and down.
 - Drag a terminal from the sidebar or its terminal header onto a panel in the
-  sidebar or top bar to join it. Drop onto the left, right, top, or bottom of a
+  sidebar to join it. Drop onto the left, right, top, or bottom of a
   visible terminal to choose the split position. The highlighted region shows
   the destination.
 - Drop onto **새 패널 · 여기로 끌어 분리** to move the terminal out into a
