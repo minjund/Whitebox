@@ -61,6 +61,7 @@ const { recoverRendererStateFromAlternateProfile } = require('./src/rendererStat
 const { acquireInterimProfileGuard } = require('./src/interimProfileGuard');
 const { AttentionNotifier } = require('./src/attentionNotifier');
 const { ProviderVisibilityStore } = require('./src/providerVisibilityStore');
+const { ClaudeProfileVisibilityStore } = require('./src/claudeProfileVisibilityStore');
 const { AttentionPopupManager } = require('./src/attentionPopupManager');
 const { applicationMenuTemplate, closeFocusedWindow } = require('./src/appMenu');
 const { mainWindowChrome, syncMainWindowChrome } = require('./src/mainWindowChrome');
@@ -184,6 +185,7 @@ let quitCleanupPromise = null;
 let quitCleanupComplete = false;
 let appLocale = DEFAULT_LOCALE;
 let providerVisibilityStore = null;
+let claudeProfileVisibilityStore = null;
 let attentionPopupPreferenceStore = null;
 let attentionPopupManager = null;
 let attentionHookServer = null;
@@ -524,6 +526,14 @@ function installBridgeLauncher(home = bridgeHome) {
 
 function listWorkspaces() {
   return readWorkspaces(userFile('workspaces.json'));
+}
+
+function claudeProfileVisibility() {
+  claudeProfileVisibilityStore ||= new ClaudeProfileVisibilityStore(
+    userFile('claude-profile-visibility.json'),
+    error => reportRecoverableError('claude-profile-visibility-load', error),
+  );
+  return claudeProfileVisibilityStore;
 }
 
 function isProviderVisible(providerId) {
@@ -3125,7 +3135,14 @@ function registerIpcHandlers() {
   // A chat pane reads the tail of its own terminal's Claude/Codex transcript.
   handleTrusted('terminals:conversation', payload => terminalConversation().read(payload));
   // The 5-hour and weekly limits of Codex and of every Claude profile. A slow profile comes back as loading.
-  handleTrusted('providers:usage', () => require('./src/providerUsage').collectProviderUsage({ cacheFile: userFile('provider-usage.json') }));
+  // Each Claude profile says whether the user hid it (Settings › 연결).
+  handleTrusted('providers:usage', async () => claudeProfileVisibility().decorate(await require('./src/providerUsage').collectProviderUsage({ cacheFile: userFile('provider-usage.json') })));
+  handleTrusted('providers:set-claude-profile-hidden', (id, hidden) => {
+    const saved = claudeProfileVisibility().setHidden(id, hidden);
+    // Every window that offers profiles follows at once, terminal windows too.
+    sendTerminal('providers:claude-profile-visibility', saved);
+    return saved;
+  });
   // Claude's own sign-in for a profile that needs it, in a terminal of the main window.
   handleTrusted('terminals:claude-login', payload => require('./src/claudeLogin').openClaudeLoginTerminal(payload, { usage: require('./src/providerUsage').claudeProfileUsage(userFile('provider-usage.json')), manager: terminalManager, createTerminal: options => require('./bin/panel-provider').createWorkspaceTerminal(terminalManager, options, path.join(bridgeHome, '.whitebox', 'bin')) }));
   // An AI's question that Whitebox's own question hook holds (the popup), so a

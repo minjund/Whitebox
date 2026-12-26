@@ -9,7 +9,9 @@ const path = require('node:path');
 const HOUR = 3600000, MINUTE = 60000;
 const later = ms => new Date(Date.now() + ms).toISOString();
 const value = (usedPercent, ms = 3 * HOUR + 20 * MINUTE) => ({ usedPercent, resetsAt: later(ms) });
-const profile = (name, extra = {}) => ({ id: `id-${name || 'default'}`, name, folder: name ? `~/.claude-${name}` : '~/.claude', isDefault: !name,
+// Ids have the form claudeProfileId gives, which is the only form that is saved.
+const idOf = name => require('node:crypto').createHash('sha256').update(name || 'default').digest('hex').slice(0, 12);
+const profile = (name, extra = {}) => ({ id: idOf(name), name, folder: name ? `~/.claude-${name}` : '~/.claude', isDefault: !name,
   available: true, loading: false, stale: false, reason: '', updatedAt: later(0), shortWindow: value(12), weekly: value(37, 3 * 24 * HOUR), ...extra });
 const unreadable = (name, reason) => profile(name, { available: false, reason, updatedAt: '', shortWindow: null, weekly: null });
 const answer = (profiles, { loading = false, codex } = {}) => ({ providers: {
@@ -39,7 +41,7 @@ const reloginProfiles = () => answer([
   profile('pb7', { stale: true, reason: 'token-expired', updatedAt: later(-3 * HOUR) }),
 ]);
 
-async function run({ evaluate, waitFor, win, manager, fixture, setUsage, usageCalls, signIn }) {
+async function run({ evaluate, waitFor, win, manager, fixture, setUsage, usageCalls, signIn, profileVisibility }) {
   const reload = async () => { await win.reload(); await waitFor('Boolean(window.WhiteboxWorkspace)', 'workspace after reload'); };
   const openConnections = () => evaluate('document.querySelector("[data-action=settings]").click(); document.querySelector("[data-settings-section=connections]").click()');
   const closeSettings = () => evaluate('document.querySelector("#wbSettings").close()');
@@ -51,6 +53,18 @@ async function run({ evaluate, waitFor, win, manager, fixture, setUsage, usageCa
   const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
   const shots = process.env.WHITEBOX_USAGE_SCREENSHOT_DIR;
   const capture = async name => { if (!shots) return; await pause(400); fs.writeFileSync(path.join(shots, `${name}.png`), (await win.webContents.capturePage()).toPNG()); };
+  // Claude and Codex are told apart without color: a bordered panel each, one
+  // below the other with room between, headed by its mark and name.
+  async function checkPanels(label) {
+    const panels = JSON.parse(await evaluate(`JSON.stringify([...document.querySelectorAll('#wbUsage .wb-usage-group')].map(section => {
+      const box = section.getBoundingClientRect(), heading = section.querySelector('h4'), style = getComputedStyle(section);
+      return { name: heading.textContent.trim(), labelled: section.getAttribute('aria-labelledby') === heading.id,
+        logo: heading.querySelector('.wb-provider-logo')?.dataset.logo, hidden: heading.querySelector('.wb-usage-mark')?.getAttribute('aria-hidden'),
+        border: [style.borderTopWidth, style.borderBottomWidth, style.borderTopStyle], top: box.top, bottom: box.bottom }; }))`));
+    assert.deepEqual(panels.map(panel => [panel.name, panel.logo, panel.labelled, panel.hidden]), [['Claude', 'claude', true, 'true'], ['Codex', 'codex', true, 'true']], label);
+    for (const panel of panels) assert.deepEqual(panel.border, ['1px', '1px', 'solid'], `${label}: ${panel.name} is framed`);
+    assert(panels[1].top - panels[0].bottom >= 12, `${label}: the panels are apart`);
+  }
   await evaluate("WhiteboxI18n.setLocale('ko'); WhiteboxTheme.setTheme('dark')");
 
   // One profile.
@@ -66,6 +80,11 @@ async function run({ evaluate, waitFor, win, manager, fixture, setUsage, usageCa
   assert.match(only.text, /[23]일 뒤 초기화/u);
   assert.match(await evaluate(`${group('codex')}.textContent`), /5%.*61%/su, 'Codex has its own group');
   assert.equal(usageCalls() - before, 1, 'the page reads the usage once when it opens');
+  await checkPanels('one profile');
+  await capture('panels-ko-dark');
+  await evaluate("WhiteboxTheme.setTheme('light')");
+  await capture('panels-ko-light');
+  await evaluate("WhiteboxTheme.setTheme('dark')");
   await pause(2500);
   assert.equal(usageCalls() - before, 1, 'a finished answer is not asked for again within a minute');
 
@@ -79,6 +98,7 @@ async function run({ evaluate, waitFor, win, manager, fixture, setUsage, usageCa
   setUsage(answer([]));
   await waitFor(`${group('claude')}.querySelector('.wb-usage-empty').textContent === 'Claude 프로필을 찾지 못했어요'`, 'no profile found once the check is done');
   assert.equal(await evaluate(`${group('claude')}.querySelectorAll('.wb-gauge').length`), 0, 'nothing is shown as 0%');
+  await checkPanels('no profile');
 
   // The read itself fails.
   await closeSettings();
@@ -156,6 +176,7 @@ async function run({ evaluate, waitFor, win, manager, fixture, setUsage, usageCa
     const geometry = await evaluate(`(() => { const content = document.querySelector('#wbSettingsContent'); return { scroll: content.scrollWidth, client: content.clientWidth,
       clipped: [...content.querySelectorAll('#wbUsage .wb-gauge-reset, #wbUsage .wb-gauge b, #wbUsage .wb-usage-row p')].filter(node => node.scrollWidth > node.clientWidth + 1 && node.clientWidth).map(node => node.textContent) }; })()`);
     assert(geometry.scroll <= geometry.client + 1 && !geometry.clipped.length, JSON.stringify({ name, geometry }));
+    await checkPanels(name);
     if (locale !== 'ko') assert.doesNotMatch(await evaluate('document.querySelector("#wbUsage").textContent + document.querySelector("#wbSettingsConnectionsTitle").parentElement.textContent'), /\p{Script=Hangul}/u, `${locale} is fully translated`);
     await capture(name);
     await closeSettings();
@@ -183,7 +204,7 @@ async function run({ evaluate, waitFor, win, manager, fixture, setUsage, usageCa
     assert.match(expired[name].text, /한동안 안 써서/u);
     assert.doesNotMatch(expired[name].text, /로그인|login/u, `${name} is not asked to sign in`);
   }
-  const buttons = () => evaluate(`[...document.querySelectorAll('#wbUsage button')].map(button => button.closest('.wb-usage-row').querySelector('strong').textContent + ':' + button.textContent + ':' + button.getAttribute('aria-label') + ':' + button.type).join()`);
+  const buttons = () => evaluate(`[...document.querySelectorAll('#wbUsage [data-sign-in]')].map(button => button.closest('.wb-usage-row').querySelector('strong').textContent + ':' + button.textContent + ':' + button.getAttribute('aria-label') + ':' + button.type).join()`);
   assert.equal(await buttons(), 'pb1:로그인:pb1 프로필 로그인:button,pb4:로그인:pb4 프로필 로그인:button', 'a button on the sign-in rows only');
   // One line per sign-in row: the button beside the state, at the right edge;
   // without values the row is as tall as an idle one; red text stays readable.
@@ -215,7 +236,7 @@ async function run({ evaluate, waitFor, win, manager, fixture, setUsage, usageCa
     assert.equal(await marked(), `pb1:${mark},pb4:${mark}`);
     assert.equal(await evaluate(`(() => { const content = document.querySelector('#wbSettingsContent'); return content.scrollWidth <= content.clientWidth + 1 && [...content.querySelectorAll('.wb-usage-state, .wb-usage-action button')].every(node => node.getBoundingClientRect().right <= content.getBoundingClientRect().right); })()`), true, `${name} fits`);
     if (locale !== 'ko') assert.doesNotMatch(await evaluate('document.querySelector("#wbUsage").textContent'), /\p{Script=Hangul}/u, `${locale} is fully translated`);
-    assert.equal(await evaluate(`[...document.querySelectorAll('#wbUsage button')].map(button => button.textContent).join()`), `${{ ko: '로그인,로그인', en: 'Sign in,Sign in', 'zh-CN': '登录,登录' }[locale]}`);
+    assert.equal(await evaluate(`[...document.querySelectorAll('#wbUsage [data-sign-in]')].map(button => button.textContent).join()`), `${{ ko: '로그인,로그인', en: 'Sign in,Sign in', 'zh-CN': '登录,登录' }[locale]}`);
     await capture(name);
     await checkSignInLines(name, width);
     await closeSettings();
@@ -231,6 +252,132 @@ async function run({ evaluate, waitFor, win, manager, fixture, setUsage, usageCa
   await closeSettings();
   console.log('PASS 연결 usage sign-in: marked in words with and without old values, apart from idle rows and their footer, ko/en/zh, light/dark, narrow');
 
+  // Hiding and showing profiles.
+  const three = () => answer([profile(''), profile('pb1'), profile('pb4', { reason: 'login-required', stale: true })]);
+  const listed = () => evaluate(`[...${group('claude')}.querySelectorAll('.wb-usage-list .wb-usage-row strong')].map(node => node.textContent).join()`);
+  const putAway = () => evaluate(`[...${group('claude')}.querySelectorAll('.wb-usage-hidden li strong')].map(node => node.textContent).join()`);
+  const box = `${group('claude')}.querySelector('.wb-usage-hidden')`;
+  const button = (name, hide) => `${group('claude')}.querySelector('[data-hide="${hide}"][data-profile="${idOf(name)}"]')`;
+  const click = (name, hide) => evaluate(`${button(name, hide)}.focus(); ${button(name, hide)}.click()`);
+  const focused = () => evaluate(`document.activeElement.getAttribute('aria-label') || document.activeElement.textContent`);
+  const said = () => evaluate(`${group('claude')}.querySelector('.wb-usage-said').textContent`);
+  const saved = () => JSON.parse(fs.readFileSync(profileVisibility.file, 'utf8')).hidden;
+  const appRestart = async () => { await closeSettings(); profileVisibility.restart(); await reload(); await openConnections(); };
+  setUsage(three());
+  await reload();
+  await openConnections();
+  await waitFor(`${group('claude')}.querySelectorAll('.wb-usage-row').length === 3`, 'all shown with no saved file');
+  assert.equal(fs.existsSync(profileVisibility.file), false);
+  assert.equal(await evaluate(`${box}.hidden`), true, 'no hidden list while nothing is hidden');
+  assert.equal(await evaluate(`${button('pb1', true)}.getAttribute('aria-label') + ':' + ${button('pb1', true)}.textContent`), 'pb1 프로필 숨기기:숨기기');
+  assert.equal(await evaluate(`${group('codex')}.querySelectorAll('[data-hide]').length`), 0, 'Codex has one entry and no choice');
+
+  await click('pb1', true);
+  await waitFor(`!${button('pb1', true)}`, 'pb1 leaves the list');
+  assert.equal(await listed(), '기본 프로필,pb4');
+  assert.equal(await putAway(), 'pb1');
+  assert.deepEqual(saved(), [idOf('pb1')]);
+  assert.equal(await evaluate(`${box}.querySelector('summary').textContent`), '숨긴 프로필 1개');
+  assert.equal(await evaluate(`${box}.open`), false, 'folded away');
+  assert.equal(await said(), 'pb1 프로필을 숨겼어요');
+  assert.equal(await focused(), 'pb4 프로필 숨기기', 'the focus moves to the next row');
+  assert.equal(await evaluate(`WhiteboxUsage.data().providers.claude.profiles.map(item => item.hidden).join()`), 'false,true,false', 'the chat account picker reads this');
+  assert.equal(await evaluate(`WhiteboxUsage.claudeProfile('${idOf('pb1')}').name`), 'pb1', 'a chat on a hidden profile still knows it');
+
+  // Kept across a restart; a profile that appears later is shown.
+  await appRestart();
+  await waitFor(`${group('claude')}.querySelectorAll('.wb-usage-list .wb-usage-row').length === 2`, 'still hidden after a restart');
+  assert.equal(await putAway(), 'pb1');
+  const more = three(); more.providers.claude.profiles.push(profile('pb9'));
+  setUsage(more);
+  await evaluate('WhiteboxUsage.refresh(window.whitebox, { now: true })');
+  await waitFor(`${button('pb9', true)}`, 'a new profile is shown');
+
+  // A save that fails leaves the row where it was and says why.
+  profileVisibility.fail = true;
+  await click('pb4', true);
+  await waitFor(`${group('claude')}.querySelector('.wb-usage-list [role=alert]')`, 'the reason');
+  assert.equal(await evaluate(`${group('claude')}.querySelector('.wb-usage-list [role=alert]').textContent`), '숨기지 못했어요. 설정을 저장할 수 없어요.');
+  assert.equal(await listed(), '기본 프로필,pb4,pb9');
+  assert.equal(await putAway(), 'pb1');
+  assert.equal(await focused(), 'pb4 프로필 숨기기', 'the focus stays');
+  await evaluate(`${box}.querySelector('summary').click()`);
+  await click('pb1', false);
+  await waitFor(`${box}.querySelector('[role=alert]')`, 'the reason in the hidden list');
+  assert.equal(await evaluate(`${box}.querySelector('[role=alert]').textContent`), '다시 보이게 하지 못했어요. 설정을 저장할 수 없어요.');
+  assert.equal(await putAway(), 'pb1');
+  assert.deepEqual(saved(), [idOf('pb1')]);
+  profileVisibility.fail = false;
+
+  // A read already on its way when a profile is hidden does not bring it back.
+  let arrive;
+  profileVisibility.gate = new Promise(resolve => { arrive = resolve; });
+  let reads = usageCalls();
+  await evaluate('WhiteboxUsage.refresh(window.whitebox, { now: true })');
+  while (usageCalls() === reads) await pause(50);
+  await click('pb4', true);
+  await waitFor(`!${button('pb4', true)}`, 'hidden while the read is on its way');
+  assert.equal(await evaluate(`${group('claude')}.querySelector('[role=alert]')`), null, 'a later success clears the reason');
+  profileVisibility.gate = null; arrive();
+  await pause(1200);
+  assert.equal(await listed(), '기본 프로필,pb9', 'the old answer does not undo it');
+  assert.equal(await putAway(), 'pb1,pb4');
+
+  // A change from elsewhere (main tells every window) shows at once.
+  reads = usageCalls();
+  win.webContents.send('providers:claude-profile-visibility', { hidden: [idOf('pb1'), idOf('pb4'), idOf('pb9')] });
+  await waitFor(`!${button('pb9', true)}`, 'followed without a read');
+  assert.equal(usageCalls(), reads);
+  profileVisibility.store.setHidden(idOf('pb9'), true);
+
+  // Everything hidden: the page says so and the way back is open.
+  setUsage(more);
+  await click('', true);
+  await waitFor(`!${group('claude')}.querySelector('.wb-usage-list .wb-usage-row')`, 'nothing listed');
+  assert.equal(await evaluate(`${group('claude')}.querySelector('.wb-usage-empty').textContent`), 'Claude 프로필을 모두 숨겼어요. 아래 숨긴 프로필에서 다시 보이게 할 수 있어요.');
+  assert.equal(await evaluate(`${box}.open`), true);
+  assert.equal(await evaluate(`${group('claude')}.querySelector('.wb-usage-head').hidden`), true);
+  assert.equal(await focused(), '숨긴 프로필 4개', 'the focus goes to what holds the profiles now');
+  assert.equal(await evaluate(`${group('codex')}.querySelectorAll('.wb-usage-row').length`), 1, 'Codex is untouched');
+  await appRestart();
+  await waitFor(`${box}.querySelectorAll('li').length === 4 && ${box}.open`, 'all still hidden after a restart, the way back open');
+  await capture('hidden-all-ko-dark');
+  await click('pb1', false);
+  await waitFor(`${button('pb1', true)}`, 'shown again');
+  assert.equal(await listed(), 'pb1');
+  assert.equal(await said(), 'pb1 프로필을 다시 보이게 했어요');
+  assert.equal(await focused(), 'pb4 프로필 다시 보이기');
+  assert.equal(await evaluate(`${box}.open`), true, 'the list stays as the reader left it');
+
+  // A damaged file shows everything.
+  fs.writeFileSync(profileVisibility.file, '{ damaged');
+  await appRestart();
+  await waitFor(`${group('claude')}.querySelectorAll('.wb-usage-list .wb-usage-row').length === 4`, 'all shown');
+  assert.equal(await evaluate(`${box}.hidden`), true);
+
+  // By keyboard alone, and in every language, theme and a narrow window.
+  await evaluate(`${button('pb1', true)}.focus()`);
+  for (const type of ['keyDown', 'char', 'keyUp']) win.webContents.sendInputEvent({ type, keyCode: type === 'char' ? '\r' : 'Return' });
+  await waitFor(`!${button('pb1', true)}`, 'Enter hides');
+  await closeSettings();
+  setUsage(three());
+  for (const [locale, theme, width, name] of [['ko', 'light', 1200, 'hidden-ko-light'], ['ko', 'dark', 1200, 'hidden-ko-dark'], ['en', 'light', 360, 'hidden-en-360'], ['zh-CN', 'dark', 640, 'hidden-zh-640']]) {
+    win.setContentSize(width, 800);
+    await evaluate(`WhiteboxI18n.setLocale('${locale}'); WhiteboxTheme.setTheme('${theme}')`);
+    await reload();
+    await openConnections();
+    await waitFor(`${button('pb1', false)}`, `${name}: pb1 is hidden`);
+    await evaluate(`${box}.open = true`);
+    assert.equal(await evaluate(`(() => { const content = document.querySelector('#wbSettingsContent'), right = content.getBoundingClientRect().right; return content.scrollWidth <= content.clientWidth + 1 && [...content.querySelectorAll('#wbUsage button, #wbUsage summary')].every(node => node.getBoundingClientRect().right <= right); })()`), true, `${name} fits`);
+    if (locale !== 'ko') assert.doesNotMatch(await evaluate(`[document.querySelector('#wbUsage').textContent, ...[...document.querySelectorAll('#wbUsage [aria-label]')].map(node => node.getAttribute('aria-label'))].join(' ')`), /\p{Script=Hangul}/u, `${locale} is fully translated`);
+    await capture(name);
+    await closeSettings();
+  }
+  win.setContentSize(1450, 900);
+  await evaluate("WhiteboxI18n.setLocale('ko'); WhiteboxTheme.setTheme('dark')");
+  fs.rmSync(profileVisibility.file); profileVisibility.restart();
+  console.log('PASS 연결 hidden profiles: hide and show by pointer and keyboard, kept over restarts, a failed save and a late read change nothing, all hidden has a way back, damaged file shows all, ko/en/zh, light/dark, narrow');
+
   // The chat gauge shows the profile its terminal runs on.
   setUsage(answer([profile(''), profile('pb4', { shortWindow: value(64), weekly: value(21, 4 * 24 * HOUR) })]));
   await reload();
@@ -239,7 +386,7 @@ async function run({ evaluate, waitFor, win, manager, fixture, setUsage, usageCa
   const pane = `document.querySelector('#wbCanvas .wb-pane[data-terminal-id="${id}"]')`;
   const line = `${pane}?.querySelector('.wb-chat-usage')`;
   const percents = () => evaluate(`[...${line}.querySelectorAll('.wb-gauge b')].map(node => node.textContent).join(' ')`);
-  fixture.claudeProfileId = 'id-pb4';
+  fixture.claudeProfileId = idOf('pb4');
   if (!fixture.processes.has(id)) await fixture.launch(id, waitFor, 'claude');
   else fixture.setProvider(id, 'claude');
   await waitFor('!document.querySelector("[data-workspace-mode=chat]").disabled', 'the Claude terminal can be read as a chat');
@@ -250,20 +397,20 @@ async function run({ evaluate, waitFor, win, manager, fixture, setUsage, usageCa
   assert.match(await evaluate(`${line}.querySelectorAll('.wb-gauge')[1].title`), /pb4/u);
   assert.match(await evaluate(`${line}.getAttribute('aria-label')`), /\(pb4\)/u);
   for (const [unknown, label] of [['id-gateway', 'an id outside the list'], [null, 'no id'], [undefined, 'an absent field']]) {
-    fixture.claudeProfileId = 'id-pb4';
+    fixture.claudeProfileId = idOf('pb4');
     await waitFor(`${line}.querySelectorAll('.wb-gauge').length === 3`, 'the known profile again');
     fixture.claudeProfileId = unknown;
     await waitFor(`${line}.querySelectorAll('.wb-gauge').length === 1`, `${label}: only the context gauge`);
     assert.equal(await percents(), '20%');
     assert.doesNotMatch(await evaluate(`${line}.dataset.text`), /5시간|주간/u, `${label}: no other account's limits`);
   }
-  fixture.claudeProfileId = 'id-default';
+  fixture.claudeProfileId = idOf('');
   await waitFor(`${line}.querySelectorAll('.wb-gauge').length === 3`, 'the default profile when the terminal runs on it');
   assert.equal(await percents(), '20% 12% 37%');
   // Old values of a profile that must sign in again do not look current.
   setUsage(reloginProfiles());
   await reload();
-  fixture.claudeProfileId = 'id-pb1';
+  fixture.claudeProfileId = idOf('pb1');
   if (!await evaluate(`${pane}.classList.contains('is-chat')`)) {
     await waitFor('!document.querySelector("[data-workspace-mode=chat]").disabled', 'the chat view again');
     await evaluate('document.querySelector("[data-workspace-mode=chat]").click()');
@@ -280,7 +427,7 @@ async function run({ evaluate, waitFor, win, manager, fixture, setUsage, usageCa
   await openConnections();
   await waitFor(`${group('claude')}.querySelectorAll('.wb-usage-row').length === 5`, 'the sign-in rows');
   await capture('login-design-ko-dark');
-  const pb4 = `document.querySelector('#wbUsage [data-sign-in="id-pb4"]')`;
+  const pb4 = `document.querySelector('#wbUsage [data-sign-in="${idOf('pb4')}"]')`;
   const count = () => manager.list().length;
   const terminals = count();
   const press = `${pb4}.focus(); ${pb4}.click()`;
@@ -300,7 +447,7 @@ async function run({ evaluate, waitFor, win, manager, fixture, setUsage, usageCa
   await evaluate(press);
   await waitFor(`${pb4}.getAttribute('aria-disabled') === 'true'`, 'disabled while opening');
   // The colors ease over 0.15 s, so wait for them.
-  await waitFor(`${pb4}.hasAttribute('data-opening') && !document.querySelector('#wbUsage [data-sign-in="id-pb1"]').hasAttribute('data-opening') && getComputedStyle(${pb4}).backgroundColor === 'rgba(0, 0, 0, 0)'`, 'the pressed button looks opening, not resting');
+  await waitFor(`${pb4}.hasAttribute('data-opening') && !document.querySelector('#wbUsage [data-sign-in="${idOf('pb1')}"]').hasAttribute('data-opening') && getComputedStyle(${pb4}).backgroundColor === 'rgba(0, 0, 0, 0)'`, 'the pressed button looks opening, not resting');
   await capture('login-design-opening');
   await evaluate(`${pb4}.click()`);
   await pause(1500);
@@ -313,7 +460,7 @@ async function run({ evaluate, waitFor, win, manager, fixture, setUsage, usageCa
   assert.equal(count(), terminals + 1, 'one terminal');
   const sent = signIn.calls[1];
   assert.deepEqual(Object.keys(sent).sort(), ['cols', 'creationId', 'cwd', 'profileId', 'rows'], 'only the profile id names the profile');
-  assert.equal(sent.profileId, 'id-pb4');
+  assert.equal(sent.profileId, idOf('pb4'));
   assert.match(sent.creationId, /^workspace:/u);
   const opened = manager.list().find(item => item.creationId === sent.creationId).id;
   await waitFor(`WhiteboxWorkspace.getState().activeId === '${opened}'`, 'the login terminal is the selected one');
@@ -321,7 +468,7 @@ async function run({ evaluate, waitFor, win, manager, fixture, setUsage, usageCa
 
   // A refresh under a focused button (its row's age changes) leaves it focused.
   await openConnections();
-  await evaluate(`${pb4.replace('pb4', 'pb1')}.focus()`);
+  await evaluate(`${pb4.replace(idOf('pb4'), idOf('pb1'))}.focus()`);
   await evaluate(`window.__button = document.activeElement; window.__now = Date.now; Date.now = () => window.__now() + 3600000; true`);
   await pause(1500);
   assert.equal(await evaluate(`document.activeElement === window.__button && /6시간 전 값/.test(window.__button.closest('li').textContent)`), true, 'redrawn around the focused button');
@@ -381,7 +528,7 @@ async function run({ evaluate, waitFor, win, manager, fixture, setUsage, usageCa
   }
   // The chat gauge line changes at once too, not on its 30 second redraw.
   const chatId = id, chatLine = `document.querySelector('#wbCanvas .wb-pane[data-terminal-id="${chatId}"] .wb-chat-usage')`;
-  fixture.claudeProfileId = 'id-pb1';
+  fixture.claudeProfileId = idOf('pb1');
   await evaluate(`document.querySelector('#wbCanvas .wb-pane[data-terminal-id="${chatId}"] [data-chat-terminal]').click()`);
   await waitFor(`${chatLine}?.querySelectorAll('.wb-gauge').length === 3`, 'the chat gauge');
   const chatSelector = `#wbCanvas .wb-pane[data-terminal-id="${chatId}"] .wb-chat-usage`;

@@ -44,6 +44,7 @@ contextBridge.exposeInMainWorld('whitebox', {
   terminalConversationOlder: payload => ipcRenderer.invoke('terminals:conversation-older', payload),
   terminalConversationDetail: payload => ipcRenderer.invoke('terminals:conversation-detail', payload),
   providerUsage: () => ipcRenderer.invoke('providers:usage'),
+  onClaudeProfileVisibility: listen('providers:claude-profile-visibility'),
   hookQuestions: () => ipcRenderer.invoke('attention:hook-questions'),
   answerHookQuestion: payload => ipcRenderer.invoke('attention:hook-answer', payload),
   saveChatAttachment: payload => ipcRenderer.invoke('terminals:chat-attachment', payload),
