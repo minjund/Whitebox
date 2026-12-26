@@ -7,7 +7,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const OPERATIONS = { sync: 'sync', 'chat-providers': 'chatProviders', 'chat-start': 'chatStart', 'chat-start-cancel': 'chatStartCancel', 'chat-send': 'chatSend', 'chat-settings': 'chatSettings', 'chat-setting': 'chatSetting',
-  'chat-account-plan': 'accountPlan', 'chat-account-switch': 'accountSwitch', 'chat-account-reopen': 'accountReopen', 'chat-respond': 'chatRespond', 'chat-stop': 'chatStop' };
+  'chat-account-plan': 'accountPlan', 'chat-account-switch': 'accountSwitch', 'chat-account-back': 'accountBack', 'chat-account-reopen': 'accountReopen', 'chat-respond': 'chatRespond', 'chat-stop': 'chatStop' };
 
 function createFixture({ manager, profile, createTerminal }) {
   const root = path.join(profile, 'accounts'), { ProcessMonitor } = require('../../src/processMonitor'), { stubApp } = require('./claude-stub-app');
@@ -28,7 +28,7 @@ function createFixture({ manager, profile, createTerminal }) {
 }
 
 async function run({ evaluate, waitFor: look, win, fixture, reload, setUsage }) {
-  const { usage } = require('./chat-account-screen'), json = value => JSON.stringify(value), pause = ms => new Promise(resolve => setTimeout(resolve, ms));
+  const { usage, hide } = require('./chat-account-screen'), json = value => JSON.stringify(value), pause = ms => new Promise(resolve => setTimeout(resolve, ms));
   const { ids, dirs } = fixture, profile = (id, name, extra = {}) => ({ id, name, folder: name ? `~/.claude-${name}` : '~/.claude', isDefault: !name, hidden: false, available: true, plan: 'max', ...extra });
   const MAIN = profile(ids.standard, ''), WORK = profile(ids.work, 'work'), OUT = profile(ids.out, 'out', { available: false, reason: 'login-required' });
   const pane = '#wbCanvas .wb-chat', $ = selector => `document.querySelector('${pane} ${selector}')`, control = $('[data-chat-control=account]'), menu = $('.wb-chat-menu');
@@ -89,9 +89,10 @@ async function run({ evaluate, waitFor: look, win, fixture, reload, setUsage }) 
   await language('ko');
 
   // Hidden in Settings, and still the one this chat runs on: it keeps working and its name.
-  await accounts([MAIN, { ...WORK, hidden: true }, OUT]); await waitFor(`${chip} === 'work'`, 'a hidden account in use'); await open();
+  await hide(evaluate, ids.work, true); await accounts([MAIN, { ...WORK, hidden: true }, OUT]); await waitFor(`${chip} === 'work'`, 'a hidden account in use'); await open();
   assert.deepEqual(await evaluate(`[...${menu}.querySelectorAll('[data-chat-row]')].map(row => row.dataset.chatRow)`), [ids.work, ids.standard, ids.out]);
   await evaluate(`${menu}.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }))`);
+  await hide(evaluate, ids.work, false);
   // Nothing else to choose: no button.
   await accounts([WORK]); await waitFor(`${chip} === null`, 'no button with one account');
   await accounts([MAIN, WORK, OUT]); await free();
@@ -109,6 +110,9 @@ async function run({ evaluate, waitFor: look, win, fixture, reload, setUsage }) 
   fixture.set('standard', { question: 'account' }); await go(ids.standard);
   await waitFor(`${told}.includes('다른 계정에서 이어도 되는지 묻고 있어요') && ${$('[data-chat-account=terminal]')}`, 'the question is announced');
   await capture('running-chat-question');
+  // Given up: the account in use goes on.
+  await evaluate(`${$('[data-chat-account=back]')}.click()`); await waitFor(`${chip} === 'work' && ${told}.includes('바꾸지 않기로')`, 'back without an answer');
+  await go(ids.standard); await waitFor($('[data-chat-account=back]'), 'asked again');
   const choice = `[...document.querySelectorAll('${pane} .wb-chat-notice button')].find(item => item.innerText.includes('Copy it to this account'))`;
   await waitFor(choice, 'the question itself, with its answers'); await evaluate(`${choice}.click()`);
   await waitFor(`${chip} === '기본 프로필' && !${told}`, 'back on the default account');

@@ -42,6 +42,8 @@ window.WhiteboxChatAccountSwitch = function createChatAccountSwitch({ api, t, es
     BACKGROUND: '이 대화가 시작한 백그라운드 작업이 아직 돌고 있어요. 끝난 뒤 바꿔 주세요.', SWITCHING: '계정을 바꾸는 중이에요',
     ACCOUNT_NOT_FOUND: '고른 Claude 계정의 폴더를 찾을 수 없어요. 다른 계정을 골라 주세요.', ACCOUNT_LOGIN: '고른 Claude 계정은 다시 로그인해야 해요. 계정 목록에서 누르면 로그인 터미널이 열려요.',
     SAME_ACCOUNT: '이미 이 계정을 쓰고 있어요.', ACCOUNT_UNKNOWN: '이 대화가 지금 쓰는 계정을 확인하지 못했어요. 잠시 뒤 다시 골라 주세요.', TERMINAL_UNSUPPORTED: '이 종류의 터미널에서는 실행 중인 대화의 계정을 바꿀 수 없어요',
+    TRANSCRIPT: '이 대화의 기록을 찾거나 읽지 못해서 바꾸지 않았어요. 지금 계정은 그대로예요.',
+    FOLDER_LEFT: '이 대화는 처음 연 폴더를 떠나 다른 폴더(워크트리나 /cd)에서 일하고 있어서 계정을 바꿀 수 없어요.',
     TRIAL: '그 계정에서 이 대화를 열어 보지 못했어요. 지금 계정은 그대로예요.', EXIT: '지금 켜져 있는 Claude가 끝나지 않아서 바꾸지 않았어요.', MENU_OPEN: '터미널에 설정 메뉴가 열려 있어요. 터미널에서 닫아 주세요.',
     LAUNCH_FAILED: '그 계정에서 Claude가 켜지지 않았어요.', AI_EXITED: '그 계정의 Claude가 준비하다가 꺼졌어요.', READY_TIMEOUT: '그 계정의 Claude가 너무 오래 준비되지 않았어요.', WRONG_ACCOUNT: 'Claude가 고른 계정이 아닌 다른 계정으로 켜졌어요.',
     DECLINED: '계정을 바꾸지 않기로 골랐어요.', TERMINAL_CLOSED: '터미널이 닫혔어요.', APP_RESTARTED: '바꾸는 중에 앱이 다시 시작됐어요.',
@@ -110,6 +112,13 @@ window.WhiteboxChatAccountSwitch = function createChatAccountSwitch({ api, t, es
     if (result?.ok) { mine.answered = true; asked.add(id); return; }
     own.delete(id); refused.set(id, () => why(result?.code)); render(id);
   }
+  // The person's way out of a wait. What comes of it is in main's next list.
+  async function giveUp(id) {
+    const found = active(id);
+    if (!found) return;
+    const result = await Promise.resolve(api.terminalCollaboration({ operation: 'chat-account-back', switchId: found.id, targetId: id })).catch(error => { console.warn('chat-account-back:', error); return null; });
+    if (!result?.ok && active(id)) { refused.set(id, () => t('계정을 되돌리지 못했어요. 잠시 뒤 다시 눌러 주세요.')); render(id); }
+  }
   // Messages written meanwhile counted on the change: without it the person sends them (`anyway`: they did).
   function keep(id) { for (const item of queue(id)) if (item.moving && !item.anyway && item.state === 'queued') Object.assign(item, { state: 'held', change: { name: 'account', failed: true } }); }
   // After every list from main.
@@ -132,12 +141,14 @@ window.WhiteboxChatAccountSwitch = function createChatAccountSwitch({ api, t, es
   }
 
   // --- What the pane says --------------------------------------------------------
-  const WAITING = { account: 'Claude가 이 대화를 다른 계정에서 이어도 되는지 묻고 있어요. 답하면 이어서 바꿔요.', login: 'Claude에 로그인해야 해요. 답하면 이어서 바꿔요.', trust: 'Claude가 이 폴더를 믿어도 되는지 묻고 있어요. 답하면 이어서 바꿔요.' };
+  const WAITING = { account: 'Claude가 이 대화를 다른 계정에서 이어도 되는지 묻고 있어요. 답하면 이어서 바꿔요.', login: 'Claude에 로그인해야 해요. 답하면 이어서 바꿔요.', trust: 'Claude가 이 폴더를 믿어도 되는지 묻고 있어요. 답하면 이어서 바꿔요.',
+    unknown: 'Claude의 화면을 알아보지 못했어요. 터미널을 확인해 주세요. 준비되면 이어서 바꿔요.' };
   function html(id) {
     const now = active(id), going = own.get(id);
     const put = (text, buttons = '', kind = '') => `<div class="wb-chat-account-state${kind}" role="status"><span>${esc(text)}</span>${buttons}</div>`;
     const terminal = `<button type="button" data-chat-account="terminal">${esc(t('터미널에서 보기'))}</button>`;
-    if (now?.state === 'needs-user') return put(t(WAITING[now.blocked?.kind] || 'Claude가 시작하기 전에 묻고 있어요. 답하면 이어서 바꿔요.'), terminal);
+    if (now?.state === 'needs-user') return put(t(WAITING[now.blocked?.kind] || 'Claude가 시작하기 전에 묻고 있어요. 답하면 이어서 바꿔요.') + (refused.has(id) ? ` ${refused.get(id)()}` : ''),
+      `${terminal}<button type="button" data-chat-account="back">${esc(now.leg === 'back' ? t('그만 기다리기') : t('{name} 계정으로 돌아가기').replace('{name}', nameOf(now.from.account, now.from.name)))}</button>`);
     if (now?.leg === 'back') return put(t('{name} 계정으로 돌아가는 중…').replace('{name}', nameOf(now.from.account, now.from.name)));
     if (now || going) return put(t('{name} 계정으로 바꾸는 중… 쓰는 글은 준비되면 보낼게요.').replace('{name}', nameOf(now?.to.account || going.account, now?.to.name || going?.name)));
     const left = stranded(id), text = refused.get(id)?.();
@@ -146,6 +157,7 @@ window.WhiteboxChatAccountSwitch = function createChatAccountSwitch({ api, t, es
   }
   function press(id, action, showTerminal) {
     if (action === 'reopen') reopen(id);
+    else if (action === 'back') giveUp(id);
     else if (action === 'terminal') showTerminal();
     else { refused.delete(id); render(id); }
   }

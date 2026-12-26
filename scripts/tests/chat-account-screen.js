@@ -10,6 +10,10 @@ const MAIN = profile('aaaaaaaaaaaa', ''), WORK = profile('bbbbbbbbbbbb', 'work')
 const OUT = profile('cccccccccccc', 'out', { available: false, reason: 'login-required' }), HIDDEN = profile('dddddddddddd', 'secret', { hidden: true });
 const usage = profiles => ({ providers: { codex: { available: false }, claude: { available: true, updatedAt: new Date().toISOString(), profiles } } });
 
+// Hidden or shown as Settings › 연결 does it, where this app has that setting; the usage
+// answer's own field alone where it does not.
+const hide = (evaluate, id, hidden) => evaluate(`Promise.resolve(window.whitebox.setClaudeProfileHidden?.(${JSON.stringify(id)}, ${hidden})).then(() => true)`);
+
 async function run({ evaluate, waitFor, win, fixture, reload, setUsage, signIn }) {
   const json = value => JSON.stringify(value), pause = ms => new Promise(resolve => setTimeout(resolve, ms));
   const start = '#wbCanvas > .wb-chat-start', control = `document.querySelector('${start} [data-chat-control=account]')`, menu = `document.querySelector('${start} .wb-chat-menu')`;
@@ -26,6 +30,7 @@ async function run({ evaluate, waitFor, win, fixture, reload, setUsage, signIn }
   };
 
   // One account, or one left after hiding: the screen is as it was.
+  await hide(evaluate, HIDDEN.id, true);
   for (const profiles of [[MAIN], [MAIN, HIDDEN]]) {
     setUsage(usage(profiles)); await reload();
     await waitFor(`document.querySelector('${start}') && window.WhiteboxUsage.data()`, 'the start screen and the accounts');
@@ -63,7 +68,8 @@ async function run({ evaluate, waitFor, win, fixture, reload, setUsage, signIn }
   for (let tries = 0; !signIn.calls.length && tries < 60; tries++) await pause(50);
   assert.equal(signIn.calls.at(-1)?.profileId, OUT.id);
   assert.equal(await evaluate('JSON.parse(localStorage.getItem("whitebox:workspace:v2")).chatAccount'), WORK.id, 'the choice is as it was');
+  await hide(evaluate, HIDDEN.id, false);
   console.log('PASS Claude account picker on the new-chat screen: hidden with one account and for Codex, hidden profiles left out, remembered, fallback, sign-in');
 }
 
-module.exports = { run, usage, MAIN, WORK, OUT, HIDDEN };
+module.exports = { run, usage, hide, MAIN, WORK, OUT, HIDDEN };

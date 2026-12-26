@@ -99,10 +99,12 @@ function providerArgs(provider, args, server, guardCommand = '', extra = {}) {
 // The exact words this Claude was started with, for starting it again as it was
 // (src/claudeLaunchArgs.js): the process list joins them with spaces. In
 // Whitebox's own folder, for this user only, until Claude ends. Settings written
-// out on the command line can hold a key, so they are left out.
+// out on the command line can hold a key, so LEFT_OUT stands for them; that word is
+// never passed on as if the person had written it.
+const LEFT_OUT = '{}';
 function rememberLaunch(directory, args) {
   const file = path.join(directory, `${process.pid}.launch.json`);
-  const kept = args.map(arg => OWN_SETTINGS.includes(arg) ? arg : arg.replace(/^(--[a-z-]+=)?\s*[{[][\s\S]*$/u, '$1{}'));
+  const kept = args.map(arg => OWN_SETTINGS.includes(arg) ? arg : arg.replace(/^(--[a-z-]+=)?\s*[{[][\s\S]*$/u, `$1${LEFT_OUT}`));
   try { fs.writeFileSync(file, JSON.stringify({ at: Date.now(), args: kept }), { mode: 0o600 }); } catch { return () => {}; }
   return () => { try { fs.rmSync(file, { force: true }); } catch { /* Removed at the app's next start. */ } };
 }
@@ -128,4 +130,4 @@ async function main(provider, args, options = {}) {
   return child;
 }
 if (require.main === module) main(process.argv[2], process.argv.slice(3)).catch(error => { process.stderr.write(`${error.message}\n`); process.exitCode = 1; });
-module.exports = { install, workspaceOptions, createWorkspaceTerminal, resolveProvider, providerArgs, FAST_SETTINGS, OWN_SETTINGS, startSettings, guardSettings, windowsGuardSettings, guardHookCommand, main };
+module.exports = { install, workspaceOptions, createWorkspaceTerminal, resolveProvider, providerArgs, FAST_SETTINGS, LEFT_OUT, OWN_SETTINGS, startSettings, guardSettings, windowsGuardSettings, guardHookCommand, main };

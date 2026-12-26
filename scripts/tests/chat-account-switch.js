@@ -29,9 +29,9 @@ const json = file => fs.readFileSync(file, 'utf8').trim().split('\n').map(line =
 const manager = Object.assign(new TerminalManager({ storeFile: path.join(base, 'terminals.json') }), { rawWriteDeliverySupported: () => true });
 const monitor = new ProcessMonitor({ scanTtlMs: 150 });
 
-async function world(name, { odd = {}, claude = 'claude', message = '첫 질문' } = {}) {
-  const root = path.join(base, name.replace(/\W+/gu, '-')), home = stubApp({ root, manager, monitor }), cwd = path.join(root, "work it's");
-  fs.mkdirSync(cwd);
+async function world(name, { odd = {}, claude = 'claude', message = '첫 질문', folder = "work it's" } = {}) {
+  const root = path.join(base, name.replace(/\W+/gu, '-')), home = stubApp({ root, manager, monitor }), cwd = path.join(root, folder);
+  fs.mkdirSync(cwd, { recursive: true });
   for (const [account, value] of Object.entries(odd)) home.set(account, value);
   const w = { root, ...home, cwd, restart: () => Object.assign(w, home.make()) };
   w.restart();
@@ -64,8 +64,8 @@ async function world(name, { odd = {}, claude = 'claude', message = '첫 질문'
   w.say = text => w.app.chatSend({ ...w.target(), id: randomUUID(), message: text });
   w.ask = async text => { const count = w.transcripts().flatMap(json).filter(row => row.type === 'assistant').length; let sent; await w.until(`${text} sent`, async () => (sent = await w.say(text)).ok || (assert.equal(sent.deferred, true, JSON.stringify(sent)), false)); await w.until(`an answer to ${text}`, () => w.text.includes(`❯ ${text}`) && w.member.ready && w.transcripts().flatMap(json).filter(row => row.type === 'assistant').length > count); };
   w.transcripts = (account = '') => Object.entries(home.dirs).filter(([key]) => !account || key === account).flatMap(([, dir]) => {
-    const folder = path.join(dir, 'projects', cwd.replace(/[^a-zA-Z0-9]/gu, '-'));
-    return fs.existsSync(folder) ? fs.readdirSync(folder).map(file => path.join(folder, file)) : [];
+    const projects = path.join(dir, 'projects');
+    return fs.readdirSync(projects).flatMap(name => fs.readdirSync(path.join(projects, name)).map(file => path.join(projects, name, file)));
   });
   // What the chat pane shows, as [role, text]; a change of the account as [event, names].
   w.read = () => w.reader.read({ id: terminal.id, creationId: terminal.creationId });
@@ -183,6 +183,77 @@ const scenarios = {
     assert.deepEqual([shown[0], shown.filter(text => text === 'reply 1 from .claude').length, shown.includes('---')], ['첫 질문', 1, false], JSON.stringify(shown));
     assert.ok(at('둘째 질문') < at('->work') && at('->work') < at('셋째 질문'), JSON.stringify(shown));
     assert.deepEqual([w.listed().ids, w.listed().total], [[copy.sessionId], json(first).filter(row => row.type === 'assistant').length * 13]);
+  },
+  async 'a long folder name, which Claude cuts: the conversation is found and goes along'() {
+    const w = await world('long', { folder: ['a', 'b', 'c', 'd'].map(letter => letter.repeat(60)).join('/') }), [first] = w.transcripts('standard');
+    assert.match(path.dirname(first), /-tryan9$/u); { const plan = await w.plan('work'); assert.equal(plan.fresh, false, JSON.stringify(plan)); }
+    { const result = await w.change('work'); assert.equal(result.ok, true, JSON.stringify(result)); } await w.over('done'); await w.ready();
+    assert.equal(w.runs().at(-1).args[w.runs().at(-1).args.indexOf('--resume') + 1], first);
+    assert.deepEqual(w.listed().ids, [w.sid(first)]); await w.ask('둘째 질문');
+    const [second] = w.transcripts('work');
+    assert.deepEqual(json(second).filter(row => row.type === 'user').map(row => row.message.content), ['첫 질문', '둘째 질문']);
+    assert.deepEqual([w.listed().ids, w.listed().total], [[w.sid(second)], 26], 'the copy is found by its id as well');
+    assert.deepEqual(await w.shown(), ['첫 질문', 'reply 1 from .claude', '->work', '둘째 질문', 'reply 2 from .claude-work']);
+    await w.change('standard'); await w.over('done'); await w.ready(); await w.ask('셋째 질문'); assert.equal(w.listed().total, 39);
+  },
+  async 'a conversation whose transcript is gone or unreadable stays where it is'() {
+    const w = await world('lost'), [first] = w.transcripts('standard'), pid = w.member.providerPid, away = path.join(w.root, 'away');
+    const stays = async (code, label) => {
+      assert.equal((await w.plan('work')).code, code, label); assert.equal((await w.change('work')).code, code, label);
+      await w.tick(); assert.deepEqual([w.member.providerPid, w.state(), w.runs().length], [pid, undefined, 1], label);
+    };
+    fs.renameSync(first, away); await stays('TRANSCRIPT', 'gone');
+    // Without Claude's note of its last prompt, what was sent from here tells.
+    const session = path.join(w.dirs.standard, 'sessions', `${pid}.json`), { promptedAt, ...older } = JSON.parse(fs.readFileSync(session, 'utf8'));
+    assert.ok(promptedAt); fs.writeFileSync(session, JSON.stringify(older)); await stays('TRANSCRIPT', 'gone, from an older Claude');
+    fs.renameSync(away, first);
+    if (process.getuid() !== 0) { fs.chmodSync(first, 0); await stays('TRANSCRIPT', 'unreadable'); fs.chmodSync(first, 0o600); }
+    // In another folder of the same home it is still the same conversation.
+    const other = path.join(w.dirs.standard, 'projects/other', path.basename(first)); fs.mkdirSync(path.dirname(other)); fs.renameSync(first, other);
+    assert.deepEqual([(await w.plan('work')).ok, (await w.plan('work')).fresh], [true, false]); fs.renameSync(other, first);
+    // It went to another folder (/cd): Claude started again here would work in the wrong one.
+    fs.mkdirSync(path.join(w.cwd, 'sub')); await w.command('/cd sub'); await w.until('moved', () => JSON.parse(fs.readFileSync(session, 'utf8')).cwd.endsWith('/sub')); await w.ready();
+    await stays('FOLDER_LEFT', 'in another folder');
+  },
+  async 'a transcript that moves while Claude leaves is found again; one that vanishes leads back'() {
+    const w = await world('moves', { odd: { standard: { movesOnExit: true } } }), [first] = w.transcripts('standard');
+    await w.change('work'); await w.over('done'); await w.ready(); await w.ask('둘째 질문');
+    assert.notEqual(w.transcripts('standard')[0], first); assert.equal(w.runs().at(-1).args[w.runs().at(-1).args.indexOf('--resume') + 1], w.transcripts('standard')[0]);
+    assert.deepEqual([w.listed().ids, w.listed().total], [[w.sid(w.transcripts('work')[0])], 26]);
+    const gone = await world('vanishes', { odd: { standard: { losesOnExit: true } } });
+    assert.equal((await gone.change('work')).code, 'TRANSCRIPT');
+    await gone.until('it ends', () => ['returned', 'failed'].includes(gone.state()?.state)); assert.equal(gone.transcripts('work').length, 0, 'nothing started anew on the other account');
+  },
+  async 'commands that Claude writes into the transcript while leaving are no use of it'() {
+    const w = await world('exit-rows', { odd: { standard: { exitRows: true }, work: { exitRows: true } } }), [first] = w.transcripts('standard');
+    await w.change('work'); await w.over('done'); await w.ready(); await w.ask('둘째 질문');
+    assert.match(fs.readFileSync(first, 'utf8'), /command-name>\/exit/u);
+    assert.deepEqual([w.listed().ids, w.listed().total], [[w.sid(w.transcripts('work')[0])], 26], 'listed once');
+    await w.change('standard'); await w.over('done'); await w.ready(); await w.ask('셋째 질문');
+    assert.deepEqual([w.listed().ids.length, w.listed().total], [1, 39]);
+    const shown = await w.shown(); assert.deepEqual(shown.map(text => text.replace(/^reply \d+/u, 'reply')), ['첫 질문', 'reply from .claude', '->work', '둘째 질문', 'reply from .claude-work', 'work>-', '셋째 질문', 'reply from .claude']);
+  },
+  async 'a screen nobody knows is the person\'s to look at: no clock ends it, and there is a way back'() {
+    const w = await world('strange', { odd: { work: { question: 'strange' } } }), { now } = w.app;
+    const later = async (seconds, from = 0) => { for (let at = from; at <= seconds; at += 5) { w.app.now = () => now() + at * 1000; await w.tick(); } };
+    await w.change('work'); await w.until('the screen', () => w.text.includes('never seen') && w.member.providerPid);
+    await later(30); assert.deepEqual([w.state().state, w.state().blocked], ['needs-user', { kind: 'unknown', question: '' }]);
+    const pid = w.member.providerPid; await later(400, 35);
+    assert.deepEqual([w.state().state, w.member.providerPid], ['needs-user', pid], 'long after every limit it still runs');
+    // Answered at last, the change goes on.
+    await manager.write(w.terminal.id, 'x', { deliveryId: randomUUID() }); w.app.now = () => now() + 400_000; await w.over('done'); w.app.now = now; await w.ready();
+    // Or given up, from any wait.
+    const back = () => w.app.accountBack({ switchId: w.state().id, targetId: w.terminal.id });
+    assert.equal((await back()).ok, false, 'only while it waits');
+    await w.ask('둘째 질문'); w.set('work', {}); w.set('standard', { question: 'account' });
+    await w.change('standard'); await w.until('the question', () => w.state().state === 'needs-user'); const count = w.runs().length;
+    assert.equal((await back()).ok, true); await w.over('returned'); assert.equal(w.state().code, 'DECLINED');
+    assert.equal(w.runs().length, count + 1); assert.equal((await w.ready()).activity.claudeProfileId, w.ids.work); await w.ask('셋째 질문');
+    assert.equal(w.transcripts('work').length, 1, 'in the same conversation');
+    // The first account asks something on the way back: only the wait ends, that Claude runs on.
+    w.set('work', { question: 'account' }); w.set('standard', { crashes: true });
+    await w.change('standard'); await w.until('asked on the way back', () => w.state().state === 'needs-user' && w.state().leg === 'back'); const { providerPid } = w.member;
+    assert.equal((await back()).ok, true); await w.tick(); assert.deepEqual([w.state().state, w.member.providerPid], ['returned', providerPid]);
   },
   async 'signed out, gone, unknown and the same account are refused before anything is typed'() {
     const w = await world('refused'), pid = w.member.providerPid, keys = (await manager.get(w.terminal.id, false)).outputSequence;

@@ -11,7 +11,7 @@ const fs = require('fs');
 const path = require('path');
 const { execFile } = require('child_process');
 const { commandLineTokens } = require('./processMonitor');
-const { OWN_SETTINGS } = require('../bin/panel-provider');
+const { LEFT_OUT, OWN_SETTINGS } = require('../bin/panel-provider');
 
 const MAX_CARRIED = 6000;
 const LAUNCH_FILE = pid => `${pid}.launch.json`;
@@ -31,11 +31,11 @@ const plainText = value => typeof value === 'string' && !/[\u0000-\u001f\u007f]/
 const stat = file => { try { return fs.statSync(file, { throwIfNoEntry: false }); } catch { return undefined; } };
 
 // `words`: the arguments after "claude". `exact`: they are the real ones, not
-// split at spaces. Returns { args, dropped, bypass, model, effort, permission, settings }:
+// split at spaces. Returns { args, dropped, bypass, worktree, model, effort, permission, settings }:
 // `args` go on the next command line as they are, `dropped` are flag names.
 // `settings` is Whitebox's own choice of Fast and Ultracode for that start.
 function readLaunch(words, { exact = false, cwd = '/', directory = '', platform = process.platform } = {}) {
-  const result = { args: [], dropped: [], bypass: false, model: '', effort: '', permission: '', settings: null };
+  const result = { args: [], dropped: [], bypass: false, worktree: false, model: '', effort: '', permission: '', settings: null };
   const drop = name => { if (!result.dropped.includes(name)) result.dropped.push(name); };
   const flags = [];
   for (const word of words) {
@@ -62,9 +62,10 @@ function readLaunch(words, { exact = false, cwd = '/', directory = '', platform 
   const fits = values => values.every(value => plainText(value) && !(platform === 'win32' && /"|\\$/u.test(value)));
   let uncertain = false;
   for (const { name, values } of flags) {
-    const carry = found => { if (found && found.length && fits(found)) result.args.push(name, ...found); else drop(name); };
+    const carry = found => { if (found && found.length && fits(found) && !found.includes(LEFT_OUT)) result.args.push(name, ...found); else drop(name); };
     // Free text may hold anything that looks like a flag.
     if (uncertain) { if (!OWN.has(name)) drop(name); continue; }
+    if (['--worktree', '-w'].includes(name)) result.worktree = true;
     if (BYPASS.has(name)) result.bypass = true;
     else if (OWN.has(name)) { if (!exact && ['--name', '-n'].includes(name) && values.length > 1) uncertain = true; }
     else if (name === '--model') result.model = values[0] || '';

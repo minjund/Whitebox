@@ -21,6 +21,7 @@ const { observeClaudeUsage, observeCodexUsage, tokenUsage, contextUsage, limitUs
 const { isNonTaskRequest, readableRequest } = require('./terminalReviewTurns');
 const { currentProgress, turnStats, observeNotice } = require('./terminalProgress');
 const { cachedClaudeHomes, claudeProfileId } = require('./claudeHomes');
+const { runningTranscript } = require('./claudeTranscripts');
 const uuid = value => /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/iu.test(value || '');
 const textContent = value => typeof value === 'string' ? value : Array.isArray(value)
   ? value.filter(item => ['text', 'input_text', 'output_text'].includes(item?.type)).map(item => String(item.text || '')).join('\n') : '';
@@ -313,7 +314,7 @@ class TerminalReviewCompletion {
         // not read it does not make the terminal's profile unknown again.
         this.profiles.set(`${child.pid}:${child.startedAt}`, claudeProfileId(claudeHome));
         if (this.profiles.size > 64) this.profiles.delete(this.profiles.keys().next().value);
-        const log = path.join(claudeHome, 'projects', metadata.cwd.replace(/[^a-zA-Z0-9]/gu, '-'), `${metadata.sessionId}.jsonl`);
+        const log = runningTranscript(claudeHome, metadata);
         const state = await this.logState(log, 'claude', metadata.sessionId);
         const current = JSON.parse(await fs.readFile(file, 'utf8'));
         if (current.sessionId !== metadata.sessionId || current.startedAt !== metadata.startedAt || current.pid !== child.pid) return { available: false };

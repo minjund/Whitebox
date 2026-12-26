@@ -446,6 +446,7 @@ class TerminalCollaboration {
   // Another Claude account for a running chat (src/claudeAccountSwitch.js).
   accountPlan(payload) { return this.switches.plan(payload); }
   accountSwitch(payload) { return this.switches.start(payload); }
+  accountBack(payload) { return this.switches.back(payload); }
   accountReopen(payload) { return this.switches.reopen(payload); }
   chatRespond(payload) {
     return this.serialize(async () => {

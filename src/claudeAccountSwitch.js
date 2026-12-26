@@ -25,6 +25,7 @@ const { accountEnv } = require('./claudeAccounts');
 const { claudeProfileId } = require('./claudeHomes');
 const { launchWords, readLaunch } = require('./claudeLaunchArgs');
 const { ENDED } = require('./accountSwitchStore');
+const { findTranscript, isMessage, leftFolder, transcriptFile } = require('./claudeTranscripts');
 
 const ID = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/u;
 const LOG_TAIL = 4 * 1024 * 1024;
@@ -44,6 +45,8 @@ const ERRORS = {
   SAME_ACCOUNT: '이미 그 계정을 쓰고 있습니다.',
   ACCOUNT_UNKNOWN: '이 대화가 지금 쓰는 Claude 계정을 확인하지 못했습니다.',
   TERMINAL_UNSUPPORTED: '이 종류의 터미널에서는 실행 중인 대화의 계정을 바꿀 수 없습니다.',
+  TRANSCRIPT: '이 대화의 기록 파일을 찾거나 읽지 못했습니다.',
+  FOLDER_LEFT: '이 대화는 Claude를 켠 폴더를 떠나 다른 폴더에서 일하고 있습니다.',
   TRIAL: '고른 계정에서 이 대화를 열지 못했습니다.',
   EXIT: '지금 실행 중인 Claude를 끝내지 못했습니다.',
   LAUNCH_FAILED: '고른 계정에서 Claude가 켜지지 않았습니다.',
@@ -57,24 +60,23 @@ const ERRORS = {
 const ACCOUNT_QUESTION = /belongs to (?:another|a different) account/iu;
 
 // Reads what the switch has to know of a transcript: the last message (the place
-// of the change), whether there is any, and the permission mode in force.
+// of the change), whether there is any, and the permission mode in force. Throws
+// when it cannot be read: nothing is claimed about a conversation nobody saw.
 function readTranscript(file) {
   const result = { after: '', fresh: true, permission: '' };
+  const fd = fs.openSync(file, 'r');
   let text = '', whole = true;
   try {
-    const fd = fs.openSync(file, 'r');
-    try {
-      const { size } = fs.fstatSync(fd), length = Math.min(size, LOG_TAIL), bytes = Buffer.alloc(length);
-      fs.readSync(fd, bytes, 0, length, size - length);
-      whole = length === size; text = bytes.toString('utf8');
-    } finally { fs.closeSync(fd); }
-  } catch { return result; }
+    const { size } = fs.fstatSync(fd), length = Math.min(size, LOG_TAIL), bytes = Buffer.alloc(length);
+    fs.readSync(fd, bytes, 0, length, size - length);
+    whole = length === size; text = bytes.toString('utf8');
+  } finally { fs.closeSync(fd); }
   for (const line of text.split('\n').reverse()) {
     if (result.after && result.permission) break;
     if (!line.startsWith('{')) continue;
     let row; try { row = JSON.parse(line); } catch { continue; }
     if (!result.permission && typeof row.permissionMode === 'string' && !row.isSidechain) result.permission = row.permissionMode;
-    if (!result.after && ['user', 'assistant'].includes(row.type) && row.uuid && !row.isSidechain && !row.isMeta) result.after = row.uuid;
+    if (!result.after && isMessage(row)) result.after = row.uuid;
   }
   result.fresh = whole && !result.after;
   return result;
@@ -146,19 +148,48 @@ class AccountSwitches {
     if (!metadata || !current) throw new Stop('ACCOUNT_UNKNOWN');
     if (current.id === target.id) throw new Stop('SAME_ACCOUNT');
     if (this.background(run.id, metadata)) throw new Stop('BACKGROUND');
-    // Changed a moment ago and nothing sent since: this account has no transcript
-    // yet, and the conversation is still the one it was to go on from.
-    const own = transcriptFile(claudeHome, metadata), unsent = !fs.existsSync(own) && this.store.finished().findLast(item => item.to.sessionId === metadata.sessionId && !item.fresh);
-    const source = unsent ? unsent.from : { account: current.id, name: current.name, sessionId: metadata.sessionId, file: own }, transcript = readTranscript(source.file);
+    const { source, unsent, transcript } = this.conversation(run, metadata, claudeHome, current);
     const read = await this.words(run.child, await scanProcesses(collaboration.monitor), { directory: collaboration.directory, platform: this.platform });
     // Nothing is claimed about flags that could not be read.
     if (!read) throw new Stop('SCREEN');
     const launch = readLaunch(read.words, { exact: read.exact, cwd: metadata.cwd, directory: collaboration.directory, platform: this.platform });
+    if (launch.worktree) throw new Stop('FOLDER_LEFT');
     const carried = await carry({ state, launch, transcript, codeMode: this.codeMode(run, launch), target, providers });
     // Back where the conversation still is: it is simply resumed there.
     const home = Boolean(unsent) && source.account === target.id;
     const again = transcript.fresh ? [] : unsent ? ['--resume', source.file, '--fork-session', '--session-id', metadata.sessionId] : ['--resume', metadata.sessionId];
     return { target, current, source, unsent, home, again, cwd: metadata.cwd, transcript, ...carried };
+  }
+  // The transcript that holds this conversation: { source, unsent, transcript }.
+  // It starts anew on the other account only when there is nothing to lose. A
+  // conversation with messages whose file is not found or not readable stays here.
+  conversation(run, metadata, claudeHome, current) {
+    const { sessionId, cwd } = metadata, expected = transcriptFile(claudeHome, metadata);
+    try {
+      const own = findTranscript(expected), said = this.said(run, metadata) || !own && this.sentHere(run);
+      // Changed a moment ago and nothing sent since: this account has no transcript
+      // yet, and the conversation is still the one it was to go on from.
+      const unsent = !own && !said && this.store.finished().findLast(item => item.to.sessionId === sessionId && !item.fresh);
+      const file = unsent ? findTranscript(unsent.from.file) : own;
+      if (!file && (said || unsent)) throw new Stop('TRANSCRIPT');
+      const source = unsent ? { ...unsent.from, file } : { account: current.id, name: current.name, sessionId, file: file || expected };
+      const transcript = file ? readTranscript(file) : { after: '', fresh: true, permission: '' };
+      if (said && transcript.fresh) throw new Stop('TRANSCRIPT');
+      // The first account's file tells of its own folder only.
+      if (own && leftFolder(own, cwd)) throw new Stop('FOLDER_LEFT');
+      return { source, unsent, transcript };
+    } catch (error) { throw error instanceof Stop ? error : new Stop('TRANSCRIPT'); }
+  }
+  // Whether anyone wrote to this conversation: by Claude's own note of its last
+  // prompt (none after /clear, which begins another one), or by its usage seen here.
+  said(run, { sessionId, promptedAt }) {
+    const member = [...this.collaboration.groups.values()].flatMap(group => group.members).find(item => item.id === run.id);
+    return Boolean(promptedAt) || member?.activity?.conversationId === sessionId;
+  }
+  // The same without any transcript, for a Claude that keeps no such note.
+  sentHere(run) {
+    return [...this.collaboration.jobs.values()].some(job => job.operation === 'chat' && job.targetId === run.id && job.expectedProviderPid === run.child.pid
+      && ['sending', 'running', 'completed'].includes(job.state) && !String(job.request).startsWith('/'));
   }
   // Work this chat left running would end with its Claude. The turn itself is over
   // by now, so a session that still calls itself busy has some.
@@ -281,6 +312,13 @@ class AccountSwitches {
     const { collaboration } = this, back = record.leg === 'back', side = back ? record.before : record.to;
     const account = await collaboration.claudeAccount(side.account);
     if (!account) throw new Stop('ACCOUNT_NOT_FOUND');
+    // Claude may have moved its file while it left.
+    if (!back && !record.fresh) {
+      this.save(record, { state: 'launching' }); // From here a failure leads back.
+      let file = ''; try { file = findTranscript(record.from.file); } catch { /* Not to be told: as good as gone. */ }
+      if (!file) throw new Stop('TRANSCRIPT');
+      record.from = { ...record.from, file };
+    }
     const conversation = back ? record.before.conversation : record.home ? ['--resume', record.from.sessionId]
       : record.fresh ? ['--session-id', record.to.sessionId] : ['--resume', record.from.file, '--fork-session', '--session-id', record.to.sessionId];
     const start = back ? record.back : record.launch;
@@ -321,6 +359,21 @@ class AccountSwitches {
       await this.pause(100);
     }
     throw new Stop('EXIT');
+  }
+  // The person's way out while Claude waits for them, however long: the change is
+  // given up. Where it already leads back, that Claude runs and only the wait ends.
+  back(payload) {
+    return this.collaboration.serialize(async () => {
+      const record = this.store.get(payload?.switchId), { collaboration } = this;
+      try {
+        if (!record || record.state !== 'needs-user' || record.terminalId !== payload.targetId) throw new Stop('INVALID_REQUEST');
+        const live = await collaboration.manager().get(record.terminalId, false), snapshot = await scanProcesses(collaboration.monitor, true);
+        if (!live || live.status !== 'running' || live.pid !== record.pid || live.creationId !== record.creationId || !snapshot.available) throw new Stop('SESSION_CHANGED');
+        if (record.leg === 'back') this.end(record, 'returned', record.code || 'DECLINED');
+        else { record.restored = false; await this.goBack(record, 'DECLINED', exactProcess(live, snapshot)); }
+        return { ok: true, switch: this.look(record.terminalId, record.creationId) };
+      } catch (error) { return refusal(error); }
+    }, 'accountBack');
   }
   // The person's own wish after both accounts failed, or a restart in between.
   reopen(payload) {
@@ -371,7 +424,8 @@ class AccountSwitches {
     // The app stopped before the first Claude had ended: nothing was changed.
     if (child.pid === record.oldPid) return record.restored ? this.end(record, 'returned', 'APP_RESTARTED') : undefined;
     if (record.providerPid !== child.pid) { clock.waited = 0; clock.readyAt = 0; this.save(record, { providerPid: child.pid }); }
-    const wait = limit => { clock.readyAt = 0; clock.waited += clock.step; return clock.waited > limit ? this.fail(record, 'READY_TIMEOUT', child) : undefined; };
+    // Once the person was asked to look at the terminal, no clock ends what they may be reading or answering.
+    const wait = limit => { clock.readyAt = 0; if (record.state === 'needs-user') { clock.waited = 0; return undefined; } clock.waited += clock.step; return clock.waited > limit ? this.fail(record, 'READY_TIMEOUT', child) : undefined; };
     if (!frame) return wait(READY_MS);
     const asked = ACCOUNT_QUESTION.test(tail(frame.text, 30)), blocked = asked && !boxReady(frame, 'claude') ? { kind: 'account', question: '' } : startupBlock(frame, 'claude');
     if (blocked) {
@@ -399,7 +453,7 @@ class AccountSwitches {
     if (frame.at - clock.readyAt < SETTLE_MS) return undefined;
     if (record.leg === 'back') return this.end(record, 'returned', record.code || 'APP_RESTARTED');
     // Its own answer to the account question may have given the copy another id.
-    record.to = { ...record.to, sessionId: metadata.sessionId, file: transcriptFile(claudeHome, metadata) };
+    record.to = { ...record.to, sessionId: metadata.sessionId, file: transcriptFile(claudeHome, metadata) }; // Found by its id later, wherever Claude puts it.
     const replaced = this.store.get(record.replaces);
     if (replaced) this.end(replaced, 'undone');
     return this.end(record, record.home ? 'undone' : 'done');
@@ -417,10 +471,9 @@ class AccountSwitches {
     return frame && commandMissing(frame.text, 'claude') || clock.shellBack >= SHELL_BACK_MS || clock.waited > LAUNCH_MS ? this.fail(record, 'LAUNCH_FAILED') : undefined;
   }
 }
-const transcriptFile = (home, { cwd, sessionId }) => path.join(home, 'projects', cwd.replace(/[^a-zA-Z0-9]/gu, '-'), `${sessionId}.jsonl`);
 function refusal(error) {
   const code = error instanceof Stop && ERRORS[error.code] ? error.code : 'FAILED', detail = error instanceof Stop ? error.detail : String(error?.message || error).slice(0, 300);
   return { ok: false, code, error: ERRORS[code] + (detail ? ` (${detail})` : '') };
 }
 
-module.exports = { AccountSwitches, ERRORS, carry, readTranscript, resumeArgs, screenPermission, transcriptFile };
+module.exports = { AccountSwitches, ERRORS, carry, readTranscript, resumeArgs, screenPermission };

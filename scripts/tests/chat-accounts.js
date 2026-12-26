@@ -11,6 +11,7 @@ const { ClaudeAccounts, accountCommand, accountEnv } = require('../../src/claude
 const { ClaudeProfileUsage, readClaudeLogin } = require('../../src/claudeProfileUsage');
 const { claudeProfileId } = require('../../src/claudeHomes');
 const { launchWords, readLaunch } = require('../../src/claudeLaunchArgs');
+const { leftFolder } = require('../../src/claudeTranscripts');
 const { ChatProviders } = require('../../src/chatProviders');
 const { chatStartOptions } = require('../../src/chatOptions');
 const { launchCommand, commandMissing } = require('../../src/chatStart');
@@ -52,6 +53,21 @@ function registerChatAccountTests({ test }) {
       }
     }
     if (process.platform !== 'win32') assert.ok(ran >= 4, 'at least two shells were checked');
+    // The same line in the PowerShell that Whitebox opens on Windows, with a stand-in started through a .cmd as npm installs one.
+    if (process.platform === 'win32') {
+      fs.writeFileSync(path.join(bin, 'stub.js'), 'console.log(JSON.stringify([process.env.CLAUDE_CONFIG_DIR ?? null, process.env.CLAUDE_SECURESTORAGE_CONFIG_DIR ?? null, process.argv.slice(2)]))');
+      fs.writeFileSync(path.join(bin, 'claude.cmd'), `@"${process.execPath}" "%~dp0stub.js" %*\r\n`);
+      const pathKey = Object.keys(process.env).find(key => key.toUpperCase() === 'PATH'), folder = path.join(root, ".claude-O'Neil $HOME `x` b"), resumed = path.join(root, "it's a file.jsonl");
+      for (const [shell, required] of [['powershell.exe', true], ['pwsh.exe', false]]) for (const [account, expected] of [[{ dir: folder, isDefault: false }, folder], [{ dir: path.join(root, '.claude'), isDefault: true }, null]]) {
+        const line = accountCommand(account, launchCommand('claude', { model: 'opus[1m]', effort: 'high' }, { platform: 'win32', more: ['--resume', resumed, '--fork-session'] }), 'win32');
+        const after = 'Write-Output "[$env:CLAUDE_CONFIG_DIR|$env:CLAUDE_SECURESTORAGE_CONFIG_DIR]"';
+        const result = spawnSync(shell, ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(`${line}\n${after}`, 'utf16le').toString('base64')],
+          { cwd: root, encoding: 'utf8', timeout: 60000, env: { ...process.env, [pathKey]: `${bin};${process.env[pathKey]}`, CLAUDE_CONFIG_DIR: 'C:\\before', CLAUDE_SECURESTORAGE_CONFIG_DIR: 'C:\\before-too' } });
+        if (!required && result.error?.code === 'ENOENT') continue; // Not on this computer.
+        const [ranWith, restored] = String(result.stdout).trim().split(/\r?\n/u);
+        assert.deepEqual([JSON.parse(ranWith || 'null'), restored], [[expected, null, ['--model', 'opus[1m]', '--effort', 'high', '--resume', resumed, '--fork-session']], '[C:\\before|C:\\before-too]'], `${shell}: ${result.error || result.stderr}`);
+      }
+    }
     // The text for PowerShell, where a typographic quote ends a string too. The default account has no folder set.
     const windows = accountCommand({ dir: "C:\\Users\\O'Neil \u2019A\\.claude-b", isDefault: false }, 'claude', 'win32');
     assert.match(windows, /CLAUDE_CONFIG_DIR = 'C:\\Users\\O''Neil \u2019\u2019A\\\.claude-b';.*; claude \} finally \{ \$env:CLAUDE_CONFIG_DIR, \$env:CLAUDE_SECURESTORAGE_CONFIG_DIR = \$before \} \}$/u);
@@ -102,6 +118,9 @@ function registerChatAccountTests({ test }) {
     assert.deepEqual(readLaunch(split(['--settings', '{"fastMode": true, "ultracode": true}']), {}).settings, { fast: true, ultracode: true });
     assert.deepEqual(readLaunch(['--settings', 'C:\\app\\claude-own-models-fast.settings.json'], { exact: true, platform: 'win32', directory: 'C:\\app' }).settings, { fast: true, ultracode: false });
     assert.deepEqual(read(['--append-system-prompt', 'say "hi"', '--agent', 'x'], true, { platform: 'win32' }), [['--agent', 'x'], ['--append-system-prompt'], false], 'PowerShell would lose the quotes');
+    // What the launcher left out of its record is named, never passed on as the person's text.
+    for (const name of ['--append-system-prompt', '--system-prompt']) for (const left of [[name, '{}'], [`${name}={}`]]) assert.deepEqual(read([...left, '--ide']), [['--ide'], [name], false]);
+    assert.deepEqual([readLaunch(['--worktree', 'a'], { exact: true }).worktree, readLaunch(['--ide'], { exact: true }).worktree], [true, false]);
     assert.deepEqual(read(['--append-system-prompt', 'two\nlines']), [[], ['--append-system-prompt'], false]);
     // Whitebox's launcher left the exact words; those of an older process with the same number are not taken.
     const child = { pid: 9, parentPid: 8, ancestorPids: [8, 7], startedAt: new Date().toISOString() }, saved = path.join(root, '8.launch.json');
@@ -112,6 +131,17 @@ function registerChatAccountTests({ test }) {
     assert.deepEqual(await launchWords(child, { activityRows: rows }, { directory: root, platform: 'darwin' }), { words: ['--add-dir', '/a', 'b'], exact: false }, "not the arguments Whitebox's launcher added");
     assert.deepEqual(await launchWords(child, null, { directory: root, platform: 'win32', run: (_file, _args, _options, done) => done(null, '"C:\\Program Files\\claude.exe" --add-dir "C:\\a b"\r\n') }), { words: ['--add-dir', 'C:\\a b'], exact: true });
     assert.equal(await launchWords(child, null, { directory: root, platform: 'darwin' }), null);
+  });
+
+  scenario('a conversation that left its folder is told by Claude\'s own rows', async root => {
+    const file = path.join(root, 'a.jsonl'), rows = (...list) => { fs.writeFileSync(file, list.map(row => `${JSON.stringify(row)}\n`).join('')); return at => leftFolder(file, at); };
+    const said = cwd => ({ type: 'user', uuid: randomUUID(), cwd, message: { role: 'user', content: 'x "type":"relocated"' } }), moved = relocatedCwd => ({ type: 'relocated', relocatedCwd }), tree = worktreePath => ({ type: 'worktree-state', worktreeSession: worktreePath && { worktreePath } });
+    assert.equal(rows(said('/w'), said('/w/sub'))('/w'), false, 'a cd inside a tool moves nothing');
+    assert.equal(rows(said('/w'), moved('/w/sub'))('/w/sub'), true, '/cd');
+    assert.equal(rows(said('/w'), moved('/w/sub'))('/w'), false, 'resumed in the first folder again');
+    assert.equal(rows(said('/w'), moved('/w/t'), tree('/w/t'))('/w/t'), true, 'a worktree');
+    assert.equal(rows(tree('/w/t'), said('/w/t'))('/w/t'), true, 'begun in a worktree');
+    assert.equal(rows(said('/w'), moved('/w/t'), tree('/w/t'), tree(null), moved('/w'))('/w'), false, 'and back out of it');
   });
 
   // The start itself, up to the command typed into the shell.

@@ -15,6 +15,7 @@ const crypto = require('crypto');
 const { exactProcess } = require('./terminalReview');
 const { scanProcesses } = require('./processMonitor');
 const { SwitchCopies, changesBefore } = require('./accountSwitchCopies');
+const { locateTranscript } = require('./claudeTranscripts');
 const { clipToolText, codeModeCalls } = require('./agentMonitor/codexCodeMode');
 
 const CHAT_PROVIDERS = new Set(['claude', 'codex']);
@@ -391,6 +392,8 @@ class TerminalConversation {
     for (const record of this.changes(file)) {
       if (record.after ? !rangeText(file, start, end).includes(`"uuid":"${record.after}"`) : start > 0) continue;
       const at = record.after ? rows.findIndex(row => Date.parse(row.timestamp) > record.at) : 0;
+      // Some versions write the /exit that Whitebox typed for the change; the person did not say it.
+      if (at >= 0 && record.after && rows[at].role === 'user' && rows[at].text === '/exit') rows = rows.filter((_row, index) => index !== at);
       rows = at < 0 ? [...rows, changeRow(record)] : [...rows.slice(0, at), changeRow(record), ...rows.slice(at)];
     }
     return rows;
@@ -404,7 +407,7 @@ class TerminalConversation {
     for (const record of entry.provider === 'claude' ? this.changes(file) : []) {
       const copy = this.copies.check(record.to.file === file ? record : { ...record, to: { ...record.to, file } });
       if (!copy) break;
-      used.push(record.from.sessionId); file = record.from.file;
+      used.push(record.from.sessionId); file = locateTranscript(record.from.file) || record.from.file;
       if (copy.until > 0) parts.push({ provider: 'claude', file, until: copy.until, copied: copy.uuids });
     }
     return { parts, used };
@@ -455,8 +458,8 @@ class TerminalConversation {
       // Another Claude account since the last message: its copy of the conversation is
       // written with the next one, and until then the change ends the first transcript.
       const change = child.provider === 'claude' ? this.switches().findLast(item => item.terminalId === id) : null;
-      moved = change && !fs.existsSync(change.to.file) ? change : null;
-      const last = moved && !moved.fresh ? { file: moved.from.file } : this.transcripts(id, creationId).find(item => item.provider === child.provider);
+      moved = change && !locateTranscript(change.to.file) ? change : null;
+      const last = moved && !moved.fresh ? { file: locateTranscript(moved.from.file) || moved.from.file } : this.transcripts(id, creationId).find(item => item.provider === child.provider);
       stat = last ? await fs.promises.stat(last.file).catch(() => null) : null;
       file = stat?.isFile() ? last.file : '';
       if (!file && moved) return { available: true, provider: child.provider, providerPid: child.pid, revision: moved.id, working: false, waiting: [], model: '', liveFrom: '', older: null, truncated: false, messages: [changeRow(moved)], ...(revision === moved.id ? { unchanged: true } : {}) };

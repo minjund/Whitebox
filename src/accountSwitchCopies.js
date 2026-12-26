@@ -8,31 +8,12 @@
 // After a /compact Claude copies only what follows it. The part before (`until`,
 // a place in the first file) then exists in the first transcript alone.
 const fs = require('fs');
+const { eachLine, isMessage, locateTranscript } = require('./claudeTranscripts');
 
-const CHUNK = 4 * 1024 * 1024, TAIL = 4 * 1024 * 1024, MAX_KNOWN = 200;
+const TAIL = 4 * 1024 * 1024, MAX_KNOWN = 200;
 const UUID = /"uuid":"([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})"/u;
 const statOf = file => { try { const stat = fs.statSync(file); return stat.isFile() ? stat : null; } catch { return null; } };
 
-// Calls `line(text, offset)` for each whole line until it returns true.
-function eachLine(file, line, end = Infinity) {
-  const fd = fs.openSync(file, 'r');
-  try {
-    const size = Math.min(end, fs.fstatSync(fd).size), chunk = Buffer.alloc(Math.min(CHUNK, size || 1));
-    let rest = Buffer.alloc(0), start = 0;
-    for (let at = 0; at < size;) {
-      const read = fs.readSync(fd, chunk, 0, Math.min(chunk.length, size - at), at);
-      if (!read) break;
-      at += read;
-      const bytes = rest.length ? Buffer.concat([rest, chunk.subarray(0, read)]) : chunk.subarray(0, read);
-      let from = 0;
-      for (let to = bytes.indexOf(10); to >= 0; to = bytes.indexOf(10, from)) {
-        if (line(bytes.toString('utf8', from, to), start + from)) return;
-        from = to + 1;
-      }
-      rest = Buffer.from(bytes.subarray(from)); start += from;
-    }
-  } finally { fs.closeSync(fd); }
-}
 const parse = text => { try { return JSON.parse(text); } catch { return null; } };
 // One request to the model is several rows; the largest count is the whole one.
 function countUsage(text, requests, usageOf) {
@@ -51,26 +32,26 @@ class SwitchCopies {
   // of the part only the first has; `wentOn`: the first was used again by itself.
   check(record) {
     if (!record.after || !record.from.file || !record.to.file) return null;
-    const to = statOf(record.to.file), from = statOf(record.from.file);
+    const toFile = locateTranscript(record.to.file), fromFile = locateTranscript(record.from.file), to = statOf(toFile), from = statOf(fromFile);
     if (!to) return null;
     const key = `${to.ino}:${to.birthtimeMs}`, known = this.known.get(record.id);
     let copy = known?.key === key && (known.found || known.size === to.size) ? known : null;
     try {
       if (!copy) {
         copy = { key, size: to.size, found: false, uuids: new Set(), requests: new Map(), until: 0, older: [] };
-        eachLine(record.to.file, text => {
+        eachLine(toFile, text => {
           const uuid = UUID.exec(text)?.[1];
           if (uuid) copy.uuids.add(uuid);
           countUsage(text, copy.requests, this.usageOf);
           copy.found = uuid === record.after || text.includes(`"uuid":"${record.after}"`) && parse(text)?.uuid === record.after;
           return copy.found;
         });
-        if (copy.found && from) this.before(record.from.file, copy);
+        if (copy.found && from) this.before(fromFile, copy);
         this.known.delete(record.id); this.known.set(record.id, copy);
         if (this.known.size > MAX_KNOWN) this.known.delete(this.known.keys().next().value);
       }
       if (!copy.found) return null;
-      if (from && copy.fromSize !== from.size) { copy.fromSize = from.size; copy.wentOn = lastMessage(record.from.file, from.size) !== record.after; }
+      if (from && copy.fromSize !== from.size) { copy.fromSize = from.size; copy.wentOn = lastMessage(fromFile, from.size) !== record.after; }
     } catch { return null; }
     return { until: from ? copy.until : 0, uuids: copy.uuids, copied: [...copy.requests.values()], older: from ? copy.older : [], wentOn: Boolean(from && copy.wentOn) };
   }
@@ -99,7 +80,7 @@ function lastMessage(file, size) {
     for (const text of bytes.toString('utf8').split('\n').reverse()) {
       if (!/"type":"(?:user|assistant)"/u.test(text)) continue;
       const row = parse(text);
-      if (row && ['user', 'assistant'].includes(row.type) && row.uuid && !row.isSidechain && !row.isMeta) return row.uuid;
+      if (isMessage(row)) return row.uuid;
     }
   } finally { fs.closeSync(fd); }
   return '';
