@@ -48,7 +48,8 @@ module.exports = async function listChecks({ run, media, assert }) {
   // The second one that goes is out of view: no picture. The third time a project goes, or two rows of the trash.
   assert.deepEqual(quiet.pictures, [[1, 0, 1], [1, 0, 2]], JSON.stringify(quiet));
   for (const [plain, moved] of [quiet.sidebar, quiet.trash]) {
-    assert.deepEqual(moved, plain, 'pictures disturb nothing');
+    // Electron 45 hands over the extra `pictures` of these arrays too; it was compared above.
+    assert.deepEqual([...moved], [...plain], 'pictures disturb nothing');
     assert(plain[0][0] === 40 && plain[2][1] > 130, `the list can be scrolled: ${JSON.stringify(plain)}`);
   }
 
