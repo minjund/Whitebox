@@ -157,19 +157,35 @@ window.WhiteboxWorkspaceMotion = function createWorkspaceMotion({ root, ready })
   // (a terminal is drawn once, at the size it ends up with).
   const sliding = new Map(); // terminal id -> { node, animation, enter }
   let onCanvas = new Set(), screenWas = '', composing = false;
-  for (const type of ['compositionstart', 'compositionupdate']) root.addEventListener(type, () => { composing = true; }, true);
+  for (const type of ['compositionstart', 'compositionupdate']) root.addEventListener(type, () => { composing = true; for (const [id, item] of sliding) if (item.grow) stop(id); }, true);
   root.addEventListener('compositionend', () => { composing = false; }, true);
+  // Places count from the canvas's own corner: with the sidebar the whole canvas moves (SIDE-21), and that is no change of a pane.
   function panePlaces(canvas) {
-    const result = new Map();
+    const result = new Map(), at = canvas.getBoundingClientRect();
     for (const node of canvas.querySelectorAll('.wb-pane')) {
       const id = node.dataset.terminalId, rect = node.getBoundingClientRect();
       if (!rect.width) continue;
       const running = sliding.get(id)?.animation.playState === 'running';
       const [dx = 0, dy = 0] = running ? (getComputedStyle(node).translate.match(/-?[\d.]+/gu) || []).map(Number) : [];
-      result.set(id, { node, dx, dy, x: rect.left - dx, y: rect.top - dy, w: rect.width, h: rect.height });
+      result.set(id, { node, dx, dy, x: rect.left - at.left - dx, y: rect.top - at.top - dy, w: rect.width, h: rect.height, seen: seen(node, running && sliding.get(id).grow, { x: rect.left - at.left, y: rect.top - at.top, w: rect.width, h: rect.height }) });
     }
     return result;
   }
+  // The part of a pane that is to be seen.
+  function seen(node, clipped, box) {
+    const cut = clipped ? (getComputedStyle(node).clipPath.match(/-?[\d.]+(?=px)/gu) || []).map(Number) : [];
+    const [top = 0, right = top, bottom = top, left = right] = cut, most = value => Math.max(0, value);
+    return { left: box.x + most(left), top: box.y + most(top), right: box.x + box.w - most(right), bottom: box.y + box.h - most(bottom), full: box };
+  }
+  // A pane that got bigger opens from its old place to its new one. Its terminal has
+  // the final size from the start, and is only uncovered: nothing is stretched.
+  function growth(was, now) {
+    const { x, y, w, h } = now.seen.full, edge = value => (value > 1 ? value : -RING);
+    const cut = [was.seen.top - y, x + w - was.seen.right, y + h - was.seen.bottom, was.seen.left - x];
+    if (cut.some(value => value < -1) || !cut.some(value => value > 1)) return null;
+    return [{ clipPath: `inset(${cut.map(value => `${edge(value)}px`).join(' ')})` }, { clipPath: `inset(${-RING}px ${-RING}px ${-RING}px ${-RING}px)` }];
+  }
+  const RING = 2; // the ring of the selected pane lies outside of it
   const near = (one, other) => Math.abs(one - other) <= Math.max(one, other) * .2;
   function sideOf(node) {
     const split = node.parentElement;
@@ -194,16 +210,18 @@ window.WhiteboxWorkspaceMotion = function createWorkspaceMotion({ root, ready })
       for (const [id, now] of after) {
         const was = before.get(id);
         if (!was) { if (!known.has(id)) play.push([id, now.node, true, () => stays ? M.enter(now.node, { from: sideOf(now.node) }) : M.enter(now.node, { from: 'none', duration: 'fast' })]); continue; }
-        if (Math.abs(was.x - now.x) + Math.abs(was.y - now.y) < 1) continue; // same place: what is running goes on
+        // Same place and size: what is running goes on.
+        if (Math.abs(was.x - now.x) + Math.abs(was.y - now.y) < 1 && Math.abs(was.w - now.w) + Math.abs(was.h - now.h) < 1) continue;
         const x = was.x + was.dx - now.x, y = was.y + was.dy - now.y;
         stop(id);
         if (near(was.w, now.w) && near(was.h, now.h)) play.push([id, now.node, false, () => M.play(now.node, [{ translate: `${x}px ${y}px` }, { translate: '0px 0px' }], { duration: 'slow', easing: 'move' })]);
+        else { const frames = growth(was, now); if (frames) play.push([id, now.node, false, () => M.play(now.node, frames, STEP), true]); }
       }
-      for (const [id, node, enter, start] of play) {
+      for (const [id, node, enter, start, grow] of play) {
         const animation = start();
-        if (animation) sliding.set(id, { node, animation, enter });
+        if (animation) sliding.set(id, { node, animation, enter, grow });
         // The splits cut off what is outside them; not while a pane passes from one to another.
-        if (animation && !enter) for (let split = node.parentElement; split && split !== canvas; split = split.parentElement) M.play(split, [{ overflow: 'visible' }, { overflow: 'visible' }], { duration: 'slow' });
+        if (animation && !enter && !grow) for (let split = node.parentElement; split && split !== canvas; split = split.parentElement) M.play(split, [{ overflow: 'visible' }, { overflow: 'visible' }], { duration: 'slow' });
       }
       // An empty or waiting screen comes in once, not with every render.
       if (screenNow && screenNow !== screenWas) M.stagger(canvas.firstElementChild?.children || [], { from: 'none' });
