@@ -54,8 +54,8 @@ module.exports = async function listChecks({ run, media, assert }) {
 
   // Never a terminal: a pane goes at once, whoever asks.
   assert.deepEqual(await page(`return [WhiteboxMotion.leave($('#wbCanvas .wb-pane')), WhiteboxMotion.leave($('#wbCanvas')), layers().length];`), [null, null, 0]);
-  // The sidebar goes to its side, the columns are settled at once.
-  assert.deepEqual(await page(`const seen = [], button = $('[data-action=toggle-sidebar]'); button.click(); seen.push(getComputedStyle($('.wb-sidebar')).display === 'none' || $('.wb-main').getBoundingClientRect().left < 20, layers().length); await clear(); button.click(); await settled(); return seen;`), [true, 1]);
+  // The sidebar goes to its side itself, without a picture; the columns are settled at once and the buttons of the pane, a picture meanwhile, stay.
+  assert.deepEqual(await page(`const seen = [], button = $('[data-action=toggle-sidebar]'), x = () => $('#wbCanvas .wb-pane > header button:last-of-type').getBoundingClientRect().right, before = x(); button.click(); seen.push($('.wb-main').getBoundingClientRect().left < 20, layers().length === all('#wbCanvas .wb-pane').length); await clear(); await settled(); seen.push(layers().length, Math.abs(x() - before) < 1.5); button.click(); await settled(); return seen;`), [true, true, 0, true]);
   // Settings: the light goes to the pressed section; a part that is opened grows, closed it shrinks and leaves its picture.
   assert.deepEqual(await page(`const seen = [], nav = name => $('[data-settings-section=' + name + ']'); $('.wb-sidebar-bottom [data-action=settings]').click(); await rest($('#wbSettings')); seen.push(light('.wb-settings-nav').length);
     const from = nav('general').getBoundingClientRect().top; nav('shortcuts').click(); const travel = light('.wb-settings-nav')[0]; travel.pause(); travel.currentTime = 0; seen.push(nav('shortcuts').getAttribute('aria-current'), Math.abs(nav('shortcuts').getBoundingClientRect().top + parseFloat(getComputedStyle(nav('shortcuts'), '::before').top) - from) <= 1, layers().length); travel.play(); await rest($('#wbSettings'));

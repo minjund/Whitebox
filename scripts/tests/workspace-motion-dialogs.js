@@ -7,6 +7,9 @@ module.exports = async function dialogChecks({ run, media, assert, win }) {
   assert.deepEqual(await run(`const seen = [], dialog = $('#wbSettings'), opener = $('.wb-sidebar-bottom [data-action=settings]'); opener.focus(); opener.click(); seen.push(dialog.open, halfway(dialog)); await rest(dialog); seen.push(look(dialog));
     const box = dialog.getBoundingClientRect(), hit = () => dialog.contains(document.elementFromPoint(box.x + 20, box.y + 20)); seen.push(hit());
     $('#wbSettingsDone button').click(); seen.push(dialog.open, document.activeElement === opener, hit(), halfway(dialog)); await rest(dialog); seen.push(look(dialog)); return seen;`), [true, 'part', 'full', true, false, true, false, 'part', 'gone'], 'settings open and close');
+  // The words and icons of its buttons come with it, not a second time by themselves.
+  assert.deepEqual(await run(`$('.wb-sidebar-bottom [data-action=settings]').click(); const parts = all('#wbSettings .ui-buttonc[data-ready] :is(.ui-buttonc__label, .ui-buttonc__icon)'), names = [...new Set(parts.map(node => getComputedStyle(node).animationName))];
+    $('#wbSettingsDone button').click(); await rest($('#wbSettings')); return [parts.length > 0, names];`), [true, ['none']], 'settings buttons');
   assert.deepEqual(await run(`return ['#wbArrange', '#wbSettings', '#wbRemoveProject', '#wbTrash', '#wbReviewList', '#wbStaleSessions', '#wbEmptyTrash', '#wbClose', '#wbBackgroundPopover'].filter(item => !$(item).classList.contains('motion-pop'));`), []);
 
   // The phone page: read every 5 seconds, written only when it differs.
@@ -55,7 +58,7 @@ module.exports = async function dialogChecks({ run, media, assert, win }) {
   await media('reduce');
   assert.deepEqual(await run(`const seen = [], dialog = $('#wbSettings'); $('.wb-sidebar-bottom [data-action=settings]').click(); seen.push(look(dialog)); $('[data-settings-section=remote]').click(); await until(() => $('#wbRemoteEnabled'), 'phone page'); $('#wbRemoteEnabled').click(); await until(() => !$('.wb-remote-address'), 'phone page off');
     seen.push(dialog.getAnimations({ subtree: true }).length, getComputedStyle($('#wbRemoteEnabled + span')).translate); dialog.close(); seen.push(look(dialog)); return seen;`), ['full', 0, '0px', 'gone'], 'reduced');
-  assert.equal(await press('.wb-status button, .wb-sidebar-bottom button'), 'none');
+  assert.equal(await press('.wb-top-row .wb-theme-button, .wb-sidebar-bottom button'), 'none');
   await run(`$('#wbSettings').close?.();`);
   await media('no-preference');
   console.log('PASS motion, dialogs: dialogs and popovers arrive and let go at once, the phone page is written only when it changes, light and dark change everywhere together, a colour fades on the pane that stays, trash rows close up, buttons sink, reduced motion shows final states');

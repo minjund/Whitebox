@@ -81,7 +81,8 @@ window.WhiteboxChatControls = function createChatControls({ t, esc }) {
       const held = menu.contains(document.activeElement);
       button(opened)?.setAttribute('aria-expanded', 'false'); opened = '';
       window.removeEventListener('pointerdown', outside, true); window.removeEventListener('resize', close);
-      if (menu.matches(':popover-open')) menu.hidePopover();
+      // The menu is gone at once, for the choice, the keys and the focus; its picture fades.
+      if (menu.matches(':popover-open')) { window.WhiteboxMotion?.leave(menu); menu.hidePopover(); }
       menu.removeAttribute('aria-label'); menu.removeAttribute('aria-activedescendant'); menu.innerHTML = ''; // Its words belong to the language it was opened in.
       if (held) input.focus({ preventScroll: true });
     }
@@ -134,6 +135,7 @@ window.WhiteboxChatControls = function createChatControls({ t, esc }) {
       button(name).setAttribute('aria-expanded', 'true');
       window.addEventListener('pointerdown', outside, true); window.addEventListener('resize', close);
       menu.showPopover(); redraw(); menu.focus({ preventScroll: true });
+      if (opened) window.WhiteboxMotion?.enter(menu, { from: menu.getBoundingClientRect().top < button(name).getBoundingClientRect().top ? 'below' : 'above' });
     }
     // Another page of the same menu; back on the first one, the row that led there is active.
     function turn(to) {

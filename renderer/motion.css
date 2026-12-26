@@ -8,10 +8,12 @@
   --motion-fast: 120ms; /* leaving, hover, pressed, small marks */
   --motion-base: 180ms; /* arriving, expanding */
   --motion-slow: 240ms; /* moving to another place, whole dialogs and screens */
+  --motion-glide: 360ms; /* only the sidebar with everything beside it: a long way for a large part of the window */
   --motion-spread: 440ms; /* only light and dark: the new look spreads over the whole window */
   --motion-ease-out: cubic-bezier(.25, .9, .3, 1); /* arriving */
   --motion-ease-in: cubic-bezier(.4, 0, 1, 1); /* leaving */
   --motion-ease-move: cubic-bezier(.3, 0, .2, 1); /* from one place to another */
+  --motion-ease-glide: cubic-bezier(.35, .1, .4, 1); /* the same, even enough to be followed over a long way */
   --motion-shift: 6px; /* how far an arriving item travels */
 
   /* How far a pressed button sinks (`scale`), and a wide one: a row, a tab. */
@@ -36,7 +38,7 @@
    transitions show their final state at once, ::backdrop included. */
 @media (prefers-reduced-motion: reduce) {
   :root {
-    --motion-fast: 0ms; --motion-base: 0ms; --motion-slow: 0ms; --motion-spread: 0ms; --motion-shift: 0px;
+    --motion-fast: 0ms; --motion-base: 0ms; --motion-slow: 0ms; --motion-glide: 0ms; --motion-spread: 0ms; --motion-shift: 0px;
     --motion-press: 1; --motion-press-wide: 1;
     --motion-spin: 0ms; --motion-pulse: 0ms; --motion-pulse-slow: 0ms;
   }

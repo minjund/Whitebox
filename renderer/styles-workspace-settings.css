@@ -173,3 +173,6 @@
 #terminalWorkspace #wbSettings #wbRemote .wb-remote-ssh summary{cursor:pointer;font-weight:500}
 #terminalWorkspace #wbSettings #wbRemote .wb-remote-ssh p{margin:8px 0}
 @media(max-width:520px){#terminalWorkspace #wbSettings #wbRemote .wb-remote-address{flex-direction:column}}
+/* The button component lets its words and icons come in by themselves, each time the
+   dialog or a section is shown: they come with the dialog instead. */
+#terminalWorkspace #wbSettings .ui-buttonc[data-ready] :is(.ui-buttonc__label,.ui-buttonc__icon){animation:none}
