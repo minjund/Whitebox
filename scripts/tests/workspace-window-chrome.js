@@ -265,10 +265,21 @@ async function checkWindow({ evaluate, waitFor, win, shot, motion }) {
 
   // Dialogs and popups over the strip get their clicks, and so does the strip beside an open popup.
   if ((await read()).area.height) {
-    win.setContentSize(700, 520); await waitFor('innerWidth === 700', 'low window');
-    await evaluate("document.querySelector('[data-action=settings]').click()"); await settle();
-    const dialog = await evaluate(`(() => { const r = document.querySelector('#wbSettings').getBoundingClientRect(); const x = r.left + r.width / 2; return [r.top + 4, r.top + 20].map(y => __dragAt(x, y)); })()`);
-    assert.deepEqual(dialog, [false, false], 'an open dialog is never a drag region');
+    // Settings is modal: its heading and what is left of the strip still move the window, and nothing in it that is pressed does.
+    for (const [width, height] of [[1200, 800], [700, 520], [360, 520]]) {
+      win.setContentSize(width, height); await waitFor(`innerWidth === ${width}`, `settings at ${width}`);
+      await evaluate("document.querySelector('#wbSettings').open || document.querySelector('[data-action=settings]').click()"); await settle();
+      const seen = await evaluate(`(() => {
+        const box = selector => document.querySelector('#wbSettings ' + selector).getBoundingClientRect(), header = box('.wb-settings-header'), title = box('#wbSettingsTitle'), close = box('#wbSettingsClose button'), icon = box('#wbSettingsClose svg');
+        const at = (x, y) => __dragAt(x, y), middle = r => at(r.left + r.width / 2, r.top + r.height / 2);
+        const hit = document.elementFromPoint(close.left + 2, close.top + close.height / 2);
+        return { heading: [at((title.right + close.left) / 2, header.top + 4), at((title.right + close.left) / 2, header.bottom - 4), middle(title)], strip: at(innerWidth / 2, 4),
+          pressed: [...document.querySelectorAll('#wbSettings :is(button, input, select, summary, #wbSettingsContent, .wb-settings-footer)')].filter(node => node.getClientRects().length && middle(node.getBoundingClientRect())).length,
+          close: Boolean(hit?.closest('#wbSettingsClose')) && ![2, close.width / 2, close.width - 2].some(x => at(close.left + x, close.top + close.height / 2)),
+          off: [icon.left + icon.width / 2 - close.left - close.width / 2, icon.top + icon.height / 2 - close.top - close.height / 2].some(value => Math.abs(value) > 0.5) };
+      })()`);
+      assert.deepEqual(seen, { heading: [true, true, true], strip: true, pressed: 0, close: true, off: false }, `Settings at ${width}`);
+    }
     await evaluate("document.querySelector('#wbSettings').close()");
     win.setContentSize(1450, 900); await waitFor('innerWidth === 1450', 'size restored');
     assert.equal(await evaluate('__dragAt(900, 8)'), true);

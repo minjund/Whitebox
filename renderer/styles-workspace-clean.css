@@ -270,7 +270,8 @@
 #terminalWorkspace:is(.sidebar-hidden,.terminal-expanded)>.wb-sidebar{position:absolute;top:0;bottom:0;left:0;interactivity:inert;pointer-events:none}
 /* A drag region takes every click over it, whatever is drawn on top: what opens
    over the strip opts out, and so does the strip while a click beside an open
-   popup has to reach the page to close it. */
+   popup has to reach the page to close it. Settings moves the
+   window by a strip and a heading of its own (styles-workspace-settings.css). */
 #terminalWorkspace :is(dialog,.wb-background-popover,.wb-color-picker){-webkit-app-region:no-drag}
 body:has(.wb-review-popup[open],.wb-background-popover:not([hidden]),.wb-color-picker:not([hidden]),.wb-chat-menu:popover-open) :is(.window-drag,.wb-brand,.wb-top-drag){-webkit-app-region:no-drag}
 /* Status row: the selected terminal, the connection and, where there is room, the keys. */
