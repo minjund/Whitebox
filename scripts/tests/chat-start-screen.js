@@ -260,6 +260,12 @@ async function run({ evaluate, waitFor, manager, win, fixture, reload }) {
   withPermissions(may('ask', 'bypass'), 'bypass'); await reload(); await shown('permission', 'CLI 설정 · 권한 우회');
   assert.deepEqual([(await permission())[1], /계획만 세우기.*CLI 설정을 따라요/u.test(await lost())], [true, true], 'settings that bypass are marked too');
   await choose('permission', 'ask'); assert.deepEqual([await lost(), await permission()], ['', ['항상 묻기', false]]);
+  // Codex's Plan mode is only an instruction: with settings that bypass, it is marked as they are.
+  for (const usual of ['bypass', '']) {
+    fixture.setProviders([READY[0], { ...READY[1], defaultPermission: usual }]); await reload(); await pick('codex'); await choose('permission', 'plan');
+    assert.deepEqual(await permission(), ['계획만 세우기', Boolean(usual)], `Codex plans, and its settings say "${usual}"`);
+  }
+  await choose('permission', 'bypass'); withPermissions(may('ask', 'bypass'), 'bypass'); await reload(); await pick('claude');
   fixture.setProviders(READY); await reload(); await shown('permission', '항상 묻기'); await choose('permission', '');
   await pick('codex'); await choose('options', 'speed:priority');
 

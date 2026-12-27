@@ -76,6 +76,9 @@ window.WhiteboxChatStart = function createChatStart(context) {
   const isDanger = (id, value) => Boolean(value) && (permissionsOf(id)?.find(item => item.id === value)?.danger ?? value === 'bypass') === true;
   // What the AI's own settings say, as far as main could read them ('' = not known).
   const usualPermission = id => typeof told(id)?.defaultPermission === 'string' ? known[id].defaultPermission : '';
+  // Codex's Plan mode changes nothing about what is allowed: the CLI settings go on
+  // deciding that, so it is as dangerous as they are.
+  const actsUnasked = (id, value) => isDanger(id, !value || id === 'codex' && value === 'plan' ? usualPermission(id) : value);
   // Everything a start asks for beside the AI: only what this AI and model have now
   // (main refuses anything else), so a remembered choice can wait without being sent.
   function choiceFor(id) {
@@ -161,7 +164,7 @@ window.WhiteboxChatStart = function createChatStart(context) {
       const id = current(), value = permissionFor(id), usual = usualPermission(id), list = permissionsOf(id) || (value ? [{ id: value }] : []);
       const note = usual ? t('설정 파일에는 ‘{name}’으로 되어 있어요. 폴더 설정에 따라 다를 수 있어요.').replace('{name}', parts.permissionWords(id, usual).name) : t('이 컴퓨터의 {ai} 설정을 그대로 써요.').replace('{ai}', nameOf(id));
       return { label: t('권한'), value, pick: next => change('permission', next),
-        rows: [{ id: '', icon: parts.permissionIcon('cli'), name: t('CLI 설정 따름'), note, danger: isDanger(id, usual) }, ...list.map((item, at) => ({ id: item.id, icon: parts.permissionIcon(item.id), ...parts.permissionWords(id, item.id), danger: isDanger(id, item.id), divided: !at }))] };
+        rows: [{ id: '', icon: parts.permissionIcon('cli'), name: t('CLI 설정 따름'), note, danger: actsUnasked(id, '') }, ...list.map((item, at) => ({ id: item.id, icon: parts.permissionIcon(item.id), ...parts.permissionWords(id, item.id), danger: actsUnasked(id, item.id), divided: !at }))] };
     },
     folder() {
       return { label: t('작업 폴더'), value: folderKey, pick: pickFolder,
@@ -179,7 +182,7 @@ window.WhiteboxChatStart = function createChatStart(context) {
     controls.draw('account', { shown: id === 'claude' && accounts.several(), text: profile, title: now(t('Claude 계정'), profile) });
     const usual = usualPermission(id), named = value => parts.permissionWords(id, value).name;
     const permission = choice.permission ? named(choice.permission) : usual ? `${t('CLI 설정')} · ${named(usual)}` : t('CLI 설정 따름');
-    controls.draw('permission', { shown: Boolean(id && (permissionsOf(id) ? permissionsOf(id).length : choice.permission)), icon: parts.permissionIcon(choice.permission || usual || 'cli'), text: permission, title: now(t('권한'), permission), changed: Boolean(choice.permission), danger: isDanger(id, choice.permission || usual) });
+    controls.draw('permission', { shown: Boolean(id && (permissionsOf(id) ? permissionsOf(id).length : choice.permission)), icon: parts.permissionIcon(choice.permission || usual || 'cli'), text: permission, title: now(t('권한'), permission), changed: Boolean(choice.permission), danger: actsUnasked(id, choice.permission) });
     controls.draw('model', { shown: Boolean(id), text: model, title: now(t('모델'), model), changed: Boolean(choice.model) });
     controls.draw('effort', { ...parts.effortLook(effort, choice.ultracode), shown: has.efforts.length > 0, ...(effort || choice.ultracode ? {} : { title: now(t('추론 강도'), t('기본')) }), changed: Boolean(choice.effort || choice.ultracode) });
     // What is on is on the closed button, picture and name; what costs more is in the accent.
