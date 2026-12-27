@@ -43,20 +43,21 @@ module.exports = async function chatLocaleChecks({ evaluate, waitFor, win, fixtu
   await evaluate('window.confirm = () => true; document.querySelector("#wbSettings").close?.(); true');
   await evaluate('document.querySelector("[data-workspace-mode=chat]").click()');
   await evaluate('document.querySelector("#wbSpaces .wb-space-row [data-new-panel], [data-action=new]").click()');
-  await waitFor(`${start}?.isConnected && !${start}.querySelector('[data-chat-control=model]').hidden && !${start}.querySelector('[data-chat-control=codeMode]').hidden`, 'the start screen');
+  await waitFor(`${start}?.isConnected && !${start}.querySelector('[data-chat-control=model]').hidden && !${start}.querySelector('[data-chat-control=options]').hidden`, 'the start screen');
   await evaluate('window.__localeChatStart = document.querySelector(".wb-chat-start"); true');
   const startNode = 'window.__localeChatStart', control = name => `${startNode}.querySelector('[data-chat-control=${name}]')`;
   const pick = async (name, value) => { await evaluate(`${control(name)}.click()`); await evaluate(`${startNode}.querySelector('.wb-chat-menu [data-chat-row="${value}"]').click()`); };
   await evaluate(`${startNode}.querySelector('input[value=claude]').click()`);
   await pick('model', 'opus'); await pick('effort', 'high');
-  await evaluate(`${control('fast')}.click(); document.querySelector('.wb-chat-start .wb-chat-menu [data-chat-row=fast]').click(); ${control('codeMode')}.click(); true`);
+  await pick('permission', 'bypass'); await pick('options', 'codeMode');
+  await evaluate(`(() => { const row = name => document.querySelector('.wb-chat-start .wb-chat-menu [data-chat-row=' + name + ']').click(); row('fast'); row('fast-on'); return true; })()`);
   await attach(startNode, Array.from({ length: 11 }, (_, index) => `file-${index}.txt`));
   assert.equal(await evaluate(`${startNode}.querySelector('.wb-start-error').hidden || ${startNode}.querySelector('.wb-start-cost').hidden`), false, 'an error and the cost are on the screen');
   await evaluate(`(() => { const box = ${startNode}.querySelector('textarea'); box.focus(); box.value = 'TYPED TEXT'; box.setSelectionRange(2, 5); return true; })()`);
   const startKept = () => evaluate(`(() => { const node = ${startNode}, box = node.querySelector('textarea'), menu = node.querySelector('.wb-chat-menu');
     return [box.value, box.selectionStart, box.selectionEnd, document.activeElement === box, document.activeElement === menu, menu.matches(':popover-open'), menu.querySelector('.is-active')?.dataset.chatRow,
       node.querySelectorAll('.wb-chat-file').length, node.querySelector('input:checked').value, [...node.querySelectorAll('[data-chat-control]')].map(item => [item.dataset.chatControl, item.hidden, item.className, item.getAttribute('aria-pressed')])]; })()`);
-  const startWords = { en: ['What should we work on?', 'Code mode', 'High', 'Attach up to 10 files', 'Fast runs on Opus 5.5'], 'zh-CN': ['代码模式', '附加', 'Opus 5.5'] };
+  const startWords = { en: ['What should we work on?', 'Code mode', 'Bypass permissions', 'High', 'Attach up to 10 files', 'Fast runs on Opus 5.5'], 'zh-CN': ['代码模式', '绕过权限', '附加', 'Opus 5.5'] };
   await round(startNode, startWords, startKept, 'start screen');
   await evaluate(`${control('effort')}.click()`);
   await evaluate(`${startNode}.querySelector('.wb-chat-menu').dispatchEvent(new KeyboardEvent('keydown', { key: 'Home', bubbles: true, cancelable: true }))`);

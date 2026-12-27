@@ -12,8 +12,10 @@ const MODELS = {
   claude: [{ id: 'sonnet', label: 'Sonnet', efforts: LEVELS, ultracode: true, defaultEffort: 'medium', speeds: [] }, { id: 'opus', label: 'Opus', efforts: LEVELS, ultracode: true, defaultEffort: 'medium', speeds: [FAST] }, { id: 'haiku', label: 'Haiku', efforts: [], defaultEffort: '', speeds: [] }],
   codex: [{ id: 'gpt-a', label: 'GPT A', efforts: ['low', 'odd'], defaultEffort: 'low', speeds: [] }, { id: 'gpt-b', label: 'GPT B', efforts: ['low', 'high', 'ultra', 'persistent'], defaultEffort: 'low', speeds: [TIER('2'), { id: 'ultrafast', label: 'Ultrafast', times: '', moreUsage: true }] }],
 };
-const READY = [{ id: 'claude', label: 'Claude', available: true, reason: 'ready', models: MODELS.claude, efforts: LEVELS, ultracode: true, defaultEffort: 'medium', speeds: [], codeMode: true },
-  { id: 'codex', label: 'Codex', available: true, reason: 'ready', models: MODELS.codex, efforts: ['low', 'high'], defaultEffort: '', speeds: [TIER('')], codeMode: false }];
+const may = (...ids) => ids.map(id => ({ id, danger: id === 'bypass' }));
+const PERMISSIONS = { claude: may('plan', 'ask', 'edits', 'auto', 'bypass'), codex: may('read-only', 'ask', 'auto', 'bypass') };
+const READY = [{ id: 'claude', label: 'Claude', available: true, reason: 'ready', models: MODELS.claude, efforts: LEVELS, ultracode: true, defaultEffort: 'medium', speeds: [], codeMode: true, permissions: PERMISSIONS.claude, defaultPermission: 'ask' },
+  { id: 'codex', label: 'Codex', available: true, reason: 'ready', models: MODELS.codex, efforts: ['low', 'high'], defaultEffort: '', speeds: [TIER('')], codeMode: false, permissions: PERMISSIONS.codex, defaultPermission: '' }];
 
 function createFixture({ manager, profile }) {
   const jobs = new Map(), live = new Map(), starts = [];
@@ -41,7 +43,7 @@ function createFixture({ manager, profile }) {
         if (failure) { const value = failure; failure = null; return { ok: false, id: payload.id, returnText: true, ...value }; }
         const creationId = `workspace:chat:${payload.id}`;
         const terminal = await manager.create({ type: process.platform === 'win32' ? 'powershell' : 'shell', cwd: payload.cwd, cols: 100, rows: 30, creationId });
-        const job = { id: payload.id, operation: 'chat-start', state: 'opening', provider: payload.provider, request: payload.message, targetId: terminal.id, start: { creationId, cwd: payload.cwd, model: payload.model || '', effort: payload.effort || '', speed: payload.speed || '', codeMode: payload.codeMode === true } };
+        const job = { id: payload.id, operation: 'chat-start', state: 'opening', provider: payload.provider, request: payload.message, targetId: terminal.id, start: { creationId, cwd: payload.cwd, model: payload.model || '', effort: payload.effort || '', speed: payload.speed || '', codeMode: payload.codeMode === true, ...(payload.permission ? { permission: payload.permission } : {}) } };
         jobs.set(payload.id, job);
         return { ok: true, id: payload.id, job, terminal };
       }
@@ -114,18 +116,20 @@ async function run({ evaluate, waitFor, manager, win, fixture, reload }) {
   const controls = () => evaluate(`Object.fromEntries([...document.querySelectorAll('${start} .wb-chat-bar [data-chat-control]')].filter(node => !node.hidden).map(node => [node.dataset.chatControl, node.textContent]))`);
   const press = name => evaluate(`${control(name)}.click()`);
   const rows = async name => { await press(name); const found = await evaluate(`[...${menu}.querySelectorAll('[role=menuitemradio]')].map(row => [row.dataset.chatRow, row.innerText.replace(/\\s*\\n\\s*/g, ' | ')])`); await key(menu, 'Escape'); return found; };
+  const turnFast = async on => { await press('options'); await evaluate(`${menu}.querySelector('[data-chat-row=fast]').click()`); if (on) await evaluate(`${menu}.querySelector('[data-chat-row=fast-on]').click()`); else await key(menu, 'Escape'); };
+  const codeMode = async () => { await choose('options', 'codeMode'); await key(menu, 'Escape'); };
   const choose = async (name, id) => { await press(name); await evaluate(`${menu}.querySelector('[data-chat-row="${id}"]').click()`); };
   const pick = id => evaluate(`document.querySelector('${start} input[value=${id}]').click()`);
   const key = (node, value) => evaluate(`${node}.dispatchEvent(new KeyboardEvent('keydown', { key: ${json(value)}, bubbles: true, cancelable: true }))`);
   const costly = name => evaluate(`${control(name)}.classList.contains('is-costly')`);
   const shown = (name, text) => waitFor(`${control(name)} && !${control(name)}.hidden && ${control(name)}.textContent === ${json(text)}`, `${name}: ${text}`);
-  const extras = sent => Object.fromEntries(['model', 'effort', 'speed', 'codeMode', 'fast'].filter(name => name in sent).map(name => [name, sent[name]]));
+  const extras = sent => Object.fromEntries(['model', 'effort', 'speed', 'codeMode', 'fast', 'permission'].filter(name => name in sent).map(name => [name, sent[name]]));
   assert.equal(await evaluate(`document.querySelectorAll('${start} select, ${start} input[type=checkbox]').length`), 0, 'no browser form controls');
-  assert.deepEqual(await controls(), { model: '기본 모델', effort: '추론 강도', speed: '속도' }, 'Codex: a speed menu, no code mode');
+  assert.deepEqual(await controls(), { model: '기본 모델', effort: '추론 강도', options: '옵션' }, 'Codex: its speeds are the options, no code mode');
   assert.deepEqual(await rows('effort'), [['', '기본'], ['low', '낮음'], ['high', '높음']], 'an unknown default has its own row');
   await choose('model', 'gpt-b');
   assert.deepEqual(await rows('effort'), [['', '낮음 기본'], ['high', '높음'], ['ultra', 'Ultra | 작업을 나눠 동시에 처리해요 | 사용량이 많이 들어요'], ['persistent', 'Persistent | 오래 걸리는 작업을 계속해요']], 'a known default is marked on its level');
-  assert.deepEqual(await rows('speed'), [['', '표준'], ['priority', 'Fast | 2배 빠름 · 사용량이 더 들어요'], ['ultrafast', 'Ultrafast | 사용량이 더 들어요']]);
+  assert.deepEqual(await rows('options'), [['speed:', '표준 속도'], ['speed:priority', 'Fast | 2배 빠름 · 사용량이 더 들어요'], ['speed:ultrafast', 'Ultrafast | 사용량이 더 들어요']]);
   // By keyboard: open, move, pick; Escape closes the menu only. The focus stays on the button.
   await evaluate(`${control('effort')}.focus()`); await key(control('effort'), 'ArrowDown');
   await waitFor(`document.activeElement === ${menu} && ${control('effort')}.getAttribute('aria-expanded') === 'true'`, 'the menu has the focus');
@@ -134,43 +138,44 @@ async function run({ evaluate, waitFor, manager, win, fixture, reload }) {
   await key(control('effort'), 'ArrowDown'); await key(menu, 'ArrowDown'); await key(menu, 'ArrowDown'); await key(menu, 'Enter');
   assert.equal(await evaluate(`document.activeElement === ${control('effort')}`), true, 'Enter picks and goes back to the button');
   assert.equal(fixture.starts.length, 0, 'and sends nothing');
-  await choose('speed', 'priority');
+  await choose('options', 'speed:priority');
   assert.equal(await evaluate(`document.activeElement === ${box}`), true, 'a mouse pick goes back to the text');
-  assert.deepEqual(await controls(), { model: 'GPT B', effort: 'Ultra', speed: 'Fast' });
-  assert.deepEqual([await costly('model'), await costly('effort'), await costly('speed')], [false, true, true], 'what costs more is in the accent');
+  assert.deepEqual(await controls(), { model: 'GPT B', effort: 'Ultra', options: 'Fast' });
+  assert.deepEqual([await costly('model'), await costly('effort'), await costly('options')], [false, true, true], 'what costs more is in the accent');
   // A level or speed the new model lacks is dropped, and does not come back by itself.
   await choose('model', 'gpt-a');
   assert.deepEqual(await controls(), { model: 'GPT A', effort: '추론 낮음' });
   assert.deepEqual(await rows('effort'), [['', '낮음 기본'], ['odd', 'odd']], 'an unknown level shows as it is');
   await choose('model', 'gpt-b');
-  assert.deepEqual(await controls(), { model: 'GPT B', effort: '추론 낮음', speed: '속도' });
-  await choose('effort', 'ultra'); await choose('speed', 'priority');
+  assert.deepEqual(await controls(), { model: 'GPT B', effort: '추론 낮음', options: '옵션' });
+  await choose('effort', 'ultra'); await choose('options', 'speed:priority');
   // Claude: Fast is on or off and belongs to Opus. Nothing above its cost line moves.
   await pick('claude');
-  assert.deepEqual(await controls(), { codeMode: '코드 모드', model: '기본 모델', effort: '추론 보통', fast: 'Fast' }, 'one AI\'s choices are not the other\'s');
+  assert.deepEqual(await controls(), { options: '옵션', model: '기본 모델', effort: '추론 보통' }, 'one AI\'s choices are not the other\'s');
   await choose('model', 'sonnet');
   const top = () => evaluate(`document.querySelector('${start} h2').getBoundingClientRect().top + ':' + document.querySelector('${start} form').getBoundingClientRect().top`);
   const still = await top();
   // It costs money, so a press asks first and says so; two presses change nothing.
-  await press('fast');
-  assert.deepEqual([await costly('fast'), await evaluate(`${menu}.querySelector('[data-chat-row=fast]').innerText.replace(/\\s*\\n\\s*/g, ' | ')`)], [false, 'Fast 켜기 | Fast는 Opus 5.5로 실행되고, 요금제와 별도로 추가 사용량 요금이 들어요.'], 'one press does not turn it on');
-  await press('fast'); assert.deepEqual([(await controls()).model, await costly('fast')], ['Sonnet', false]);
-  await choose('fast', 'fast');
-  assert.deepEqual([(await controls()).model, await costly('fast'), await evaluate(`${control('fast')}.getAttribute('aria-pressed')`)], ['Opus 5.5', true, 'true'], 'Fast names the model it runs on');
+  await press('options'); await evaluate(`${menu}.querySelector('[data-chat-row=fast]').click()`);
+  assert.deepEqual([await costly('options'), await evaluate(`${menu}.querySelector('[data-chat-row=fast-on]').innerText.replace(/\\s*\\n\\s*/g, ' | ')`)], [false, 'Fast 켜기 | Fast는 Opus 5.5로 실행되고, 요금제와 별도로 추가 사용량 요금이 들어요.'], 'one press does not turn it on');
+  await key(menu, 'Enter'); await key(menu, 'Escape');
+  assert.deepEqual([(await controls()).model, await costly('options')], ['Sonnet', false], 'nor does Enter by itself');
+  await turnFast(true);
+  assert.deepEqual([(await controls()).model, (await controls()).options, await costly('options')], ['Opus 5.5', 'Fast', true], 'Fast is named on the closed button, with the model it runs on');
   assert.match(await evaluate(`document.querySelector('${start} .wb-start-cost').innerText`), /Opus 5\.5로 실행되고.*추가 사용량 요금/u);
   assert.equal(await top(), still, 'the cost line moves nothing above it');
-  await press('fast');
-  assert.deepEqual([(await controls()).model, await costly('fast'), await evaluate(`document.querySelector('${start} .wb-start-cost').hidden`)], ['Sonnet', false, true], 'off at once, and back to the model from before');
-  await choose('fast', 'fast'); await choose('model', 'haiku');
-  assert.deepEqual([await costly('fast'), 'effort' in await controls()], [false, false], 'Haiku has neither');
+  await turnFast(false);
+  assert.deepEqual([(await controls()).model, await costly('options'), await evaluate(`document.querySelector('${start} .wb-start-cost').hidden`)], ['Sonnet', false, true], 'off at once, and back to the model from before');
+  await turnFast(true); await choose('model', 'haiku');
+  assert.deepEqual([await costly('options'), 'effort' in await controls()], [false, false], 'Haiku has neither');
   await choose('model', 'opus');
-  assert.equal(await costly('fast'), false, 'Fast does not come back by itself');
+  assert.equal(await costly('options'), false, 'Fast does not come back by itself');
   // The AI's own default goes by its name, once, at its place in the list.
   const keepOpus = await saved();
   fixture.setProviders([{ ...READY[0], defaultModel: { id: 'opus', label: 'Opus 5.6' }, speeds: [FAST] }, { ...READY[1], defaultModel: { id: '', label: 'GPT Z' } }]);
   await reload(); await pick('claude'); await shown('model', 'Opus 5.6');
   assert.deepEqual(await rows('model'), [['sonnet', 'Sonnet'], ['', 'Opus 5.6 기본'], ['haiku', 'Haiku']]);
-  await choose('fast', 'fast'); assert.deepEqual([(await controls()).model, await costly('fast')], ['Opus 5.5', true], 'Fast from the default'); await press('fast');
+  await turnFast(true); assert.deepEqual([(await controls()).model, await costly('options')], ['Opus 5.5', true], 'Fast from the default'); await turnFast(false);
   await pick('codex'); assert.deepEqual((await rows('model'))[0], ['', 'GPT Z 기본'], 'one outside the list comes first');
   fixture.setProviders(READY);
   await reload(`localStorage.setItem('whitebox:workspace:v2', ${json(JSON.stringify(keepOpus))})`); await pick('claude'); await shown('model', 'Opus');
@@ -178,16 +183,16 @@ async function run({ evaluate, waitFor, manager, win, fixture, reload }) {
   await choose('effort', 'high'); await choose('effort', 'ultracode');
   assert.deepEqual(await evaluate(`[${menu}.matches(':popover-open'), ${menu}.querySelector('[data-chat-row=ultracode]').getAttribute('aria-checked'), ${control('effort')}.textContent]`), [true, 'true', '추론 높음 · Ultracode']);
   await evaluate(`${menu}.querySelector('[data-chat-row=ultracode]').click()`); assert.equal((await controls()).effort, '추론 높음');
-  await evaluate(`${menu}.querySelector('[data-chat-row=ultracode]').click()`); await key(menu, 'Escape'); await press('codeMode');
+  await evaluate(`${menu}.querySelector('[data-chat-row=ultracode]').click()`); await key(menu, 'Escape'); await codeMode();
   await pick('codex');
   await settle(50);
   assert.deepEqual((await saved()).chatModels, { claude: 'opus', codex: 'gpt-b' }, 'each AI keeps its own model');
-  assert.deepEqual((await saved()).chatOptions, { claude: { effort: 'high', ultracode: true, codeMode: true }, codex: { effort: 'ultra', ultracode: false, codeMode: false } }, 'and its own options, but never the speed');
+  assert.deepEqual((await saved()).chatOptions, { claude: { effort: 'high', ultracode: true, codeMode: true, permission: '' }, codex: { effort: 'ultra', ultracode: false, codeMode: false, permission: '' } }, 'and its own options, but never the speed');
   await reload();
   await shown('effort', 'Ultra');
-  assert.deepEqual(await controls(), { model: 'GPT B', effort: 'Ultra', speed: '속도' }, 'a reload keeps them, at the standard speed');
+  assert.deepEqual(await controls(), { model: 'GPT B', effort: 'Ultra', options: '옵션' }, 'a reload keeps them, at the standard speed');
   await pick('claude');
-  assert.deepEqual([(await controls()).effort, await evaluate(`${control('codeMode')}.getAttribute('aria-pressed')`)], ['추론 높음 · Ultracode', 'true']);
+  assert.deepEqual([(await controls()).effort, (await controls()).options], ['추론 높음 · Ultracode', '코드 모드']);
   await pick('codex');
   // A list that cannot be read keeps the model and holds the options back; a list without the model means the default.
   const codexModels = models => fixture.setProviders([READY[0], { ...READY[1], models }]);
@@ -195,14 +200,44 @@ async function run({ evaluate, waitFor, manager, win, fixture, reload }) {
   await press('model'); await waitFor(`${menu}.innerText.includes('불러오지 못했어요')`, 'an unreadable list says so'); await key(menu, 'Escape');
   assert.deepEqual(await controls(), { model: 'gpt-b' }, 'and keeps the model alone');
   codexModels([MODELS.codex[0]]); await reload(); await shown('effort', '추론 강도');
-  assert.deepEqual(await controls(), { model: '기본 모델', effort: '추론 강도', speed: '속도' }, 'a model no longer offered is the default, without its level');
+  assert.deepEqual(await controls(), { model: '기본 모델', effort: '추론 강도', options: '옵션' }, 'a model no longer offered is the default, without its level');
   // Saved values that are not ours are ignored.
   fixture.setProviders(READY);
   await reload(`(() => { const key = 'whitebox:workspace:v2', saved = JSON.parse(localStorage.getItem(key)); saved.chatOptions = { claude: { speed: 'fast' }, codex: { effort: 7, speed: 'priority', fast: true } }; localStorage.setItem(key, JSON.stringify(saved)); })()`);
   await shown('effort', '추론 낮음');
-  assert.deepEqual(await controls(), { model: 'GPT B', effort: '추론 낮음', speed: '속도' }, 'invalid options are the defaults, and a speed saved by an earlier version is not used');
-  await choose('effort', 'ultra'); await choose('speed', 'priority');
-  await pick('claude'); await choose('effort', 'high'); await press('codeMode'); await pick('codex');
+  assert.deepEqual(await controls(), { model: 'GPT B', effort: '추론 낮음', options: '옵션' }, 'invalid options are the defaults, and a speed saved by an earlier version is not used');
+  await choose('effort', 'ultra'); await choose('options', 'speed:priority');
+  await pick('claude'); await choose('effort', 'high'); await codeMode(); await pick('codex');
+
+  // What the AI may do: each AI's own, on the closed button, and the CLI's own settings unless one is picked.
+  const permission = () => evaluate(`[${control('permission')}.hidden ? null : ${control('permission')}.textContent, ${control('permission')}.classList.contains('is-danger')]`);
+  const lost = () => evaluate(`(node => node.hidden ? '' : node.textContent)(document.querySelector('${start} .wb-start-lost'))`);
+  assert.deepEqual(await permission(), ['CLI 설정 따름', false], 'Codex: its settings do not say');
+  assert.deepEqual((await rows('permission')).map(([id, words]) => [id, words.split(' | ')[0]]), [['', 'CLI 설정 따름'], ['read-only', '읽기만'], ['ask', '필요할 때 묻기'], ['auto', '자동 검토'], ['bypass', '권한 우회']]);
+  await choose('permission', 'bypass');
+  assert.deepEqual(await permission(), ['권한 우회', true], 'bypassing is seen without opening the menu');
+  assert.match(await evaluate(`${control('permission')}.getAttribute('aria-label')`), /권한 · 권한 우회/u);
+  await press('permission'); assert.match(await evaluate(`${menu}.querySelector('[data-danger]').innerText`), /샌드박스도 없이/u, 'and what it means is said there'); await key(menu, 'Escape');
+  await pick('claude');
+  assert.deepEqual(await permission(), ['CLI 설정 · 항상 묻기', false], 'one AI\'s permission is not the other\'s');
+  assert.match((await rows('permission'))[0][1], /항상 묻기.*폴더 설정에 따라 다를 수 있어요/u);
+  await choose('permission', 'plan'); await settle(50);
+  assert.deepEqual([(await saved()).chatOptions.claude.permission, (await saved()).chatOptions.codex.permission], ['plan', 'bypass']);
+  await reload(); await shown('permission', '계획만 세우기');
+  // While the list is not there the choice stands, whatever else is changed; nothing is said to be gone.
+  const withPermissions = (permissions, defaultPermission = '') => fixture.setProviders([{ ...READY[0], permissions, defaultPermission }, READY[1]]);
+  withPermissions(undefined); await reload(); await shown('permission', '계획만 세우기');
+  await choose('effort', 'low'); await choose('effort', 'high'); await settle(50);
+  assert.deepEqual([await lost(), (await saved()).chatOptions.claude.permission], ['', 'plan']);
+  withPermissions([]); await reload(); await shown('model', 'Opus');
+  assert.deepEqual([(await permission())[0], await lost()], [null, ''], 'nothing to choose: no control');
+  await settle(50); assert.equal((await saved()).chatOptions.claude.permission, 'plan', 'and the choice waits');
+  // One this Claude does not have: the CLI's settings, and that is said until another is picked.
+  withPermissions(may('ask', 'bypass'), 'bypass'); await reload(); await shown('permission', 'CLI 설정 · 권한 우회');
+  assert.deepEqual([(await permission())[1], /계획만 세우기.*CLI 설정을 따라요/u.test(await lost())], [true, true], 'settings that bypass are marked too');
+  await choose('permission', 'ask'); assert.deepEqual([await lost(), await permission()], ['', ['항상 묻기', false]]);
+  fixture.setProviders(READY); await reload(); await shown('permission', '항상 묻기'); await choose('permission', '');
+  await pick('codex'); await choose('options', 'speed:priority');
 
   // Enter while a syllable is composed does not send. A refused start gives the words back.
   await type('첫 요청\n"둘째" 줄');
@@ -213,7 +248,7 @@ async function run({ evaluate, waitFor, manager, win, fixture, reload }) {
   await waitFor(`${box}.value === ${json('첫 요청\n"둘째" 줄')} && ${visible(`${start} .wb-start-error`)}`, 'a failed start returns the text with a reason');
   assert.match(await evaluate(`document.querySelector('${start} .wb-start-error').textContent`), /Codex가 설치되어 있지 않아요/u);
   assert.equal((await saved()).chatStarts.length, 0, 'nothing is left to resume');
-  assert.deepEqual(await controls(), { model: 'GPT B', effort: 'Ultra', speed: 'Fast' }, 'a failed start keeps the model and options');
+  assert.deepEqual(await controls(), { model: 'GPT B', effort: 'Ultra', options: 'Fast' }, 'a failed start keeps the model and options');
 
   // Sent: the message shows at once, and the terminal is never seen before the chat.
   await evaluate(`(() => { window.__flash = 0; const look = () => { const pane = document.querySelector('#wbCanvas .wb-pane'); if (pane && !pane.classList.contains('is-chat')) window.__flash++; window.__look = requestAnimationFrame(look); }; look(); })()`);
@@ -224,7 +259,7 @@ async function run({ evaluate, waitFor, manager, win, fixture, reload }) {
   release();
   await waitFor(`Boolean(document.querySelector('#wbCanvas .wb-pane.is-chat .is-pending[data-state=starting]'))`, 'the chat takes over in the same place');
   const first = fixture.starts.at(-1), firstJob = fixture.jobs.get(first.id), id = firstJob.targetId;
-  assert.equal(first.provider, 'codex'); assert.deepEqual(extras(first), { model: 'gpt-b', effort: 'ultra', speed: 'priority' }, 'what was chosen is sent, and nothing else'); assert.equal(first.message, '첫 요청\n"둘째" 줄'); assert.match(first.id, /^[a-f0-9-]{36}$/u); assert(path.isAbsolute(first.cwd));
+  assert.equal(first.provider, 'codex'); assert.deepEqual(extras(first), { model: 'gpt-b', effort: 'ultra', speed: 'priority', permission: 'bypass' }, 'what was chosen is sent, and nothing else'); assert.equal(first.message, '첫 요청\n"둘째" 줄'); assert.match(first.id, /^[a-f0-9-]{36}$/u); assert(path.isAbsolute(first.cwd));
   assert.equal(await evaluate(`document.querySelector('[data-instance="${id}"] .wb-provider-chip').dataset.provider`), 'codex', 'the sidebar knows its AI already');
   assert.equal(await evaluate(`Boolean(document.querySelector('[data-instance="${id}"] .wb-provider-chip svg[data-logo=codex]'))`), true, 'and shows that AI\'s mark');
 
@@ -276,8 +311,8 @@ async function run({ evaluate, waitFor, manager, win, fixture, reload }) {
   await evaluate('document.querySelector("#wbSpaces [data-add-panel-terminal]").click()');
   await waitFor(visible(start), 'the panel\'s start screen');
   // The defaults send nothing extra.
-  assert.deepEqual(await controls(), { model: 'GPT B', effort: 'Ultra', speed: '속도' }, 'the speed of the last chat is not carried over');
-  await choose('model', ''); await choose('effort', '');
+  assert.deepEqual(await controls(), { model: 'GPT B', effort: 'Ultra', options: '옵션' }, 'the speed of the last chat is not carried over');
+  await choose('model', ''); await choose('effort', ''); await choose('permission', '');
   await type('나란히'); await enter();
   await waitFor('document.querySelectorAll("#wbCanvas .wb-pane").length === 2 && document.querySelectorAll("#wbCanvas .wb-pane.is-chat").length === 1', 'the new chat opens beside the panel\'s terminal');
   fixture.jobs.get(fixture.starts.at(-1).id).start.codeModeState = 'unavailable';
@@ -303,7 +338,7 @@ async function run({ evaluate, waitFor, manager, win, fixture, reload }) {
   assert.notEqual(failed.id, first.id);
   fixture.phase(failed.id, { state: 'failed', code: 'LAUNCH_FAILED', error: 'x', returnText: true });
   await waitFor(`${visible(start)} && ${box}.value === '독립 요청'`, 'a late failure gives the text back');
-  assert.deepEqual([failed.provider, extras(failed), await controls()], ['claude', { model: 'opus', effort: 'high', codeMode: true }, { codeMode: '코드 모드', model: 'Opus', effort: '추론 높음', fast: 'Fast' }], 'with its AI and options');
+  assert.deepEqual([failed.provider, extras(failed), await controls()], ['claude', { model: 'opus', effort: 'high', codeMode: true }, { options: '코드 모드', model: 'Opus', effort: '추론 높음' }], 'with its AI and options');
   assert.match(await evaluate(`document.querySelector('${start} .wb-start-error').textContent`), /켜지지 않았어요/u);
   await settle(2200);
   assert.equal(await evaluate(`${box}.value`), '독립 요청', 'and only once');
@@ -329,7 +364,7 @@ async function run({ evaluate, waitFor, manager, win, fixture, reload }) {
   for (const width of [1000, 640, 360]) {
     win.setContentSize(width, 720);
     await waitFor(`innerWidth === ${width}`, 'narrow window');
-    const fits = await evaluate(`(() => { const node = document.querySelector('${start}'); return node.scrollWidth <= node.clientWidth; })()`);
+    const fits = await evaluate(`(() => { const node = document.querySelector('${start}'); return node.scrollWidth <= node.clientWidth && [...node.querySelectorAll('.wb-start-context > :not([hidden])')].every((item, at, all) => { const a = item.getBoundingClientRect(); return a.left >= node.getBoundingClientRect().left && a.right <= node.getBoundingClientRect().right + .5 && all.slice(at + 1).every(other => { const b = other.getBoundingClientRect(); return a.right <= b.left + .5 || a.bottom <= b.top + .5; }); }); })()`);
     assert(fits, `the start screen fits at ${width}px`);
   }
   win.setContentSize(360, 420);

@@ -1198,6 +1198,7 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
   const START_FAILED = {
     PROVIDER_NOT_FOUND: '{ai}가 설치되어 있지 않아요.', PROVIDER_HIDDEN: '설정에서 {ai}를 숨겨 두었어요.',
     ACCOUNT_NOT_FOUND: '고른 Claude 계정의 폴더를 찾을 수 없어요. 다른 계정을 골라 주세요.', ACCOUNT_LOGIN: '고른 Claude 계정은 다시 로그인해야 해요. 계정 목록에서 누르면 로그인 터미널이 열려요.',
+    PERMISSION_UNAVAILABLE: '고른 권한을 지금 {ai}에서 쓸 수 없어요. 다른 권한을 골라 주세요.',
     CWD_INVALID: '작업 폴더를 찾을 수 없어요. 다른 폴더를 골라 주세요.', TERMINAL_CREATE_FAILED: '터미널을 열지 못했어요.',
     TERMINAL_CLOSED: '터미널이 닫혀서 시작하지 못했어요.', LAUNCH_FAILED: '{ai}가 켜지지 않았어요. 터미널에서 이유를 볼 수 있어요.',
     AI_EXITED: '{ai}가 시작하다가 꺼졌어요. 터미널에서 이유를 볼 수 있어요.', READY_TIMEOUT: '{ai}가 너무 오래 준비되지 않아서 보내지 않았어요.',
@@ -1254,7 +1255,7 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
       if (job.operation !== 'chat-start' || ['failed', 'stopped'].includes(job.state) || !job.targetId) continue;
       // A start this window does not know (it was reloaded, or this is a window of its own).
       if (!starts.has(job.id) && session(job.targetId)?.creationId === job.start?.creationId) {
-        beginStart({ id: job.id, provider: job.provider, choice: job.start && { model: job.start.model, effort: job.start.effort, ultracode: job.start.ultracode, speed: job.start.speed, codeMode: job.start.codeMode }, text: job.request });
+        beginStart({ id: job.id, provider: job.provider, choice: job.start && { model: job.start.model, effort: job.start.effort, ultracode: job.start.ultracode, speed: job.start.speed, codeMode: job.start.codeMode, permission: job.start.permission }, text: job.request });
         bindStart(job.id, job.targetId, job.start.creationId);
       }
     }
