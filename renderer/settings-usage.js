@@ -19,9 +19,10 @@
   const failures = new Map(); // profile id -> why its sign-in terminal did not open
   const names = new Map();    // profile id -> its own name ('' for the default one)
 
+  // Each AI has a panel of its own, with its mark and name on a strip at the top.
   function group(name, title) {
     return `<section class="wb-usage-group" data-usage="${name}" aria-labelledby="wbUsage-${name}">
-      <h4 id="wbUsage-${name}">${title}</h4>
+      <h4 id="wbUsage-${name}"><span class="wb-usage-mark" aria-hidden="true">${window.WhiteboxProviderLogo(name)}</span>${title}</h4>
       <div class="wb-usage-head" aria-hidden="true" hidden><span></span><span></span><span></span></div>
       <ul class="wb-usage-list" aria-labelledby="wbUsage-${name}"></ul>
       <p class="wb-usage-empty" role="status" hidden></p>

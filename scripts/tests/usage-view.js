@@ -51,6 +51,18 @@ async function run({ evaluate, waitFor, win, manager, fixture, setUsage, usageCa
   const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
   const shots = process.env.WHITEBOX_USAGE_SCREENSHOT_DIR;
   const capture = async name => { if (!shots) return; await pause(400); fs.writeFileSync(path.join(shots, `${name}.png`), (await win.webContents.capturePage()).toPNG()); };
+  // Claude and Codex are told apart without color: a bordered panel each, one
+  // below the other with room between, headed by its mark and name.
+  async function checkPanels(label) {
+    const panels = JSON.parse(await evaluate(`JSON.stringify([...document.querySelectorAll('#wbUsage .wb-usage-group')].map(section => {
+      const box = section.getBoundingClientRect(), heading = section.querySelector('h4'), style = getComputedStyle(section);
+      return { name: heading.textContent.trim(), labelled: section.getAttribute('aria-labelledby') === heading.id,
+        logo: heading.querySelector('.wb-provider-logo')?.dataset.logo, hidden: heading.querySelector('.wb-usage-mark')?.getAttribute('aria-hidden'),
+        border: [style.borderTopWidth, style.borderBottomWidth, style.borderTopStyle], top: box.top, bottom: box.bottom }; }))`));
+    assert.deepEqual(panels.map(panel => [panel.name, panel.logo, panel.labelled, panel.hidden]), [['Claude', 'claude', true, 'true'], ['Codex', 'codex', true, 'true']], label);
+    for (const panel of panels) assert.deepEqual(panel.border, ['1px', '1px', 'solid'], `${label}: ${panel.name} is framed`);
+    assert(panels[1].top - panels[0].bottom >= 12, `${label}: the panels are apart`);
+  }
   await evaluate("WhiteboxI18n.setLocale('ko'); WhiteboxTheme.setTheme('dark')");
 
   // One profile.
@@ -66,6 +78,11 @@ async function run({ evaluate, waitFor, win, manager, fixture, setUsage, usageCa
   assert.match(only.text, /[23]일 뒤 초기화/u);
   assert.match(await evaluate(`${group('codex')}.textContent`), /5%.*61%/su, 'Codex has its own group');
   assert.equal(usageCalls() - before, 1, 'the page reads the usage once when it opens');
+  await checkPanels('one profile');
+  await capture('panels-ko-dark');
+  await evaluate("WhiteboxTheme.setTheme('light')");
+  await capture('panels-ko-light');
+  await evaluate("WhiteboxTheme.setTheme('dark')");
   await pause(2500);
   assert.equal(usageCalls() - before, 1, 'a finished answer is not asked for again within a minute');
 
@@ -79,6 +96,7 @@ async function run({ evaluate, waitFor, win, manager, fixture, setUsage, usageCa
   setUsage(answer([]));
   await waitFor(`${group('claude')}.querySelector('.wb-usage-empty').textContent === 'Claude 프로필을 찾지 못했어요'`, 'no profile found once the check is done');
   assert.equal(await evaluate(`${group('claude')}.querySelectorAll('.wb-gauge').length`), 0, 'nothing is shown as 0%');
+  await checkPanels('no profile');
 
   // The read itself fails.
   await closeSettings();
@@ -156,6 +174,7 @@ async function run({ evaluate, waitFor, win, manager, fixture, setUsage, usageCa
     const geometry = await evaluate(`(() => { const content = document.querySelector('#wbSettingsContent'); return { scroll: content.scrollWidth, client: content.clientWidth,
       clipped: [...content.querySelectorAll('#wbUsage .wb-gauge-reset, #wbUsage .wb-gauge b, #wbUsage .wb-usage-row p')].filter(node => node.scrollWidth > node.clientWidth + 1 && node.clientWidth).map(node => node.textContent) }; })()`);
     assert(geometry.scroll <= geometry.client + 1 && !geometry.clipped.length, JSON.stringify({ name, geometry }));
+    await checkPanels(name);
     if (locale !== 'ko') assert.doesNotMatch(await evaluate('document.querySelector("#wbUsage").textContent + document.querySelector("#wbSettingsConnectionsTitle").parentElement.textContent'), /\p{Script=Hangul}/u, `${locale} is fully translated`);
     await capture(name);
     await closeSettings();
