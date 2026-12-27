@@ -3,6 +3,12 @@
 Notable user-facing changes are documented here. Release tags and generated
 GitHub release notes remain the authoritative version history.
 
+## 2.29.0 - 2026-12-28
+
+- Choose a supported permission mode and Claude account when starting a chat. Codex plans are shown in the chat. (#277)
+- Restore Claude and Codex launchers in installed builds. (#277)
+- Center the Settings close icon and make the Settings heading draggable. (#277)
+
 ## 2.28.0 - 2026-12-27
 
 - Settings › Connections separates Claude and Codex and lets you hide or show individual Claude profiles. (#271, #273)
