@@ -113,6 +113,8 @@ window.WhiteboxChatStart = function createChatStart(context) {
     const own = abilities(id).speeds[0], model = own ? null : modelsOf(id).find(item => abilities(id, item.id).speeds.length);
     return { model, speed: own || model && abilities(id, model.id).speeds[0] };
   }
+  // Codex has its speeds and nothing else there: the control goes by that name.
+  const onlySpeeds = id => id !== 'claude' && !abilities(id).codeMode;
   function turnFastOn() {
     const id = current(), { model, speed } = fastWay(id);
     if (!speed) return;
@@ -140,15 +142,18 @@ window.WhiteboxChatStart = function createChatStart(context) {
     },
     // What is changed less often, together: Codex's speeds, Claude's Fast and code mode.
     options(page) {
-      const id = current(), choice = choiceFor(id), has = abilities(id), { speed } = fastWay(id), label = t('옵션');
-      // Turning Fast on costs money, so it is said and asked first, as in a running chat.
-      if (page === 'fast') return { label: 'Fast', value: null, pick: turnFastOn, rows: [{ id: 'back', name: 'Fast', page: '', back: true }, ...(speed ? [{ id: 'fast-on', name: t('Fast 켜기'), note: speed.extraCost ? fastCost(speed) : '', action: true }] : [])] };
-      const rows = id === 'claude' ? !speed ? [] : [choice.speed ? { id: 'fast', name: 'Fast', note: speed.extraCost ? fastCost(speed) : '', toggle: true, on: true } : { id: 'fast', name: 'Fast', note: t(speed.extraCost ? '더 빨리 답해요 · 추가 요금이 들어요' : '더 빨리 답해요'), page: 'fast' }]
-        : has.speeds.length ? parts.speedRows(has.speeds).map(row => ({ ...row, id: `speed:${row.id}`, name: row.id ? row.name : t('표준 속도') })) : [];
-      if (has.codeMode) rows.push({ id: 'codeMode', name: t('코드 모드'), tag: t('실험 기능'), note: t('Claude가 코드를 써서 여러 작업을 한 번에 처리해요.'), toggle: true, on: choice.codeMode, divided: rows.length > 0 });
+      const id = current(), choice = choiceFor(id), has = abilities(id), { speed } = fastWay(id), label = t(onlySpeeds(id) ? '속도' : '옵션'), rows = [];
+      if (id !== 'claude') rows.push(...(has.speeds.length ? parts.speedRows(has.speeds) : []).map(row => ({ ...row, id: `speed:${row.id}` })));
+      else if (speed) {
+        // Turning Fast on costs money, so it is said and asked first, as in a running chat. Off at once.
+        rows.push({ id: 'fast', icon: parts.ICONS.speed, name: 'Fast', note: t(speed.extraCost ? '더 빨리 답해요 · 추가 요금이 들어요' : '더 빨리 답해요'), toggle: true, on: Boolean(choice.speed), ...(choice.speed ? {} : { asks: 'fast' }) });
+        if (page === 'fast' && !choice.speed) rows.push({ id: 'fast-on', name: t('Fast 켜기'), note: speed.extraCost ? fastCost(speed) : '', confirm: true });
+      }
+      if (has.codeMode) rows.push({ id: 'codeMode', icon: parts.ICONS.code, name: t('코드 모드'), tag: t('실험 기능'), note: t('코드를 써서 여러 작업을 한 번에 처리해요'), toggle: true, on: choice.codeMode });
       return { label, value: `speed:${choice.speed}`, rows, pick(next) {
         if (next === 'codeMode') change('codeMode', !choiceFor(id).codeMode);
-        else if (next === 'fast') { forgetSpeed(id); savePicked(); draw(); } // Off at once.
+        else if (next === 'fast-on') turnFastOn();
+        else if (next === 'fast') { forgetSpeed(id); savePicked(); draw(); }
         else change('speed', next.slice('speed:'.length));
       } };
     },
@@ -156,7 +161,7 @@ window.WhiteboxChatStart = function createChatStart(context) {
       const id = current(), value = permissionFor(id), usual = usualPermission(id), list = permissionsOf(id) || (value ? [{ id: value }] : []);
       const note = usual ? t('설정 파일에는 ‘{name}’으로 되어 있어요. 폴더 설정에 따라 다를 수 있어요.').replace('{name}', parts.permissionWords(id, usual).name) : t('이 컴퓨터의 {ai} 설정을 그대로 써요.').replace('{ai}', nameOf(id));
       return { label: t('권한'), value, pick: next => change('permission', next),
-        rows: [{ id: '', name: t('CLI 설정 따름'), note, danger: isDanger(id, usual) }, ...list.map((item, at) => ({ id: item.id, ...parts.permissionWords(id, item.id), danger: isDanger(id, item.id), divided: !at }))] };
+        rows: [{ id: '', icon: parts.permissionIcon('cli'), name: t('CLI 설정 따름'), note, danger: isDanger(id, usual) }, ...list.map((item, at) => ({ id: item.id, icon: parts.permissionIcon(item.id), ...parts.permissionWords(id, item.id), danger: isDanger(id, item.id), divided: !at }))] };
     },
     folder() {
       return { label: t('작업 폴더'), value: folderKey, pick: pickFolder,
@@ -174,12 +179,14 @@ window.WhiteboxChatStart = function createChatStart(context) {
     controls.draw('account', { shown: id === 'claude' && accounts.several(), text: profile, title: now(t('Claude 계정'), profile) });
     const usual = usualPermission(id), named = value => parts.permissionWords(id, value).name;
     const permission = choice.permission ? named(choice.permission) : usual ? `${t('CLI 설정')} · ${named(usual)}` : t('CLI 설정 따름');
-    controls.draw('permission', { shown: Boolean(id && (permissionsOf(id) ? permissionsOf(id).length : choice.permission)), text: permission, title: now(t('권한'), permission), changed: Boolean(choice.permission), danger: isDanger(id, choice.permission || usual) });
+    controls.draw('permission', { shown: Boolean(id && (permissionsOf(id) ? permissionsOf(id).length : choice.permission)), icon: parts.permissionIcon(choice.permission || usual || 'cli'), text: permission, title: now(t('권한'), permission), changed: Boolean(choice.permission), danger: isDanger(id, choice.permission || usual) });
     controls.draw('model', { shown: Boolean(id), text: model, title: now(t('모델'), model), changed: Boolean(choice.model) });
     controls.draw('effort', { ...parts.effortLook(effort, choice.ultracode), shown: has.efforts.length > 0, ...(effort || choice.ultracode ? {} : { title: now(t('추론 강도'), t('기본')) }), changed: Boolean(choice.effort || choice.ultracode) });
-    // What is on is named on the closed button; what costs more is in the accent.
-    const on = [speed && (speed.label || speed.id), choice.codeMode && t('코드 모드')].filter(Boolean).join(' · ');
-    controls.draw('options', { shown: Boolean(id) && (has.codeMode || (id === 'claude' ? Boolean(fastWay(id).speed) : has.speeds.length > 0)), text: on || t('옵션'), title: on ? now(t('옵션'), on) : t('옵션'), changed: Boolean(on), costly: Boolean(speed) });
+    // What is on is on the closed button, picture and name; what costs more is in the accent.
+    const { ICONS } = parts, name = t(onlySpeeds(id) ? '속도' : '옵션');
+    const on = [speed && [ICONS.speed, speed.label || speed.id], choice.codeMode && [ICONS.code, t('코드 모드')]].filter(Boolean), words = on.map(item => item[1]).join(' · ');
+    controls.draw('options', { shown: Boolean(id) && (has.codeMode || (id === 'claude' ? Boolean(fastWay(id).speed) : has.speeds.length > 0)), icon: on.map(item => item[0]).join('') || (onlySpeeds(id) ? ICONS.speed : ICONS.options),
+      text: words || name, title: words ? now(name, words) : name, changed: on.length > 0, costly: Boolean(speed) });
     // Money beside the plan is said on the screen itself, not only in a menu.
     cost.hidden = !speed?.extraCost;
     cost.textContent = cost.hidden ? '' : fastCost(speed);

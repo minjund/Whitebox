@@ -116,7 +116,7 @@ async function run({ evaluate, waitFor, manager, win, fixture, reload }) {
   const controls = () => evaluate(`Object.fromEntries([...document.querySelectorAll('${start} .wb-chat-bar [data-chat-control]')].filter(node => !node.hidden).map(node => [node.dataset.chatControl, node.textContent]))`);
   const press = name => evaluate(`${control(name)}.click()`);
   const rows = async name => { await press(name); const found = await evaluate(`[...${menu}.querySelectorAll('[role=menuitemradio]')].map(row => [row.dataset.chatRow, row.innerText.replace(/\\s*\\n\\s*/g, ' | ')])`); await key(menu, 'Escape'); return found; };
-  const turnFast = async on => { await press('options'); await evaluate(`${menu}.querySelector('[data-chat-row=fast]').click()`); if (on) await evaluate(`${menu}.querySelector('[data-chat-row=fast-on]').click()`); else await key(menu, 'Escape'); };
+  const turnFast = async on => { await press('options'); await evaluate(`${menu}.querySelector('[data-chat-row=fast]').click()`); if (on) await evaluate(`${menu}.querySelector('[data-chat-row=fast-on]').click()`); await key(menu, 'Escape'); };
   const codeMode = async () => { await choose('options', 'codeMode'); await key(menu, 'Escape'); };
   const choose = async (name, id) => { await press(name); await evaluate(`${menu}.querySelector('[data-chat-row="${id}"]').click()`); };
   const pick = id => evaluate(`document.querySelector('${start} input[value=${id}]').click()`);
@@ -125,11 +125,11 @@ async function run({ evaluate, waitFor, manager, win, fixture, reload }) {
   const shown = (name, text) => waitFor(`${control(name)} && !${control(name)}.hidden && ${control(name)}.textContent === ${json(text)}`, `${name}: ${text}`);
   const extras = sent => Object.fromEntries(['model', 'effort', 'speed', 'codeMode', 'fast', 'permission'].filter(name => name in sent).map(name => [name, sent[name]]));
   assert.equal(await evaluate(`document.querySelectorAll('${start} select, ${start} input[type=checkbox]').length`), 0, 'no browser form controls');
-  assert.deepEqual(await controls(), { model: '기본 모델', effort: '추론 강도', options: '옵션' }, 'Codex: its speeds are the options, no code mode');
+  assert.deepEqual(await controls(), { model: '기본 모델', effort: '추론 강도', options: '속도' }, 'Codex: its speeds are the options, no code mode');
   assert.deepEqual(await rows('effort'), [['', '기본'], ['low', '낮음'], ['high', '높음']], 'an unknown default has its own row');
   await choose('model', 'gpt-b');
   assert.deepEqual(await rows('effort'), [['', '낮음 기본'], ['high', '높음'], ['ultra', 'Ultra | 작업을 나눠 동시에 처리해요 | 사용량이 많이 들어요'], ['persistent', 'Persistent | 오래 걸리는 작업을 계속해요']], 'a known default is marked on its level');
-  assert.deepEqual(await rows('options'), [['speed:', '표준 속도'], ['speed:priority', 'Fast | 2배 빠름 · 사용량이 더 들어요'], ['speed:ultrafast', 'Ultrafast | 사용량이 더 들어요']]);
+  assert.deepEqual(await rows('options'), [['speed:', '표준'], ['speed:priority', 'Fast | 2배 빠름 · 사용량이 더 들어요'], ['speed:ultrafast', 'Ultrafast | 사용량이 더 들어요']]);
   // By keyboard: open, move, pick; Escape closes the menu only. The focus stays on the button.
   await evaluate(`${control('effort')}.focus()`); await key(control('effort'), 'ArrowDown');
   await waitFor(`document.activeElement === ${menu} && ${control('effort')}.getAttribute('aria-expanded') === 'true'`, 'the menu has the focus');
@@ -147,7 +147,7 @@ async function run({ evaluate, waitFor, manager, win, fixture, reload }) {
   assert.deepEqual(await controls(), { model: 'GPT A', effort: '추론 낮음' });
   assert.deepEqual(await rows('effort'), [['', '낮음 기본'], ['odd', 'odd']], 'an unknown level shows as it is');
   await choose('model', 'gpt-b');
-  assert.deepEqual(await controls(), { model: 'GPT B', effort: '추론 낮음', options: '옵션' });
+  assert.deepEqual(await controls(), { model: 'GPT B', effort: '추론 낮음', options: '속도' });
   await choose('effort', 'ultra'); await choose('options', 'speed:priority');
   // Claude: Fast is on or off and belongs to Opus. Nothing above its cost line moves.
   await pick('claude');
@@ -157,18 +157,31 @@ async function run({ evaluate, waitFor, manager, win, fixture, reload }) {
   const still = await top();
   // It costs money, so a press asks first and says so; two presses change nothing.
   await press('options'); await evaluate(`${menu}.querySelector('[data-chat-row=fast]').click()`);
-  assert.deepEqual([await costly('options'), await evaluate(`${menu}.querySelector('[data-chat-row=fast-on]').innerText.replace(/\\s*\\n\\s*/g, ' | ')`)], [false, 'Fast 켜기 | Fast는 Opus 5.5로 실행되고, 요금제와 별도로 추가 사용량 요금이 들어요.'], 'one press does not turn it on');
-  await key(menu, 'Enter'); await key(menu, 'Escape');
-  assert.deepEqual([(await controls()).model, await costly('options')], ['Sonnet', false], 'nor does Enter by itself');
+  assert.deepEqual(await evaluate(`(button => [button.getAttribute('role'), ${control('options')}.classList.contains('is-costly'), button.innerText, document.getElementById(button.getAttribute('aria-describedby')).textContent])(${menu}.querySelector('[data-chat-row=fast-on]'))`), ['menuitem', false, 'Fast 켜기', 'Fast는 Opus 5.5로 실행되고, 요금제와 별도로 추가 사용량 요금이 들어요.'], 'one press does not turn it on');
+  const fastRow = () => evaluate(`(row => [row.getAttribute('role'), row.getAttribute('aria-checked'), row.getAttribute('aria-expanded'), row.classList.contains('is-active')])(${menu}.querySelector('[data-chat-row=fast]'))`);
+  assert.deepEqual(await fastRow(), ['menuitemcheckbox', 'false', 'true', true], 'its switch stays off, with the question open under it');
+  // Nor the text beside the button, the second click of a double click, or Enter once more.
+  await evaluate(`${menu}.querySelector('.wb-chat-confirm p').click(); ${menu}.querySelector('[data-chat-row=fast-on]').dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 2 }))`);
+  await key(menu, 'Enter');
+  assert.deepEqual([await fastRow(), await evaluate(`Boolean(${menu}.querySelector('[data-chat-row=fast-on]'))`)], [['menuitemcheckbox', 'false', 'false', true], false], 'the same press closes the question');
+  await key(menu, 'Escape');
+  assert.deepEqual([(await controls()).model, await costly('options')], ['Sonnet', false]);
   await turnFast(true);
   assert.deepEqual([(await controls()).model, (await controls()).options, await costly('options')], ['Opus 5.5', 'Fast', true], 'Fast is named on the closed button, with the model it runs on');
   assert.match(await evaluate(`document.querySelector('${start} .wb-start-cost').innerText`), /Opus 5\.5로 실행되고.*추가 사용량 요금/u);
   assert.equal(await top(), still, 'the cost line moves nothing above it');
   await turnFast(false);
   assert.deepEqual([(await controls()).model, await costly('options'), await evaluate(`document.querySelector('${start} .wb-start-cost').hidden`)], ['Sonnet', false, true], 'off at once, and back to the model from before');
-  // The same by keyboard: into Fast's page, past the way back, and on.
-  await press('options'); await key(menu, 'Enter'); await key(menu, 'ArrowDown'); await key(menu, 'ArrowDown'); await key(menu, 'Enter');
-  assert.deepEqual([await costly('options'), await evaluate(`document.activeElement === ${control('options')}`)], [true, true], 'Fast by keyboard');
+  // The same by keyboard: open the question, down to its button, and on.
+  await press('options'); await key(menu, 'Enter'); await key(menu, 'ArrowDown'); await key(menu, 'Enter');
+  assert.deepEqual([await costly('options'), await fastRow()], [true, ['menuitemcheckbox', 'true', null, true]], 'Fast by keyboard: its switch is seen to move');
+  await key(menu, 'Escape'); assert.equal(await evaluate(`document.activeElement === ${control('options')}`), true);
+  // Both on, in the narrowest window: each has its picture, inside the button. The resize closes an open menu a frame later.
+  const wide = win.getContentSize(), frames = () => evaluate('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))');
+  await codeMode(); win.setContentSize(360, 720); await waitFor('innerWidth === 360', 'the narrowest window'); await frames();
+  assert.deepEqual(await evaluate(`[...document.querySelectorAll('${start} [data-chat-control]:not([hidden])')].filter(button => { const box = button.getBoundingClientRect(); return [...button.querySelectorAll('svg')].some(icon => { const at = icon.getBoundingClientRect(); return at.width && (at.left < box.left || at.right > box.right); }); }).map(button => button.dataset.chatControl)`), [], 'every picture is inside its button');
+  assert.equal(await evaluate(`${control('options')}.querySelectorAll('svg').length`), 3, 'both that are on, and the arrow');
+  win.setContentSize(...wide); await waitFor(`innerWidth === ${wide[0]}`, 'the window as before'); await frames(); await codeMode();
   await turnFast(false);
   await turnFast(true); await choose('model', 'haiku');
   assert.deepEqual([await costly('options'), 'effort' in await controls()], [false, false], 'Haiku has neither');
@@ -194,7 +207,7 @@ async function run({ evaluate, waitFor, manager, win, fixture, reload }) {
   assert.deepEqual((await saved()).chatOptions, { claude: { effort: 'high', ultracode: true, codeMode: true, permission: '' }, codex: { effort: 'ultra', ultracode: false, codeMode: false, permission: '' } }, 'and its own options, but never the speed');
   await reload();
   await shown('effort', 'Ultra');
-  assert.deepEqual(await controls(), { model: 'GPT B', effort: 'Ultra', options: '옵션' }, 'a reload keeps them, at the standard speed');
+  assert.deepEqual(await controls(), { model: 'GPT B', effort: 'Ultra', options: '속도' }, 'a reload keeps them, at the standard speed');
   await pick('claude');
   assert.deepEqual([(await controls()).effort, (await controls()).options], ['추론 높음 · Ultracode', '코드 모드']);
   await pick('codex');
@@ -204,12 +217,12 @@ async function run({ evaluate, waitFor, manager, win, fixture, reload }) {
   await press('model'); await waitFor(`${menu}.innerText.includes('불러오지 못했어요')`, 'an unreadable list says so'); await key(menu, 'Escape');
   assert.deepEqual(await controls(), { model: 'gpt-b' }, 'and keeps the model alone');
   codexModels([MODELS.codex[0]]); await reload(); await shown('effort', '추론 강도');
-  assert.deepEqual(await controls(), { model: '기본 모델', effort: '추론 강도', options: '옵션' }, 'a model no longer offered is the default, without its level');
+  assert.deepEqual(await controls(), { model: '기본 모델', effort: '추론 강도', options: '속도' }, 'a model no longer offered is the default, without its level');
   // Saved values that are not ours are ignored.
   fixture.setProviders(READY);
   await reload(`(() => { const key = 'whitebox:workspace:v2', saved = JSON.parse(localStorage.getItem(key)); saved.chatOptions = { claude: { speed: 'fast' }, codex: { effort: 7, speed: 'priority', fast: true } }; localStorage.setItem(key, JSON.stringify(saved)); })()`);
   await shown('effort', '추론 낮음');
-  assert.deepEqual(await controls(), { model: 'GPT B', effort: '추론 낮음', options: '옵션' }, 'invalid options are the defaults, and a speed saved by an earlier version is not used');
+  assert.deepEqual(await controls(), { model: 'GPT B', effort: '추론 낮음', options: '속도' }, 'invalid options are the defaults, and a speed saved by an earlier version is not used');
   await choose('effort', 'ultra'); await choose('options', 'speed:priority');
   await pick('claude'); await choose('effort', 'high'); await codeMode(); await pick('codex');
 
@@ -218,6 +231,12 @@ async function run({ evaluate, waitFor, manager, win, fixture, reload }) {
   const lost = () => evaluate(`(node => node.hidden ? '' : node.textContent)(document.querySelector('${start} .wb-start-lost'))`);
   assert.deepEqual(await permission(), ['CLI 설정 따름', false], 'Codex: its settings do not say');
   assert.deepEqual((await rows('permission')).map(([id, words]) => [id, words.split(' | ')[0]]), [['', 'CLI 설정 따름'], ['read-only', '읽기만'], ['ask', '필요할 때 묻기'], ['auto', '자동 검토'], ['bypass', '권한 우회']]);
+  // Each permission has a picture of its own, the same one in the menu and on the button.
+  const drawn = () => evaluate(`${control('permission')}.querySelector('svg').innerHTML`);
+  const pictures = async () => { await press('permission'); const found = await evaluate(`[...${menu}.querySelectorAll('[data-chat-row]')].map(row => [row.dataset.chatRow, row.querySelector('.wb-chat-lead svg').innerHTML])`); await key(menu, 'Escape'); return found; };
+  const codexPictures = await pictures();
+  assert.equal(new Set(codexPictures.map(item => item[1])).size, 5);
+  for (const [id, picture] of [...codexPictures.slice(1), codexPictures[0]]) { await choose('permission', id); assert.equal(await drawn(), picture, `the picture of ${id || 'the CLI settings'}`); }
   await choose('permission', 'bypass');
   assert.deepEqual(await permission(), ['권한 우회', true], 'bypassing is seen without opening the menu');
   assert.match(await evaluate(`${control('permission')}.getAttribute('aria-label')`), /권한 · 권한 우회/u);
@@ -225,6 +244,7 @@ async function run({ evaluate, waitFor, manager, win, fixture, reload }) {
   await pick('claude');
   assert.deepEqual(await permission(), ['CLI 설정 · 항상 묻기', false], 'one AI\'s permission is not the other\'s');
   assert.match((await rows('permission'))[0][1], /항상 묻기.*폴더 설정에 따라 다를 수 있어요/u);
+  { const found = await pictures(); assert.equal(new Set(found.map(item => item[1])).size, 6); assert.equal(await drawn(), found.find(item => item[0] === 'ask')[1], 'the settings\' own permission, where it is known'); }
   await choose('permission', 'plan'); await settle(50);
   assert.deepEqual([(await saved()).chatOptions.claude.permission, (await saved()).chatOptions.codex.permission], ['plan', 'bypass']);
   await reload(); await shown('permission', '계획만 세우기');
@@ -315,7 +335,7 @@ async function run({ evaluate, waitFor, manager, win, fixture, reload }) {
   await evaluate('document.querySelector("#wbSpaces [data-add-panel-terminal]").click()');
   await waitFor(visible(start), 'the panel\'s start screen');
   // The defaults send nothing extra.
-  assert.deepEqual(await controls(), { model: 'GPT B', effort: 'Ultra', options: '옵션' }, 'the speed of the last chat is not carried over');
+  assert.deepEqual(await controls(), { model: 'GPT B', effort: 'Ultra', options: '속도' }, 'the speed of the last chat is not carried over');
   await choose('model', ''); await choose('effort', ''); await choose('permission', '');
   await type('나란히'); await enter();
   await waitFor('document.querySelectorAll("#wbCanvas .wb-pane").length === 2 && document.querySelectorAll("#wbCanvas .wb-pane.is-chat").length === 1', 'the new chat opens beside the panel\'s terminal');

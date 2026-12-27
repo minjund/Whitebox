@@ -496,7 +496,7 @@
 /* Nothing asks before it acts: seen without opening the menu. */
 #terminalWorkspace .wb-chat-control.is-danger { background:color-mix(in srgb, var(--wb-summary-risk) 13%, transparent); color:var(--wb-summary-risk); }
 #terminalWorkspace .wb-chat-control.is-danger:is(:hover, [aria-expanded=true]) { background:color-mix(in srgb, var(--wb-summary-risk) 22%, transparent); }
-#terminalWorkspace .wb-chat-menu [data-danger] :is(b, small) { color:var(--wb-summary-risk); }
+#terminalWorkspace .wb-chat-menu [data-danger] :is(b, small), #terminalWorkspace .wb-chat-menu [data-danger][data-chat-row] > .wb-chat-lead { color:var(--wb-summary-risk); }
 #terminalWorkspace .wb-chat-control .wb-icon { flex:none; width:14px; height:14px; }
 #terminalWorkspace .wb-chat-control i { font-style:normal; white-space:pre; }
 #terminalWorkspace .wb-chat-control > span { min-width:0; overflow:hidden; text-overflow:ellipsis; }
@@ -516,18 +516,28 @@
   #terminalWorkspace :is(.wb-chat-control[aria-pressed=true], .is-costly[data-chat-control=options]) { background:color-mix(in srgb, currentColor 16%, transparent); }
   #terminalWorkspace .wb-chat-control[data-chat-control] > svg:first-child { display:block; }
   #terminalWorkspace .wb-chat-control[data-chat-control] { flex:none; justify-content:center; width:30px; padding:0; }
+  #terminalWorkspace .wb-chat-control[data-chat-control=options]:has(> svg + svg) { width:46px; }
 }
 /* Two lines: attach, stop and send, then the controls. */
 @container wb-chat-box (max-width:230px) {
   #terminalWorkspace .is-rich .wb-chat-bar { flex-wrap:wrap; gap:2px; }
   #terminalWorkspace .is-rich .wb-chat-bar::after { content:""; order:1; flex:0 0 100%; }
   #terminalWorkspace .is-rich .wb-chat-control[data-chat-control] { order:2; width:28px; }
+  #terminalWorkspace .is-rich .wb-chat-control[data-chat-control=options]:has(> svg + svg) { width:42px; }
 }
 #terminalWorkspace .wb-chat-menu { position:fixed; inset:auto; box-sizing:border-box; width:max-content; min-width:200px; max-width:min(320px, calc(100vw - 16px)); margin:0; overflow:auto; scrollbar-width:thin; scrollbar-color:var(--chat-line) transparent; padding:4px; border:1px solid var(--chat-line); border-radius:12px; background:var(--clean-surface, var(--wb-panel)); color:var(--chat-text); box-shadow:0 8px 24px #0003; outline:0; font-size:13px; line-height:1.45; word-break:keep-all; }
 #terminalWorkspace .wb-chat-menu [data-chat-row] { display:flex; align-items:center; gap:12px; min-height:32px; padding:6px 8px 6px 10px; border-radius:8px; cursor:pointer; }
 #terminalWorkspace .wb-chat-menu :is([data-chat-row].is-active, [role=menuitem]:hover) { background:var(--chat-s2); }
 #terminalWorkspace .wb-chat-menu [data-chat-row] > span { flex:1; min-width:0; }
 #terminalWorkspace .wb-chat-menu [data-chat-row] > svg { flex:none; visibility:hidden; }
+/* The picture of a row stands beside its name, also above a note of two lines. */
+#terminalWorkspace .wb-chat-menu [data-chat-row] > .wb-chat-lead { flex:none; align-self:flex-start; display:grid; place-items:center; height:19px; margin-right:-2px; color:var(--chat-muted); }
+#terminalWorkspace .wb-chat-menu [aria-checked=true] > .wb-chat-lead { color:var(--chat-text); }
+/* What a switch asks before it goes on, under its name; only the button agrees. */
+#terminalWorkspace .wb-chat-confirm { padding:2px 8px 8px 36px; }
+#terminalWorkspace .wb-chat-menu .wb-chat-confirm > p { padding:0 0 8px; line-height:1.5; }
+#terminalWorkspace .wb-chat-menu .wb-chat-confirm > [data-chat-row] { display:inline-flex; min-height:28px; padding:0 12px; border:1px solid var(--chat-line); border-radius:7px; font-weight:500; }
+#terminalWorkspace .wb-chat-menu .wb-chat-confirm > [data-chat-row].is-active { outline:2px solid var(--wb-accent); outline-offset:1px; }
 #terminalWorkspace .wb-chat-menu [aria-checked=true] > svg { visibility:visible; }
 #terminalWorkspace .wb-chat-menu b { font-weight:400; overflow-wrap:anywhere; }
 #terminalWorkspace .wb-chat-menu i { margin-left:8px; color:var(--chat-muted); font-size:12px; font-style:normal; }
