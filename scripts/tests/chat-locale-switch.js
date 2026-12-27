@@ -51,6 +51,9 @@ module.exports = async function chatLocaleChecks({ evaluate, waitFor, win, fixtu
   await pick('model', 'opus'); await pick('effort', 'high');
   await pick('permission', 'bypass'); await pick('options', 'codeMode');
   await evaluate(`(() => { const row = name => document.querySelector('.wb-chat-start .wb-chat-menu [data-chat-row=' + name + ']').click(); row('fast'); row('fast-on'); return true; })()`);
+  // Its switches leave the options menu open. An open menu has its own round below.
+  await evaluate(`${startNode}.querySelector('.wb-chat-menu').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))`);
+  assert.equal(await evaluate(`${startNode}.querySelector('.wb-chat-menu').matches(':popover-open')`), false, 'the options menu is closed');
   await attach(startNode, Array.from({ length: 11 }, (_, index) => `file-${index}.txt`));
   assert.equal(await evaluate(`${startNode}.querySelector('.wb-start-error').hidden || ${startNode}.querySelector('.wb-start-cost').hidden`), false, 'an error and the cost are on the screen');
   await evaluate(`(() => { const box = ${startNode}.querySelector('textarea'); box.focus(); box.value = 'TYPED TEXT'; box.setSelectionRange(2, 5); return true; })()`);
