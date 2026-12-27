@@ -166,6 +166,10 @@ async function run({ evaluate, waitFor, manager, win, fixture, reload }) {
   assert.equal(await top(), still, 'the cost line moves nothing above it');
   await turnFast(false);
   assert.deepEqual([(await controls()).model, await costly('options'), await evaluate(`document.querySelector('${start} .wb-start-cost').hidden`)], ['Sonnet', false, true], 'off at once, and back to the model from before');
+  // The same by keyboard: into Fast's page, past the way back, and on.
+  await press('options'); await key(menu, 'Enter'); await key(menu, 'ArrowDown'); await key(menu, 'ArrowDown'); await key(menu, 'Enter');
+  assert.deepEqual([await costly('options'), await evaluate(`document.activeElement === ${control('options')}`)], [true, true], 'Fast by keyboard');
+  await turnFast(false);
   await turnFast(true); await choose('model', 'haiku');
   assert.deepEqual([await costly('options'), 'effort' in await controls()], [false, false], 'Haiku has neither');
   await choose('model', 'opus');

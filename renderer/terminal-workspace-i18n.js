@@ -169,7 +169,7 @@
   ['모델 {name} (그 계정의 기본 모델로 시작해요)', 'model {name} (starts on that account\'s default model)', '模型 {name}（将使用该账号的默认模型）'],
   ['추론 강도 {name}', 'effort {name}', '推理强度 {name}'],
   ['Fast (요금이 따로 들어서 꺼진 채로 시작해요)', 'Fast (billed separately, so it starts off)', 'Fast（单独计费，因此默认关闭）'],
-  ['권한 확인 건너뛰기 (다시 물어봐요)', 'skipping permission checks (Claude will ask again)', '跳过权限确认（Claude 将重新询问）'],
+  ['권한 우회 (다시 물어봐요)', 'bypassing permissions (Claude will ask again)', '绕过权限（Claude 将重新询问）'],
   ['실행 옵션 {name}', 'launch option {name}', '启动选项 {name}'],
   ['고르면 바꾸기 전에 달라지는 점을 먼저 보여 드려요.', 'Choosing one first shows what will change.', '选择后会先说明将发生的变化。'],
   ['계정 목록', 'Accounts', '账号列表'],

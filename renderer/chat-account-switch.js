@@ -50,7 +50,7 @@ window.WhiteboxChatAccountSwitch = function createChatAccountSwitch({ api, t, es
     DECLINED: '계정을 바꾸지 않기로 골랐어요.', TERMINAL_CLOSED: '터미널이 닫혔어요.', APP_RESTARTED: '바꾸는 중에 앱이 다시 시작됐어요.',
   };
   const why = code => t(FAILED[code] || '바꾸지 못했어요. 다시 골라 주세요.');
-  const LOST = { model: '모델 {name} (그 계정의 기본 모델로 시작해요)', effort: '추론 강도 {name}', fast: 'Fast (요금이 따로 들어서 꺼진 채로 시작해요)', bypass: '권한 확인 건너뛰기 (다시 물어봐요)', flag: '실행 옵션 {name}' };
+  const LOST = { model: '모델 {name} (그 계정의 기본 모델로 시작해요)', effort: '추론 강도 {name}', fast: 'Fast (요금이 따로 들어서 꺼진 채로 시작해요)', bypass: '권한 우회 (다시 물어봐요)', flag: '실행 옵션 {name}' };
   const lost = ({ kind, name }) => t(LOST[kind] || '{name}').replace('{name}', name);
 
   function plan(id, account) {
