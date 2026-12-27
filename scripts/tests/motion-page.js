@@ -26,7 +26,16 @@ module.exports = `${require('./motion-slow-frame')}
   // What plays in \`node\` (spinners left out): it has been made, also when its first frame is still to come.
   const moving = node => node.getAnimations({ subtree: true }).filter(item => item.playState === 'running' && item.effect.getTiming().iterations !== Infinity);
   const seek = (node, ms) => { const list = moving(node); for (const item of list) item.currentTime = ms; return list.length; };
-  const rest = async node => { for (const end = performance.now() + 5000; performance.now() < end;) { if (!moving(node).length) return; await wait(16); } throw new Error('Never came to rest: ' + (node.id || node.className)); };
+  // The window of a check is never shown, and there Chromium now and then leaves a motion waiting
+  // for its start for good, while frames go on. One that waited 2 seconds is started here; it still has to end by itself.
+  const rest = async node => {
+    for (const began = performance.now(); performance.now() - began < 5000; await wait(16)) {
+      const list = moving(node);
+      if (!list.length) return;
+      if (performance.now() - began > 2000) for (const item of list) if (item.pending) item.startTime = document.timeline.currentTime;
+    }
+    throw new Error('Never came to rest: ' + (node.id || node.className) + ' ' + JSON.stringify(moving(node).map(item => [item.animationName || item.transitionProperty || item.id, item.effect.target?.className, item.effect.pseudoElement, item.pending, item.currentTime])));
+  };
   const look = node => { const style = getComputedStyle(node); return style.display === 'none' ? 'gone' : Number(style.opacity) === 1 ? 'full' : 'part'; };
   // What the helpers of motion.js begin on nodes of \`selector\` while \`action\` runs. For "nothing
   // plays": looking afterwards would miss a motion that a slow computer has already finished.
