@@ -83,6 +83,8 @@
   ["새로 여는 Codex 대화에도 적용돼요.", "Also applies to new Codex chats.", "也会应用于新打开的 Codex 对话。"],
   ["여기에 놓으면 첨부돼요", "Drop to attach", "放在这里即可附加"],
   ["첨부 빼기", "remove attachment", "移除附件"],
+  ["크게 보기", "view larger", "查看大图"],
+  ["이 이미지를 열 수 없어요.", "Could not open this image.", "无法打开这张图片。"],
   ["파일은 한 번에 10개까지 첨부할 수 있어요.", "Attach up to 10 files at a time.", "一次最多附加 10 个文件。"],
   ["20MB보다 큰 파일은 첨부할 수 없어요.", "Files over 20 MB cannot be attached.", "不能附加超过 20 MB 的文件。"],
   ["첨부한 파일을 저장하지 못했어요", "Could not save the attached file", "未能保存附加的文件"],
