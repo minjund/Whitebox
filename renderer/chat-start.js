@@ -10,11 +10,12 @@ window.WhiteboxChatStart = function createChatStart(context) {
   const kit = window.WhiteboxChatComposer({ api, t, esc }), parts = window.WhiteboxChatControls({ t, esc }), accounts = window.WhiteboxChatAccounts({ t });
   const { now } = parts;
   let known = null, checkedAt = 0, checking = false, sending = false;
+  let reading = null; // the check under way
   let picked = 'claude', folderKey = '';
   let models = {}; // provider -> the model id chosen last; none = the AI's own default
   let account = ''; // the Claude account chosen last; accounts.forNewChat() says which one is used
   let knownFor = ''; // the Claude account the lists in `known` are for
-  let options = {}; // provider -> { effort, ultracode, codeMode } chosen last
+  let options = {}; // provider -> { effort, ultracode, codeMode, permission } chosen last
   // Speeds that use more are for the next message only: provider -> { speed, model },
   // `model` being the one picked before Claude's Fast took its own. Never saved.
   let faster = {};
@@ -26,12 +27,13 @@ window.WhiteboxChatStart = function createChatStart(context) {
     <div class="wb-start-providers" role="radiogroup" aria-label="AI 고르기">${PROVIDERS.map(([id, name]) => `<label data-start-provider="${id}"><input type="radio" name="wbStartProvider" value="${id}"><span>${window.WhiteboxProviderLogo(id)}${name}</span></label>`).join('')}</div>
     <p class="wb-start-note" role="status" hidden></p>
     <p class="wb-start-error" role="alert" hidden></p>
-    ${kit.html({ placeholder: '첫 메시지를 써 주세요', tools: parts.html('codeMode', parts.ICONS.code, false), actions: parts.rowHtml() })}
+    ${kit.html({ placeholder: '첫 메시지를 써 주세요', tools: parts.html('options', parts.ICONS.options), actions: parts.html('model', parts.ICONS.model) + parts.html('effort', parts.ICONS.effort) })}
+    <div class="wb-start-context">${parts.html('folder', icon('folder'))}${parts.html('account', parts.ICONS.account)}${parts.html('permission', parts.ICONS.permission)}</div>
     <p class="wb-start-cost" role="status" hidden></p>
-    ${parts.html('folder', icon('folder'))}</div>
+    <p class="wb-start-lost" role="status" hidden></p></div>
     <div class="wb-chat-log" role="log" aria-live="polite" hidden></div>`]);
   const $ = selector => node.querySelector(selector);
-  const body = $('.wb-start-body'), log = $('.wb-chat-log'), note = $('.wb-start-note'), error = $('.wb-start-error'), cost = $('.wb-start-cost');
+  const body = $('.wb-start-body'), log = $('.wb-chat-log'), note = $('.wb-start-note'), error = $('.wb-start-error'), cost = $('.wb-start-cost'), lost = $('.wb-start-lost');
   const nameOf = id => PROVIDERS.find(item => item[0] === id)?.[1] || '';
   const composer = kit.attach({ node, submit, report: showError });
 
@@ -61,11 +63,27 @@ window.WhiteboxChatStart = function createChatStart(context) {
     const entry = (model ? modelsOf(id).find(item => item.id === model) : known?.[id]) || {};
     return { ...parts.abilities(entry), codeMode: known?.[id]?.codeMode === true };
   }
+  // The permissions this AI can start with, or null when main has not said (still reading, or
+  // the reading failed): then the last choice stands, and main checks it.
+  const told = id => id !== 'claude' || knownFor === accountFor('claude') ? known?.[id] : null; // for the account in use
+  const permissionsOf = id => Array.isArray(told(id)?.permissions) ? known[id].permissions.filter(item => item && typeof item.id === 'string' && item.id) : null;
+  const savedPermission = id => options[id]?.permission || '';
+  function permissionFor(id) {
+    const value = savedPermission(id), list = permissionsOf(id);
+    return !list || list.some(item => item.id === value) ? value : '';
+  }
+  const lostPermission = id => Boolean(permissionsOf(id)?.length && savedPermission(id) !== permissionFor(id));
+  const isDanger = (id, value) => Boolean(value) && (permissionsOf(id)?.find(item => item.id === value)?.danger ?? value === 'bypass') === true;
+  // What the AI's own settings say, as far as main could read them ('' = not known).
+  const usualPermission = id => typeof told(id)?.defaultPermission === 'string' ? known[id].defaultPermission : '';
+  // Codex's Plan mode changes nothing about what is allowed: the CLI settings go on
+  // deciding that, so it is as dangerous as they are.
+  const actsUnasked = (id, value) => isDanger(id, !value || id === 'codex' && value === 'plan' ? usualPermission(id) : value);
   // Everything a start asks for beside the AI: only what this AI and model have now
   // (main refuses anything else), so a remembered choice can wait without being sent.
   function choiceFor(id) {
     const model = modelFor(id), has = abilities(id, model), saved = options[id] || {}, wanted = faster[id]?.speed || '';
-    return { model, effort: has.efforts.includes(saved.effort) && saved.effort !== has.defaultEffort ? saved.effort : '', ultracode: Boolean(has.ultracode && saved.ultracode), speed: has.speeds.some(item => item.id === wanted) ? wanted : '', codeMode: Boolean(has.codeMode && saved.codeMode) };
+    return { model, effort: has.efforts.includes(saved.effort) && saved.effort !== has.defaultEffort ? saved.effort : '', ultracode: Boolean(has.ultracode && saved.ultracode), speed: has.speeds.some(item => item.id === wanted) ? wanted : '', codeMode: Boolean(has.codeMode && saved.codeMode), permission: permissionFor(id) };
   }
   function keep(id, { model, speed, ...rest }) {
     models = { ...models, [id]: model }; options = { ...options, [id]: rest };
@@ -88,9 +106,9 @@ window.WhiteboxChatStart = function createChatStart(context) {
   }
   // A new model keeps only the level and speed it has itself; those left behind do not come back.
   function change(name, value) {
-    const id = current();
-    if (name === 'model') { models = { ...models, [id]: value }; if (faster[id]) faster = { ...faster, [id]: { speed: faster[id].speed } }; keep(id, choiceFor(id)); }
-    else keep(id, { ...choiceFor(id), [name]: value });
+    const id = current(), choice = () => ({ ...choiceFor(id), permission: savedPermission(id) }); // One that waits for its list is not lost to another choice.
+    if (name === 'model') { models = { ...models, [id]: value }; if (faster[id]) faster = { ...faster, [id]: { speed: faster[id].speed } }; keep(id, choice()); }
+    else keep(id, { ...choice(), [name]: value });
     draw();
   }
   // Claude's Fast runs on some models only: the picked one, or else the first of those, as Claude's own /fast does.
@@ -98,6 +116,8 @@ window.WhiteboxChatStart = function createChatStart(context) {
     const own = abilities(id).speeds[0], model = own ? null : modelsOf(id).find(item => abilities(id, item.id).speeds.length);
     return { model, speed: own || model && abilities(id, model.id).speeds[0] };
   }
+  // Codex has its speeds and nothing else there: the control goes by that name.
+  const onlySpeeds = id => id !== 'claude' && !abilities(id).codeMode;
   function turnFastOn() {
     const id = current(), { model, speed } = fastWay(id);
     if (!speed) return;
@@ -123,44 +143,69 @@ window.WhiteboxChatStart = function createChatStart(context) {
       return { label: t('추론 강도'), value: effort, rows: [...parts.effortRows(has), ...(has.ultracode ? [parts.ultracodeRow(ultracode)] : [])],
         pick: next => next === 'ultracode' ? change('ultracode', !choiceFor(id).ultracode) : change('effort', next) };
     },
-    speed() {
-      const id = current();
-      return { label: t('속도'), value: choiceFor(id).speed, pick: next => change('speed', next), rows: parts.speedRows(abilities(id).speeds) };
+    // What is changed less often, together: Codex's speeds, Claude's Fast and code mode.
+    options(page) {
+      const id = current(), choice = choiceFor(id), has = abilities(id), { speed } = fastWay(id), label = t(onlySpeeds(id) ? '속도' : '옵션'), rows = [];
+      if (id !== 'claude') rows.push(...(has.speeds.length ? parts.speedRows(has.speeds) : []).map(row => ({ ...row, id: `speed:${row.id}` })));
+      else if (speed) {
+        // Turning Fast on costs money, so it is said and asked first, as in a running chat. Off at once.
+        rows.push({ id: 'fast', icon: parts.ICONS.speed, name: 'Fast', note: t(speed.extraCost ? '더 빨리 답해요 · 추가 요금이 들어요' : '더 빨리 답해요'), toggle: true, on: Boolean(choice.speed), ...(choice.speed ? {} : { asks: 'fast' }) });
+        if (page === 'fast' && !choice.speed) rows.push({ id: 'fast-on', name: t('Fast 켜기'), note: speed.extraCost ? fastCost(speed) : '', confirm: true });
+      }
+      if (has.codeMode) rows.push({ id: 'codeMode', icon: parts.ICONS.code, name: t('코드 모드'), tag: t('실험 기능'), note: t('코드를 써서 여러 작업을 한 번에 처리해요'), toggle: true, on: choice.codeMode });
+      return { label, value: `speed:${choice.speed}`, rows, pick(next) {
+        if (next === 'codeMode') change('codeMode', !choiceFor(id).codeMode);
+        else if (next === 'fast-on') turnFastOn();
+        else if (next === 'fast') { forgetSpeed(id); savePicked(); draw(); }
+        else change('speed', next.slice('speed:'.length));
+      } };
     },
-    // Turning it on costs money, so it is said and asked first, as in a running chat.
-    fast() {
-      const { speed } = fastWay(current());
-      return { label: 'Fast', value: null, rows: speed ? [{ id: speed.id, name: t('Fast 켜기'), note: speed.extraCost ? fastCost(speed) : '', action: true }] : [], pick: turnFastOn };
+    permission() {
+      const id = current(), value = permissionFor(id), usual = usualPermission(id), list = permissionsOf(id) || (value ? [{ id: value }] : []);
+      const note = usual ? t('설정 파일에는 ‘{name}’으로 되어 있어요. 폴더 설정에 따라 다를 수 있어요.').replace('{name}', parts.permissionWords(id, usual).name) : t('이 컴퓨터의 {ai} 설정을 그대로 써요.').replace('{ai}', nameOf(id));
+      return { label: t('권한'), value, pick: next => change('permission', next),
+        rows: [{ id: '', icon: parts.permissionIcon('cli'), name: t('CLI 설정 따름'), note, danger: actsUnasked(id, '') }, ...list.map((item, at) => ({ id: item.id, icon: parts.permissionIcon(item.id), ...parts.permissionWords(id, item.id), danger: actsUnasked(id, item.id), divided: !at }))] };
     },
     folder() {
       return { label: t('작업 폴더'), value: folderKey, pick: pickFolder,
         rows: [...context.folders().map(item => ({ id: item.id, name: item.name, note: item.cwd, path: true })), { id: '+', name: t('다른 폴더 고르기…'), divided: true }] };
     },
   };
-  const controls = parts.attach({ node, input: composer.input, menus: MENUS, press(name) {
-    if (name === 'fast' && choiceFor(current()).speed) { forgetSpeed(current()); savePicked(); draw(); } // Off at once; on opens its menu.
-    else if (name === 'codeMode') change('codeMode', !choiceFor(current()).codeMode);
-    else return false;
-    return true;
-  } });
+  const controls = parts.attach({ node, input: composer.input, menus: MENUS });
   node.addEventListener('scroll', controls.close);
 
   function drawControls() {
     const id = current(), choice = choiceFor(id), has = abilities(id), speed = has.speeds.find(item => item.id === choice.speed);
     // Fast runs on a model of its own, whatever was picked.
     const model = speed?.runsOn || modelName(id, choice.model), effort = choice.effort || has.defaultEffort;
-    const used = accountFor(id);
-    controls.draw('account', { shown: Boolean(used), text: accounts.nameOf(used), title: now(t('Claude 계정'), accounts.nameOf(used)) });
+    const profile = accounts.nameOf(accountFor(id)) || t('기본 프로필');
+    controls.draw('account', { shown: id === 'claude' && accounts.several(), text: profile, title: now(t('Claude 계정'), profile) });
+    const usual = usualPermission(id), named = value => parts.permissionWords(id, value).name;
+    const permission = choice.permission ? named(choice.permission) : usual ? `${t('CLI 설정')} · ${named(usual)}` : t('CLI 설정 따름');
+    controls.draw('permission', { shown: Boolean(id && (permissionsOf(id) ? permissionsOf(id).length : choice.permission)), icon: parts.permissionIcon(choice.permission || usual || 'cli'), text: permission, title: now(t('권한'), permission), changed: Boolean(choice.permission), danger: actsUnasked(id, choice.permission) });
     controls.draw('model', { shown: Boolean(id), text: model, title: now(t('모델'), model), changed: Boolean(choice.model) });
     controls.draw('effort', { ...parts.effortLook(effort, choice.ultracode), shown: has.efforts.length > 0, ...(effort || choice.ultracode ? {} : { title: now(t('추론 강도'), t('기본')) }), changed: Boolean(choice.effort || choice.ultracode) });
-    // Claude has one fast mode, on or off; Codex lists its speeds.
-    controls.draw('fast', { shown: id === 'claude' && modelsOf(id).some(item => abilities(id, item.id).speeds.length), text: 'Fast', title: now('Fast', t(speed ? '켜짐' : '꺼짐')), costly: Boolean(speed) });
-    controls.draw('speed', { shown: id !== 'claude' && has.speeds.length > 0, text: speed ? speed.label || speed.id : t('속도'), title: now(t('속도'), speed ? speed.label || speed.id : t('표준')), costly: Boolean(speed) });
-    controls.draw('codeMode', { shown: has.codeMode, text: t('코드 모드'), title: `${t('코드 모드')} (${t('실험 기능')}) · ${t('Claude가 코드를 써서 여러 작업을 한 번에 처리해요.')}`, changed: choice.codeMode });
+    // What is on is on the closed button, picture and name; what costs more is in the accent.
+    const { ICONS } = parts, name = t(onlySpeeds(id) ? '속도' : '옵션');
+    const on = [speed && [ICONS.speed, speed.label || speed.id], choice.codeMode && [ICONS.code, t('코드 모드')]].filter(Boolean), words = on.map(item => item[1]).join(' · ');
+    controls.draw('options', { shown: Boolean(id) && (has.codeMode || (id === 'claude' ? Boolean(fastWay(id).speed) : has.speeds.length > 0)), icon: on.map(item => item[0]).join('') || (onlySpeeds(id) ? ICONS.speed : ICONS.options),
+      text: words || name, title: words ? now(name, words) : name, changed: on.length > 0, costly: Boolean(speed) });
     // Money beside the plan is said on the screen itself, not only in a menu.
     cost.hidden = !speed?.extraCost;
     cost.textContent = cost.hidden ? '' : fastCost(speed);
+    // A last choice that is not to be had any more: what is used instead.
+    const missed = [id === 'claude' && accounts.lost(account) && t('지난번에 고른 Claude 계정을 쓸 수 없어서 ‘{name}’으로 시작해요.').replace('{name}', profile),
+      lostPermission(id) && t('지난번에 고른 권한(‘{name}’)을 쓸 수 없어서 CLI 설정을 따라요.').replace('{name}', named(savedPermission(id)))].filter(Boolean).join('\n');
+    lost.hidden = !missed;
+    if (lost.textContent !== missed) lost.textContent = missed;
     controls.redraw();
+  }
+  // Said once: a chat that began without them settles it. An account that is only signed out waits.
+  function settleLost(id) {
+    const gone = id === 'claude' && accounts.lost(account) === 'gone', refused = lostPermission(id);
+    if (gone) account = '';
+    if (refused) options = { ...options, [id]: { ...options[id], permission: '' } };
+    if (gone || refused) savePicked();
   }
 
   function draw() {
@@ -194,9 +239,10 @@ window.WhiteboxChatStart = function createChatStart(context) {
   // Which AIs this computer can run (the login shell's PATH, read by main). An unanswered check never blocks a start:
   // main says so itself when the AI is missing.
   // Claude's models and options are those of the account in use.
-  async function check(force = false) {
+  function check(force = false) { return reading || (reading = read(force).finally(() => { reading = null; })); }
+  async function read(force) {
     const used = accountFor('claude');
-    if (checking || !force && used === knownFor && Date.now() - checkedAt < RECHECK_MS) return;
+    if (!force && used === knownFor && Date.now() - checkedAt < RECHECK_MS) return;
     checking = true; draw();
     try {
       const result = await api.terminalCollaboration({ operation: 'chat-providers', ...(force ? { refresh: true } : {}), ...(used ? { account: used } : {}) });
@@ -204,7 +250,7 @@ window.WhiteboxChatStart = function createChatStart(context) {
     } catch (failure) { console.warn('chat-start providers:', failure); }
     checking = false; checkedAt = Date.now(); knownFor = used; draw();
     // Another account was chosen meanwhile.
-    if (accountFor('claude') !== used) await check();
+    if (accountFor('claude') !== used) await read(false);
   }
 
   const preparing = provider => t('{ai} 준비 중…').replace('{ai}', nameOf(provider));
@@ -242,7 +288,7 @@ window.WhiteboxChatStart = function createChatStart(context) {
     const bubble = log.querySelector('.wb-chat-bubble').getBoundingClientRect();
     window.WhiteboxMotion?.play(log, [{ translate: `${written.left - bubble.left}px ${written.top - bubble.top}px` }, { translate: '0px 0px' }], { duration: 'slow', easing: 'move' });
     let failed = false;
-    try { await context.start(draft); forgetSpeed(provider); }
+    try { await context.start(draft); forgetSpeed(provider); settleLost(provider); }
     catch (failure) { failed = true; giveBack(draft, failure.say || String(failure.message || failure)); }
     finally { sending = false; body.inert = false; node.classList.remove('is-sending'); log.hidden = true; log.innerHTML = ''; draw(); }
     // Hiding the box took its focus: back to the words that came back, unless the person went elsewhere.
@@ -252,7 +298,7 @@ window.WhiteboxChatStart = function createChatStart(context) {
   // model and options, unless another message is being written here already.
   function giveBack(draft, message) {
     if (draft.choice && !composer.text() && !composer.files().length) {
-      const { model = '', effort = '', ultracode = false, speed = '', codeMode = false } = draft.choice, sent = { model, effort, ultracode, speed, codeMode }, before = modelFor(draft.provider);
+      const { model = '', effort = '', ultracode = false, speed = '', codeMode = false, permission = '' } = draft.choice, sent = { model, effort, ultracode, speed, codeMode, permission }, before = modelFor(draft.provider);
       if (draft.provider !== current()) picked = draft.provider;
       if (draft.account && draft.account !== accountFor('claude')) { account = draft.account; check(); }
       if (speed && before !== model && !faster[draft.provider]) faster = { ...faster, [draft.provider]: { speed, model: before } };
@@ -291,7 +337,7 @@ window.WhiteboxChatStart = function createChatStart(context) {
       if (PROVIDERS.some(item => item[0] === value)) picked = value;
       models = Object.fromEntries(PROVIDERS.map(([id]) => [id, saved?.[id]]).filter(([, model]) => typeof model === 'string' && model));
       options = Object.fromEntries(PROVIDERS.map(([id]) => [id, savedOptions?.[id]]).filter(([, item]) => item && typeof item === 'object')
-        .map(([id, item]) => [id, { effort: typeof item.effort === 'string' ? item.effort : '', ultracode: item.ultracode === true, codeMode: item.codeMode === true }]));
+        .map(([id, item]) => [id, { effort: typeof item.effort === 'string' ? item.effort : '', ultracode: item.ultracode === true, codeMode: item.codeMode === true, permission: typeof item.permission === 'string' ? item.permission : '' }]));
       draw();
     },
     // Drawn into the canvas; the typed text stays between showings.

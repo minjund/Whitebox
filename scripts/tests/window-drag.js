@@ -1,17 +1,23 @@
 'use strict';
 // Where the main window is dragged instead of clicked, for the checks of what lies near its top edge.
 module.exports = `(() => {
-  // Chromium adds the drag and no-drag boxes up in tree order, open dialogs
-  // last, whatever is drawn on top: the last box over a point decides.
+  // Chromium adds the drag and no-drag boxes up in tree order, open dialogs with what is in them
+  // last, whatever is drawn on top: the last box over a point decides. The value is inherited, by a
+  // dialog's backdrop too, which is as large as the window. Checked against native clicks on macOS.
   window.__dragAt = (x, y) => {
-    const all = [...document.querySelectorAll('*')], top = all.filter(node => node.matches('dialog:modal'));
     let region = 'none';
-    for (const node of [...all.filter(node => !top.includes(node)), ...top]) {
-      const value = getComputedStyle(node).webkitAppRegion || getComputedStyle(node).getPropertyValue('app-region');
-      if (!['drag', 'no-drag'].includes(value)) continue;
-      const box = node.getBoundingClientRect();
-      if (box.width && box.height && x >= box.left && x < box.right && y >= box.top && y < box.bottom) region = value;
-    }
+    const add = (style, box) => {
+      const value = style.webkitAppRegion || style.getPropertyValue('app-region');
+      if (['drag', 'no-drag'].includes(value) && box.width && box.height && x >= box.left && x < box.left + box.width && y >= box.top && y < box.top + box.height) region = value;
+    };
+    const walk = node => {
+      const style = getComputedStyle(node), strip = getComputedStyle(node, '::before');
+      add(style, node.getBoundingClientRect());
+      if (strip.content !== 'none' && strip.position === 'fixed' && node.getClientRects().length) add(strip, { left: parseFloat(strip.left), top: parseFloat(strip.top), width: parseFloat(strip.width), height: parseFloat(strip.height) });
+      for (const child of node.children) if (!child.matches('dialog:modal')) walk(child);
+    };
+    walk(document.documentElement);
+    for (const dialog of document.querySelectorAll('dialog:modal')) { add(getComputedStyle(dialog, '::backdrop'), { left: 0, top: 0, width: innerWidth, height: innerHeight }); walk(dialog); }
     return region === 'drag';
   };
   // Every control inside a screen, scrolled to: how many there are, and those that would not get a click.

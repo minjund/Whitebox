@@ -8,6 +8,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { ClaudeProfileUsage, readClaudeLogin, keychainServices } = require('../src/claudeProfileUsage');
 const { claudeProfileId } = require('../src/claudeHomes');
+const { ClaudeProfileVisibilityStore } = require('../src/claudeProfileVisibilityStore');
 const { TerminalReviewCompletion } = require('../src/terminalReviewCompletion');
 const { TerminalActivity } = require('../src/terminalActivity');
 
@@ -74,6 +75,39 @@ module.exports = async function claudeProfileUsageTest() {
       assert(!names(await usage.collect()).includes('config'));
       world.clock += MINUTE;
       assert(names(await usage.collect()).includes('config'), 'a later login shows within a minute');
+    }
+
+    { // A folder without a Claude login that has a command of its own (src/claudeWrappers.js).
+      const world = await fixture(), bin = path.join(root, 'commands'), late = path.join(root, 'shell-only');
+      const command = async (folder, name) => { await fs.mkdir(folder, { recursive: true }); await fs.writeFile(path.join(folder, process.platform === 'win32' ? `${name}.cmd` : name), '', { mode: 0o755 }); };
+      const folder = async (name, inside = 'projects') => { await fs.mkdir(path.join(world.dir(name), inside), { recursive: true }); await fs.writeFile(path.join(world.dir(name), 'settings.json'), '{}'); };
+      for (const name of ['', 'both', 'lost']) await world.signIn(name);
+      for (const name of ['gate', 'bare', 'mode', 'later']) await folder(name);
+      await folder('unused', 'plugins');
+      for (const name of ['gate', 'both', 'lost', 'unused']) await command(bin, `claude-${name}`);
+      await fs.mkdir(path.join(bin, 'claude-bare')); // A folder is no command.
+      if (process.platform !== 'win32') await fs.writeFile(path.join(bin, 'claude-mode'), '', { mode: 0o644 });
+      await command(late, 'claude-later');
+      await fs.writeFile(path.join(world.dir('lost'), '.credentials.json'), '{}');
+      await fs.writeFile(path.join(world.dir('lost'), '.claude.json'), JSON.stringify({ oauthAccount: { accountUuid: 'person-lost', organizationType: 'claude_max' } }));
+      let shells = 0;
+      const usage = world.open({ env: { PATH: bin }, shellPath: async () => { shells++; return late; } }), result = await usage.collect();
+      const windows = process.platform === 'win32';
+      assert.deepEqual(names(result), ['', 'both', 'gate', ...(windows ? [] : ['later']), 'lost'], 'no command, one that cannot run and a folder Claude never kept a conversation in are left out');
+      const gate = pick(result, 'gate');
+      assert.deepEqual(gate, { id: claudeProfileId(world.dir('gate')), name: 'gate', folder: `~${path.sep}.claude-gate`, isDefault: false, available: false, loading: false, stale: false, reason: 'limits-unknown', updatedAt: '', shortWindow: null, weekly: null });
+      assert.deepEqual([pick(result, 'both').available, pick(result, 'both').reason, pick(result, 'lost').reason], [true, '', 'login-required'], 'a login of its own comes first, a lost one too');
+      assert.deepEqual([result.profilesLoading, world.calls.sort()], [false, ['fake-login-both', 'fake-login-default']], 'its limits are not asked for');
+      await usage.collect(); world.clock += MINUTE; await usage.collect(); assert.equal(shells, windows ? 0 : 1, 'the shell is asked once');
+      const account = async name => { const { wrapper, signedIn } = await usage.account(claudeProfileId(world.dir(name))); return [signedIn, wrapper?.name || '']; };
+      assert.deepEqual([await account('gate'), await account('both'), await account('lost'), await account('bare')], [[true, 'claude-gate'], [true, ''], [false, ''], [false, '']]);
+      await assert.rejects(usage.loginProfile(gate.id), /지금 다시 로그인하지 않아도/u);
+      assert.equal(new ClaudeProfileVisibilityStore(path.join(root, 'hidden.json')).setHidden(gate.id, true).hidden[0], gate.id);
+      assert.equal(new ClaudeProfileVisibilityStore(path.join(root, 'hidden.json')).decorate({ providers: { claude: result } }).providers.claude.profiles.find(item => item.name === 'gate').hidden, true, 'it can be hidden like any other');
+      // It signs in there after all, or its command goes.
+      await world.signIn('gate'); world.clock += MINUTE; assert.equal(pick(await usage.collect(), 'gate').available, true); assert.deepEqual(await account('gate'), [true, '']);
+      await fs.rm(path.join(world.dir('gate'), '.credentials.json')); await fs.rm(path.join(bin, windows ? 'claude-gate.cmd' : 'claude-gate')); world.clock += MINUTE;
+      assert.equal(pick(await usage.collect(), 'gate'), undefined); assert.deepEqual(await account('gate'), [false, '']);
     }
 
     { // A 429 on one profile only.

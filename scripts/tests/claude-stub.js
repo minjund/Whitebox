@@ -13,6 +13,7 @@ const args = process.argv.slice(2), value = name => { const at = args.indexOf(na
 const dir = process.env.CLAUDE_CONFIG_DIR || path.join(process.env.HOME, '.claude');
 let odd = {}; try { odd = JSON.parse(fs.readFileSync(path.join(dir, 'stub.json'), 'utf8')); } catch { /* Nothing goes wrong. */ }
 const print = args.includes('-p');
+if (args.includes('--help')) { process.stdout.write('  --permission-mode <mode>  Permission mode (choices: "acceptEdits", "auto", "bypassPermissions", "manual", "plan")\n'); process.exit(0); }
 fs.appendFileSync(path.join(process.env.HOME, 'runs.jsonl'), `${JSON.stringify({ args, print, dir: process.env.CLAUDE_CONFIG_DIR || null, codeMode: process.env.CLAUDE_CODE_EXPERIMENTAL_CODE_MODE || null })}\n`);
 // A long folder name is cut and gets a hash; the stand-in's is always the same.
 const folderOf = at => { const name = at.replace(/[^a-zA-Z0-9]/gu, '-'); return path.join(dir, 'projects', name.length > 200 ? `${name.slice(0, 200)}-tryan9` : name); };

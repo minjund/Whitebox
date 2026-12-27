@@ -107,7 +107,9 @@ function cachedCodexUsage(home) {
 
 let claude = null;
 function claudeProfileUsage(cacheFile = '') {
-  claude ||= new ClaudeProfileUsage({ home: os.homedir(), cacheFile });
+  // The app may not have the PATH of the person's shell, where their commands are.
+  const shellPath = async () => (await require('./chatProviders').loginShellCommands(require('./terminalManager').resolvePosixShell()))?.path;
+  claude ||= new ClaudeProfileUsage({ home: os.homedir(), cacheFile, shellPath });
   return claude;
 }
 async function collectProviderUsage({ cacheFile = '' } = {}) {

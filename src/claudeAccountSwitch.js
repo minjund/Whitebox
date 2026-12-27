@@ -21,7 +21,7 @@ const { scanProcesses } = require('./processMonitor');
 const { startupBlock, commandMissing, boxReady, tail } = require('./chatStart');
 const { Stop, ERRORS: SETTING_ERRORS } = require('./chatSettings');
 const { askClaude } = require('./chatModels');
-const { accountEnv } = require('./claudeAccounts');
+const { accountEnv, claudeFile, claudeWord } = require('./claudeAccounts');
 const { claudeProfileId } = require('./claudeHomes');
 const { launchWords, readLaunch } = require('./claudeLaunchArgs');
 const { ENDED } = require('./accountSwitchStore');
@@ -253,9 +253,9 @@ class AccountSwitches {
   // the model and without a transcript of its own: one it cannot read is refused
   // while the first is still untouched.
   async tryOut({ target, source: { file }, cwd }) {
-    const { providers } = this.collaboration, claude = providers.askable?.();
+    const { providers } = this.collaboration, claude = providers.askable?.(target);
     if (!claude) return;
-    if (!await this.ask(claude.claude.file, accountEnv(target, claude.env, this.platform), { cwd, args: ['--resume', file, '--fork-session'], timeoutMs: TRIAL_MS })) throw new Stop('TRIAL');
+    if (!await this.ask(claudeFile(target, claude.claude.file, this.platform), accountEnv(target, claude.env, this.platform), { ...(target.wrapper ? { wrapped: true } : {}), cwd, args: ['--resume', file, '--fork-session'], timeoutMs: TRIAL_MS })) throw new Stop('TRIAL');
   }
 
   // --- The change itself ------------------------------------------------------
@@ -312,6 +312,7 @@ class AccountSwitches {
     const { collaboration } = this, back = record.leg === 'back', side = back ? record.before : record.to;
     const account = await collaboration.claudeAccount(side.account);
     if (!account) throw new Stop('ACCOUNT_NOT_FOUND');
+    record.command = claudeWord(account);
     // Claude may have moved its file while it left.
     if (!back && !record.fresh) {
       this.save(record, { state: 'launching' }); // From here a failure leads back.
@@ -472,7 +473,7 @@ class AccountSwitches {
     const shell = Array.isArray(snapshot.activityRows) && snapshot.activityRows.find(row => row.pid === record.pid);
     const back = frame?.bracketedPaste === true || Boolean(shell) && Number.isFinite(shell.foreground) && shell.foreground === shell.pgid;
     clock.shellBack = back ? clock.shellBack + clock.step : 0;
-    return frame && commandMissing(frame.text, 'claude') || clock.shellBack >= SHELL_BACK_MS || clock.waited > LAUNCH_MS ? this.fail(record, 'LAUNCH_FAILED') : undefined;
+    return frame && commandMissing(frame.text, record.command || 'claude') || clock.shellBack >= SHELL_BACK_MS || clock.waited > LAUNCH_MS ? this.fail(record, 'LAUNCH_FAILED') : undefined;
   }
 }
 function refusal(error) {

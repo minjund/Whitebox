@@ -65,6 +65,19 @@ async function run({ evaluate, waitFor, win, fixture, reload, setUsage, signIn }
   // Its folder is gone: the default one again, and nothing is named that is not here.
   await accounts([MAIN, OUT, profile('eeeeeeeeeeee', 'other')]);
   await waitFor(`${text} === '기본 프로필'`, 'back to the default account');
+  const lost = `(node => node.hidden ? '' : node.textContent)(document.querySelector('${start} .wb-start-lost'))`;
+  assert.match(await evaluate(lost), /지난번에 고른 Claude 계정을 쓸 수 없어서 ‘기본 프로필’/u, 'and that is said');
+  // Not while the accounts are read, nor when they cannot be.
+  await accounts([]); assert.equal(await evaluate(lost), '');
+  // One whose limits cannot be known can be picked, but is never picked by itself.
+  const GATE = profile('ffffffffffff', 'gate', { available: false, reason: 'limits-unknown' });
+  await accounts([{ ...MAIN, available: false, reason: 'login-required' }, GATE]);
+  await waitFor(shown, 'a picker without an account in use');
+  assert.equal(await evaluate(text), '기본 프로필');
+  await evaluate(`${control}.click()`); await evaluate(`${menu}.querySelector('[data-chat-row="${GATE.id}"]').click()`);
+  assert.deepEqual([await evaluate(text), await evaluate(lost)], ['gate', '']);
+  await accounts([MAIN, WORK, GATE]); await evaluate(`${control}.click()`); await evaluate(`${menu}.querySelector('[data-chat-row="${WORK.id}"]').click()`);
+  await accounts([MAIN, OUT, profile('eeeeeeeeeeee', 'other')]);
   // A signed-out one opens its sign-in and is not chosen.
   await evaluate(`${control}.click()`); await evaluate(`${menu}.querySelector('[data-chat-row="${OUT.id}"]').click()`);
   for (let tries = 0; !signIn.calls.length && tries < 60; tries++) await pause(50);
