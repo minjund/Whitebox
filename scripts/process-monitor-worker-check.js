@@ -12,7 +12,7 @@ app.whenReady().then(async () => {
   try {
     const source = path.join(temporary, 'app');
     fs.mkdirSync(source);
-    fs.cpSync(path.join(root, 'src'), path.join(source, 'src'), { recursive: true });
+    for (const folder of ['src', 'bin']) fs.cpSync(path.join(root, folder), path.join(source, folder), { recursive: true });
     fs.mkdirSync(path.join(source, 'renderer'));
     fs.copyFileSync(path.join(root, 'renderer/terminal-prompt.js'), path.join(source, 'renderer/terminal-prompt.js'));
     const archive = path.join(temporary, 'app.asar');

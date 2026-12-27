@@ -101,9 +101,9 @@ function startupBlock(frame, provider) {
   return kind ? { kind, question: '' } : null;
 }
 // The shell's or Whitebox's launcher's own words for a missing command: `word` is
-// what was typed (a wrapper's name can hold a dot).
+// what was typed (a wrapper's name can hold a dot, which is no pattern here).
 function commandMissing(text, word) {
-  const provider = word.replace(/\./gu, '\\.');
+  const provider = word.replace(/[\\^$.*+?()[\]{}|]/gu, '\\$&');
   const flat = tail(text, 30).replace(/\s+/gu, ' ');
   return new RegExp(`command not found: ${provider}\\b|\\b${provider}: (?:command )?not found|Unknown command: '?${provider}\\b|\\benv: ['‘]?${provider}['’]?: No such file|${provider} executable was not found outside|['‘"]${provider}['’"][^.]{0,40}(?:is not recognized|인식되지)`, 'iu').test(flat);
 }
