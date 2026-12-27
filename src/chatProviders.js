@@ -119,9 +119,12 @@ class ChatProviders {
     const key = `${id}:${file}`, last = this.helps.get(key);
     if (!last || this.now() >= last.until || again && last.failed) {
       const asked = { until: this.now() + MODELS_MS, failed: false };
-      asked.list = Promise.resolve().then(() => this.help(file, PATH ? { ...this.env, PATH } : this.env, this.platform)).catch(() => '').then(text => {
-        if (text) return permissionChoices(id, text);
-        Object.assign(asked, { failed: true, until: this.now() + HELP_RETRY_MS }); return null;
+      const says = option => Promise.resolve().then(() => this.help(file, PATH ? { ...this.env, PATH } : this.env, this.platform, option)).catch(() => '');
+      asked.list = says('--help').then(async text => {
+        // Codex's Plan mode goes by its version. One that could not be read is asked for again soon.
+        const version = text && id === 'codex' ? await says('--version') : '';
+        if (!text || id === 'codex' && !version) Object.assign(asked, { failed: true, until: this.now() + HELP_RETRY_MS });
+        return text ? permissionChoices(id, text, version) : null;
       });
       this.helps.set(key, asked);
     }
@@ -136,8 +139,8 @@ class ChatProviders {
     if (!permission) return [];
     const [options] = await Promise.all([this.startOptions(account), this.states()]);
     if (options[id]?.noPermissions?.includes(permission)) return null;
-    const list = await this.permissions(id) || await this.permissions(id, { again: true });
-    return list?.find(item => item.id === permission)?.flags || null;
+    const flags = async again => (await this.permissions(id, { again }))?.find(item => item.id === permission)?.flags;
+    return await flags(false) || await flags(true) || null;
   }
   // '' when it cannot be told.
   async claudeVersion() {

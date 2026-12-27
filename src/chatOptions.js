@@ -128,4 +128,4 @@ function cliVersion(file, env = process.env) {
   });
 }
 
-module.exports = { CLAUDE_FAST, CLAUDE_FAST_SPEED, NONE, claudeOptions, codexOptions, chatStartOptions, hasCodeMode, hasUltracode, cliVersion };
+module.exports = { atLeast, CLAUDE_FAST, CLAUDE_FAST_SPEED, NONE, claudeOptions, codexOptions, chatStartOptions, hasCodeMode, hasUltracode, cliVersion };

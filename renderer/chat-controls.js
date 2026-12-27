@@ -72,6 +72,8 @@ window.WhiteboxChatControls = function createChatControls({ t, esc }) {
       bypass: ['권한 우회', '묻지 않고 파일을 고치고 명령을 실행해요. 믿을 수 있는 폴더에서만 쓰세요.'],
     },
     codex: {
+      // Its Plan mode is an instruction to the AI: nothing holds a change back.
+      plan: ['계획만 세우기', '파일을 고치지 말고 계획만 세우라고 지시해요. 고치는 것을 막지는 않아요.'],
       'read-only': ['읽기만', '파일을 읽기만 하고, 그 밖의 일은 물어요.'], ask: ['필요할 때 묻기', '작업 폴더 안에서는 고치고, 벗어나는 일은 물어요.'],
       auto: ['자동 검토', '작업 폴더 안에서는 고치고, 벗어나는 일은 자동 검토가 정해요.'],
       bypass: ['권한 우회', '확인도 샌드박스도 없이 이 컴퓨터에서 실행해요. 믿을 수 있는 폴더에서만 쓰세요.'],

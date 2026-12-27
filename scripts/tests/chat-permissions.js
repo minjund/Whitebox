@@ -41,9 +41,11 @@ const CODEX = `Options:
           - on-request: The model decides when to ask the user for approval
           - never:      Never ask for user approval
 `;
+const VERSION = 'codex-cli 0.179.0';
 const FLAGS = {
   claude: { plan: '--permission-mode plan', ask: '--permission-mode manual', edits: '--permission-mode acceptEdits', auto: '--permission-mode auto', bypass: '--permission-mode bypassPermissions' },
-  codex: { 'read-only': '--sandbox read-only --ask-for-approval on-request', ask: '--sandbox workspace-write --ask-for-approval on-request', auto: '--approve-for-me', bypass: '--dangerously-bypass-approvals-and-sandbox' },
+  // Plan mode is turned on in Codex itself (chat-plan-mode.js).
+  codex: { plan: '', 'read-only': '--sandbox read-only --ask-for-approval on-request', ask: '--sandbox workspace-write --ask-for-approval on-request', auto: '--approve-for-me', bypass: '--dangerously-bypass-approvals-and-sandbox' },
 };
 const BEFORE = { claude: 'claude', codex: 'codex -c check_for_update_on_startup=false' };
 
@@ -54,22 +56,24 @@ function registerChatPermissionTests({ test }) {
   });
 
   scenario('only what the installed CLI names is offered', async root => {
-    const ids = (provider, help) => permissionChoices(provider, help).map(item => item.id);
+    const ids = (provider, help, version = VERSION) => permissionChoices(provider, help, version).map(item => item.id);
     for (const [provider, help] of [['claude', CLAUDE], ['codex', CODEX]]) {
-      const choices = permissionChoices(provider, help);
+      const choices = permissionChoices(provider, help, VERSION);
       assert.deepEqual(Object.fromEntries(choices.map(item => [item.id, item.flags.join(' ')])), FLAGS[provider]);
       assert.deepEqual(choices.filter(item => item.danger).map(item => item.id), ['bypass']);
-      for (const none of ['', 'command not found', null]) assert.deepEqual(ids(provider, none), []);
+      for (const none of ['', 'command not found', null]) assert.deepEqual(ids(provider, none, ''), []);
     }
     const older = CLAUDE.replace('"manual"', '"default"').replace('"auto",', '');
     assert.deepEqual(permissionChoices('claude', older).map(item => item.flags[1]), ['plan', 'default', 'acceptEdits', 'bypassPermissions'], 'an older Claude: its own word, no auto');
     assert.deepEqual(ids('claude', CLAUDE.replace('"manual",', '')), ['plan', 'edits', 'auto', 'bypass'], 'no mode that asks');
-    assert.deepEqual(ids('codex', CODEX.replace(/ {6}--approve-for-me/u, '      --other')), ['read-only', 'ask', 'bypass']);
-    assert.deepEqual(ids('codex', CODEX.replace('- on-request:', '- on-failure:')), ['auto', 'bypass']);
+    assert.deepEqual(ids('codex', CODEX.replace(/ {6}--approve-for-me/u, '      --other')), ['plan', 'read-only', 'ask', 'bypass']);
+    assert.deepEqual(ids('codex', CODEX.replace('- on-request:', '- on-failure:')), ['plan', 'auto', 'bypass']);
+    // Plan mode goes by the version it was seen to work in; one that is not known is not enough.
+    for (const [version, there] of [['codex-cli 0.179.0', true], ['codex-cli 0.180.1', true], ['codex-cli 1.0.0', true], ['codex-cli 0.178.9', false], ['', false], [undefined, false], ['codex', false]]) assert.equal(permissionChoices('codex', CODEX, version)[0].id === 'plan', there, version);
     // The CLI is really asked, on Windows through the .cmd that npm installs.
     const windows = process.platform === 'win32', folder = path.join(root, "a folder (it's)"), file = path.join(folder, windows ? 'claude.cmd' : 'claude'); fs.mkdirSync(folder);
     fs.writeFileSync(file, windows ? '@echo said %*\r\n' : '#!/bin/sh\necho "said $*"\n', { mode: 0o755 });
-    assert.equal((await cliHelp(file)).trim(), 'said --help'); assert.equal(await cliHelp(path.join(root, 'none')), '');
+    assert.equal((await cliHelp(file)).trim(), 'said --help'); assert.equal((await cliHelp(file, process.env, process.platform, '--version')).trim(), 'said --version'); assert.equal(await cliHelp(path.join(root, 'none')), '');
   });
 
   scenario('the usual permission is told only where the settings say it', async root => {
@@ -86,7 +90,7 @@ function registerChatPermissionTests({ test }) {
   });
 
   const providers = options => new ChatProviders({ platform: 'darwin', env: { PATH: '/app' }, resolve: id => `/app/${id}`, models: async () => ({}), claudeList: async () => [], version: async () => '', options: async () => ({}),
-    help: async file => file.endsWith('codex') ? CODEX : CLAUDE, ...options });
+    help: async (file, env, platform, option) => option === '--version' ? VERSION : file.endsWith('codex') ? CODEX : CLAUDE, ...options });
   function world(root, options = {}, accounts = null) {
     const live = { id: 'terminal:new', creationId: '', pid: 100, status: 'running', outputSequence: 1 }, commands = [], created = [], directory = path.join(root, randomUUID());
     const make = () => new TerminalCollaboration({ directory, enableControl: false, accounts, chatProviders: providers(options),
@@ -105,7 +109,7 @@ function registerChatPermissionTests({ test }) {
     for (const provider of ['claude', 'codex']) for (const permission of [undefined, null, '', ...Object.keys(FLAGS[provider])]) {
       const w = world(root), started = await w.app.chatStart(w.request({ provider, permission }));
       assert.equal(started.ok, true, started.error); await w.sync();
-      assert.deepEqual(w.commands, [permission ? `${BEFORE[provider]} ${FLAGS[provider][permission]}` : BEFORE[provider]]);
+      assert.deepEqual(w.commands, [[BEFORE[provider], permission && FLAGS[provider][permission]].filter(Boolean).join(' ')]);
       assert.equal('permission' in started.job.start, Boolean(permission));
     }
     // Beside everything else, and the same words in every shell.
@@ -132,7 +136,7 @@ function registerChatPermissionTests({ test }) {
       assert.equal((await w.app.chatStart(w.request())).ok, true, 'nothing picked: as ever'); await w.sync(); assert.deepEqual(w.commands, ['claude']);
     }
     // The start reads it once more, at once.
-    let answers = ['', CLAUDE], asked = 0; const claude = async file => file.endsWith('codex') ? CODEX : (asked++, answers.shift() ?? '');
+    let answers = ['', CLAUDE], asked = 0; const claude = async (file, env, platform, option) => option === '--version' ? VERSION : file.endsWith('codex') ? CODEX : (asked++, answers.shift() ?? '');
     const w = world(root, { help: claude });
     assert.deepEqual(fields(await w.app.providers.list()), ['not known', Object.keys(FLAGS.codex)]);
     assert.equal((await w.app.chatStart(w.request({ permission: 'plan' }))).ok, true); await w.sync();
@@ -142,6 +146,11 @@ function registerChatPermissionTests({ test }) {
     let time = 0; answers = ['', CLAUDE]; asked = 0; const list = providers({ now: () => time, help: claude });
     await list.list(); time += 4_000; assert.equal(fields(await list.list())[0], 'not known'); assert.equal(asked, 1);
     time += 2_000; assert.deepEqual(fields(await list.list())[0], Object.keys(FLAGS.claude));
+    // Codex's version is its own reading: without it Plan mode alone is missing, until it is read.
+    const versions = ['', '', VERSION]; time = 0; const codex = async (file, env, platform, option) => option === '--version' ? versions.shift() : CODEX, late = world(root, { now: () => time, help: codex });
+    assert.deepEqual(fields(await late.app.providers.list())[1], Object.keys(FLAGS.codex).slice(1));
+    assert.equal((await late.app.chatStart(late.request({ provider: 'codex', permission: 'plan' }))).code, 'PERMISSION_UNAVAILABLE'); assert.equal(late.created.length, 0);
+    assert.equal((await late.app.chatStart(late.request({ provider: 'codex', permission: 'plan' }))).ok, true); assert.deepEqual(fields(await late.app.providers.list())[1], Object.keys(FLAGS.codex));
     // A slow one holds up the lists for a moment only; a start waits for that same reading.
     let answer; asked = 0; const slow = world(root, { help: async file => file.endsWith('codex') ? CODEX : (asked++, new Promise(resolve => { answer = resolve; })) }), began = Date.now();
     assert.equal(fields(await slow.app.providers.list())[0], 'not known'); assert.ok(Date.now() - began < 8_000);

@@ -13,7 +13,7 @@ const MODELS = {
   codex: [{ id: 'gpt-a', label: 'GPT A', efforts: ['low', 'odd'], defaultEffort: 'low', speeds: [] }, { id: 'gpt-b', label: 'GPT B', efforts: ['low', 'high', 'ultra', 'persistent'], defaultEffort: 'low', speeds: [TIER('2'), { id: 'ultrafast', label: 'Ultrafast', times: '', moreUsage: true }] }],
 };
 const may = (...ids) => ids.map(id => ({ id, danger: id === 'bypass' }));
-const PERMISSIONS = { claude: may('plan', 'ask', 'edits', 'auto', 'bypass'), codex: may('read-only', 'ask', 'auto', 'bypass') };
+const PERMISSIONS = { claude: may('plan', 'ask', 'edits', 'auto', 'bypass'), codex: may('plan', 'read-only', 'ask', 'auto', 'bypass') };
 const READY = [{ id: 'claude', label: 'Claude', available: true, reason: 'ready', models: MODELS.claude, efforts: LEVELS, ultracode: true, defaultEffort: 'medium', speeds: [], codeMode: true, permissions: PERMISSIONS.claude, defaultPermission: 'ask' },
   { id: 'codex', label: 'Codex', available: true, reason: 'ready', models: MODELS.codex, efforts: ['low', 'high'], defaultEffort: '', speeds: [TIER('')], codeMode: false, permissions: PERMISSIONS.codex, defaultPermission: '' }];
 
@@ -230,12 +230,12 @@ async function run({ evaluate, waitFor, manager, win, fixture, reload }) {
   const permission = () => evaluate(`[${control('permission')}.hidden ? null : ${control('permission')}.textContent, ${control('permission')}.classList.contains('is-danger')]`);
   const lost = () => evaluate(`(node => node.hidden ? '' : node.textContent)(document.querySelector('${start} .wb-start-lost'))`);
   assert.deepEqual(await permission(), ['CLI 설정 따름', false], 'Codex: its settings do not say');
-  assert.deepEqual((await rows('permission')).map(([id, words]) => [id, words.split(' | ')[0]]), [['', 'CLI 설정 따름'], ['read-only', '읽기만'], ['ask', '필요할 때 묻기'], ['auto', '자동 검토'], ['bypass', '권한 우회']]);
+  assert.deepEqual((await rows('permission')).map(([id, words]) => [id, words.split(' | ')[0]]), [['', 'CLI 설정 따름'], ['plan', '계획만 세우기'], ['read-only', '읽기만'], ['ask', '필요할 때 묻기'], ['auto', '자동 검토'], ['bypass', '권한 우회']]);
   // Each permission has a picture of its own, the same one in the menu and on the button.
   const drawn = () => evaluate(`${control('permission')}.querySelector('svg').innerHTML`);
   const pictures = async () => { await press('permission'); const found = await evaluate(`[...${menu}.querySelectorAll('[data-chat-row]')].map(row => [row.dataset.chatRow, row.querySelector('.wb-chat-lead svg').innerHTML])`); await key(menu, 'Escape'); return found; };
   const codexPictures = await pictures();
-  assert.equal(new Set(codexPictures.map(item => item[1])).size, 5);
+  assert.equal(new Set(codexPictures.map(item => item[1])).size, 6);
   for (const [id, picture] of [...codexPictures.slice(1), codexPictures[0]]) { await choose('permission', id); assert.equal(await drawn(), picture, `the picture of ${id || 'the CLI settings'}`); }
   await choose('permission', 'bypass');
   assert.deepEqual(await permission(), ['권한 우회', true], 'bypassing is seen without opening the menu');

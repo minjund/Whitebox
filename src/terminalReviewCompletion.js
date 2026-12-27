@@ -19,6 +19,7 @@ const { bounded } = require('./terminalReviewBudget');
 const { detachedPrefix } = require('./detachedString');
 const { observeClaudeUsage, observeCodexUsage, tokenUsage, contextUsage, limitUsage } = require('./terminalTokenUsage');
 const { isNonTaskRequest, readableRequest } = require('./terminalReviewTurns');
+const { hasPlan, withoutPlanTags } = require('./codexPlan');
 const { currentProgress, turnStats, observeNotice } = require('./terminalProgress');
 const { cachedClaudeHomes, claudeProfileId } = require('./claudeHomes');
 const { runningTranscript } = require('./claudeTranscripts');
@@ -119,21 +120,23 @@ function applyCodexRow(state, row) {
   if (row.type === 'event_msg' && event.type === 'task_started') {
     const continuationParent = state.awaitingResponse ? state.rootRequestId || state.requestId : '';
     archiveRequest(state);
-    Object.assign(state, { continuationParent, aborted: false, failed: false, awaitingResponse: false, turnId: event.turn_id, request: '', requestId: '', requestAt: at, answer: '', complete: false, tools: [], toolsOmitted: 0, updates: [], updatesOmitted: 0 });
+    Object.assign(state, { continuationParent, aborted: false, failed: false, awaitingResponse: false, turnId: event.turn_id, request: '', requestId: '', requestAt: at, answer: '', plan: '', complete: false, tools: [], toolsOmitted: 0, updates: [], updatesOmitted: 0 });
   } else if (row.type === 'response_item' && event.type === 'message' && event.role === 'user' && state.turnId) {
     const request = textContent(event.content);
     if (request && !isNonTaskRequest(request)) Object.assign(state, { request, requestId: state.turnId, rootRequestId: state.continuationParent && acknowledgement(request) ? state.continuationParent : state.turnId, requestAt: at, answer: '', complete: false });
   } else if (row.type === 'event_msg' && event.type === 'user_message' && state.turnId) {
     if (event.message && !isNonTaskRequest(event.message)) Object.assign(state, { request: String(event.message), requestId: state.turnId, rootRequestId: state.continuationParent && acknowledgement(event.message) ? state.continuationParent : state.turnId, requestAt: at, complete: false });
   } else if (row.type === 'event_msg' && event.type === 'task_complete' && event.turn_id === state.turnId && state.requestId) {
-    recordAnswer(state, String(event.last_agent_message || ''));
+    // The turn's end does not name a plan (src/codexPlan.js).
+    const last = state.plan || event.last_agent_message;
+    recordAnswer(state, String(last || ''));
     state.awaitingResponse = state.tools?.some(tool => /^(?:AskUserQuestion|request_user_input)$/u.test(tool.name) && tool.status === 'called') || /(?:승인|허용|진행|선택|어느|어떤).{0,80}[?？]\s*$/u.test(state.answer) || /(?:shall I|may I|which option).{0,80}\?\s*$/iu.test(state.answer);
     state.completedAt = at;
-    state.complete = Boolean(event.last_agent_message && state.answer && at >= state.requestAt);
+    state.complete = Boolean(last && state.answer && at >= state.requestAt);
     // A turn that ended on an error (usage limit, stream failure) is logged as
     // complete with no final message. It is over: without this the terminal
     // stayed "working" until the next request.
-    if (!event.last_agent_message) Object.assign(state, { aborted: true, failed: true });
+    if (!last) Object.assign(state, { aborted: true, failed: true });
   } else if (row.type === 'event_msg' && ['turn_aborted', 'task_aborted'].includes(event.type)) {
     if (event.turn_id && event.turn_id !== state.turnId) return;
     state.complete = false;
@@ -141,8 +144,10 @@ function applyCodexRow(state, row) {
   } else if (row.type === 'response_item' && state.requestId && at >= state.requestAt && (!event.turn_id || event.turn_id === state.turnId)) {
     // Older Codex labels a visible reply by `channel`; current Codex by
     // `phase` (commentary, final_answer). Hidden reasoning has neither.
-    if (event.type === 'message' && event.role === 'assistant' && (['commentary', 'final'].includes(event.channel)
-      || !event.channel && ['commentary', 'final_answer'].includes(event.phase))) recordAnswer(state, textContent(event.content));
+    const said = event.type === 'message' && event.role === 'assistant' ? textContent(event.content) : '';
+    if (said) state.plan = hasPlan(said) ? withoutPlanTags(said) : '';
+    if (said && (['commentary', 'final'].includes(event.channel)
+      || !event.channel && ['commentary', 'final_answer'].includes(event.phase))) recordAnswer(state, withoutPlanTags(said));
     else if (['function_call', 'custom_tool_call'].includes(event.type)) addCall(state, event.call_id, event.name, event.arguments || event.input);
     else if (['function_call_output', 'custom_tool_call_output'].includes(event.type)) addResult(state, event.call_id, event.output, undefined);
     else if (event.type === 'web_search_call') {

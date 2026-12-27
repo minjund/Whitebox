@@ -65,6 +65,7 @@ require('./tests/chat-start').registerChatStartTests(context);
 require('./tests/chat-settings').registerChatSettingsTests(context);
 require('./tests/chat-accounts').registerChatAccountTests(context);
 require('./tests/chat-permissions').registerChatPermissionTests(context);
+require('./tests/chat-plan-mode').registerChatPlanModeTests(context);
 require('./tests/launcher-alone').registerLauncherAloneTests(context);
 registerAutomationMonitorTests(context);
 registerSessionIntelligenceTests(context);
