@@ -61,6 +61,7 @@ const { recoverRendererStateFromAlternateProfile } = require('./src/rendererStat
 const { acquireInterimProfileGuard } = require('./src/interimProfileGuard');
 const { AttentionNotifier } = require('./src/attentionNotifier');
 const { ProviderVisibilityStore } = require('./src/providerVisibilityStore');
+const { ClaudeProfileVisibilityStore } = require('./src/claudeProfileVisibilityStore');
 const { AttentionPopupManager } = require('./src/attentionPopupManager');
 const { applicationMenuTemplate, closeFocusedWindow } = require('./src/appMenu');
 const { mainWindowChrome, syncMainWindowChrome } = require('./src/mainWindowChrome');
@@ -184,6 +185,7 @@ let quitCleanupPromise = null;
 let quitCleanupComplete = false;
 let appLocale = DEFAULT_LOCALE;
 let providerVisibilityStore = null;
+let claudeProfileVisibilityStore = null;
 let attentionPopupPreferenceStore = null;
 let attentionPopupManager = null;
 let attentionHookServer = null;
@@ -524,6 +526,14 @@ function installBridgeLauncher(home = bridgeHome) {
 
 function listWorkspaces() {
   return readWorkspaces(userFile('workspaces.json'));
+}
+
+function claudeProfileVisibility() {
+  claudeProfileVisibilityStore ||= new ClaudeProfileVisibilityStore(
+    userFile('claude-profile-visibility.json'),
+    error => reportRecoverableError('claude-profile-visibility-load', error),
+  );
+  return claudeProfileVisibilityStore;
 }
 
 function isProviderVisible(providerId) {
@@ -1039,13 +1049,20 @@ function requireTrustedSender(event) {
 let terminalConversationReader = null;
 // The transcripts each terminal's AI has written (src/terminalLogHistory.js).
 let terminalLogs = null;
+// Which chats went on with another Claude account (src/claudeAccountSwitch.js).
+let accountSwitchStore = null;
+function claudeAccountSwitches() {
+  if (!accountSwitchStore) accountSwitchStore = new (require('./src/accountSwitchStore').AccountSwitchStore)({ file: userFile('claude-account-switches.json'),
+    onChange: records => monitorWorker?.postMessage({ type: 'account-switches', records }) });
+  return accountSwitchStore;
+}
 function terminalLogHistory() {
   if (!terminalLogs) terminalLogs = new (require('./src/terminalLogHistory').TerminalLogHistory)({ file: userFile('terminal-logs.json') });
   return terminalLogs;
 }
 function terminalConversation() {
   if (!terminalConversationReader) terminalConversationReader = new (require('./src/terminalConversation').TerminalConversation)({
-    manager: () => terminalManager, monitor: terminalReview.monitor, completion: terminalReview.completion, logs: terminalLogHistory(),
+    manager: () => terminalManager, monitor: terminalReview.monitor, completion: terminalReview.completion, logs: terminalLogHistory(), switches: () => claudeAccountSwitches().finished(),
   });
   return terminalConversationReader;
 }
@@ -1073,7 +1090,7 @@ const TERMINAL_WINDOW_CHANNELS = new Map([
   ['terminals:conversation-older', ownTerminal],
   ['terminals:conversation-detail', ownTerminal],
   ['terminals:slash-commands', ownTerminal],
-  ['terminals:collaboration', payload => (/^chat-(send|respond|stop|code|cancel|settings?)$/.test(String(payload?.operation || '')) ? String(payload?.targetId || '') : null)],
+  ['terminals:collaboration', payload => (/^chat-(send|respond|stop|code|cancel|settings?|account-(plan|switch|back|reopen))$/.test(String(payload?.operation || '')) ? String(payload?.targetId || '') : null)],
   ['terminals:chat-attachment', () => ANY_TERMINAL_WINDOW],
   ['providers:usage', () => ANY_TERMINAL_WINDOW],
   ['attention:hook-questions', () => ANY_TERMINAL_WINDOW],
@@ -1479,7 +1496,7 @@ function cmuxObservedSessions() {
 function startMonitorWorker() {
   if (isQuitting || demoCapture || !monitorWorkerConfig) return null;
   const worker = new Worker(path.join(__dirname, 'src', 'monitorWorker.js'), {
-    workerData: { ...monitorWorkerConfig, bridges: bridgePresence(), cmuxSessions: cmuxObservedSessions() },
+    workerData: { ...monitorWorkerConfig, bridges: bridgePresence(), cmuxSessions: cmuxObservedSessions(), accountSwitches: claudeAccountSwitches().finished() },
     // A runaway monitor heap ends in ERR_WORKER_OUT_OF_MEMORY; the error/exit
     // handlers below report it and restart the worker with backoff.
     resourceLimits: { maxOldGenerationSizeMb: 1024 },
@@ -3099,6 +3116,8 @@ function registerIpcHandlers() {
       onSlow: ({ ms, steps }) => reportRecoverableError('collaboration-slow', new Error(`panel refresh took ${ms}ms: ${steps.join(', ')}`)),
       onLog: entry => terminalLogHistory().remember(entry),
       isProviderVisible,
+      accounts: new (require('./src/claudeAccounts').ClaudeAccounts)({ usage: () => require('./src/providerUsage').claudeProfileUsage(userFile('provider-usage.json')) }),
+      accountSwitches: claudeAccountSwitches(),
       createTerminal: options => require('./bin/panel-provider').createWorkspaceTerminal(terminalManager, options, path.join(bridgeHome, '.whitebox', 'bin')),
       onTerminalClosed: terminal => {
         terminalReview?.forget(terminal.id);
@@ -3116,6 +3135,10 @@ function registerIpcHandlers() {
     if (payload?.operation === 'chat-send') return terminalCollaboration.chatSend(payload);
     if (payload?.operation === 'chat-settings') return terminalCollaboration.chatSettings(payload);
     if (payload?.operation === 'chat-setting') return terminalCollaboration.chatSetting(payload);
+    if (payload?.operation === 'chat-account-plan') return terminalCollaboration.accountPlan(payload);
+    if (payload?.operation === 'chat-account-switch') return terminalCollaboration.accountSwitch(payload);
+    if (payload?.operation === 'chat-account-back') return terminalCollaboration.accountBack(payload);
+    if (payload?.operation === 'chat-account-reopen') return terminalCollaboration.accountReopen(payload);
     if (payload?.operation === 'chat-respond') return terminalCollaboration.chatRespond(payload);
     if (payload?.operation === 'chat-stop') return terminalCollaboration.chatStop(payload);
     if (payload?.operation === 'chat-code') return terminalCollaboration.chatCode(payload);
@@ -3125,7 +3148,14 @@ function registerIpcHandlers() {
   // A chat pane reads the tail of its own terminal's Claude/Codex transcript.
   handleTrusted('terminals:conversation', payload => terminalConversation().read(payload));
   // The 5-hour and weekly limits of Codex and of every Claude profile. A slow profile comes back as loading.
-  handleTrusted('providers:usage', () => require('./src/providerUsage').collectProviderUsage({ cacheFile: userFile('provider-usage.json') }));
+  // Each Claude profile says whether the user hid it (Settings › 연결).
+  handleTrusted('providers:usage', async () => claudeProfileVisibility().decorate(await require('./src/providerUsage').collectProviderUsage({ cacheFile: userFile('provider-usage.json') })));
+  handleTrusted('providers:set-claude-profile-hidden', (id, hidden) => {
+    const saved = claudeProfileVisibility().setHidden(id, hidden);
+    // Every window that offers profiles follows at once, terminal windows too.
+    sendTerminal('providers:claude-profile-visibility', saved);
+    return saved;
+  });
   // Claude's own sign-in for a profile that needs it, in a terminal of the main window.
   handleTrusted('terminals:claude-login', payload => require('./src/claudeLogin').openClaudeLoginTerminal(payload, { usage: require('./src/providerUsage').claudeProfileUsage(userFile('provider-usage.json')), manager: terminalManager, createTerminal: options => require('./bin/panel-provider').createWorkspaceTerminal(terminalManager, options, path.join(bridgeHome, '.whitebox', 'bin')) }));
   // An AI's question that Whitebox's own question hook holds (the popup), so a

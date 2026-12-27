@@ -3,6 +3,12 @@
 Notable user-facing changes are documented here. Release tags and generated
 GitHub release notes remain the authoritative version history.
 
+## 2.28.0 - 2026-12-27
+
+- Settings › Connections separates Claude and Codex and lets you hide or show individual Claude profiles. (#271, #273)
+- Open an attached image from the chat composer in a larger preview. (#272)
+- Choose a Claude account when starting a chat and switch accounts in supported running chats while keeping the conversation. (#275)
+
 ## 2.27.0 - 2026-12-27
 
 - The workspace path, Terminal / Chat switch, and light/dark button are at the top of the main window. The theme button stays visible when the sidebar is hidden. (#265)

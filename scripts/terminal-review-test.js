@@ -212,6 +212,7 @@ async function main() {
   await require('./terminal-review-completion-test')();
   await require('./claude-config-folders-test')();
   await require('./claude-profile-usage-test')();
+  await require('./claude-profile-visibility-test')();
   await require('./claude-login-terminal-test')();
   assert.equal(stableScreen('[Fable 5] | task | ⏱️ 40m'), stableScreen('[Fable 5] | task | ⏱️ 41m'));
   const idleBefore = '  [Fable 5 ◑ high] │ project │ ⏱️  1h 15m │ Cost $0.238\n  Context ░░░░░░ 4% │ Usage ░░░░░░ 2% (resets in 1h 38m)';

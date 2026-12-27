@@ -138,6 +138,8 @@ const STRINGS = {
   '생각 {n}번': ['Thought {n} times', '思考了 {n} 次'],
   '결과': ['Result', '结果'],
   '출력 없음': ['No output', '没有输出'],
+  'Claude 계정을 {from}에서 {to}로 바꿨어요': ['Claude account changed from {from} to {to}', 'Claude 账号已从 {from} 更换为 {to}'],
+  '기본 프로필': ['Default profile', '默认配置'],
   '결과 (실패)': ['Result (failed)', '结果（失败）'],
   '아직 결과가 없어요': ['No result yet', '还没有结果'],
   '전체 내용을 불러오는 중…': ['Loading everything…', '正在加载全部内容…'],

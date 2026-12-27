@@ -246,6 +246,8 @@ async function run({ evaluate, waitFor, manager, win, fixture }) {
   assert.equal(await evaluate(`document.querySelector(${q(`${pane} .wb-chat-slash`)}).hidden`), true, 'the list closes after a pick');
   await evaluate(`${input}.value = ''; true`);
 
+  await require('./chat-image-preview')({ evaluate, waitFor, win, root: `${pane} .wb-chat` });
+
   // Files: a pasted image shows above the text and goes to the AI as a saved path.
   await evaluate(`(() => { const box = ${input}; box.focus(); const data = new DataTransfer(); const c = document.createElement('canvas'); c.width = 300; c.height = 200;
     c.getContext('2d').fillRect(0, 0, 300, 200); const bin = atob(c.toDataURL('image/png').split(',')[1]);
@@ -538,7 +540,7 @@ async function run({ evaluate, waitFor, manager, win, fixture }) {
   await evaluate(`WhiteboxI18n.setLocale(${lit(locale)}); true`);
   // The window of its own runs the same chat, so its page loads the same parts.
   const page = name => fs.readFileSync(path.join(__dirname, '../../renderer', name), 'utf8');
-  for (const part of ['provider-logos.js', 'chat-render.js', 'chat-composer.js', 'chat-controls.js', 'terminal-chat.js', 'styles-terminal-chat.css']) for (const name of ['index.html', 'detached.html']) assert(page(name).includes(`"${part}"`), `${name} loads ${part}`);
+  for (const part of ['provider-logos.js', 'chat-render.js', 'chat-image-viewer.js', 'chat-composer.js', 'chat-controls.js', 'terminal-chat.js', 'styles-terminal-chat.css']) for (const name of ['index.html', 'detached.html']) assert(page(name).includes(`"${part}"`), `${name} loads ${part}`);
   console.log('PASS chat pane: reasoning and speed are shown, changed only as main confirms, refused with a reason, and Claude\'s Fast is asked first');
 
   await evaluate(`document.querySelector(${q(`${pane} [data-chat-terminal]`)}).click()`);

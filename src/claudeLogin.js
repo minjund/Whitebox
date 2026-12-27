@@ -1,26 +1,15 @@
 'use strict';
 
 const crypto = require('crypto');
-const { claudeConfigDir } = require('./claudeProfileUsage');
+const { accountCommand } = require('./claudeAccounts');
 
-// Single quotes for zsh, bash, sh and fish. A quote and a backslash go in
-// double quotes: fish also reads backslashes inside single quotes.
-const posixQuote = value => `'${value.replace(/['\\]/gu, char => char === "'" ? `'"'"'` : `'"\\\\"'`)}'`;
-// PowerShell ends a single-quoted string at typographic quotes too.
-const powershellQuote = value => `'${value.replace(/['\u2018\u2019\u201a\u201b]/gu, '$&$&')}'`;
-
-// Claude Code's own sign-in for one profile folder. The variables hold for this
-// command only. The default profile is what `claude` uses with no folder set,
-// so an inherited one is taken away there. `env` and Get-Command find the
-// program itself, not an alias or a function called claude.
-function claudeLoginCommand({ dir, isDefault }, platform = process.platform) {
-  const folder = isDefault ? '' : claudeConfigDir(dir, platform);
-  if (/[\u0000-\u001f\u007f]/u.test(folder)) throw new Error('이 프로필의 폴더 이름으로는 로그인 터미널을 열 수 없어요.');
-  if (platform === 'win32') {
-    return `& { $before = $env:CLAUDE_CONFIG_DIR, $env:CLAUDE_SECURESTORAGE_CONFIG_DIR; try { $env:CLAUDE_CONFIG_DIR = ${folder ? powershellQuote(folder) : '$null'}; $env:CLAUDE_SECURESTORAGE_CONFIG_DIR = $null; & (Get-Command claude -CommandType Application -ErrorAction Stop | Select-Object -First 1) auth login } finally { $env:CLAUDE_CONFIG_DIR, $env:CLAUDE_SECURESTORAGE_CONFIG_DIR = $before } }`;
-  }
-  // The leading space keeps it out of the shell's history, like Whitebox's own first line.
-  return ` env -u CLAUDE_SECURESTORAGE_CONFIG_DIR ${folder ? `CLAUDE_CONFIG_DIR=${posixQuote(folder)}` : '-u CLAUDE_CONFIG_DIR'} claude auth login`;
+// Claude Code's own sign-in for one profile folder (src/claudeAccounts.js says
+// how the folder is given). Get-Command finds the program itself, not an alias
+// or a function called claude.
+function claudeLoginCommand(profile, platform = process.platform) {
+  try {
+    return accountCommand(profile, platform === 'win32' ? '& (Get-Command claude -CommandType Application -ErrorAction Stop | Select-Object -First 1) auth login' : 'claude auth login', platform);
+  } catch { throw new Error('이 프로필의 폴더 이름으로는 로그인 터미널을 열 수 없어요.'); }
 }
 
 // Opens an ordinary shell terminal and types the sign-in command into it. The

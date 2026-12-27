@@ -61,7 +61,7 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
   // A new chat is a chat from its first moment: its AI is not detected yet, and
   // its terminal must not show in between. `peek`: the person went to the
   // terminal to answer the AI's start question; the chat comes back by itself.
-  const isChat = id => mode(id) === 'chat' && (starting(id) ? !starting(id).peek : supported(id));
+  const isChat = id => mode(id) === 'chat' && (starting(id) ? !starting(id).peek : supported(id) || accountSwitch.keeps(id));
   function setMode(id, value) {
     const s = session(id);
     if (!s) return;
@@ -76,6 +76,8 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
   const { markdown, toggle, copies, workLabel, toolDetail, turnHtml, turnsOf, stepsOf, slashMenu } = chatRender;
   const commands = new Map();       // id -> { at, providerPid, promise } of the "/" list
   const menus = new Map();          // id -> slash menu of the pane's composer
+  const accountSwitch = window.WhiteboxChatAccountSwitch({ api, t, esc, accounts: window.WhiteboxChatAccounts({ t }), session, member,
+    target: id => settingTarget(id), off: id => settingsOff(id), queue: id => queues.get(id) || [], render: id => renderPane(id), redraw: id => controls.get(id)?.redraw(), signIn: context.signIn });
   const SENDER = { claude: 'Claude', codex: 'Codex' };
   // A dialog on the terminal (a menu, a question) means the AI waits on the person, not works.
   const working = id => Boolean((views.get(id)?.working || member(id)?.activity?.state === 'working')
@@ -89,6 +91,7 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
     screen: '터미널 상태를 확인하는 중이에요',
     connection: '터미널 상태를 확인하는 중이에요',
     setting: '설정을 바꾸고 나서 보낼게요',
+    account: '계정을 바꾸고 나서 보낼게요',
   };
   // A reason kept with a row is its Korean words or a function that says it, so it follows the language.
   const say = reason => typeof reason === 'function' ? reason() : t(reason || '');
@@ -106,7 +109,7 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
       if (view.history) parts.push(chatRender.history.topHtml(view.history));
       if (!view.messages.length) parts.push(`<p class="wb-chat-empty">${esc(t('아직 대화가 없어요. 아래에 첫 요청을 써 보세요.'))}</p>`);
       copies.set(id, []);
-      const busy = working(id), sender = SENDER[member(id)?.provider] || '';
+      const busy = working(id), sender = SENDER[member(id)?.provider] || (accountSwitch.keeps(id) ? SENDER.claude : '');
       const turns = turnsOf(view.messages);
       drawnTurns.set(id, turns);
       turns.forEach((turn, index) => parts.push(turnHtml(id, turn, busy && index === turns.length - 1, sender)));
@@ -121,13 +124,13 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
       const status = state === 'starting' ? startText(starting(id)) : state === 'sending' ? t(item.interrupt ? '작업을 멈추고 보내는 중…' : '보내는 중…')
         : state === 'sent' && item.cancelling ? t('보내기를 취소하는 중…')
         : state === 'sent' ? t(item.job?.interrupted || item.stopping ? '작업을 멈추고 보냈어요' : item.taken ? 'AI가 이미 이 메시지를 읽고 작업 중이에요' : item.job?.midTurn ? '작업 중에 넣었어요 · AI가 틈이 나면 읽어요' : '보냈어요')
-          : state === 'held' ? t('설정을 바꾸지 못해서 아직 보내지 않았어요')
+          : state === 'held' ? t(item.change?.name === 'account' ? '계정을 바꾸지 못해서 아직 보내지 않았어요' : '설정을 바꾸지 못해서 아직 보내지 않았어요')
           : state === 'failed' ? `${t('보내지 못했어요')} · ${say(item.error)}`
             : t(WAIT[item.reason] || '보낼 차례를 기다려요');
       const actions = state === 'failed' ? `${item.uncertain ? '' : `<button type="button" data-chat-retry="${esc(item.id)}">${esc(t('다시 보내기'))}</button>`}<button type="button" data-chat-discard="${esc(item.id)}">${esc(t('지우기'))}</button>`
         : state === 'held' ? `<button type="button" data-chat-send-anyway="${esc(item.id)}">${esc(t('그래도 보내기'))}</button><button type="button" data-chat-discard="${esc(item.id)}">${esc(t('취소'))}</button>`
         : state === 'starting' ? `<button type="button" data-chat-start-cancel="${esc(item.id)}">${esc(t('취소'))}</button>`
-        : state === 'queued' ? `${item.reason === 'draft' ? `<button type="button" data-chat-clear="${esc(item.id)}"${off}>${esc(t('그 글 지우고 보내기'))}</button>` : ['prompt', 'setting'].includes(item.reason) ? '' : `<button type="button" data-chat-force="${esc(item.id)}"${off}>${esc(t('멈추고 보내기'))}</button>`}<button type="button" data-chat-discard="${esc(item.id)}"${off}>${esc(t('취소'))}</button>`
+        : state === 'queued' ? `${item.reason === 'draft' ? `<button type="button" data-chat-clear="${esc(item.id)}"${off}>${esc(t('그 글 지우고 보내기'))}</button>` : ['prompt', 'setting', 'account'].includes(item.reason) ? '' : `<button type="button" data-chat-force="${esc(item.id)}"${off}>${esc(t('멈추고 보내기'))}</button>`}<button type="button" data-chat-discard="${esc(item.id)}"${off}>${esc(t('취소'))}</button>`
           // Sent while the AI works: it waits for the AI's next gap; this stops the turn so it goes now.
           // Claude still holds it in its queue: it can also be taken back (into the composer).
           : item.state === 'sent' && item.job?.midTurn && !item.stopping && !item.cancelling && !item.taken && working(id) && waitingInTerminal(id)
@@ -267,7 +270,7 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
     // (13.5px / 20px, growing with the text) and 32px icon buttons. Files and images ride
     // above the text; they reach the AI as file paths it can open.
     const kit = window.WhiteboxChatComposer({ api, t, esc });
-    window.WhiteboxWorkspaceI18n.mount(node)([`<div class="wb-chat-log" role="log" aria-live="polite" tabindex="0"></div><div class="wb-chat-notice" hidden></div><div class="wb-chat-usage" hidden></div><p class="wb-chat-setting-error" role="alert" hidden></p>${kit.html({
+    window.WhiteboxWorkspaceI18n.mount(node)([`<div class="wb-chat-log" role="log" aria-live="polite" tabindex="0"></div><div class="wb-chat-notice" hidden></div><div class="wb-chat-usage" hidden></div><div class="wb-chat-account" hidden></div><p class="wb-chat-setting-error" role="alert" hidden></p>${kit.html({
       menu: '<div class="wb-chat-slash motion-pop" role="listbox" aria-label="명령과 스킬" hidden></div>',
       actions: `${parts.rowHtml()}<button type="button" class="wb-chat-stop" title="지금 하던 작업을 멈춰요" hidden>${CHAT_ICONS.stop}<span></span></button>`,
     })}`]);
@@ -315,6 +318,7 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
         }).catch(() => {});
         return;
       }
+      if (button.dataset.chatAccount) { accountSwitch.press(id, button.dataset.chatAccount, () => { setMode(id, 'terminal'); context.save(); render(); context.focusTerminal(id); }); return; }
       if (button.dataset.chatTerminalView !== undefined) { if (starting(id)) starting(id).peek = true; else setMode(id, 'terminal'); context.save(); render(); context.focusTerminal(id); }
       if (button.dataset.chatStartCancel) { button.disabled = true; cancelStart(button.dataset.chatStartCancel); return; }
       if (button.dataset.chatRetry) { const item = (queues.get(id) || []).find(entry => entry.id === button.dataset.chatRetry); if (item) retry(id, item); }
@@ -335,7 +339,7 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
         return;
       }
       if (button.dataset.chatHookSend) { answerHeld(id, button.dataset.chatHookSend); return; }
-      if (button.dataset.chatSendAnyway) { const item = (queues.get(id) || []).find(entry => entry.id === button.dataset.chatSendAnyway); if (item?.state === 'held') { Object.assign(item, { state: 'queued', reason: '' }); renderPane(id); flush(id); } return; }
+      if (button.dataset.chatSendAnyway) { const item = (queues.get(id) || []).find(entry => entry.id === button.dataset.chatSendAnyway); if (item?.state === 'held') { Object.assign(item, { state: 'queued', reason: '', anyway: true }); accountSwitch.sent(id); renderPane(id); flush(id); } return; }
       if (button.dataset.chatUnsend) { const item = (queues.get(id) || []).find(entry => entry.id === button.dataset.chatUnsend); if (item?.state === 'sent') cancelSent(id, item); return; }
       if (button.dataset.chatStopsend) { const item = (queues.get(id) || []).find(entry => entry.id === button.dataset.chatStopsend); if (item?.state === 'sent') stop(id, item); return; }
       if (button.dataset.chatForce) { const item = (queues.get(id) || []).find(entry => entry.id === button.dataset.chatForce); if (item?.state === 'queued') { item.interrupt = true; renderPane(id); flush(id); } }
@@ -583,6 +587,8 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
     if (!busy && !stopButton.hidden && stages.get(node)?.show === showOf(id, node)) window.WhiteboxMotion?.leave(stopButton);
     stopButton.hidden = !busy;
     renderSettings(id, node);
+    const account = node.querySelector('.wb-chat-account'), told = accountSwitch.html(id);
+    if (account.dataset.html !== told) { account.dataset.html = told; account.innerHTML = told; account.hidden = !told; }
     suggest(id);
     const card = renderQuestion(id, node);
     usage.refresh(api); renderUsage(id);
@@ -1163,7 +1169,7 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
     if (!text && !files.length) return;
     if (starting(id)) { context.report(t('첫 메시지를 보내고 나면 이어서 보낼 수 있어요.'), id); return; }
     if (files.length) {
-      if (!supported(id)) { context.report(t('이 터미널의 AI를 아직 확인하지 못했어요. 잠시 뒤 다시 보내 주세요.'), id); return; }
+      if (!supported(id) && !accountSwitch.keeps(id)) { context.report(t('이 터미널의 AI를 아직 확인하지 못했어요. 잠시 뒤 다시 보내 주세요.'), id); return; }
       const form = input.closest('form');
       form.classList.add('is-saving');
       try { text = [text, ...await composer.savedPaths()].filter(Boolean).join('\n'); }
@@ -1173,12 +1179,13 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
     }
     if (text.length > 60000) { context.report(t('메시지가 너무 길어요. 60000자 이하로 나눠 보내 주세요.'), id); return; }
     const m = member(id), s = session(id);
-    if (!supported(id)) { context.report(t('이 터미널의 AI를 아직 확인하지 못했어요. 잠시 뒤 다시 보내 주세요.'), id); return; }
+    if (!supported(id) && !accountSwitch.keeps(id)) { context.report(t('이 터미널의 AI를 아직 확인하지 못했어요. 잠시 뒤 다시 보내 주세요.'), id); return; }
     const queue = queues.get(id) || [];
     if (queue.filter(item => item.state === 'queued').length >= 20) { context.report(t('보낼 메시지가 너무 많이 쌓였어요.'), id); return; }
     menus.get(id)?.close();
     queue.push({ id: crypto.randomUUID(), text, state: change?.failed ? 'held' : 'queued', change, reason: '', at: Date.now(), interrupt,
-      targetCreationId: s.creationId, targetProviderPid: m.providerPid, targetProvider: m.provider });
+      targetCreationId: s.creationId, targetProviderPid: m?.providerPid || 0, targetProvider: m?.provider || 'claude', ...accountSwitch.marks(id) });
+    accountSwitch.sent(id);
     queues.set(id, queue);
     input.value = '';
     input.style.height = '';
@@ -1190,6 +1197,7 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
   // each refresh) and never asks for the same start again.
   const START_FAILED = {
     PROVIDER_NOT_FOUND: '{ai}가 설치되어 있지 않아요.', PROVIDER_HIDDEN: '설정에서 {ai}를 숨겨 두었어요.',
+    ACCOUNT_NOT_FOUND: '고른 Claude 계정의 폴더를 찾을 수 없어요. 다른 계정을 골라 주세요.', ACCOUNT_LOGIN: '고른 Claude 계정은 다시 로그인해야 해요. 계정 목록에서 누르면 로그인 터미널이 열려요.',
     CWD_INVALID: '작업 폴더를 찾을 수 없어요. 다른 폴더를 골라 주세요.', TERMINAL_CREATE_FAILED: '터미널을 열지 못했어요.',
     TERMINAL_CLOSED: '터미널이 닫혀서 시작하지 못했어요.', LAUNCH_FAILED: '{ai}가 켜지지 않았어요. 터미널에서 이유를 볼 수 있어요.',
     AI_EXITED: '{ai}가 시작하다가 꺼졌어요. 터미널에서 이유를 볼 수 있어요.', READY_TIMEOUT: '{ai}가 너무 오래 준비되지 않아서 보내지 않았어요.',
@@ -1232,7 +1240,7 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
     if (composer) {
       composer.restoreText(text); composer.restoreFiles(files);
       if (reason) context.report(reason(), terminalId);
-    } else context.startFailed?.(terminalId, { provider: start.provider, choice: start.choice, text, files }, reason);
+    } else context.startFailed?.(terminalId, { provider: start.provider, ...(start.draft?.account ? { account: start.draft.account } : {}), choice: start.choice, text, files }, reason);
   }
   async function cancelStart(id) {
     try {
@@ -1295,6 +1303,7 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
   // None of them while the AI works or waits on a question, or while a message from here is
   // still on its way.
   function settingsOff(id) {
+    if (accountSwitch.switching(id)) return t('계정을 바꾸는 중이에요');
     if (settings.get(id)?.changing) return t('바꾸는 중이에요');
     if (terminalQuestion(id) || heldQuestion(id) || member(id)?.activity?.state === 'waiting') return t('질문에 답하고 나면 바꿀 수 있어요');
     if (working(id)) return t('작업이 끝나면 바꿀 수 있어요');
@@ -1373,6 +1382,7 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
   function settingMenus(id) {
     const value = () => settings.get(id)?.value || { ...parts.abilities(), effort: '', speed: null, models: [], model: '' };
     return {
+      account: page => accountSwitch.menu(id, page),
       model: page => ({ label: t('모델'), value: value().model, rows: parts.modelRows(value().models, value().model, page),
         note: t(value().models.length ? '이 대화에만 적용돼요. 바꾸면 새 모델이 지금까지의 대화를 다시 읽어요.' : '모델 목록을 불러오지 못했어요.'), pick: next => changeSetting(id, 'model', next) }),
       effort: () => ({ label: t('추론 강도'), value: value().effort, rows: [...parts.effortRows(value(), { explicit: true }), ...(value().hasUltracode ? [parts.ultracodeRow(value().ultracode)] : [])],
@@ -1394,6 +1404,7 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
   function renderSettings(id, node) {
     const row = controls.get(id), shown = supported(id), line = node.querySelector('.wb-chat-setting-error');
     if (!row) return;
+    accountSwitch.draw(id, row);
     if (!shown) { for (const name of ['model', 'effort', 'speed', 'fast']) row.draw(name, { shown: false, text: '' }); line.hidden = true; return; }
     const state = settingsOf(id), off = settingsOff(id), logged = views.get(id)?.model || '';
     // Read when first shown, when the chat is free again (a turn, a question or a change is over) and when the model changes.
@@ -1424,6 +1435,8 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
     const item = queue.find(entry => entry.state === 'queued');
     if (!item || flushing.has(id)) return;
     const s = session(id), m = member(id);
+    // The other account's Claude is not ready yet; the message goes to that one.
+    if (accountSwitch.keeps(id) || item.moving) { if (item.reason !== 'account') { item.reason = 'account'; renderPane(id); } return; }
     if (!s || s.creationId !== item.targetCreationId || (m?.providerPid > 0 && (m.providerPid !== item.targetProviderPid || m.provider !== item.targetProvider))) {
       Object.assign(item, { state: 'failed', error: 'AI 세션이 바뀌어서 보내지 않았어요.' }); renderPane(id); return;
     }
@@ -1624,6 +1637,7 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
     observe(jobs) {
       const byId = new Map((jobs || []).filter(job => ['chat', 'chat-start'].includes(job.operation)).map(job => [job.id, job]));
       observeStarts(byId);
+      for (const id of nodes.keys()) accountSwitch.settle(id);
       for (const [id, queue] of queues) {
         for (const item of queue) {
           const job = byId.get(item.id);
@@ -1636,12 +1650,12 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
       render();
     },
     // Terminals with any message still in the chat queue: their screen must stay current.
-    busyTargets() { return [...queues].filter(([, queue]) => queue.length).map(([id]) => id); },
+    busyTargets() { return [...new Set([...[...queues].filter(([, queue]) => queue.length).map(([id]) => id), ...[...nodes.keys()].filter(accountSwitch.switching)])]; },
     pendingJobs() {
       return [...queues].flatMap(([id, queue]) => queue.filter(item => ['sending', 'sent'].includes(item.state))
         .map(item => ({ id: item.id, targetId: id, targetCreationId: item.targetCreationId, targetProviderPid: item.targetProviderPid, targetProvider: item.targetProvider })));
     },
-    forget(id) { composers.delete(id); controls.get(id)?.close(); controls.delete(id); settings.delete(id); for (const start of [...starts.values()]) if (start.terminalId === id) returnStart(start.id, startFailure('TERMINAL_CLOSED')); modes.delete(id); queues.delete(id); views.delete(id); commands.delete(id); menus.delete(id); drawnTurns.delete(id); readAt.delete(id); watchers.get(id)?.disconnect(); watchers.delete(id); placed.delete(id); nodes.get(id)?.remove(); nodes.delete(id); },
+    forget(id) { accountSwitch.forget(id); composers.delete(id); controls.get(id)?.close(); controls.delete(id); settings.delete(id); for (const start of [...starts.values()]) if (start.terminalId === id) returnStart(start.id, startFailure('TERMINAL_CLOSED')); modes.delete(id); queues.delete(id); views.delete(id); commands.delete(id); menus.delete(id); drawnTurns.delete(id); readAt.delete(id); watchers.get(id)?.disconnect(); watchers.delete(id); placed.delete(id); nodes.get(id)?.remove(); nodes.delete(id); },
     // Only the chosen view is kept; typed messages are never resent after a restart.
     beginStart, bindStart, endStart, startFailure,
     // The new chat a terminal is still starting: its AI and first line, for the sidebar.

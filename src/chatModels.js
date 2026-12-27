@@ -25,30 +25,35 @@ function modelsFrom(list, added = false) {
   });
 }
 
-// [] when Claude did not answer.
-function claudeModels(file, env = process.env, { timeoutMs = TIMEOUT_MS, run = spawn } = {}) {
+// What Claude answers to "initialize", or null. `args`: more flags, such as the
+// conversation it is to read (src/claudeAccountSwitch.js).
+function askClaude(file, env = process.env, { args = [], cwd = os.tmpdir(), settings = {}, timeoutMs = TIMEOUT_MS, run = spawn } = {}) {
   return new Promise(resolve => {
-    const extra = earlierModelSettings(env);
     let child, output = '', settled = false;
     const finish = value => { if (settled) return; settled = true; clearTimeout(timer); try { child?.kill('SIGKILL'); } catch { /* Already gone. */ } resolve(value); };
-    const timer = setTimeout(() => finish([]), timeoutMs);
-    try { child = run(file, [...ARGS, JSON.stringify({ disableAllHooks: true, ...extra })], { cwd: os.tmpdir(), env, stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true }); } catch { finish([]); return; }
-    child.once('error', () => finish([]));
-    child.once('close', () => finish([]));
+    const timer = setTimeout(() => finish(null), timeoutMs);
+    try { child = run(file, [...ARGS, JSON.stringify({ disableAllHooks: true, ...settings }), ...args], { cwd, env, stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true }); } catch { finish(null); return; }
+    child.once('error', () => finish(null));
+    child.once('close', () => finish(null));
     child.stdin.on('error', () => {});
     child.stdout.setEncoding('utf8');
     child.stdout.on('data', chunk => {
       output += chunk;
-      if (output.length > MAX_OUTPUT) { finish([]); return; }
+      if (output.length > MAX_OUTPUT) { finish(null); return; }
       const lines = output.split('\n'); output = lines.pop();
       for (const line of lines) {
         if (!line.includes('"control_response"')) continue;
-        try { finish(modelsFrom(JSON.parse(line).response?.response?.models, Boolean(extra.modelPicker))); } catch { finish([]); }
+        try { finish(JSON.parse(line).response?.response || null); } catch { finish(null); }
         return;
       }
     });
     child.stdin.write(`${JSON.stringify({ type: 'control_request', request_id: 'whitebox-models', request: { subtype: 'initialize' } })}\n`);
   });
 }
+// [] when Claude did not answer.
+async function claudeModels(file, env = process.env, options = {}) {
+  const settings = earlierModelSettings(env);
+  return modelsFrom((await askClaude(file, env, { ...options, settings }))?.models, Boolean(settings.modelPicker));
+}
 
-module.exports = { claudeModels, modelsFrom };
+module.exports = { askClaude, claudeModels, modelsFrom };

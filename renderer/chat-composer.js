@@ -44,7 +44,7 @@ window.WhiteboxChatComposer = function createChatComposer({ api, t, esc }) {
       if (list.length) box.hidden = false;
       const pictures = list.filter(item => item.url && !item.seen);
       drawRows(list.map(item => item.image
-        ? `<div class="wb-chat-file is-image" title="${esc(item.name)}">${item.url ? `<img src="${esc(item.url)}" alt="${esc(item.name)}">` : ''}<button type="button" data-chat-unattach="${esc(item.key)}" aria-label="${esc(item.name)} ${esc(t('첨부 빼기'))}">×</button></div>`
+        ? `<div class="wb-chat-file is-image" title="${esc(item.name)}"><button type="button" class="wb-chat-open" data-chat-preview="${esc(item.key)}" aria-label="${esc(item.name)} ${esc(t('크게 보기'))}">${item.url ? `<img src="${esc(item.url)}" alt="${esc(item.name)}">` : ''}</button><button type="button" data-chat-unattach="${esc(item.key)}" aria-label="${esc(item.name)} ${esc(t('첨부 빼기'))}">×</button></div>`
         : `<div class="wb-chat-file" title="${esc(item.name)}"><i>${esc((item.name.split('.').pop() || 'FILE').slice(0, 4).toUpperCase())}</i><span><b>${esc(item.name)}</b><small>${esc(fileSize(item.size))}</small></span><button type="button" data-chat-unattach="${esc(item.key)}" aria-label="${esc(item.name)} ${esc(t('첨부 빼기'))}">×</button></div>`).join(''));
       box.hidden = !list.length;
       // A preview made a moment after its file takes the empty place.
@@ -96,7 +96,10 @@ window.WhiteboxChatComposer = function createChatComposer({ api, t, esc }) {
     form.addEventListener('click', event => {
       if (event.target.closest('[data-chat-attach]')) { picker.click(); return; }
       const remove = event.target.closest('[data-chat-unattach]');
-      if (remove) { list = list.filter(item => item.key !== remove.dataset.chatUnattach); draw(); input.focus(); }
+      if (remove) { list = list.filter(item => item.key !== remove.dataset.chatUnattach); draw(); input.focus(); return; }
+      const open = event.target.closest('[data-chat-preview]');
+      const picture = open && list.find(item => item.key === open.dataset.chatPreview);
+      if (picture) window.WhiteboxImageViewer?.open({ file: picture.file, name: picture.name, t, back: () => box.querySelector(`[data-chat-preview="${picture.key}"]`) });
     });
     return {
       input, form, add, savedPaths,
@@ -109,6 +112,10 @@ window.WhiteboxChatComposer = function createChatComposer({ api, t, esc }) {
         for (const remove of box.querySelectorAll('[data-chat-unattach]')) {
           const item = list.find(entry => entry.key === remove.dataset.chatUnattach);
           if (item) remove.setAttribute('aria-label', `${item.name} ${t('첨부 빼기')}`);
+        }
+        for (const open of box.querySelectorAll('[data-chat-preview]')) {
+          const item = list.find(entry => entry.key === open.dataset.chatPreview);
+          if (item) open.setAttribute('aria-label', `${item.name} ${t('크게 보기')}`);
         }
       },
       // The typed text without control characters, as it is sent.

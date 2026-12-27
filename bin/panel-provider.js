@@ -96,25 +96,38 @@ function providerArgs(provider, args, server, guardCommand = '', extra = {}) {
   const prefix = 'mcp_servers.whitebox_panel';
   return ['-c', `${prefix}.command=${JSON.stringify(server.command)}`, '-c', `${prefix}.args=${JSON.stringify(server.args)}`, '-c', `${prefix}.env=${'{'}${Object.entries(server.env).map(([key, value]) => `${key}=${JSON.stringify(value)}`).join(',')}${'}'}`, ...args];
 }
+// The exact words this Claude was started with, for starting it again as it was
+// (src/claudeLaunchArgs.js): the process list joins them with spaces. In
+// Whitebox's own folder, for this user only, until Claude ends. Settings written
+// out on the command line can hold a key, so LEFT_OUT stands for them; that word is
+// never passed on as if the person had written it.
+const LEFT_OUT = '{}';
+function rememberLaunch(directory, args) {
+  const file = path.join(directory, `${process.pid}.launch.json`);
+  const kept = args.map(arg => OWN_SETTINGS.includes(arg) ? arg : arg.replace(/^(--[a-z-]+=)?\s*[{[][\s\S]*$/u, `$1${LEFT_OUT}`));
+  try { fs.writeFileSync(file, JSON.stringify({ at: Date.now(), args: kept }), { mode: 0o600 }); } catch { return () => {}; }
+  return () => { try { fs.rmSync(file, { force: true }); } catch { /* Removed at the app's next start. */ } };
+}
 async function main(provider, args, options = {}) {
   if (!['claude', 'codex'].includes(provider)) throw new Error('Unsupported provider');
   const env = { ...process.env, ...options.env };
   const executable = resolveProvider(provider, env, options.directory);
-  let launchArgs = args;
+  let launchArgs = args, forgetLaunch = () => {};
   if (!env.WHITEBOX_PANEL_BRIDGE_ACTIVE) {
     try {
       const identity = await (options.control || control)(['identify']);
       env.WHITEBOX_SURFACE_ID = identity.surface_id;
       env.WHITEBOX_PANEL_BRIDGE_ACTIVE = '1';
       launchArgs = providerArgs(provider, args, { command: process.execPath, args: [path.join(__dirname, 'panel-mcp.js')], env: { ELECTRON_RUN_AS_NODE: '1', WHITEBOX_SURFACE_ID: identity.surface_id, WHITEBOX_PANEL_DIRECTORY: require('./panel-control').directory(env) } }, guardHookCommand(), provider === 'claude' ? earlierModelSettings(env) : {});
+      if (provider === 'claude' && launchArgs !== args) forgetLaunch = rememberLaunch(require('./panel-control').directory(env), args);
     } catch { /* Outside a live Whitebox panel: preserve the original CLI behavior. */ }
   }
   delete env.ELECTRON_RUN_AS_NODE; delete env.WHITEBOX_SOURCE_LAUNCHER;
   const child = (options.spawn || spawn)(executable, launchArgs, { stdio: 'inherit', env });
   for (const signal of ['SIGTERM', 'SIGHUP']) process.once(signal, () => child.kill(signal));
   child.once('error', error => { process.stderr.write(`${error.message}\n`); process.exitCode = 1; });
-  child.once('exit', (code, signal) => { process.exitCode = code ?? (signal ? 128 : 1); });
+  child.once('exit', (code, signal) => { forgetLaunch(); process.exitCode = code ?? (signal ? 128 : 1); });
   return child;
 }
 if (require.main === module) main(process.argv[2], process.argv.slice(3)).catch(error => { process.stderr.write(`${error.message}\n`); process.exitCode = 1; });
-module.exports = { install, workspaceOptions, createWorkspaceTerminal, resolveProvider, providerArgs, FAST_SETTINGS, startSettings, guardSettings, windowsGuardSettings, guardHookCommand, main };
+module.exports = { install, workspaceOptions, createWorkspaceTerminal, resolveProvider, providerArgs, FAST_SETTINGS, LEFT_OUT, OWN_SETTINGS, startSettings, guardSettings, windowsGuardSettings, guardHookCommand, main };
