@@ -102,7 +102,6 @@ function registerChatPermissionTests({ test }) {
     assert.deepEqual(list.map(item => [item.id, item.permissions.map(({ id, danger, ...more }) => [id, danger, more]), item.defaultPermission]), [
       ['claude', Object.keys(FLAGS.claude).map(id => [id, id === 'bypass', {}]), 'bypass'], ['codex', Object.keys(FLAGS.codex).map(id => [id, id === 'bypass', {}]), '']]);
     assert.deepEqual((await providers({ options: async () => ({ claude: { noPermissions: ['bypass'] } }) }).list())[0].permissions.map(item => item.id), ['plan', 'ask', 'edits', 'auto']);
-    assert.deepEqual((await providers({ help: async () => { throw new Error('no'); } }).list()).map(item => item.permissions), [[], []]);
     for (const provider of ['claude', 'codex']) for (const permission of [undefined, null, '', ...Object.keys(FLAGS[provider])]) {
       const w = world(root), started = await w.app.chatStart(w.request({ provider, permission }));
       assert.equal(started.ok, true, started.error); await w.sync();
@@ -116,6 +115,39 @@ function registerChatPermissionTests({ test }) {
       const ran = spawnSync(shell, ['-c', line.replace(/^claude/u, '/usr/bin/printf "<%s>"')], { cwd: root, encoding: 'utf8', timeout: 20_000 });
       if (!ran.error) assert.equal(ran.stdout, '<--model><opus[1m]><--effort><high><--permission-mode><plan><--settings><{"ultracode": true}>', shell);
     }
+  });
+
+  scenario('a --help that could not be read is not "none": no list, and nothing starts without what was asked for', async root => {
+    const fields = list => list.map(item => 'permissions' in item ? item.permissions.map(choice => choice.id) : 'not known');
+    // Read, but the CLI has none of them.
+    assert.deepEqual(fields(await providers({ help: async () => 'Usage: some older CLI' }).list()), [[], []]);
+    for (const help of [async () => '', async () => { throw new Error('no'); }]) {
+      let asked = 0; const w = world(root, { help: async () => { asked++; return help(); } });
+      assert.deepEqual(fields(await w.app.providers.list()), ['not known', 'not known']); assert.equal(asked, 2);
+      for (const [provider, permission] of [['claude', 'plan'], ['codex', 'read-only'], ['claude', 'bypass']]) {
+        const result = await w.app.chatStart(w.request({ provider, permission }));
+        assert.deepEqual([result.ok, result.code, result.returnText], [false, 'PERMISSION_UNAVAILABLE', true]);
+      }
+      assert.equal(w.created.length, 0);
+      assert.equal((await w.app.chatStart(w.request())).ok, true, 'nothing picked: as ever'); await w.sync(); assert.deepEqual(w.commands, ['claude']);
+    }
+    // The start reads it once more, at once.
+    let answers = ['', CLAUDE], asked = 0; const claude = async file => file.endsWith('codex') ? CODEX : (asked++, answers.shift() ?? '');
+    const w = world(root, { help: claude });
+    assert.deepEqual(fields(await w.app.providers.list()), ['not known', Object.keys(FLAGS.codex)]);
+    assert.equal((await w.app.chatStart(w.request({ permission: 'plan' }))).ok, true); await w.sync();
+    assert.deepEqual([w.commands, asked], [[`claude ${FLAGS.claude.plan}`], 2]);
+    assert.deepEqual(fields(await w.app.providers.list())[0], Object.keys(FLAGS.claude)); assert.equal(asked, 2, 'and what it read is kept');
+    // The lists read it again by themselves soon, not on every look.
+    let time = 0; answers = ['', CLAUDE]; asked = 0; const list = providers({ now: () => time, help: claude });
+    await list.list(); time += 4_000; assert.equal(fields(await list.list())[0], 'not known'); assert.equal(asked, 1);
+    time += 2_000; assert.deepEqual(fields(await list.list())[0], Object.keys(FLAGS.claude));
+    // A slow one holds up the lists for a moment only; a start waits for that same reading.
+    let answer; asked = 0; const slow = world(root, { help: async file => file.endsWith('codex') ? CODEX : (asked++, new Promise(resolve => { answer = resolve; })) }), began = Date.now();
+    assert.equal(fields(await slow.app.providers.list())[0], 'not known'); assert.ok(Date.now() - began < 8_000);
+    const starting = slow.app.chatStart(slow.request({ permission: 'edits' })); await new Promise(resolve => setTimeout(resolve, 50)); assert.equal(slow.created.length, 0);
+    answer(CLAUDE); assert.equal((await starting).ok, true); await slow.sync();
+    assert.deepEqual([slow.commands, asked], [[`claude ${FLAGS.claude.edits}`], 1]);
   });
 
   scenario('anything else is refused before a terminal is made', async root => {

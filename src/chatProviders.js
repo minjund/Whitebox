@@ -15,6 +15,8 @@ const { cliHelp, permissionChoices } = require('./chatPermissions');
 const CHAT_START_PROVIDERS = ['claude', 'codex'];
 // Asking the login shell runs the person's startup files, so its answer is kept longer.
 const CACHE_MS = 60_000, SHELL_MS = 30 * 60_000, MODELS_MS = 10 * 60_000;
+// The lists do not wait for a slow --help (a CLI's first run); a start does.
+const HELP_WAIT_MS = 3_000, HELP_RETRY_MS = 5_000;
 const SHELL_TIMEOUT_MS = 8_000;
 const MARK = id => `__whitebox_${id}__`;
 
@@ -107,25 +109,35 @@ class ChatProviders {
     return !claude?.file || !claudeFile(account, claude.file, this.platform) ? null : { claude, env: claude.PATH ? { ...this.env, PATH: claude.PATH } : this.env };
   }
   // The permissions a chat can be started with (src/chatPermissions.js), by the
-  // CLI's own --help; [] when it does not answer. Asked again now and then, as an
-  // update may change them.
-  async permissions(id) {
+  // CLI's own --help: [] when it has none of them, null when it could not be read,
+  // which is not the same. Read again now and then, as an update may change them,
+  // and soon after a failure. `again`: at once after one. `wait`: how long the
+  // caller has; the reading goes on for the next one.
+  async permissions(id, { again = false, wait = 0 } = {}) {
     const { file, PATH } = this[id] || {};
-    if (!file) return [];
-    const key = `${id}:${file}`;
-    if (!this.helps.has(key) || this.now() >= this.helps.get(key).until) {
-      const asked = { until: this.now() + MODELS_MS };
-      asked.list = Promise.resolve().then(() => this.help(file, PATH ? { ...this.env, PATH } : this.env, this.platform)).catch(() => '').then(text => permissionChoices(id, text))
-        .then(list => { if (!list.length) asked.until = this.now() + CACHE_MS; return list; });
+    if (!file) return null;
+    const key = `${id}:${file}`, last = this.helps.get(key);
+    if (!last || this.now() >= last.until || again && last.failed) {
+      const asked = { until: this.now() + MODELS_MS, failed: false };
+      asked.list = Promise.resolve().then(() => this.help(file, PATH ? { ...this.env, PATH } : this.env, this.platform)).catch(() => '').then(text => {
+        if (text) return permissionChoices(id, text);
+        Object.assign(asked, { failed: true, until: this.now() + HELP_RETRY_MS }); return null;
+      });
       this.helps.set(key, asked);
     }
-    return this.helps.get(key).list;
+    const { list } = this.helps.get(key);
+    if (!wait) return list;
+    let timer;
+    return Promise.race([list, new Promise(resolve => { timer = setTimeout(resolve, wait, null); })]).finally(() => clearTimeout(timer));
   }
-  // The flags of a choice; null when it is not offered.
+  // The flags of a choice; null when it is not offered or that cannot be told: a
+  // chat never starts without the permission that was asked for.
   async permissionFlags(id, permission, account = null) {
     if (!permission) return [];
-    const offered = (await this.list({ account })).find(item => item.id === id)?.permissions.some(item => item.id === permission);
-    return offered && (await this.permissions(id)).find(item => item.id === permission)?.flags || null;
+    const [options] = await Promise.all([this.startOptions(account), this.states()]);
+    if (options[id]?.noPermissions?.includes(permission)) return null;
+    const list = await this.permissions(id) || await this.permissions(id, { again: true });
+    return list?.find(item => item.id === permission)?.flags || null;
   }
   // '' when it cannot be told.
   async claudeVersion() {
@@ -165,12 +177,12 @@ class ChatProviders {
   // `account`: the Claude account these are for (src/claudeAccounts.js); null for the usual one.
   async list({ refresh = false, late = false, account = null } = {}) {
     const [states, models, options] = await Promise.all([this.states(refresh === true, late), this.modelLists(), this.startOptions(account)]);
-    const [version, named, ...allowed] = await Promise.all([this.claudeVersion(), this.claudeNamed(account), ...CHAT_START_PROVIDERS.map(id => this.permissions(id))]), codeMode = hasCodeMode(version), newEnough = hasUltracode(version);
+    const [version, named, ...allowed] = await Promise.all([this.claudeVersion(), this.claudeNamed(account), ...CHAT_START_PROVIDERS.map(id => this.permissions(id, { wait: HELP_WAIT_MS }))]), codeMode = hasCodeMode(version), newEnough = hasUltracode(version);
     const choices = (id, value) => {
       const listed = entry(value);
       return { ...listed, ultracode: id === 'claude' && newEnough && listed.efforts.includes('xhigh') };
     };
-    return CHAT_START_PROVIDERS.map(id => {
+    return CHAT_START_PROVIDERS.map((id, at) => {
       const reason = this.isVisible(id) ? states[id] : 'hidden';
       const offered = id === 'claude' && named.length ? named.filter(item => item.id !== 'default') : models[id] || [];
       // What Claude says of a model's levels is newer than the list kept here.
@@ -186,7 +198,8 @@ class ChatProviders {
       const usual = this.defaultModel(id, options[id]?.configured, list, named.find(item => item.id === 'default')), own = list.find(item => item.id === usual.id);
       return { id, label: PROVIDERS[id].label, available: reason === 'ready' || reason === 'unknown', reason,
         ...(own ? { efforts: own.efforts, defaultEffort: own.defaultEffort, speeds: own.speeds, ultracode: own.ultracode } : choices(id, options[id])), codeMode: id === 'claude' && codeMode, defaultModel: usual, models: list,
-        permissions: allowed[CHAT_START_PROVIDERS.indexOf(id)].filter(item => !options[id]?.noPermissions?.includes(item.id)).map(item => ({ id: item.id, danger: item.danger })), defaultPermission: options[id]?.permission || '' };
+        // Not there at all while they are not known.
+        ...(allowed[at] ? { permissions: allowed[at].filter(item => !options[id]?.noPermissions?.includes(item.id)).map(item => ({ id: item.id, danger: item.danger })) } : {}), defaultPermission: options[id]?.permission || '' };
     });
   }
   // The same lists for the model a running chat uses now, by the name its AI

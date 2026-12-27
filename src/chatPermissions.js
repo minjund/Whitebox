@@ -4,7 +4,8 @@
 // flag: the person's own CLI settings decide then, as they always did.
 const { execFile } = require('child_process');
 
-const HELP_TIMEOUT_MS = 5_000;
+// A CLI's first run after an update can be slow.
+const HELP_TIMEOUT_MS = 10_000;
 // The least first. `danger`: nothing is asked and nothing is held back.
 const PERMISSIONS = {
   claude: [
@@ -40,7 +41,7 @@ function permissionChoices(provider, help) {
     return known && { id, danger, flags };
   }).filter(Boolean);
 }
-// The CLI's own --help, '' when it does not answer. npm installs a .cmd on
+// The CLI's own --help, '' when it could not be read. npm installs a .cmd on
 // Windows, which only cmd.exe runs.
 function cliHelp(file, env = process.env, platform = process.platform) {
   return new Promise(resolve => {
