@@ -20,6 +20,10 @@ async function run({ evaluate, waitFor, manager, win, reload, creation, setWorks
   const pressed = () => evaluate(`Object.fromEntries([...document.querySelectorAll('[data-workspace-mode]')].map(node => [node.dataset.workspaceMode, node.getAttribute('aria-pressed')]))`);
   const settle = ms => new Promise(resolve => setTimeout(resolve, ms));
   const idle = () => waitFor('!WhiteboxWorkspace.getState().busy', 'the workspace is idle');
+  const choiceSaved = label => waitFor(`(() => {
+    const value = JSON.parse(localStorage.getItem('${KEY}'));
+    return value?.viewMode === 'chat' && !('startChoice' in value);
+  })()`, label);
   const shown = async label => assert.equal(await evaluate(visible(screen)), true, label);
   const hidden = async label => assert.equal(await evaluate(visible(screen)), false, label);
   // An empty profile (Korean), with `extra` entries, and no terminal left in the host.
@@ -164,15 +168,13 @@ async function run({ evaluate, waitFor, manager, win, reload, creation, setWorks
   await fresh();
   await evaluate('document.querySelector("[data-action=new-independent]").click()');
   await waitFor(visible(start), 'a new chat closes the choice');
-  await settle(50);
-  assert.equal('startChoice' in await saved(), false);
+  await choiceSaved('a new chat persists the completed choice');
   await fresh();
   await evaluate('WhiteboxWorkspace.createTerminal().then(() => true)');
   await hidden('createTerminal() closes the choice');
   now = await state();
   assert.deepEqual([now.viewMode, Boolean(now.activeId), manager.list().length], ['chat', true, 1]);
-  await settle(50);
-  assert.equal('startChoice' in await saved(), false);
+  await choiceSaved('createTerminal() persists the completed choice');
   // Even a save that still says "pending" does not ask over a live terminal.
   const pending = `(() => { const value = JSON.parse(localStorage.getItem('${KEY}')); value.startChoice = 'pending'; localStorage.setItem('${KEY}', JSON.stringify(value)); })()`;
   await reload(pending);
