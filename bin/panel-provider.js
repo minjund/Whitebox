@@ -4,7 +4,7 @@ const fs = require('fs');
 const path = require('path');
 const { spawn } = require('child_process');
 const { main: control } = require('./panel-control');
-const { earlierModelSettings } = require('../src/claudeEarlierModels');
+const { earlierModelSettings } = require('./claude-earlier-models');
 const marker = '# Whitebox panel provider adapter';
 const quote = value => "'" + value.replace(/'/g, "'\"'\"'") + "'";
 function install({ directory, runtime = process.execPath, script = __filename, platform = process.platform }) {

@@ -11,6 +11,16 @@ const { StringDecoder } = require('string_decoder');
 const PROVIDERS = new Set(['claude', 'codex', 'gemini', 'grok']);
 const PACKAGE_ROOT = path.resolve(__dirname, '..');
 
+// An installed app keeps only bin/ and node-pty outside its archive, so nothing
+// here may be required from beside bin/. Its package.json is in the archive, which
+// the app's own runtime reads like a folder.
+function packageVersion() {
+  for (const root of [PACKAGE_ROOT, path.join(PACKAGE_ROOT, '..', 'app.asar')]) {
+    try { return String(JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')).version || ''); } catch { /* Not there. */ }
+  }
+  return '';
+}
+
 function usage() {
   return [
     'Whitebox · AI 작업 도우미',
@@ -459,14 +469,14 @@ if (require.main === module) {
     const command = parseCliArguments(process.argv.slice(2));
     if (command.action === 'open') launchDesktop();
     else if (command.action === 'help') process.stdout.write(`${usage()}\n`);
-    else if (command.action === 'version') process.stdout.write(`${require('../package.json').version}\n`);
+    else if (command.action === 'version') process.stdout.write(`${packageVersion()}\n`);
     else if (command.action === 'codex-endpoint') process.stdout.write(`${readCodexEndpoint()}\n`);
     else if (command.action === 'panel') require('./panel-control').main(command.args).then(result => process.stdout.write((typeof result === 'string' ? result : JSON.stringify(result)) + '\n')).catch(error => { process.stderr.write(error.message + '\n'); process.exitCode = 1; });
     else if (command.action === 'phone' || command.action === 'connect') {
       const remote = require('./remote');
       remote.refuseInsideWhitebox();
       const finish = () => { process.exit(process.exitCode || 0); };
-      (command.action === 'phone' ? remote.phone() : remote.connect({ version: require('../package.json').version }))
+      (command.action === 'phone' ? remote.phone() : remote.connect({ version: packageVersion() }))
         .then(finish, error => { process.stderr.write(`${error.message}\n`); process.exitCode = 1; finish(); });
     }
     else run(process.argv.slice(2));
