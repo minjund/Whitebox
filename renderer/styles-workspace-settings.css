@@ -116,7 +116,22 @@
 #terminalWorkspace #wbSettings .wb-usage-head[hidden]+.wb-usage-list{border-top:0}
 #terminalWorkspace #wbSettings .wb-usage-row:last-child{border-bottom:0}
 #terminalWorkspace #wbSettings .wb-usage-row{min-height:49px;padding:7px 0;border-bottom:1px solid var(--settings-line);row-gap:3px}
-#terminalWorkspace #wbSettings .wb-usage-name{min-width:0;line-height:1.45}
+#terminalWorkspace #wbSettings .wb-usage-who{display:flex;align-items:flex-start;gap:8px;min-width:0}
+#terminalWorkspace #wbSettings .wb-usage-name{flex:1;min-width:0;line-height:1.45}
+#terminalWorkspace #wbSettings .wb-usage-toggle{flex:none}
+/* Hiding is a quiet choice beside the name; the sign-in button stays the loud one. */
+#terminalWorkspace #wbSettings .wb-usage-toggle button,#terminalWorkspace #wbSettings .wb-usage-hidden summary{font:inherit;font-size:11px;color:var(--settings-muted);cursor:pointer}
+#terminalWorkspace #wbSettings .wb-usage-toggle button{height:24px;min-height:24px;padding:0 8px;border:1px solid var(--settings-line);border-radius:6px;background:transparent;line-height:1;white-space:nowrap}
+#terminalWorkspace #wbSettings .wb-usage-toggle button:hover:not([aria-disabled=true]){background:var(--settings-active);color:var(--settings-ink)}
+#terminalWorkspace #wbSettings .wb-usage-toggle button[aria-disabled=true]{cursor:default;opacity:.6}
+#terminalWorkspace #wbSettings :is(.wb-usage-toggle button,.wb-usage-hidden summary):focus-visible{outline:2px solid var(--settings-ink);outline-offset:2px}
+#terminalWorkspace #wbSettings .wb-usage-hidden{border-top:1px solid var(--settings-line);padding:8px 0}
+#terminalWorkspace #wbSettings .wb-usage-hidden summary{padding:2px 0}
+#terminalWorkspace #wbSettings .wb-usage-hidden ul{list-style:none;margin:6px 0 0;padding:0}
+#terminalWorkspace #wbSettings .wb-usage-hidden li{display:flex;flex-wrap:wrap;align-items:center;column-gap:12px;padding:6px 0;border-top:1px solid var(--settings-line)}
+#terminalWorkspace #wbSettings .wb-usage-hidden li:last-child{padding-bottom:0}
+#terminalWorkspace #wbSettings .wb-usage-hidden .wb-usage-failure{flex-basis:100%}
+#terminalWorkspace #wbSettings .wb-usage-hidden p{margin:4px 0 0;font-size:11px;color:var(--wb-summary-risk,#c2483b)}
 #terminalWorkspace #wbSettings .wb-usage-name strong,#terminalWorkspace #wbSettings .wb-usage-name>span{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #terminalWorkspace #wbSettings .wb-usage-name strong{font-size:12px;font-weight:500;min-width:0}
 #terminalWorkspace #wbSettings .wb-usage-name>span{font-size:10.5px;color:var(--settings-muted)}
@@ -151,7 +166,7 @@
 #terminalWorkspace #wbSettings .wb-usage-failure p{color:var(--wb-summary-risk,#c2483b)}
 #terminalWorkspace #wbSettings .wb-usage-empty{margin:0;padding:12px 0}
 #terminalWorkspace #wbSettings .wb-usage-foot{margin:0;padding:8px 0;border-top:1px solid var(--settings-line)}
-@container wb-usage (max-width:430px){#terminalWorkspace #wbSettings .wb-usage-head{display:none}#terminalWorkspace #wbSettings .wb-usage-head+.wb-usage-list{border-top:0}#terminalWorkspace #wbSettings .wb-usage-row{grid-template-columns:repeat(2,minmax(0,1fr));column-gap:14px;align-content:start}#terminalWorkspace #wbSettings .wb-usage-name,#terminalWorkspace #wbSettings .wb-usage-status,#terminalWorkspace #wbSettings .wb-usage-note,#terminalWorkspace #wbSettings .wb-usage-line,#terminalWorkspace #wbSettings .wb-usage-failure{grid-column:1 / -1}#terminalWorkspace #wbSettings .wb-usage-cell .wb-gauge{grid-template-columns:max-content minmax(0,1fr) 34px}#terminalWorkspace #wbSettings .wb-usage-cell .wb-gauge-label{position:static;width:auto;height:auto;clip-path:none;color:var(--settings-muted)}}
+@container wb-usage (max-width:430px){#terminalWorkspace #wbSettings .wb-usage-head{display:none}#terminalWorkspace #wbSettings .wb-usage-head+.wb-usage-list{border-top:0}#terminalWorkspace #wbSettings .wb-usage-row{grid-template-columns:repeat(2,minmax(0,1fr));column-gap:14px;align-content:start}#terminalWorkspace #wbSettings .wb-usage-who,#terminalWorkspace #wbSettings .wb-usage-status,#terminalWorkspace #wbSettings .wb-usage-note,#terminalWorkspace #wbSettings .wb-usage-line,#terminalWorkspace #wbSettings .wb-usage-failure{grid-column:1 / -1}#terminalWorkspace #wbSettings .wb-usage-cell .wb-gauge{grid-template-columns:max-content minmax(0,1fr) 34px}#terminalWorkspace #wbSettings .wb-usage-cell .wb-gauge-label{position:static;width:auto;height:auto;clip-path:none;color:var(--settings-muted)}}
 @container wb-usage (max-width:270px){#terminalWorkspace #wbSettings .wb-usage-row{grid-template-columns:minmax(0,1fr)}}
 /* Keep the Jev heading below the provider separator; a normal heading avoids
    native fieldset/legend placement cancelling the intended top spacing. */

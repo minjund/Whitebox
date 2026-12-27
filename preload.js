@@ -84,6 +84,12 @@ contextBridge.exposeInMainWorld('whitebox', {
   slashCommands: payload => ipcRenderer.invoke('terminals:slash-commands', payload),
   terminalConversation: payload => ipcRenderer.invoke('terminals:conversation', payload),
   providerUsage: () => ipcRenderer.invoke('providers:usage'),
+  setClaudeProfileHidden: (id, hidden) => ipcRenderer.invoke('providers:set-claude-profile-hidden', id, hidden === true),
+  onClaudeProfileVisibility: callback => {
+    const listener = (_event, payload) => callback(payload);
+    ipcRenderer.on('providers:claude-profile-visibility', listener);
+    return () => ipcRenderer.removeListener('providers:claude-profile-visibility', listener);
+  },
   hookQuestions: () => ipcRenderer.invoke('attention:hook-questions'),
   answerHookQuestion: payload => ipcRenderer.invoke('attention:hook-answer', payload),
   terminalConversationOlder: payload => ipcRenderer.invoke('terminals:conversation-older', payload),
