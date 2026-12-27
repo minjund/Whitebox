@@ -848,13 +848,14 @@ function createClaudeParser(dependencies) {
     return session;
   }
 
-  return function parseClaude(fileInfo, options = {}) {
+  function parseClaude(fileInfo, options = {}) {
     const parsed = readJsonLines(fileInfo.file, options.maxBytes, { fromStart: options.prefixOnly === true, range: options.range || null });
     if (!parsed.rows.length) return null;
     const session = initializeSession(fileInfo, parsed, options);
     const state = processRows(session, parsed.rows);
     return finalizeSession(session, state, parsed, fileInfo);
-  };
+  }
+  return Object.assign(parseClaude, { normalizeUsage });
 }
 
 module.exports = { createClaudeParser };

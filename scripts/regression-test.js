@@ -63,6 +63,7 @@ require('./tests/summary-providers').registerSummaryProviderTests(context);
 require('./tests/terminal-conversation').registerTerminalConversationTests(context);
 require('./tests/chat-start').registerChatStartTests(context);
 require('./tests/chat-settings').registerChatSettingsTests(context);
+require('./tests/chat-accounts').registerChatAccountTests(context);
 registerAutomationMonitorTests(context);
 registerSessionIntelligenceTests(context);
 registerTerminalInteractionTests(context);

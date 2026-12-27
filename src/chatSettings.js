@@ -279,7 +279,9 @@ class ChatSettings {
     }
     // Claude names its model in the banner it drew at the start only; its log is newer.
     const name = run.provider === 'claude' ? mine.model && mine.modelAt >= log.modelAt ? mine.model : log.model || onScreen.model : onScreen.model || this.models.get(run.key) || log.model;
-    const lists = { ...await this.providers.running(run.provider, name, { earlier: run.child.earlierModels === true }) }, listed = lists.speeds || [];
+    const account = run.provider === 'claude' ? await this.collaboration.claudeAccount(this.collaboration.completion.claudeProfile?.(run.child)) : null;
+    // The lists of the account it runs on; the usual one is what the app itself finds.
+    const lists = { ...await this.providers.running(run.provider, name, { earlier: run.child.earlierModels === true, ...(account && !account.isDefault ? { account } : {}) }) }, listed = lists.speeds || [];
     const justSet = mine.effort && mine.at >= log.at && this.collaboration.now() - mine.at < LAG_MS ? mine.effort : '';
     let speed = null;
     if (run.provider === 'claude') speed = onScreen.speed;
@@ -314,39 +316,53 @@ class ChatSettings {
     if (this.receipts.size > MAX_RECEIPTS) this.receipts.delete(this.receipts.keys().next().value);
     return result;
   }
-  async change({ id, name, value, ...payload }) {
+  // Holds the terminal for a change by Whitebox: the input box is empty, the AI
+  // idle and nothing asked, and until release() no message or answer goes in.
+  // `fits(state)` throws for what this conversation does not offer.
+  async take(payload, id, fits, { ms = TOTAL_MS, seen = () => {}, action = 'chatSetting' } = {}) {
     const { collaboration } = this;
+    let run = null, release = () => {};
+    // In the queue: no message or answer is being delivered while it is
+    // checked, and none is after, as the terminal is held from here on.
+    const check = last => collaboration.serialize(async () => {
+      const target = await this.resolve(payload);
+      if (this.changing.has(target.id) || collaboration.switches.holds(target.id)) throw new Stop('BUSY');
+      const state = await this.state(target);
+      seen(state);
+      const { view, native } = state;
+      if (view.question || view.menu) throw new Stop('QUESTION');
+      if (view.box.draft || collaboration.frames.get(target.id)?.inputDraft) throw new Stop('DRAFT');
+      const running = [...collaboration.jobs.values()].some(job => job.targetId === target.id && ['opening', 'launching', 'preparing', 'starting', 'sending', 'running'].includes(job.state));
+      if (running || native?.available && native.state === 'working') throw new Stop('BUSY');
+      // A status row that stays away is the person's own status line: the log
+      // may still name the model.
+      if (!view.idle || !state.known && !last) throw Object.assign(new Stop(view.box.found ? 'BUSY' : 'SCREEN'), { unsettled: true });
+      fits(state);
+      if (!collaboration.manager().rawWriteDeliverySupported?.()) throw new Stop('UNSUPPORTED');
+      run = Object.assign(target, { receipt: id, keys: 0, typed: '', until: this.clock() + ms, state });
+      this.changing.set(run.id, new Promise(resolve => { release = resolve; }));
+    }, action);
+    // Waits between the looks leave the queue to the panels and messages.
+    for (const until = this.clock() + SETTLE_MS; !run;) {
+      const last = this.clock() > until;
+      try { await check(last); } catch (error) {
+        if (!error.unsettled || last) throw error;
+        await this.pause(RETRY_MS);
+      }
+    }
+    return { run, release: () => {
+      if (run.view) this.settled.set(run.id, { creationId: run.creationId, sequence: run.view.sequence });
+      this.changing.delete(run.id); release();
+    } };
+  }
+  async change({ id, name, value, ...payload }) {
     let run = null, release = () => {}, failed = null, state = { effort: '', ultracode: false, speed: null };
     try {
-      // In the queue: no message or answer is being delivered while it is
-      // checked, and none is after, as the terminal is held from here on.
-      const check = last => collaboration.serialize(async () => {
-        const target = await this.resolve(payload);
-        if (this.changing.has(target.id)) throw new Stop('BUSY');
-        state = await this.state(target);
-        const { view, native } = state;
-        if (view.question || view.menu) throw new Stop('QUESTION');
-        if (view.box.draft || collaboration.frames.get(target.id)?.inputDraft) throw new Stop('DRAFT');
-        const running = [...collaboration.jobs.values()].some(job => job.targetId === target.id && ['opening', 'launching', 'preparing', 'starting', 'sending', 'running'].includes(job.state));
-        if (running || native?.available && native.state === 'working') throw new Stop('BUSY');
-        // A status row that stays away is the person's own status line: the log
-        // may still name the model.
-        if (!view.idle || !state.known && !last) throw Object.assign(new Stop(view.box.found ? 'BUSY' : 'SCREEN'), { unsettled: true });
-        const list = name === 'model' ? state.lists.models.map(item => item.id) : name === 'effort' ? state.lists.efforts : name === 'ultracode' ? ['', ...(state.lists.hasUltracode ? ['on'] : [])] : ['', ...state.lists.speeds.map(item => item.id)];
+      ({ run, release } = await this.take(payload, id, ({ lists }) => {
+        const list = name === 'model' ? lists.models.map(item => item.id) : name === 'effort' ? lists.efforts : name === 'ultracode' ? ['', ...(lists.hasUltracode ? ['on'] : [])] : ['', ...lists.speeds.map(item => item.id)];
         // Codex names its model on the screen only; without it there is no list.
-        if (!list.includes(value)) throw new Stop((name === 'model' ? list : state.lists.efforts).length ? 'INVALID_REQUEST' : 'SCREEN');
-        if (!collaboration.manager().rawWriteDeliverySupported?.()) throw new Stop('UNSUPPORTED');
-        run = Object.assign(target, { receipt: id, keys: 0, typed: '', until: this.clock() + TOTAL_MS, state });
-        this.changing.set(run.id, new Promise(resolve => { release = resolve; }));
-      }, 'chatSetting');
-      // Waits between the looks leave the queue to the panels and messages.
-      for (const until = this.clock() + SETTLE_MS; !run;) {
-        const last = this.clock() > until;
-        try { await check(last); } catch (error) {
-          if (!error.unsettled || last) throw error;
-          await this.pause(RETRY_MS);
-        }
-      }
+        if (!list.includes(value)) throw new Stop((name === 'model' ? list : lists.efforts).length ? 'INVALID_REQUEST' : 'SCREEN');
+      }, { seen: now => { state = now; } }));
       if (name === 'model') await (run.provider === 'claude' ? this.setClaudeModel(run, value) : this.setCodexModel(run, value));
       else if (name === 'speed') await this.setSpeed(run, value);
       else if (name === 'ultracode') await this.setUltracode(run, value === 'on');
@@ -357,8 +373,7 @@ class ChatSettings {
     try {
       if (!await this.close(run).catch(() => false) && failed?.code !== 'SESSION_CHANGED') failed = new Stop('MENU_OPEN');
       state = await this.state(run).catch(() => ({ effort: '', ultracode: false, speed: null }));
-      if (run.view) this.settled.set(run.id, { creationId: run.creationId, sequence: run.view.sequence });
-    } finally { this.changing.delete(run.id); release(); }
+    } finally { release(); }
     const { model, modelName, models, efforts, defaultEffort, speeds, hasUltracode } = state.lists || {};
     const now = { ...(state.lists ? { model, modelName, models, efforts, defaultEffort, speeds, hasUltracode } : {}), effort: state.effort, ultracode: state.ultracode, speed: state.speed };
     if (failed) return { ...now, ...failure(failed) };
@@ -572,4 +587,4 @@ function failure(error) {
   return { ok: false, code, error: ERRORS[code] + (detail ? ` (${detail})` : '') };
 }
 
-module.exports = { ChatSettings, ERRORS, draw, sliderOf, codexMenuOf, claudeState, codexState, logged, offers };
+module.exports = { ChatSettings, ERRORS, Stop, draw, sliderOf, codexMenuOf, claudeState, codexState, logged, offers };

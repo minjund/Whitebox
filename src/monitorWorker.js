@@ -39,6 +39,7 @@ const monitor = new AgentMonitor({
   home: workerData.home,
   historyHomes: tmuxMonitor.historyHomes(),
   intervalMs: workerData.intervalMs || 1200,
+  accountSwitches: workerData.accountSwitches,
 });
 
 monitor.setAvailability(workerData.availability || {});
@@ -661,6 +662,10 @@ parentPort.on('message', message => {
     currentBridges = Array.isArray(message.bridges) ? message.bridges : [];
     monitor.setBridgePresence(currentBridges);
     monitor.setPinnedSessions([...currentBridges, ...currentCmuxSessions]);
+    scheduleScan(0);
+  }
+  if (message.type === 'account-switches') {
+    monitor.setAccountSwitches(message.records);
     scheduleScan(0);
   }
   if (message.type === 'cmux-sessions') {

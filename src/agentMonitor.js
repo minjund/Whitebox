@@ -14,6 +14,7 @@ const {
   finalizeUsage,
 } = require('./providerRegistry');
 const { createCodexParser } = require('./agentMonitor/codexParser');
+const { SwitchCopies, foldSwitched } = require('./accountSwitchCopies');
 const { createClaudeParser } = require('./agentMonitor/claudeParser');
 const { createGenericParser } = require('./agentMonitor/genericParser');
 const { createHierarchyAttacher } = require('./agentMonitor/hierarchy');
@@ -545,10 +546,12 @@ const attachHierarchy = createHierarchyAttacher({
   trimSession,
 });
 
+// `ownUsage`: without the messages another listed session has too (src/accountSwitchCopies.js).
+const countedUsage = session => session.ownUsage || session.usage;
 function buildSummary(sessions, availability) {
   const providers = providerList().map(provider => {
     const own = sessions.filter(session => session.provider === provider.id);
-    const usage = sumUsage(own.map(session => session.usage));
+    const usage = sumUsage(own.map(countedUsage));
     return {
       ...provider,
       installed: !!availability[provider.id],
@@ -567,7 +570,7 @@ function buildSummary(sessions, availability) {
       active: sessions.filter(session => session.status === 'running').length,
       waiting: sessions.filter(session => session.status === 'waiting').length,
       subagents: sessions.filter(session => session.parentId).length,
-      usage: sumUsage(sessions.map(session => session.usage)),
+      usage: sumUsage(sessions.map(countedUsage)),
     },
   };
 }
@@ -622,6 +625,9 @@ class AgentMonitor extends EventEmitter {
     ));
     this.availability = {};
     this.parseCache = new Map();
+    // Chats that went on with another Claude account (src/accountSwitchStore.js).
+    this.accountSwitches = options.accountSwitches || [];
+    this.switchCopies = new SwitchCopies({ usageOf: parseClaude.normalizeUsage });
     this.scanGeneration = 0;
     this.codexTitleCache = new Map();
     this.listCache = new Map();
@@ -645,6 +651,9 @@ class AgentMonitor extends EventEmitter {
   setAvailability(availability) {
     this.availability = { ...availability };
   }
+
+  // Read again with the next scan (src/accountSwitchCopies.js).
+  setAccountSwitches(records) { this.accountSwitches = Array.isArray(records) ? records : []; }
 
   setPinnedSessions(bindings = []) {
     const normalized = [];
@@ -1144,7 +1153,7 @@ class AgentMonitor extends EventEmitter {
       for (const session of managed) {
         byId.set(session.id, mergeManagedWithHistory(byId.get(session.id), session));
       }
-      const merged = [...byId.values()]
+      const merged = foldSwitched([...byId.values()], this.accountSwitches, this.switchCopies, sumUsage)
         .map(session => {
           const originCwd = session.originCwd || session.cwd || '';
           const projectless = isProjectlessSession(session);

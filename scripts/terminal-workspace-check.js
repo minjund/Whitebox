@@ -39,7 +39,11 @@ app.whenReady().then(async () => {
   const manager = new TerminalManager({ storeFile: path.join(profile, 'terminals.json') });
   const activityReader = new (require('../src/terminalActivity').TerminalActivity)();
   const firstRunOnly = process.argv.includes('--first-run-only');
-  const startFixture = firstRunOnly || process.argv.includes('--chat-start-only') ? require('./tests/chat-start-screen').createFixture({ manager, profile }) : null;
+  const accountOnly = process.argv.includes('--chat-account-only');
+  // Claude is played in a real shell of macOS and Linux (tests/claude-stub.js).
+  const accountSwitchOnly = process.argv.includes('--chat-account-switch-only');
+  if (accountSwitchOnly && process.platform === 'win32') { console.log('SKIP another Claude account for a running chat: macOS and Linux only'); app.exit(0); return; }
+  const startFixture = accountSwitchOnly ? require('./tests/chat-account-switch-screen').createFixture({ manager, profile, createTerminal: options => providerAdapter.createWorkspaceTerminal(manager, options, adapterDirectory) }) : firstRunOnly || accountOnly || process.argv.includes('--chat-start-only') ? require('./tests/chat-start-screen').createFixture({ manager, profile }) : null;
   // The language check covers the chat screens too, with the same fixture behind them.
   const localeFixture = process.argv.includes('--locale-only') ? require('./tests/chat-start-screen').createFixture({ manager, profile }) : null;
   // --usage-only is the second half of --chat-only, for working on the usage views.
@@ -100,7 +104,7 @@ app.whenReady().then(async () => {
   // The motion parts draw many frames, and a Windows runner without a graphics card draws
   // few in a second: there each finished part starts the time again (timeAgain).
   let deadline;
-  const timeAgain = () => { clearTimeout(deadline); deadline = setTimeout(() => { console.error('Workspace E2E timed out'); app.exit(1); }, slowFrame ? 900000 : startFixture ? 75000 : 300000); };
+  const timeAgain = () => { clearTimeout(deadline); deadline = setTimeout(() => { console.error('Workspace E2E timed out'); app.exit(1); }, slowFrame ? 900000 : accountSwitchOnly ? 200000 : startFixture ? 75000 : 300000); };
   timeAgain();
   try {
     ipcMain.handle('app:bootstrap', event => { if (bootstrapPush) event.sender.send('app:update-state', bootstrapPush); return ({ update: bootstrapUpdate, versions: { app: '2.0.0' }, platform: { id: process.platform, localShell: process.platform === 'win32' ? 'powershell' : 'shell' }, workspaces, terminalWorkspace: { defaultCwd: profile } }); });
@@ -343,6 +347,8 @@ app.whenReady().then(async () => {
       await reload();
       if (firstRunOnly) await require('./tests/first-run-choice').run({ evaluate, waitFor, manager, win, reload, setWorkspaces: value => { workspaces = value; },
         creation: { hold: value => { delayCreation = value; if (!value) releaseCreation?.(); }, reject: value => { rejectCreation = value; } } });
+      else if (accountSwitchOnly) await require('./tests/chat-account-switch-screen').run({ evaluate, waitFor, win, fixture: startFixture, reload, setUsage: value => { usageAnswer = value; } });
+      else if (accountOnly) await require('./tests/chat-account-screen').run({ evaluate, waitFor, manager, win, fixture: startFixture, reload, setUsage: value => { usageAnswer = value; }, signIn: signInFixture });
       else await require('./tests/chat-start-screen').run({ evaluate, waitFor, manager, win, fixture: startFixture, reload });
       clearTimeout(deadline); await manager.dispose(); win.destroy(); app.exit(0); return;
     }
@@ -373,7 +379,7 @@ app.whenReady().then(async () => {
         const started = require('node:child_process').spawn(process.execPath, [__filename, only], { stdio: 'inherit' });
         started.once('error', () => resolve(1)); started.once('exit', code => resolve(code ?? 1));
       });
-      app.exit(await again('--chat-start-only') || await again('--first-run-only')); return;
+      app.exit(await again('--chat-start-only') || await again('--first-run-only') || await again('--chat-account-only') || await again('--chat-account-switch-only')); return;
     }
     if (process.argv.includes('--groups-only')) {
       await require('./tests/workspace-groups')({ evaluate, waitFor, win, manager });

@@ -115,6 +115,8 @@
 #terminalWorkspace .wb-chat-older { min-height:0; margin:0; padding:4px 10px; border:1px solid var(--chat-line, var(--clean-line, var(--wb-line))); border-radius:999px; background:none; color:inherit; font:inherit; cursor:pointer; }
 #terminalWorkspace .wb-chat-older:hover { color:var(--chat-text, inherit); }
 #terminalWorkspace .wb-chat-divider { display:flex; align-items:center; gap:10px; margin:18px 0; font-size:12px; color:var(--clean-muted, var(--wb-muted)); }
+/* The Claude account changed here; its names can be long. */
+#terminalWorkspace .wb-chat-divider.is-switched span { text-align:center; line-height:1.5; overflow-wrap:anywhere; }
 #terminalWorkspace .wb-chat-divider::before, #terminalWorkspace .wb-chat-divider::after { content:""; flex:1; height:1px; background:var(--chat-line, var(--clean-line, var(--wb-line))); }
 #terminalWorkspace .wb-chat-working { display:flex; align-items:center; gap:8px; margin:4px 0 8px; font-size:12px; color:var(--clean-muted, var(--wb-muted)); }
 #terminalWorkspace .wb-chat-working i { width:7px; height:7px; border-radius:50%; background:var(--wb-panel-color); animation:wb-chat-pulse var(--motion-pulse) ease-in-out infinite; }
@@ -474,6 +476,11 @@
 #terminalWorkspace .wb-chat-setting-error { margin:0 16px 6px; color:var(--wb-summary-risk); font-size:12px; line-height:1.5; word-break:keep-all; overflow-wrap:anywhere; }
 #terminalWorkspace .wb-chat-setting-error[hidden] { display:none; }
 #terminalWorkspace .wb-chat-setting-error.is-hint { color:var(--chat-muted); }
+/* A change of the Claude account under way, or what came of it. */
+#terminalWorkspace .wb-chat-account[hidden] { display:none; }
+#terminalWorkspace .wb-chat-account-state { display:flex; flex-wrap:wrap; align-items:center; gap:4px 10px; margin:0 16px 6px; color:var(--chat-muted); font-size:12px; line-height:1.5; word-break:keep-all; overflow-wrap:anywhere; }
+#terminalWorkspace .wb-chat-account-state.is-problem span { color:var(--wb-summary-risk); }
+#terminalWorkspace .wb-chat-account-state button { padding:0; border:0; background:none; color:inherit; font:inherit; text-decoration:underline; text-underline-offset:2px; cursor:pointer; }
 /* On or off, told by the switch and not by the colour alone. */
 #terminalWorkspace .wb-chat-switch { flex:none; box-sizing:border-box; width:26px; height:15px; margin-left:2px; padding:2px; border-radius:8px; background:color-mix(in srgb, var(--chat-muted) 45%, transparent); transition:background-color var(--motion-fast) var(--motion-ease-out); }
 #terminalWorkspace .wb-chat-switch::before { content:""; display:block; width:11px; height:11px; border-radius:50%; background:#fff; transition:transform var(--motion-fast) var(--motion-ease-out); }
@@ -489,6 +496,7 @@
 #terminalWorkspace .wb-chat-control:is([data-chat-control=model], [data-chat-control=effort], [data-chat-control=speed]) > svg:first-child { display:none; }
 /* A long model name gives way first; the short values stay whole. */
 #terminalWorkspace .is-rich .wb-chat-control:not([data-chat-control=model]) { flex:none; }
+#terminalWorkspace .is-rich .wb-chat-control[data-chat-control=account] { flex:0 1 auto; max-width:150px; }
 #terminalWorkspace .is-rich .wb-chat-send { flex:none; margin-left:4px; }
 @container wb-chat-box (max-width:480px) {
   #terminalWorkspace .wb-chat-control i { display:none; }

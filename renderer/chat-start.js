@@ -7,11 +7,13 @@ window.WhiteboxChatStart = function createChatStart(context) {
   const { api, t, esc, icon } = context;
   const PROVIDERS = [['claude', 'Claude'], ['codex', 'Codex']];
   const RECHECK_MS = 10000;
-  const kit = window.WhiteboxChatComposer({ api, t, esc }), parts = window.WhiteboxChatControls({ t, esc });
+  const kit = window.WhiteboxChatComposer({ api, t, esc }), parts = window.WhiteboxChatControls({ t, esc }), accounts = window.WhiteboxChatAccounts({ t });
   const { now } = parts;
   let known = null, checkedAt = 0, checking = false, sending = false;
   let picked = 'claude', folderKey = '';
   let models = {}; // provider -> the model id chosen last; none = the AI's own default
+  let account = ''; // the Claude account chosen last; accounts.forNewChat() says which one is used
+  let knownFor = ''; // the Claude account the lists in `known` are for
   let options = {}; // provider -> { effort, ultracode, codeMode } chosen last
   // Speeds that use more are for the next message only: provider -> { speed, model },
   // `model` being the one picked before Claude's Fast took its own. Never saved.
@@ -71,7 +73,14 @@ window.WhiteboxChatStart = function createChatStart(context) {
     savePicked();
   }
   // The model Fast took is not the one to come back to.
-  function savePicked() { context.savePicked(picked, Object.fromEntries(Object.entries(models).map(([id, model]) => [id, faster[id]?.model ?? model])), options); }
+  function savePicked() { context.savePicked(picked, Object.fromEntries(Object.entries(models).map(([id, model]) => [id, faster[id]?.model ?? model])), options, account); }
+  const accountFor = id => id === 'claude' ? accounts.forNewChat(account) : '';
+  // A signed-out account opens its sign-in instead of being chosen.
+  function pickAccount(id) {
+    const item = accounts.find(id);
+    if (accounts.signedOut(item)) { Promise.resolve(context.signIn(id, item.name || '')).catch(failure => showError(String(failure.message || failure))); return; }
+    account = id; savePicked(); draw(); check();
+  }
   // Fast is turned off, or its message is on its way: the next one asks for its speed again.
   function forgetSpeed(id) {
     if (faster[id]?.model !== undefined) models = { ...models, [id]: faster[id].model };
@@ -99,6 +108,7 @@ window.WhiteboxChatStart = function createChatStart(context) {
   const fastCost = speed => speed.runsOn ? t('Fast는 {model}로 실행되고, 요금제와 별도로 추가 사용량 요금이 들어요.').replace('{model}', speed.runsOn) : t('Fast는 요금제와 별도로 추가 사용량 요금이 들어요.');
 
   const MENUS = {
+    account: () => ({ label: t('Claude 계정'), value: accountFor('claude'), rows: accounts.rows(), pick: pickAccount }),
     model(page) {
       const id = current(), value = modelFor(id), list = modelsOf(id);
       const own = usual(id), first = { id: '', name: own.label || t('기본 모델'), ...(own.label ? { tag: t('기본') } : {}) };
@@ -139,6 +149,8 @@ window.WhiteboxChatStart = function createChatStart(context) {
     const id = current(), choice = choiceFor(id), has = abilities(id), speed = has.speeds.find(item => item.id === choice.speed);
     // Fast runs on a model of its own, whatever was picked.
     const model = speed?.runsOn || modelName(id, choice.model), effort = choice.effort || has.defaultEffort;
+    const used = accountFor(id);
+    controls.draw('account', { shown: Boolean(used), text: accounts.nameOf(used), title: now(t('Claude 계정'), accounts.nameOf(used)) });
     controls.draw('model', { shown: Boolean(id), text: model, title: now(t('모델'), model), changed: Boolean(choice.model) });
     controls.draw('effort', { ...parts.effortLook(effort, choice.ultracode), shown: has.efforts.length > 0, ...(effort || choice.ultracode ? {} : { title: now(t('추론 강도'), t('기본')) }), changed: Boolean(choice.effort || choice.ultracode) });
     // Claude has one fast mode, on or off; Codex lists its speeds.
@@ -181,14 +193,18 @@ window.WhiteboxChatStart = function createChatStart(context) {
   }
   // Which AIs this computer can run (the login shell's PATH, read by main). An unanswered check never blocks a start:
   // main says so itself when the AI is missing.
+  // Claude's models and options are those of the account in use.
   async function check(force = false) {
-    if (checking || !force && Date.now() - checkedAt < RECHECK_MS) return;
+    const used = accountFor('claude');
+    if (checking || !force && used === knownFor && Date.now() - checkedAt < RECHECK_MS) return;
     checking = true; draw();
     try {
-      const result = await api.terminalCollaboration({ operation: 'chat-providers', ...(force ? { refresh: true } : {}) });
+      const result = await api.terminalCollaboration({ operation: 'chat-providers', ...(force ? { refresh: true } : {}), ...(used ? { account: used } : {}) });
       if (Array.isArray(result?.providers)) known = Object.fromEntries(result.providers.map(item => [item.id, item]));
     } catch (failure) { console.warn('chat-start providers:', failure); }
-    checking = false; checkedAt = Date.now(); draw();
+    checking = false; checkedAt = Date.now(); knownFor = used; draw();
+    // Another account was chosen meanwhile.
+    if (accountFor('claude') !== used) await check();
   }
 
   const preparing = provider => t('{ai} 준비 중…').replace('{ai}', nameOf(provider));
@@ -205,6 +221,9 @@ window.WhiteboxChatStart = function createChatStart(context) {
     const provider = current(), files = composer.files(), text = composer.text();
     if (sending || !provider || !text && !files.length) return;
     sending = true; showError(''); draw();
+    // The choices are checked against the lists of the account it goes to.
+    const used = accountFor(provider);
+    if (used && used !== knownFor) await check();
     let message = text;
     try {
       if (files.length) message = [text, ...await composer.savedPaths()].filter(Boolean).join('\n');
@@ -213,7 +232,7 @@ window.WhiteboxChatStart = function createChatStart(context) {
     }
     if (message.length > 60000) { sending = false; draw(); showError(() => t('메시지가 너무 길어요. 60000자 이하로 나눠 보내 주세요.')); return; }
     // The person's words and files are kept until the AI has them.
-    const draft = { provider, choice: choiceFor(provider), message, text, files, folder: folderKey };
+    const draft = { provider, ...(used ? { account: used } : {}), choice: choiceFor(provider), message, text, files, folder: folderKey };
     const written = composer.input.getBoundingClientRect();
     controls.close(); composer.clearText(); composer.clearFiles();
     log.innerHTML = `<div class="wb-chat-column"><div class="wb-chat-msg is-user is-pending" data-state="starting"><div class="wb-chat-bubble">${esc(message).replace(/\n/gu, '<br>')}</div><div class="wb-chat-status">${esc(preparing(provider))}</div></div></div>`;
@@ -235,6 +254,7 @@ window.WhiteboxChatStart = function createChatStart(context) {
     if (draft.choice && !composer.text() && !composer.files().length) {
       const { model = '', effort = '', ultracode = false, speed = '', codeMode = false } = draft.choice, sent = { model, effort, ultracode, speed, codeMode }, before = modelFor(draft.provider);
       if (draft.provider !== current()) picked = draft.provider;
+      if (draft.account && draft.account !== accountFor('claude')) { account = draft.account; check(); }
       if (speed && before !== model && !faster[draft.provider]) faster = { ...faster, [draft.provider]: { speed, model: before } };
       if (JSON.stringify(sent) !== JSON.stringify(choiceFor(draft.provider))) keep(draft.provider, sent);
       else savePicked();
@@ -253,13 +273,21 @@ window.WhiteboxChatStart = function createChatStart(context) {
   });
   node.addEventListener('keydown', event => { if (event.key === 'Escape' && !event.isComposing && !sending) context.leave(); });
   node.addEventListener('click', event => { if (event.target.closest('[data-start-recheck]')) check(true); });
-  window.addEventListener('focus', () => { if (node.isConnected) check(); });
+  window.addEventListener('focus', () => { if (node.isConnected) { window.WhiteboxUsage.refresh(api); check(); } });
+  // The accounts are read after the screen is up, and change with a sign-in or in Settings.
+  window.WhiteboxUsage.subscribe(() => {
+    if (!node.isConnected) return;
+    // Some logins are still being read.
+    if (window.WhiteboxUsage.data()?.providers?.claude?.profilesLoading) setTimeout(() => { if (node.isConnected) window.WhiteboxUsage.refresh(api); }, 2100);
+    draw(); controls.redraw(); if (accountFor('claude') !== knownFor) check();
+  });
 
   return {
     node, giveBack, showError,
     sending: () => sending,
     pickedProvider: () => picked,
-    setPicked(value, saved, savedOptions) {
+    setPicked(value, saved, savedOptions, savedAccount = '') {
+      account = typeof savedAccount === 'string' ? savedAccount : '';
       if (PROVIDERS.some(item => item[0] === value)) picked = value;
       models = Object.fromEntries(PROVIDERS.map(([id]) => [id, saved?.[id]]).filter(([, model]) => typeof model === 'string' && model));
       options = Object.fromEntries(PROVIDERS.map(([id]) => [id, savedOptions?.[id]]).filter(([, item]) => item && typeof item === 'object')
@@ -267,7 +295,7 @@ window.WhiteboxChatStart = function createChatStart(context) {
       draw();
     },
     // Drawn into the canvas; the typed text stays between showings.
-    show(folderId) { if (folderId) folderKey = folderId; drawFolders(); draw(); check(); },
+    show(folderId) { if (folderId) folderKey = folderId; drawFolders(); window.WhiteboxUsage.refresh(api); draw(); check(); },
     focus() { requestAnimationFrame(() => { if (node.isConnected && !sending) composer.input.focus({ preventScroll: true }); }); },
   };
 };

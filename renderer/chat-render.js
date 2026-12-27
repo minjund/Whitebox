@@ -273,6 +273,11 @@
   // answer in one bubble on the left under the AI's name.
   function turnHtml(id, turn, live, sender = '') {
     // Where an earlier transcript of the terminal ends (/clear, a restarted AI).
+    // Whitebox's own line (src/claudeAccountSwitch.js); the AI never sees it.
+    if (turn.divider?.kind === 'account-switch') {
+      const name = side => side?.name || t('기본 프로필'), { from, to } = turn.divider;
+      return `<div class="wb-chat-divider is-switched" role="note"><span>${esc(t('Claude 계정을 {from}에서 {to}로 바꿨어요').replace('{from}', name(from)).replace('{to}', name(to)))}</span></div>`;
+    }
     if (turn.divider) return `<div class="wb-chat-divider" role="separator"><span>${esc(t('여기서 새 대화를 시작했어요'))}</span></div>`;
     const user = turn.user ? userHtml(id, turn.user) : '';
     const rows = turn.rows;
@@ -293,7 +298,7 @@
     const turns = [];
     let turn = null;
     for (const message of messages) {
-      if (message.role === 'divider') { turns.push({ divider: message, rows: [] }); turn = null; continue; }
+      if (message.role === 'divider' || message.kind === 'account-switch') { turns.push({ divider: message, rows: [] }); turn = null; continue; }
       if (message.role === 'user') { turn = { user: message, rows: [] }; turns.push(turn); continue; }
       if (!turn) { turn = { user: null, rows: [] }; turns.push(turn); }
       // The same words again in one turn are a repeated record, not a new answer.
