@@ -26,13 +26,20 @@ function modelsFrom(list, added = false) {
 }
 
 // What Claude answers to "initialize", or null. `args`: more flags, such as the
-// conversation it is to read (src/claudeAccountSwitch.js).
-function askClaude(file, env = process.env, { args = [], cwd = os.tmpdir(), settings = {}, timeoutMs = TIMEOUT_MS, run = spawn } = {}) {
+// conversation it is to read (src/claudeAccountSwitch.js). `wrapped`: `file` is a
+// command of the person's own that runs Claude (src/claudeWrappers.js).
+function askClaude(file, env = process.env, { args = [], cwd = os.tmpdir(), settings = {}, timeoutMs = TIMEOUT_MS, run = spawn, wrapped = false } = {}) {
   return new Promise(resolve => {
+    const group = wrapped && process.platform !== 'win32';
     let child, output = '', settled = false;
-    const finish = value => { if (settled) return; settled = true; clearTimeout(timer); try { child?.kill('SIGKILL'); } catch { /* Already gone. */ } resolve(value); };
+    const finish = value => {
+      if (settled) return; settled = true; clearTimeout(timer);
+      // A wrapper may wait for a Claude of its own below it: both end.
+      try { if (group) process.kill(-child.pid, 'SIGKILL'); else child?.kill('SIGKILL'); } catch { /* Already gone. */ }
+      resolve(value);
+    };
     const timer = setTimeout(() => finish(null), timeoutMs);
-    try { child = run(file, [...ARGS, JSON.stringify({ disableAllHooks: true, ...settings }), ...args], { cwd, env, stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true }); } catch { finish(null); return; }
+    try { child = run(file, [...ARGS, JSON.stringify({ disableAllHooks: true, ...settings }), ...args], { cwd, env, stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true, ...(group ? { detached: true } : {}) }); } catch { finish(null); return; }
     child.once('error', () => finish(null));
     child.once('close', () => finish(null));
     child.stdin.on('error', () => {});

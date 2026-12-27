@@ -3,6 +3,7 @@
 // a config folder (src/claudeHomes.js). A window names one by its id only: the
 // folder and every command or environment made with it come from here. No login
 // or token is read or kept.
+const path = require('path');
 const { claudeConfigDir } = require('./claudeProfileUsage');
 
 const ACCOUNT_ID = /^[a-f0-9]{12}$/u;
@@ -37,13 +38,23 @@ function accountCommand(account, command, platform = process.platform) {
 // The same for a Claude that Whitebox itself runs.
 function accountEnv(account, env = process.env, platform = process.platform) {
   const { CLAUDE_CONFIG_DIR, CLAUDE_SECURESTORAGE_CONFIG_DIR, ...rest } = env, folder = accountFolder(account, platform);
-  return folder ? { ...rest, CLAUDE_CONFIG_DIR: folder } : rest;
+  // A wrapper finds what it needs, `claude` too, where the shell found the wrapper.
+  const PATH = account.wrapper?.PATH ? { PATH: [env.PATH, account.wrapper.PATH].filter(Boolean).join(path.delimiter) } : {};
+  return folder ? { ...rest, ...PATH, CLAUDE_CONFIG_DIR: folder } : rest;
+}
+// The program that is Claude on an account: the word typed into a shell, and the
+// file Whitebox runs itself instead of `file` ('' when it cannot: on Windows only
+// an .exe is run without a shell).
+const claudeWord = account => account?.wrapper?.name || 'claude';
+function claudeFile(account, file, platform = process.platform) {
+  const own = account?.wrapper ? account.wrapper.file : file;
+  return platform === 'win32' && !/\.exe$/iu.test(own) ? '' : own;
 }
 
 class ClaudeAccounts {
   // `usage`: the ClaudeProfileUsage that Settings › 연결 shows.
   constructor({ usage }) { this.usage = usage; }
-  // { id, dir, isDefault, name, signedIn }, or null for an account that is not
+  // { id, dir, isDefault, name, signedIn, wrapper? }, or null for an account that is not
   // on this computer (any more).
   async get(id) {
     if (typeof id !== 'string' || !ACCOUNT_ID.test(id)) return null;
@@ -51,4 +62,4 @@ class ClaudeAccounts {
   }
 }
 
-module.exports = { ACCOUNT_ID, ClaudeAccounts, accountCommand, accountEnv, accountFolder, posixQuote, powershellQuote };
+module.exports = { ACCOUNT_ID, ClaudeAccounts, accountCommand, accountEnv, accountFolder, claudeFile, claudeWord, posixQuote, powershellQuote };

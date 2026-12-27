@@ -9,7 +9,8 @@ const { PROVIDERS } = require('./providerRegistry');
 const { CLAUDE_FAST, CLAUDE_FAST_SPEED, NONE, chatStartOptions, cliVersion, hasCodeMode, hasUltracode } = require('./chatOptions');
 const { claudeModels } = require('./chatModels');
 const { claudeModelLabel } = require('./terminalConversation');
-const { accountEnv } = require('./claudeAccounts');
+const { accountEnv, claudeFile } = require('./claudeAccounts');
+const { cliHelp, permissionChoices } = require('./chatPermissions');
 
 const CHAT_START_PROVIDERS = ['claude', 'codex'];
 // Asking the login shell runs the person's startup files, so its answer is kept longer.
@@ -52,21 +53,21 @@ class ChatProviders {
   constructor({ isVisible = () => true, platform = process.platform, env = process.env, now = Date.now,
     resolve = require('../bin/panel-provider').resolveProvider, probe = () => require('./agentRunner').probeProviders(),
     shell = () => require('./terminalManager').resolvePosixShell(), shellCommands = loginShellCommands,
-    models = () => require('./terminalReviewSettings').reviewModelCatalog(), options = chatStartOptions, version = cliVersion, claudeList = claudeModels } = {}) {
-    Object.assign(this, { models, options, version, claudeList, isVisible, platform, env, now, resolve, probe, shell, shellCommands });
-    this.cached = null; this.asked = null; this.checking = null; this.claude = null; this.named = new Map();
+    models = () => require('./terminalReviewSettings').reviewModelCatalog(), options = chatStartOptions, version = cliVersion, claudeList = claudeModels, help = cliHelp } = {}) {
+    Object.assign(this, { models, options, version, claudeList, help, isVisible, platform, env, now, resolve, probe, shell, shellCommands });
+    this.cached = null; this.asked = null; this.checking = null; this.claude = null; this.codex = null; this.named = new Map(); this.helps = new Map();
   }
   // `refresh`: the person asked to look again, or a chat is about to start without it.
   async check(refresh = false) {
     if (this.platform === 'win32') {
       const found = this.probe();
-      this.claude = { file: found.claude || '' };
+      this.claude = { file: found.claude || '' }; this.codex = { file: found.codex || '' };
       return Object.fromEntries(CHAT_START_PROVIDERS.map(id => [id, found[id] ? 'ready' : 'not-installed']));
     }
-    this.claude = null;
+    this.claude = null; this.codex = null;
     const on = (id, PATH) => {
       let file; try { file = this.resolve(id, { ...this.env, PATH }); } catch { return false; }
-      if (file && id === 'claude') this.claude = { file, PATH };
+      if (file) this[id] = { file, PATH };
       return Boolean(file);
     };
     const result = Object.fromEntries(CHAT_START_PROVIDERS.map(id => [id, on(id, this.env.PATH) ? 'ready' : '']));
@@ -99,10 +100,32 @@ class ChatProviders {
     try { return await this.models() || {}; } catch { return {}; }
   }
   // The Claude that can be asked something, with its environment. On Windows only
-  // its own .exe is asked; Code Mode needs that build anyway.
-  askable() {
+  // its own .exe is asked; Code Mode needs that build anyway. An account with a
+  // wrapper is asked through that (claudeFile).
+  askable(account = null) {
     const claude = this.claude;
-    return !claude?.file || this.platform === 'win32' && !/\.exe$/iu.test(claude.file) ? null : { claude, env: claude.PATH ? { ...this.env, PATH: claude.PATH } : this.env };
+    return !claude?.file || !claudeFile(account, claude.file, this.platform) ? null : { claude, env: claude.PATH ? { ...this.env, PATH: claude.PATH } : this.env };
+  }
+  // The permissions a chat can be started with (src/chatPermissions.js), by the
+  // CLI's own --help; [] when it does not answer. Asked again now and then, as an
+  // update may change them.
+  async permissions(id) {
+    const { file, PATH } = this[id] || {};
+    if (!file) return [];
+    const key = `${id}:${file}`;
+    if (!this.helps.has(key) || this.now() >= this.helps.get(key).until) {
+      const asked = { until: this.now() + MODELS_MS };
+      asked.list = Promise.resolve().then(() => this.help(file, PATH ? { ...this.env, PATH } : this.env, this.platform)).catch(() => '').then(text => permissionChoices(id, text))
+        .then(list => { if (!list.length) asked.until = this.now() + CACHE_MS; return list; });
+      this.helps.set(key, asked);
+    }
+    return this.helps.get(key).list;
+  }
+  // The flags of a choice; null when it is not offered.
+  async permissionFlags(id, permission, account = null) {
+    if (!permission) return [];
+    const offered = (await this.list({ account })).find(item => item.id === id)?.permissions.some(item => item.id === permission);
+    return offered && (await this.permissions(id)).find(item => item.id === permission)?.flags || null;
   }
   // '' when it cannot be told.
   async claudeVersion() {
@@ -114,12 +137,12 @@ class ChatProviders {
   // Claude's own list, asked again now and then: an update brings new models. []
   // when it did not answer; that is not kept as long. Each account has its own.
   async claudeNamed(account = null) {
-    const { claude, env } = this.askable() || {}, key = account?.id || '';
-    if (!claude) return [];
-    const last = this.named.get(key)?.file === claude.file ? this.named.get(key) : null;
+    const { claude, env } = this.askable(account) || {}, key = account?.id || '', file = claude && claudeFile(account, claude.file, this.platform);
+    if (!file) return [];
+    const last = this.named.get(key)?.file === file ? this.named.get(key) : null;
     if (!last || this.now() >= last.until) {
-      const named = { file: claude.file, until: this.now() + MODELS_MS }, before = last?.list;
-      named.list = Promise.resolve().then(() => this.claudeList(claude.file, account ? accountEnv(account, env) : env)).catch(() => []).then(list => { if (!list.length) named.until = this.now() + CACHE_MS; return list; });
+      const named = { file, until: this.now() + MODELS_MS }, before = last?.list;
+      named.list = Promise.resolve().then(() => this.claudeList(file, account ? accountEnv(account, env) : env, account?.wrapper ? { wrapped: true } : {})).catch(() => []).then(list => { if (!list.length) named.until = this.now() + CACHE_MS; return list; });
       this.named.set(key, named);
       // The list from before does until the new one is here.
       const old = await before;
@@ -142,7 +165,7 @@ class ChatProviders {
   // `account`: the Claude account these are for (src/claudeAccounts.js); null for the usual one.
   async list({ refresh = false, late = false, account = null } = {}) {
     const [states, models, options] = await Promise.all([this.states(refresh === true, late), this.modelLists(), this.startOptions(account)]);
-    const [version, named] = await Promise.all([this.claudeVersion(), this.claudeNamed(account)]), codeMode = hasCodeMode(version), newEnough = hasUltracode(version);
+    const [version, named, ...allowed] = await Promise.all([this.claudeVersion(), this.claudeNamed(account), ...CHAT_START_PROVIDERS.map(id => this.permissions(id))]), codeMode = hasCodeMode(version), newEnough = hasUltracode(version);
     const choices = (id, value) => {
       const listed = entry(value);
       return { ...listed, ultracode: id === 'claude' && newEnough && listed.efforts.includes('xhigh') };
@@ -162,7 +185,8 @@ class ChatProviders {
       });
       const usual = this.defaultModel(id, options[id]?.configured, list, named.find(item => item.id === 'default')), own = list.find(item => item.id === usual.id);
       return { id, label: PROVIDERS[id].label, available: reason === 'ready' || reason === 'unknown', reason,
-        ...(own ? { efforts: own.efforts, defaultEffort: own.defaultEffort, speeds: own.speeds, ultracode: own.ultracode } : choices(id, options[id])), codeMode: id === 'claude' && codeMode, defaultModel: usual, models: list };
+        ...(own ? { efforts: own.efforts, defaultEffort: own.defaultEffort, speeds: own.speeds, ultracode: own.ultracode } : choices(id, options[id])), codeMode: id === 'claude' && codeMode, defaultModel: usual, models: list,
+        permissions: allowed[CHAT_START_PROVIDERS.indexOf(id)].filter(item => !options[id]?.noPermissions?.includes(item.id)).map(item => ({ id: item.id, danger: item.danger })), defaultPermission: options[id]?.permission || '' };
     });
   }
   // The same lists for the model a running chat uses now, by the name its AI

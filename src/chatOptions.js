@@ -29,6 +29,19 @@ async function readJson(file) {
   try { return JSON.parse(await read(file)) || {}; } catch { return {}; }
 }
 
+// Settings an administrator put on this computer; they win over a person's own.
+const MANAGED = { darwin: '/Library/Application Support/ClaudeCode', win32: 'C:\\Program Files\\ClaudeCode' };
+// The permission a chat has with no choice made, by the settings Claude reads
+// everywhere, as an id of src/chatPermissions.js. '' where nothing says it or
+// something else may decide. A project's own settings are not looked at.
+async function claudePermission(settings, managed = MANAGED[process.platform] || '/etc/claude-code') {
+  const own = settings.permissions || {}, off = ['disableBypassPermissionsMode', 'disableAutoMode'].map(key => own[key] === 'disable' || settings[key] === 'disable');
+  const ruled = await Promise.all([path.join(managed, 'managed-settings.json'), path.join(managed, 'managed-settings.d'), '/Library/Managed Preferences/com.anthropic.claudecode.plist'].map(file => fs.stat(file).then(() => true, error => error.code !== 'ENOENT')));
+  const id = { default: 'ask', manual: 'ask', plan: 'plan', acceptEdits: 'edits', auto: 'auto', bypassPermissions: 'bypass' }[own.defaultMode] || '';
+  const noPermissions = ['bypass', 'auto'].filter((_, index) => off[index]);
+  return { permission: ruled.some(Boolean) || noPermissions.includes(id) ? '' : id, noPermissions };
+}
+
 // Current Claude models start at medium. Where a saved level, an environment
 // variable or an older model may decide instead, no default is claimed ('').
 async function claudeOptions(home = process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude'), env = process.env) {
@@ -41,7 +54,7 @@ async function claudeOptions(home = process.env.CLAUDE_CONFIG_DIR || path.join(o
   const picked = String(settings.model || '').replace(/\[1m\]$/iu, '');
   const models = Object.fromEntries(usual.map(id => [id, entry(true, id)]));
   if (models.opus) models.opus.speeds = [CLAUDE_FAST_SPEED];
-  return { ...entry(!picked || usual.includes(picked), usual.includes(picked) ? picked : ''), models, configured: String(env.ANTHROPIC_MODEL || settings.model || '') };
+  return { ...entry(!picked || usual.includes(picked), usual.includes(picked) ? picked : ''), ...await claudePermission(settings), models, configured: String(env.ANTHROPIC_MODEL || settings.model || '') };
 }
 
 // The speeds a Codex model lists beyond the standard one, as it lists them. An
@@ -80,6 +93,9 @@ async function codexOptions(home = process.env.CODEX_HOME || path.join(os.homedi
     models[item.slug] = { visible: item.visibility === 'list', efforts, defaultEffort: efforts.includes(usual) ? usual : '',
       speeds: codexSpeeds(item.service_tiers) };
   }
+  // Both halves have to be written there, and nothing newer beside them.
+  const plain = !config('profile') && !/^\s*(?:approvals_reviewer|default_permissions)\s*=/mu.test(top);
+  const permission = plain && { 'read-only on-request': 'read-only', 'workspace-write on-request': 'ask', 'danger-full-access never': 'bypass' }[`${config('sandbox_mode')} ${config('approval_policy')}`] || '';
   const strip = ({ visible, ...entry }) => entry;
   // With no model saved, Codex starts with the first one of its own list. Where
   // that cannot be told, offer what all of them take.
@@ -88,7 +104,7 @@ async function codexOptions(home = process.env.CODEX_HOME || path.join(os.homedi
   const shared = every.length ? { efforts: every[0].efforts.filter(value => every.every(item => item.efforts.includes(value))),
     defaultEffort: '', speeds: sharedSpeeds(every.map(item => item.speeds)) } : NONE;
   const configured = config('profile') ? '' : config('model') || first, own = models[configured];
-  return { ...(own ? strip(own) : shared), configured, models: Object.fromEntries(Object.entries(models).map(([id, entry]) => [id, strip(entry)])) };
+  return { ...(own ? strip(own) : shared), permission, configured, models: Object.fromEntries(Object.entries(models).map(([id, entry]) => [id, strip(entry)])) };
 }
 
 // `account`: the Claude account to read them for ({ dir, env }), if not the usual one.

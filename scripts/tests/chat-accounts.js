@@ -13,6 +13,7 @@ const { claudeProfileId } = require('../../src/claudeHomes');
 const { launchWords, readLaunch } = require('../../src/claudeLaunchArgs');
 const { leftFolder } = require('../../src/claudeTranscripts');
 const { ChatProviders } = require('../../src/chatProviders');
+const { askClaude } = require('../../src/chatModels');
 const { chatStartOptions } = require('../../src/chatOptions');
 const { launchCommand, commandMissing } = require('../../src/chatStart');
 const { earlierModelSettings } = require('../../src/claudeEarlierModels');
@@ -27,8 +28,18 @@ function accountsHome(root) {
     const until = name === 'out' ? 1 : Date.now() + 9e6;
     fs.writeFileSync(path.join(dir, '.credentials.json'), JSON.stringify({ claudeAiOauth: { accessToken: 'fake', refreshToken: 'fake', accountUuid: name, expiresAt: until, refreshTokenExpiresAt: until } }));
   }
-  const usage = new ClaudeProfileUsage({ home, env: {}, readLogin: args => readClaudeLogin({ ...args, platform: 'linux' }), fetchImpl: async () => ({ ok: false, status: 429 }) });
-  return { home, dirs, ids: Object.fromEntries(Object.entries(dirs).map(([name, dir]) => [name, claudeProfileId(dir)])), accounts: new ClaudeAccounts({ usage: () => usage }) };
+  // Commands of the person's own, on the PATH of the app.
+  const tools = path.join(root, 'tools'); fs.mkdirSync(tools);
+  const usage = new ClaudeProfileUsage({ home, env: { PATH: tools }, readLogin: args => readClaudeLogin({ ...args, platform: 'linux' }), fetchImpl: async () => ({ ok: false, status: 429 }) });
+  // An account without a Claude login that runs through a command of its own.
+  const wrap = (name, script, windows = '') => {
+    const dir = path.join(home, `.claude-${name}`), file = path.join(tools, `claude-${name}${process.platform === 'win32' ? '.cmd' : ''}`);
+    fs.mkdirSync(path.join(dir, 'projects'), { recursive: true }); fs.writeFileSync(file, process.platform === 'win32' ? windows : script, { mode: 0o755 });
+    dirs[name] = dir; ids[name] = claudeProfileId(dir);
+    return file;
+  };
+  const ids = Object.fromEntries(Object.entries(dirs).map(([name, dir]) => [name, claudeProfileId(dir)]));
+  return { home, dirs, ids, tools, wrap, usage, accounts: new ClaudeAccounts({ usage: () => usage }) };
 }
 
 function registerChatAccountTests({ test }) {
@@ -173,6 +184,49 @@ function registerChatAccountTests({ test }) {
     await w.app.chatStart({ ...w.request({ account: home.ids.work }), cwd: root }); await w.sync();
     assert.match(w.commands[0], /^& \{ .*; claude --settings '.*claude-own-models\.settings\.json' \} finally \{/u);
     assert.deepEqual(earlierModelSettings(accountEnv({ dir: home.dirs.work, isDefault: false }, {})), {});
+  });
+  scenario('an account with a command of its own starts through that command, with Whitebox\'s settings in a file', async root => {
+    // Its folder, and so the settings file, has a space and a quote in its name.
+    const odd = path.join(root, "it's a home"); fs.mkdirSync(odd);
+    const home = accountsHome(odd), file = home.wrap('gate', STUB.replace('printf "', 'printf "gate:'));
+    assert.deepEqual(await home.accounts.get(home.ids.gate), { id: home.ids.gate, dir: home.dirs.gate, isDefault: false, name: 'gate', signedIn: true, wrapper: { name: 'claude-gate', file } });
+    const w = world(odd, home), choice = { model: 'opus[1m]', effort: 'high', speed: '', ultracode: true, codeMode: true };
+    const request = { ...w.request({ account: home.ids.gate, ...choice }), cwd: root };
+    const started = await w.app.chatStart(request); assert.equal(started.ok, true, started.error); await w.sync();
+    const settings = path.join(odd, 'state/claude-ultracode.settings.json'), before = ` env -u CLAUDE_SECURESTORAGE_CONFIG_DIR CLAUDE_CONFIG_DIR=${posixQuote(home.dirs.gate)} `;
+    assert.deepEqual(w.commands, [`${before}CLAUDE_CODE_EXPERIMENTAL_CODE_MODE=1 claude-gate --model 'opus[1m]' --effort high --settings ${posixQuote(settings)}`]);
+    const said = JSON.parse(fs.readFileSync(settings, 'utf8'));
+    assert.deepEqual([said.ultracode, said.fastMode, said.modelPicker.options.length > 0], [true, undefined, true]);
+    assert.match(JSON.stringify(said.hooks.PreToolUse), /--whitebox-terminal-guard/u, 'the launcher leaves the settings of a wrapper alone, so the guard is in them');
+    assert.deepEqual(readLaunch(['--settings', settings], { exact: true, directory: path.join(odd, 'state') }).settings, { fast: false, ultracode: true }, 'known again when the account is changed');
+    if (process.platform !== 'win32') for (const [shell, ...flags] of [['zsh', '-f'], ['bash', '--norc'], ['sh'], ['fish', '--no-config']]) {
+      const ran = spawnSync(shell, [...flags, '-c', w.commands[0]], { cwd: root, encoding: 'utf8', timeout: 20_000, env: { ...process.env, PATH: `${home.tools}:${process.env.PATH}`, CLAUDE_CONFIG_DIR: '/before' } });
+      if (!ran.error) assert.equal(ran.stdout, `gate:${home.dirs.gate}|unset|<--model><opus[1m]><--effort><high><--settings><${settings}>`, `${shell}: ${ran.stderr}`);
+    }
+    const windows = world(path.join(root, 'windows'), home, 'win32');
+    await windows.app.chatStart({ ...windows.request({ account: home.ids.gate }), cwd: root }); await windows.sync();
+    assert.match(windows.commands[0], /^& \{ .*; claude-gate --settings '.*claude\.settings\.json' \} finally \{/u);
+    for (const text of ['env: claude-gate: No such file or directory', 'zsh: command not found: claude-gate']) assert.deepEqual([commandMissing(text, 'claude-gate'), commandMissing(text.replace('gate', 'other'), 'claude-gate')], [true, false]);
+    // The command goes between the click and the terminal: `claude` alone would come up signed out.
+    const late = world(path.join(root, 'late'), home), last = { ...late.request({ account: home.ids.gate }), cwd: root };
+    await late.app.chatStart(last); fs.rmSync(file); home.usage.states.get(home.ids.gate).checkAt = 0; await late.sync();
+    assert.deepEqual([late.commands.length, late.app.jobs.get(last.id).code], [0, 'ACCOUNT_LOGIN']);
+    assert.equal((await late.app.chatStart({ ...late.request({ account: home.ids.gate }), cwd: root })).code, 'ACCOUNT_LOGIN');
+  });
+  scenario('its lists are asked through that command, and what it started ends with it', async root => {
+    const home = accountsHome(root), asked = [];
+    home.wrap('gate', '#!/bin/sh\n');
+    const list = new ChatProviders({ platform: 'darwin', env: { PATH: '/app' }, resolve: id => `/app/${id}`, version: async () => '2.1.357', options: chatStartOptions, help: async () => '',
+      claudeList: async (file, env, options) => { asked.push([file, env.CLAUDE_CONFIG_DIR, options.wrapped === true]); return [{ id: 'default', label: 'Opus 5.6' }, { id: 'opus', label: 'Opus 5.6', efforts: ['low'] }]; } });
+    await list.list({ account: await home.accounts.get(home.ids.gate) }); await list.list({ account: await home.accounts.get(home.ids.work) });
+    assert.deepEqual(asked, [[path.join(home.tools, process.platform === 'win32' ? 'claude-gate.cmd' : 'claude-gate'), home.dirs.gate, true], ['/app/claude', home.dirs.work, false]]);
+    // The shell knows the command and the app does not: what it needs is looked for there too.
+    assert.equal(accountEnv({ dir: '/x/.claude-b', isDefault: false, wrapper: { name: 'claude-b', file: '/s/claude-b', PATH: '/s' } }, { PATH: '/bin' }).PATH, ['/bin', '/s'].join(path.delimiter));
+    if (process.platform === 'win32') return;
+    const pid = path.join(root, 'pid'), file = home.wrap('waits', `#!/bin/sh\nsleep 60 & echo $! > '${pid}'\nwait\n`);
+    assert.equal(await askClaude(file, process.env, { timeoutMs: 1500, wrapped: true }), null);
+    const child = Number(fs.readFileSync(pid, 'utf8')); await new Promise(resolve => setTimeout(resolve, 200));
+    assert.throws(() => process.kill(child, 0), { code: 'ESRCH' });
   });
   scenario('a signed-out, unknown or vanished account starts nothing and gives the words back', async root => {
     const home = accountsHome(root), w = world(root, home);

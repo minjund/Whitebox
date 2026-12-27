@@ -59,8 +59,9 @@ function guardSettings(command, tools = 'Bash') {
 // Ultracode (src/chatStart.js), exactly as they are typed. '' for neither.
 const startSettings = ({ speed = '', ultracode = false } = {}) => speed === 'fast' || ultracode ? `{${[speed === 'fast' && '"fastMode": true', ultracode && '"ultracode": true'].filter(Boolean).join(', ')}}` : '';
 const FAST_SETTINGS = startSettings({ speed: 'fast' }), OWN_SETTINGS = [FAST_SETTINGS, startSettings({ ultracode: true }), startSettings({ speed: 'fast', ultracode: true })];
+const GUARD = '--whitebox-terminal-guard';
 function guardHookCommand(runtime = process.execPath) {
-  return `ELECTRON_RUN_AS_NODE=1 ${quote(runtime)} ${quote(path.join(__dirname, 'terminal-guard-hook.js'))} --whitebox-terminal-guard`;
+  return `ELECTRON_RUN_AS_NODE=1 ${quote(runtime)} ${quote(path.join(__dirname, 'terminal-guard-hook.js'))} ${GUARD}`;
 }
 // The same guard for a new chat on Windows, where no adapter stands before Claude
 // (src/chatStart.js puts it in the chat's settings file). Claude runs a hook there in
@@ -102,9 +103,19 @@ function providerArgs(provider, args, server, guardCommand = '', extra = {}) {
 // out on the command line can hold a key, so LEFT_OUT stands for them; that word is
 // never passed on as if the person had written it.
 const LEFT_OUT = '{}';
+// A wrapper (src/claudeWrappers.js) hands on Whitebox's own settings of a new chat
+// joined with its own: told by the guard in them. What the wrapper adds it adds
+// again at the next start, so only Whitebox's choices of that chat are kept.
+function throughWrapper(args) {
+  const at = args.indexOf('--settings');
+  if (at < 0 || !String(args[at + 1]).includes(GUARD)) return args;
+  let settings; try { settings = JSON.parse(args[at + 1]); } catch { return args; }
+  const own = startSettings({ speed: settings.fastMode === true ? 'fast' : '', ultracode: settings.ultracode === true });
+  return [...args.slice(0, at), ...(own ? ['--settings', own] : []), ...args.slice(at + 2)];
+}
 function rememberLaunch(directory, args) {
   const file = path.join(directory, `${process.pid}.launch.json`);
-  const kept = args.map(arg => OWN_SETTINGS.includes(arg) ? arg : arg.replace(/^(--[a-z-]+=)?\s*[{[][\s\S]*$/u, `$1${LEFT_OUT}`));
+  const kept = throughWrapper(args).map(arg => OWN_SETTINGS.includes(arg) ? arg : arg.replace(/^(--[a-z-]+=)?\s*[{[][\s\S]*$/u, `$1${LEFT_OUT}`));
   try { fs.writeFileSync(file, JSON.stringify({ at: Date.now(), args: kept }), { mode: 0o600 }); } catch { return () => {}; }
   return () => { try { fs.rmSync(file, { force: true }); } catch { /* Removed at the app's next start. */ } };
 }
