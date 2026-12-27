@@ -104,7 +104,8 @@ app.whenReady().then(async () => {
   // The motion parts draw many frames, and a Windows runner without a graphics card draws
   // few in a second: there each finished part starts the time again (timeAgain).
   let deadline;
-  const timeAgain = () => { clearTimeout(deadline); deadline = setTimeout(() => { console.error('Workspace E2E timed out'); app.exit(1); }, slowFrame ? 900000 : accountSwitchOnly ? 200000 : startFixture ? 75000 : 300000); };
+  // It only ends a check that hangs. On a Windows runner the start screen takes 75 seconds and the chat 285.
+  const timeAgain = () => { clearTimeout(deadline); deadline = setTimeout(() => { console.error('Workspace E2E timed out'); app.exit(1); }, slowFrame ? 900000 : startFixture ? 200000 : 450000); };
   timeAgain();
   try {
     ipcMain.handle('app:bootstrap', event => { if (bootstrapPush) event.sender.send('app:update-state', bootstrapPush); return ({ update: bootstrapUpdate, versions: { app: '2.0.0' }, platform: { id: process.platform, localShell: process.platform === 'win32' ? 'powershell' : 'shell' }, workspaces, terminalWorkspace: { defaultCwd: profile } }); });
