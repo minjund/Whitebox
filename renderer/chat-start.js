@@ -232,7 +232,7 @@ window.WhiteboxChatStart = function createChatStart(context) {
   function check(force = false) { return reading || (reading = read(force).finally(() => { reading = null; })); }
   async function read(force) {
     const used = accountFor('claude');
-    if ( !force && used === knownFor && Date.now() - checkedAt < RECHECK_MS) return;
+    if (!force && used === knownFor && Date.now() - checkedAt < RECHECK_MS) return;
     checking = true; draw();
     try {
       const result = await api.terminalCollaboration({ operation: 'chat-providers', ...(force ? { refresh: true } : {}), ...(used ? { account: used } : {}) });
