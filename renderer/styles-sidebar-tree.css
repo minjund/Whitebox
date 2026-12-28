@@ -235,6 +235,8 @@
 /* The light behind the selected terminal and group is drawn under the texts of the
    whole list, so it can travel to the next row (WhiteboxMotion.travel, SIDE-06). */
 #terminalWorkspace .wb-sidebar-scroll, #terminalWorkspace .wb-groups { isolation:isolate; }
+/* The ⋯ menu of a group hangs below the groups over the project list: the isolated groups section is drawn above it while that menu is open. */
+#terminalWorkspace .wb-groups:has(.wb-group-menu) { position:relative; z-index:5; }
 #terminalWorkspace .wb-sidebar .wb-panel-members .wb-instance { position:relative; }
 #terminalWorkspace .wb-sidebar .wb-panel-members .wb-instance.active, [data-theme=dark] #terminalWorkspace .wb-sidebar .wb-panel-members .wb-instance.active, #terminalWorkspace .wb-groups .wb-group-row.active { background:none; }
 /* A new group (SIDE-07) shows its own colour instead, also as the still one of reduced motion. */
