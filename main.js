@@ -156,6 +156,7 @@ let runner = null;
 let backgroundQuestionnaire = null;
 let terminalReview = null;
 let terminalCollaboration = null;
+let chatCodePolicy = null;
 let phoneWeb = null;
 // Phone notifications (Web Push) for finished work and questions.
 let phoneAlerts = null;
@@ -1121,7 +1122,7 @@ const TERMINAL_WINDOW_CHANNELS = new Map([
   ['terminals:conversation-older', ownTerminal],
   ['terminals:conversation-detail', ownTerminal],
   ['terminals:slash-commands', ownTerminal],
-  ['terminals:collaboration', payload => (/^chat-(send|respond|stop|code|cancel|settings?|account-(plan|switch|back|reopen))$/.test(String(payload?.operation || '')) ? String(payload?.targetId || '') : null)],
+  ['terminals:collaboration', payload => (/^chat-(send|respond|stop|code|code-policy|code-lines|cancel|settings?|account-(plan|switch|back|reopen))$/.test(String(payload?.operation || '')) ? String(payload?.targetId || '') : null)],
   ['terminals:chat-attachment', () => ANY_TERMINAL_WINDOW],
   ['providers:usage', () => ANY_TERMINAL_WINDOW],
   ['attention:hook-questions', () => ANY_TERMINAL_WINDOW],
@@ -3162,6 +3163,13 @@ function registerIpcHandlers() {
     }
     if (payload?.operation === 'connect') return terminalCollaboration.connect(payload.groupId, payload.sourceId);
     if (payload?.operation === 'chat-providers') return terminalCollaboration.chatProviders(payload);
+    if (payload?.operation === 'chat-code-policy' || payload?.operation === 'chat-code-lines') {
+      if (!chatCodePolicy) chatCodePolicy = new (require('./src/chatCodePolicy').ChatCodePolicy)({ manager: () => terminalManager, conversation: () => terminalConversation(),
+        providers: terminalCollaboration.providers, accounts: terminalCollaboration.accounts });
+      // A pulled-out window may ask only about its own terminal (targetId, checked above).
+      const asked = { ...payload, id: typeof payload.targetId === 'string' && payload.targetId ? payload.targetId : payload.id };
+      return payload.operation === 'chat-code-policy' ? chatCodePolicy.explain(asked) : chatCodePolicy.lines(asked);
+    }
     if (payload?.operation === 'chat-start') return terminalCollaboration.chatStart(payload);
     if (payload?.operation === 'chat-start-cancel') return terminalCollaboration.chatStartCancel(payload);
     if (payload?.operation === 'chat-send') return terminalCollaboration.chatSend(payload);

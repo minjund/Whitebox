@@ -6,7 +6,7 @@
 (function exposeChatRender(root, factory) {
   if (typeof module === 'object' && module.exports) module.exports = factory;
   if (root) root.WhiteboxChatRender = factory;
-})(typeof window !== 'undefined' ? window : globalThis, function createChatRender({ t, esc, loadDetail = null, onDetail = null, logo = () => '' }) {
+})(typeof window !== 'undefined' ? window : globalThis, function createChatRender({ t, esc, loadDetail = null, onDetail = null, logo = () => '', loadPolicy = null }) {
   // Minimal, escaped Markdown: paragraphs, headings, nested lists (numbering
   // kept across blank lines), fenced code, quotes, rules, inline code, bold and
   // tables. https links open in the browser; other links show their text only.
@@ -287,12 +287,67 @@
     for (let index = rows.length - 1; index >= 0; index--) if (rows[index].role === 'assistant') { last = index; break; }
     // While it works, words with a step after them are not the answer yet.
     parts.push(rowsHtml(id, rows, live && last < rows.length - 1 ? rows.length : Math.max(0, last)));
+    const edits = loadPolicy && !live && last >= 0 ? rows.filter(row => row.role === 'tool' && toolKind(row) === 'edit') : [];
+    if (edits.length) {
+      const key = rows[last].id;
+      policyAsks.set(`${id}\n${key}`, { rowIds: edits.map(row => row.id), reply: rows[last].text });
+      const done = policies.get(`${id}\n${key}`);
+      if (done?.state === 'done') for (const item of done.value.items || []) if (item.quote) parts[parts.length - 1] = markQuote(parts[parts.length - 1], item.quote, `${key}#${item.n}`);
+      parts.push(policyHtml(id, key));
+    }
     if (!live && last >= 0) {
       const time = clock(rows[last].timestamp);
       parts.push(`<div class="wb-chat-footer">${copyButton(id, rows[last].text, t('답 복사'))}${time ? `<time>${esc(time)}</time>` : ''}</div>`);
     }
     const name = sender ? `<div class="wb-chat-sender">${logo(sender)}${esc(sender)}</div>` : '';
     return `<section class="wb-chat-turn">${user}<div class="wb-chat-ai">${name}<div class="wb-chat-ai-bubble">${parts.join('')}</div></div></section>`;
+  }
+  // "코드로 보기" under an answer that changed code (desktop only: loadPolicy).
+  // The rules come from a separate request (src/chatCodePolicy.js) when pressed:
+  // "<chat id>\n<answer row id>" -> { state: 'loading' | 'done' | 'error', value }.
+  const policies = new Map(), policyAsks = new Map();
+  const policyItems = new Map(); // "<chat id>\n<answer row id>#<n>" -> item, for the hover card
+  function askPolicy(id, key) {
+    const ask = policyAsks.get(`${id}\n${key}`);
+    if (!ask || !loadPolicy) return;
+    const entry = { state: 'loading', value: null };
+    policies.set(`${id}\n${key}`, entry);
+    Promise.resolve().then(() => loadPolicy(id, ask)).then(value => {
+      Object.assign(entry, value?.ok ? { state: 'done', value } : { state: 'error', value });
+    }, () => { entry.state = 'error'; }).finally(() => onDetail?.(id));
+  }
+  const policyItem = (id, key) => policyItems.get(`${id}\n${key}`) || null;
+  const POLICY_FAILED = { hidden: '바꾼 코드가 모두 폴더 밖이거나 민감한 파일이라 보내지 않았어요', nothing: '이 답에서 바꾼 코드를 찾지 못했어요',
+    session: '터미널이 다시 시작돼서 읽을 수 없어요', not_installed: '이 컴퓨터에서 AI 프로그램을 찾지 못했어요', account: '이 채팅의 Claude 계정을 찾지 못했어요',
+    timeout: '설명이 너무 오래 걸려서 멈췄어요 · 다시 눌러 보세요' };
+  // Marks the reply's words that talk about a change: the first time they appear
+  // as text (not inside a tag), once.
+  function markQuote(html, quote, key) {
+    const needle = esc(quote);
+    for (let at = html.indexOf(needle); at >= 0; at = html.indexOf(needle, at + 1)) {
+      if (html.lastIndexOf('<', at) > html.lastIndexOf('>', at)) continue;
+      return `${html.slice(0, at)}<span class="wb-chat-policy-quote" data-chat-policy-item="${esc(key)}" tabindex="0">${needle}</span>${html.slice(at + needle.length)}`;
+    }
+    return html;
+  }
+  function policyHtml(id, key) {
+    const entry = policies.get(`${id}\n${key}`);
+    const note = `<span class="wb-chat-policy-note">${esc(t('바꾼 코드를 설명용 AI에 보내요'))}</span>`;
+    if (!entry) return `<div class="wb-chat-policy is-ask"><button type="button" class="wb-chat-policy-ask" data-chat-policy="${esc(key)}">${svg('edit')}<span>${esc(t('코드로 보기'))}</span></button>${note}</div>`;
+    if (entry.state === 'loading') return `<div class="wb-chat-policy is-loading" role="status">${esc(t('바꾼 코드에서 규칙을 찾는 중…'))}</div>`;
+    if (entry.state === 'error') {
+      const reason = POLICY_FAILED[entry.value?.reason] || '규칙을 만들지 못했어요 · 다시 눌러 보세요';
+      return `<div class="wb-chat-policy is-error"><span>${esc(t(reason))}</span><button type="button" class="wb-chat-policy-ask" data-chat-policy="${esc(key)}">${esc(t('다시 해 보기'))}</button></div>`;
+    }
+    const { items = [], left = 0 } = entry.value;
+    const rows = items.map(item => {
+      const itemKey = `${key}#${item.n}`;
+      policyItems.set(`${id}\n${itemKey}`, item);
+      const name = String(item.file || '').split('/').pop();
+      return `<li><button type="button" class="wb-chat-policy-item${item.rule ? '' : ' is-plain'}" data-chat-policy-item="${esc(itemKey)}"><span class="wb-chat-policy-rule">${esc(item.rule || t('업무 규칙 없음 · 정리나 테스트'))}</span><span class="wb-chat-policy-file">${esc(name)}</span></button></li>`;
+    }).join('');
+    const skipped = left ? `<p class="wb-chat-policy-left">${esc(t('{n}개 조각은 폴더 밖이거나 민감한 파일이라 빼었어요').replace('{n}', String(left)))}</p>` : '';
+    return `<div class="wb-chat-policy is-done"><div class="wb-chat-policy-head">${esc(t('이 답이 바꾼 규칙'))}<span>${esc(t('AI 해석'))}</span></div><ul>${rows}</ul>${skipped}</div>`;
   }
   function turnsOf(messages) {
     const turns = [];
@@ -423,5 +478,5 @@
   const messageKey = text => String(text || '').replace(IMAGE_PATH_LINE, ' ').replace(/\[Image(?: #\d+|: source: [^\]\n]*)\]/gu, ' ').replace(/\s+/gu, ' ').trim();
   const sameMessage = (a, b) => messageKey(a) === messageKey(b);
 
-  return { markdown, inline, svg, isOpen, toggle, copies, details, workLabel, toolDetail, toolKind, rowsHtml, stepsOf, userHtml, userTextHtml, turnHtml, turnsOf, slashMenu, history, sameMessage };
+  return { askPolicy, policyItem, markdown, inline, svg, isOpen, toggle, copies, details, workLabel, toolDetail, toolKind, rowsHtml, stepsOf, userHtml, userTextHtml, turnHtml, turnsOf, slashMenu, history, sameMessage };
 });
