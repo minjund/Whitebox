@@ -110,7 +110,8 @@
    also empty space at the log's end, so its end still stops above the box and every height
    the scrolling code reads means what it did. It is no padding: that would keep a small
    pane's log too high and push the box out. No box is lower than --under. ---- */
-:root[data-look="glass"] #terminalWorkspace .wb-pane > .wb-chat { top: 0 !important; container: wb-chat-page / size; background: var(--lg-read); }   /* over the place terminal-chat.js gives it */
+:root[data-look="glass"] #terminalWorkspace .wb-pane > .wb-chat { top: 0 !important; z-index: auto; container: wb-chat-page / size; background: var(--lg-read); }   /* over the place terminal-chat.js gives it; no layer of its own, or the bar would lie over its floating cards too */
+:root[data-look="glass"] #terminalWorkspace .wb-pane > .wb-chat > .wb-chat-drop { top: calc(var(--bar, 38px) + 8px); }
 :root[data-look="glass"] #terminalWorkspace .wb-pane:has(> .wb-chat:not([hidden])) > header {
   position: relative; z-index: 3; backdrop-filter: var(--lg-lens, var(--lg-float-filter));   /* the same bar as over a terminal: the conversation runs on below it */
   background: linear-gradient(color-mix(in srgb, var(--wb-panel-color) 30%, transparent), color-mix(in srgb, var(--wb-panel-color) 20%, transparent)), var(--lg-float);
@@ -137,6 +138,9 @@
 :root[data-look="glass"] #terminalWorkspace .wb-chat { --chat-muted: var(--lg-muted); --chat-s1: var(--lg-inner); --chat-s2: var(--lg-inner); --chat-s3: var(--lg-inner-on);
   --chat-ai: var(--lg-card); --chat-me: color-mix(in srgb, var(--wb-panel-color, #7d9fc8) 38%, var(--lg-card)); }
 :root[data-look="glass"] #terminalWorkspace .wb-chat-ai-bubble { border-color: transparent; box-shadow: var(--lg-rim-inner); }
+/* The rules under an answer lie on its card: a third clear layer would grey their words over a bright desktop. */
+:root[data-look="glass"] #terminalWorkspace .wb-chat-policy.is-done { background: none; }
+:root[data-look="glass"] #terminalWorkspace :is(.wb-chat-policy-head span, .wb-chat-policy-card-rule span, .wb-chat-policy-item:is(:hover, :focus-visible) > span, .wb-chat-policy-code .is-hit i) { color: var(--lg-text); }
 /* The command list is a child of the box and could not see the page through a filter on it:
    the box's glass is a layer of its own below what it holds. */
 :root[data-look="glass"] #terminalWorkspace .wb-chat-composer.is-rich { z-index: 0; background: none; box-shadow: var(--lg-shadow-chrome); }
@@ -216,13 +220,13 @@
 :root[data-look="glass"] #terminalWorkspace .wb-sidebar { --tv-r: var(--lg-r-control); }   /* rows */
 
 /* A surface. */
-:root[data-look="glass"] #terminalWorkspace :is(.wb-pane, dialog, .wb-image-viewer, .wb-chat-menu, .wb-chat-slash, .wb-background-popover, .wb-color-picker, .wb-group-menu, .wb-review-popup, .wb-drag-ghost,
+:root[data-look="glass"] #terminalWorkspace :is(.wb-pane, dialog, .wb-image-viewer, .wb-chat-menu, .wb-chat-slash, .wb-chat-policy-card, .wb-background-popover, .wb-color-picker, .wb-group-menu, .wb-review-popup, .wb-drag-ghost,
   .wb-first-run-cards button, .wb-chat-start .wb-chat-composer.is-rich, #wbSettings#wbSettings#wbSettings),
 :root[data-look="glass"] #terminalWorkspace .wb-sidebar::before { border-radius: var(--lg-r-surface); }
 
 /* A control, and whatever lies inside a surface. */
 :root[data-look="glass"] #terminalWorkspace :is(.wb-project-search, .wb-breadcrumbs, .wb-mode-switch, .wb-status, .wb-top-actions > .wb-theme-button, .wb-sidebar-show, .wb-new-panel-drop, .wb-group-new, .wb-group-row, .wb-panel-members .wb-instance, .wb-sidebar .wb-space-row, .wb-stale-list li, .wb-error, .wb-empty button, .wb-brand img,
-  .wb-chat:not(.wb-chat-start) > .wb-chat-composer, .wb-chat-usage, .wb-chat-account, .wb-chat-notice, .wb-chat-notice button, .wb-chat-q-options button, .wb-chat-bubble, .wb-chat-ai-bubble, .wb-chat-tool, .wb-chat-background, .wb-chat-file, .wb-chat-event.is-account, .wb-chat-event.is-output, .wb-chat-q-screen, .wb-chat-stop, .wb-chat-control, .wb-chat-older, .wb-chat-drop,
+  .wb-chat:not(.wb-chat-start) > .wb-chat-composer, .wb-chat-usage, .wb-chat-account, .wb-chat-notice, .wb-chat-notice button, .wb-chat-q-options button, .wb-chat-bubble, .wb-chat-ai-bubble, .wb-chat-tool, .wb-chat-background, .wb-chat-file, .wb-chat-event.is-account, .wb-chat-event.is-output, .wb-chat-q-screen, .wb-chat-stop, .wb-chat-control, .wb-chat-older, .wb-chat-drop, .wb-chat-policy.is-done, .wb-chat-policy-ask,
   .wb-start-providers, .wb-start-note button, .wb-first-run-picture, .wb-dialog-actions button, #wbClose form > div button, .wb-image-viewer button, dialog :is(input, select, textarea):not([type="checkbox"], [type="radio"], [type="range"]), .wb-analysis-settings, .wb-collaboration-status,
   .wb-draft-card, .wb-draft-check, .wb-draft-text, .wb-draft-tools button, .wb-shape-tray, .wb-shape-card, [data-shape-left], [data-shape-decision], .wb-content-choices li, .wb-content-handoff, .wb-content-output pre, .terminal-screen[data-phone="true"]::after,
   #wbSettings .wb-settings-nav button, #wbSettings .wb-settings-appmark, #wbSettings .ui-buttonc, #wbSettings .ui-segc__scroller, .ui-segc__scroller, #wbSettings .wb-update-actions button, #wbSettings .wb-font-preview, #wbSettings .wb-usage-group, #wbSettings .wb-theme-card, #wbSettings #wbGlassClearReset, #wbSettings .wb-theme-clear input[type="range"], #wbSettings #wbRemote .wb-remote-qr, #wbSettings #wbSettingsDone .ui-buttonc),
@@ -230,7 +234,7 @@
 
 /* A small thing: badges, key hints, icon buttons, code. */
 :root[data-look="glass"] #terminalWorkspace :is(.wb-project-search kbd, .wb-brand > span, .wb-ws-avatar, .wb-provider-chip, .wb-dev-marker, .wb-pane-project, .wb-pane-tokens, .wb-background-badge, .wb-divider, .wb-tab, .wb-space-row > .wb-project-add, .wb-panel-head > .wb-panel-add, .wb-group-edit input, .wb-group-born, .wb-color-swatches button,
-  .wb-chat-text code, .wb-chat-text pre, .wb-chat-badge, .wb-chat-status button, .wb-chat-tool-detail, .wb-chat-compaction > .wb-chat-text, .wb-chat-background-kind, .wb-chat-file i, .wb-chat-file button:not(.wb-chat-open), .wb-chat-q-chip, .wb-chat-q-code input, .wb-gauge-bar, .wb-gauge-bar i, .ghostty-scrollbar-thumb,
+  .wb-chat-text code, .wb-chat-text pre, .wb-chat-badge, .wb-chat-status button, .wb-chat-tool-detail, .wb-chat-compaction > .wb-chat-text, .wb-chat-background-kind, .wb-chat-file i, .wb-chat-file button:not(.wb-chat-open), .wb-chat-q-chip, .wb-chat-policy-item, .wb-chat-policy-head span, .wb-chat-policy-card-rule span, .wb-chat-policy-code, .wb-chat-q-code input, .wb-gauge-bar, .wb-gauge-bar i, .ghostty-scrollbar-thumb,
   .wb-draft-outline li, .wb-draft-bar, .wb-row-state, .is-chat > .is-me, .is-chat > .is-box, .wb-content-shape, .wb-finding-rank, .wb-content-basis-row span, .wb-content-choices li b,
   #wbSettings .wb-usage-mark, #wbSettings .wb-theme-swatch, #wbSettings .wb-usage-toggle button, #wbSettings :is(#wbFontDecrease, #wbFontIncrease) .ui-buttonc, #wbSettings #wbRemote .wb-remote-url code, #wbSettings #wbRemote .wb-remote-copy),
 :root[data-look="glass"] #terminalWorkspace .wb-divider::before, :root[data-look="glass"] #terminalWorkspace .wb-project[data-project-drop-edge]::after, :root[data-look="glass"] #terminalWorkspace :is(.wb-sidebar .wb-panel-group, .wb-group-row)[data-drop-direction]::after { border-radius: var(--lg-r-small); }
