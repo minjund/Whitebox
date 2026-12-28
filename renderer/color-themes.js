@@ -98,6 +98,12 @@
     return .1;
   }
 
+  // The same for the terminal, whose text keeps its published colour: at most a quarter.
+  function terminalRoom(bg, text, mode) {
+    for (let clear = 25; clear > 0; clear -= 1) { if (MATERIAL[mode].every(desktop => contrast(text, lay(desktop, bg, clear / 100)) >= ENOUGH)) return clear / 100; }
+    return 0;
+  }
+
   // One theme's colours -> the names the style sheets use. The same for every theme.
   function tokens(id, mode) {
     const from = THEMES[id]?.[mode];
@@ -108,7 +114,7 @@
     for (const name of ['text', 'muted', 'faint', 'accent', 'good', 'warn', 'danger']) { out[name] = readable(color[name], surfaces, mode); out[`glass-${name}`] = readable(color[name], name === 'text' ? [...glass.plain, ...glass.chosen] : glass.plain, mode, GLASS); }
     out.strong = readable(out.text, surfaces, mode, 7);
     out['on-accent'] = contrast(out.accent, color.bg) >= ENOUGH ? color.bg : contrast(out.accent, WHITE) > contrast(out.accent, BLACK) ? WHITE : BLACK;
-    return { ...Object.fromEntries(Object.entries(out).map(([name, value]) => [name, hex(value)])), 'glass-room': String(room), terminal: from.bg };
+    return { ...Object.fromEntries(Object.entries(out).map(([name, value]) => [name, hex(value)])), 'glass-room': String(room), 'glass-terminal': String(terminalRoom(color.bg, rgb(from.terminalText || from.text), mode)), terminal: from.bg };
   }
 
   // The terminal's own: exactly the published colours, whatever they look like together.

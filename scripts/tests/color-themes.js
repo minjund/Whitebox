@@ -31,7 +31,7 @@ for (const id of themes.IDS.slice(1)) {
   for (const mode of MODES) {
     const name = `${id}, ${mode}`, terminal = themes.terminal(id, mode), tokens = themes.tokens(id, mode);
     assert.deepEqual(Object.keys(terminal).sort(), [...FIELDS].sort(), `${name}: every colour of a terminal`);
-    for (const [key, value] of [...Object.entries(terminal), ...Object.entries(tokens).filter(([key]) => key !== 'glass-room')]) assert.match(value, /^#[0-9a-f]{6}$/u, `${name}: ${key}`);
+    for (const [key, value] of [...Object.entries(terminal), ...Object.entries(tokens).filter(([key]) => !['glass-room', 'glass-terminal'].includes(key))]) assert.match(value, /^#[0-9a-f]{6}$/u, `${name}: ${key}`);
     assert.equal(tokens.terminal, terminal.background);
     assert.equal(themes.contrast(tokens.bg, '#ffffff') > themes.contrast(tokens.bg, '#000000'), mode === 'dark', `${name} is ${mode}`);
     assert(themes.contrast(terminal.foreground, terminal.background) >= ENOUGH, `${name}: terminal text`);
@@ -74,6 +74,15 @@ for (const mode of MODES) {
 }
 // The terminal keeps its colours: little comes through it even at the end of the slider.
 for (const vars of [base, bright]) assert(amount(vars, '--lg-terminal-clear', 1) <= .25 && amount(vars, '--lg-terminal-clear', 0) === 0);
+
+// And what little comes through leaves its text readable, over a white and a black desktop.
+for (const id of themes.IDS.slice(1)) for (const mode of MODES) {
+  const { background, foreground } = themes.terminal(id, mode), clear = amount({ ...(mode === 'dark' ? base : bright), '--lg-terminal-room': themes.tokens(id, mode)['glass-terminal'] }, '--lg-terminal-clear', 1);
+  const surfaces = themes.glassSurfaces(background, mode, clear).plain.slice(0, 2); // the two desktops through the tint alone
+  assert(least(foreground, surfaces) >= ENOUGH, `${id}, ${mode}: terminal text at the end of the slider ${least(foreground, surfaces)}`);
+}
+// The glass below the terminal is a rule of glass; a theme's rule must not outweigh it.
+assert(!/:is\([^)]*\.wb-terminal-mount > /u.test(fs.readFileSync(path.join(root, 'renderer/styles-color-themes.css'), 'utf8')));
 
 // The style sheet of the themes is only for a page that asks for one, and says everything twice: dark, light.
 const rules = themes.css().split('\n');

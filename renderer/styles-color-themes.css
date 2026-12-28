@@ -21,7 +21,7 @@
   --wb-bg: var(--ct-bg); --wb-panel: var(--ct-raised); --wb-side: var(--ct-side); --wb-line: var(--ct-line); --wb-text: var(--ct-text); --wb-muted: var(--ct-faint); --wb-accent: var(--ct-accent);
   --terminal-bg: var(--ct-terminal); --terminal-fg: var(--ct-text); background: var(--ct-terminal); color: var(--ct-text);
 }
-:root[data-colors] #terminalWorkspace :is(.wb-terminal-mount, .wb-terminal-mount > .terminal-screen, .wb-pane-loading) { background: var(--ct-terminal); color: var(--ct-muted); }
+:root[data-colors] #terminalWorkspace :is(.wb-terminal-mount, .wb-pane-loading), :root[data-colors] #terminalWorkspace .wb-terminal-mount > .terminal-screen { background: var(--ct-terminal); color: var(--ct-muted); }   /* not one :is(): the longer selector would outweigh the glass below the terminal */
 :root[data-colors] #terminalWorkspace .wb-pane > header { background: color-mix(in srgb, var(--wb-panel-color) 22%, var(--ct-side)); border-color: color-mix(in srgb, var(--wb-panel-color) 45%, var(--ct-line)); color: var(--ct-strong); }
 :root[data-colors] #terminalWorkspace .wb-pane.is-selected > header { background: color-mix(in srgb, var(--wb-panel-color) 30%, var(--ct-side)); color: var(--ct-strong); }
 :root[data-colors] #terminalWorkspace .wb-pane > header button, :root[data-colors] #terminalWorkspace .wb-pane > header [data-chat-terminal][aria-pressed="true"] { color: var(--ct-strong); }

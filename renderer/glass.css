@@ -31,7 +31,7 @@
   --lg-page-clear: calc(var(--lg-clear) * .9);
   --lg-sheet: calc(1 - min(1, var(--lg-room) / max(.01, var(--lg-page-clear))));   /* what a sheet adds to the page's tint to stay in its room */
   --lg-read-clear: min(var(--lg-clear) * .6, var(--lg-room) / max(.01, var(--lg-page-clear)));
-  --lg-terminal-clear: calc(var(--lg-clear) * .25);
+  --lg-terminal-room: .25; --lg-terminal-clear: min(var(--lg-clear) * .25, var(--lg-terminal-room));
   --lg-solid: max(var(--lg-tint, 0), 1 - var(--lg-clear) / .6);   /* how far a floating piece closes below the middle of the scale */
 
   --lg-page: linear-gradient(rgb(from var(--lg-base) r g b / calc(1 - var(--lg-page-clear))) 0 0);
@@ -106,7 +106,7 @@
 
 /* A colour theme (color-themes.js) gives the glass its tint and its words. Light and dark have their own --ct-*. */
 :root[data-look="glass"][data-colors] {
-  --lg-room: var(--ct-glass-room); --lg-tint: .3;
+  --lg-room: var(--ct-glass-room); --lg-terminal-room: var(--ct-glass-terminal); --lg-tint: .3;
   --lg-base: var(--ct-bg); --lg-raised: var(--ct-raised); --lg-terminal: var(--ct-terminal); --lg-ground: var(--ct-raised); --lg-button: var(--ct-chosen);
   --lg-text: var(--ct-glass-text); --lg-muted: var(--ct-glass-muted); --lg-faint: var(--ct-glass-faint);
   --lg-accent: var(--ct-glass-accent); --lg-focus: var(--ct-glass-accent); --lg-good: var(--ct-glass-good); --lg-warn: var(--ct-glass-warn); --lg-danger: var(--ct-glass-danger);
