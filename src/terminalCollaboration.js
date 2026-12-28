@@ -572,7 +572,13 @@ class TerminalCollaboration {
   // working provider redraws constantly, so this sends one Escape guarded by
   // the exact terminal/provider identity rather than a frozen output frame.
   chatStop(payload) {
-    return this.serialize(async () => {
+    // 멈추고 보내기 for a message Claude should still hold: the screen main has
+    // may be from just before Claude showed it waiting, the moment the button
+    // appeared from a newer one. A missing hint is only believed after a short
+    // look at the screens that follow, outside the queue those screens come in by.
+    const asksKeep = typeof payload?.keepJobId === 'string' && payload?.targetProvider === 'claude' && safeId(payload?.targetId);
+    const settled = asksKeep && !claudeHasQueued(this.frames.get(payload.targetId), this.now()) ? this.awaitClaudeQueued(payload.targetId) : null;
+    return Promise.resolve(settled).then(() => this.serialize(async () => {
       const { groupId, targetId, targetCreationId, targetProviderPid, targetProvider } = payload || {};
       if (!safeId(groupId) || !safeId(targetId) || typeof targetCreationId !== 'string'
         || !Number.isSafeInteger(targetProviderPid) || targetProviderPid <= 0 || !CHAT_PROVIDERS.includes(targetProvider)) throw new Error('올바른 실행 세션이 필요합니다.');
@@ -602,7 +608,15 @@ class TerminalCollaboration {
       // Claude also puts it back in the box when the turn had just ended as Escape came.
       if (keep && ['codex', 'claude'].includes(targetProvider)) this.resubmitting = this.resubmitQueued(targetId, keep).catch(() => false);
       return { ok: true, stopped: stopped.map(job => job.id), kept: keep ? keep.id : '' };
-    }, 'chatStop');
+    }, 'chatStop'));
+  }
+  async awaitClaudeQueued(targetId) {
+    const until = Date.now() + (this.queuedWaitMs ?? 2500);
+    while (Date.now() < until) {
+      await new Promise(resolve => setTimeout(resolve, this.queuedPollMs ?? 100));
+      if (claudeHasQueued(this.frames.get(targetId), this.now())) return true;
+    }
+    return false;
   }
   // A message sent mid-turn and taken back out of the AI's queue in the chat
   // (renderer/terminal-chat.js cancelSent): its job ends without an answer.

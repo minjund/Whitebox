@@ -211,6 +211,7 @@ const { TerminalCollaboration } = require('../src/terminalCollaboration');
     const claudeMid = await c.chatSend(claudeRequest('BANANA please'));
     assert.equal(claudeMid.job?.midTurn, true, JSON.stringify(claudeMid));
     const escapesBefore = responses.length;
+    c.queuedWaitMs = 60; c.queuedPollMs = 5;
     const taken = await c.chatStop({ ...claudeIdentity, keepJobId: claudeMid.job.id });
     assert.equal(taken.taken, true); assert.equal(responses.length, escapesBefore, 'no Escape once Claude took the message into its turn');
     assert.equal(c.jobs.get(claudeMid.job.id).state, 'running');
@@ -223,6 +224,18 @@ const { TerminalCollaboration } = require('../src/terminalCollaboration');
     now += 1000; text = '✻ Cogitated for 3s\n─────────\n❯ BANANA please\n─────────\n  ⏵⏵ auto mode on'; session.outputSequence++; await sync();
     assert.equal(await c.resubmitting, true, 'Claude gets one Enter when the message is back in its box');
     assert.deepEqual(writes.slice(claudeWrites).map(write => write.data), ['\r']);
+    // The button came from a newer screen than main's: the screen that shows the
+    // message waiting arrives while 멈추고 보내기 is on its way, and it is believed.
+    text = '✢ Nucleating… (6s)\n─────────\n❯ \n─────────'; session.outputSequence++; await sync();
+    c.queuedWaitMs = 2000;
+    const racing = c.chatStop({ ...claudeIdentity, keepJobId: claudeMid.job.id });
+    await new Promise(resolve => setTimeout(resolve, 30));
+    text = '✢ Nucleating… (6s)\n─────────\n❯ Press up to edit queued messages\n─────────'; session.outputSequence++; await sync();
+    const raced = await racing;
+    assert.equal(raced.ok, true, JSON.stringify(raced)); assert.equal(responses.length, escapesBefore + 2, 'the Escape goes once the waiting message is on screen');
+    assert.equal(c.jobs.get(claudeMid.job.id).state, 'running', 'and the message is still kept');
+    await c.resubmitting;
+    c.queuedWaitMs = 60;
     // 보내기 취소: a mid-turn message taken back from Claude's queue ends without an answer.
     text = '✢ Nucleating… (6s)\n─────────\n❯ Press up to edit queued messages\n─────────'; session.outputSequence++; await sync();
     const unsend = await c.chatSend(claudeRequest('PLUM later'));
