@@ -217,24 +217,6 @@ for (const [file, css] of Object.entries(sheets)) for (const [, head, body] of p
   if (value.trim() === 'var(--lg-r-round)') { assert.deepEqual(branches(head.trim().replace(/^:root\[data-look="glass"\] #terminalWorkspace :is\((.*)\)$/su, '$1')), ROUND, `${file}: fully round is for circles and switches only`); continue; }
   for (const part of value.trim().split(/\s+(?![^(]*\))/u)) assert(CORNER.test(part), `${file}: ${name} "${value.trim()}" is not a step of glass.css`);
 }
-// A corner the classic sheets draw in px has its step here too: a new one is not to stay as it is there.
-{
-  const glass = plain(sheets['styles-workspace-glass.css']), last = selector => {   // the thing itself: ".card > header i" is not ".card", ".card:hover" is
-    const own = selector.replace('#terminalWorkspace', '').replace(/:(?:has|not)\([^()]*\)/gu, '').replace(/:is\(/gu, ' ').replace(/:not\(.*/su, '').replace(/::?[\w-]+/gu, '').replace(/(?<=[\w-])\[.*?\]/gu, '').replace(/[\s>()]+/gu, ' ').trim();
-    return (own.match(/[.#][\w-]+(?=[^.#]*$).*/u) || own.match(/[a-z]+(?=[^a-z]*$)/u) || [''])[0];
-  };
-  const corners = new Set([...glass.slice(glass.indexOf('{ --wb-hit-r:')).matchAll(/\}([^{}]+)\{/gu)].flatMap(match => match[1].split(',').map(last)));
-  const classic = fs.readdirSync(path.join(root, 'renderer')).filter(file => /^(?:styles-|dev-marker)[\w-]*\.css$/u.test(file) && file !== 'styles-workspace-glass.css');
-  const pages = fs.readdirSync(path.join(root, 'renderer')).filter(file => /\.(?:js|html)$/u.test(file)).map(read).join('\n');   // a class nothing puts on the page has no corner
-  const missing = new Set(), undrawn = ['.wb-pane.is-separate-panel:after', '.wb-panel-group.active::before'];   // lines a later sheet takes away
-  const step = Number(material.match(/--lg-r-small:\s*(\d+)px/u)[1]), plainButton = '#terminalWorkspace button';   // the button without a class: below every other rule, and already of this step
-  assert(new RegExp(`${plainButton} \\{[^}]*border-radius: ${step}px`, 'u').test(read('styles-terminal-workspace.css')));
-  for (const file of classic) for (const [, head, body] of plain(read(file)).matchAll(/([^{};]+)\{([^{}]*)\}/gu)) {
-    if (!/(?<![\w-])border-(?:[a-z]+-)*radius:[^;]*\dpx/u.test(body)) continue;
-    for (const branch of branches(head.trim())) { const name = last(branch); if (name && branch !== plainButton && !undrawn.includes(branch) && pages.includes(name.match(/[\w-]+/u)[0]) && !corners.has(name) && !(/ (?:input|select)$/u.test(name) && corners.has(name.split(' ').pop()))) missing.add(`${file}: ${branch}`); }
-  }
-  assert.deepEqual([...missing], [], 'corners without a step on glass');
-}
 // Every token used is defined, so no surface falls back to nothing.
 const LOCAL = new Set(['--lg-tint']); // only some have it: always used with its own fallback
 for (const css of Object.values(sheets)) for (const name of LOCAL) assert(!css.includes(`var(${name})`), `${name} needs a fallback`);

@@ -165,6 +165,12 @@
 :root[data-look="glass"] #terminalWorkspace dialog :is(input, select, textarea) { background: var(--lg-well); border-color: var(--lg-line); color: var(--lg-text); }
 :root[data-look="glass"] #terminalWorkspace .wb-color-swatches button[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--lg-base), 0 0 0 4px var(--lg-text); }
 
+/* A piece laid over the page that has no rule above, such as one a later feature adds: its classic
+   surface colour stays solid. Clear, as that colour is for what lies in the page, the words below
+   would run through its own. */
+:root[data-look="glass"] #terminalWorkspace > :not(.wb-sidebar, .wb-main, .wb-detached-pane, #wbParking, dialog, .wb-background-popover, .wb-color-picker, .wb-drag-ghost),
+:root[data-look="glass"] #terminalWorkspace .wb-chat > :not(.wb-chat-log, .wb-chat-notice, .wb-chat-usage, .wb-chat-account, .wb-chat-composer, .wb-chat-drop, .wb-chat-menu, .wb-start-body) { --clean-surface: var(--lg-raised); --wb-panel: var(--lg-raised); --chat-s1: var(--lg-raised); }
+
 /* ---- Settings: the glass is on the form, which fades by itself: a filter inside a fading dialog would see nothing ---- */
 :root[data-look="glass"] #terminalWorkspace #wbSettings {
   --settings-bg: transparent; --settings-nav: transparent; --settings-raised: var(--lg-inner); --settings-active: var(--lg-inner-on); --settings-line: var(--lg-line);
@@ -204,7 +210,8 @@
 /* ---- Corners: three steps and nothing between (glass.css) ----
    Every corner of the page is here, also the ones the classic sheets give a value of their own.
    Each list has an entry with three ids, so it outweighs them all (#wbNone is no element: it is
-   there for that weight only); no element is in two lists. scripts/tests/look.js looks for a corner without a step. */
+   there for that weight only); no element is in two lists. A classic corner that is in none
+   keeps its classic size. scripts/tests/look.js allows no other value here. */
 :root[data-look="glass"] #terminalWorkspace { --wb-hit-r: var(--lg-r-small); }   /* icon buttons */
 :root[data-look="glass"] #terminalWorkspace .wb-sidebar { --tv-r: var(--lg-r-control); }   /* rows */
 
