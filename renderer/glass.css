@@ -1,0 +1,98 @@
+/* Liquid Glass (look.js sets data-look="glass"): the material every page shares.
+   Nothing here matches the classic look. The pages use these tokens in
+   styles-workspace-glass.css (main and pulled-out windows), tray-popover.css and
+   attention-popup.css.
+
+   Layers, from the back:
+     page    --lg-page     a plain, quiet light. No shape may be seen in it.
+     chrome  --lg-chrome   sidebar, bars, capsules: a clear sheet resting on the page
+     float   --lg-float    dialogs, menus, the message box: real content passes below,
+                           so these alone blur it (--lg-float-filter)
+     inner   --lg-inner    a control or card inside glass: only a fill and an edge.
+                           Glass inside glass gets no second blur, it turns muddy.
+   What makes them glass is their own: a rim one line thin (light caught at two
+   opposite corners), a fill the page shows through and a shadow for the height.
+   The filter keeps faint content visible and caps the extreme: the pair of steps at its
+   end clips the brightest (in light, the darkest) value and moves it back, so text on
+   the glass keeps 4.5:1 over a solid block of any colour. */
+:root[data-look="glass"] {
+  --lg-r-s: 9px;    /* rows, small controls */
+  --lg-r-m: 14px;   /* cards, menus, panes */
+  --lg-r-l: 20px;   /* sidebar, dialogs, message box */
+  --lg-r-pill: 999px;
+  --lg-gap: 8px;    /* between a floating surface and the window's edge */
+
+  --lg-base: #131416;
+  --lg-page: linear-gradient(168deg, #1b1d20, #141517 58%, #111214);
+
+  --lg-text: #f3f5f7;
+  --lg-muted: #d0d4d9;
+  --lg-faint: #c0c5cb;
+  --lg-accent: #a5dfcd; --lg-focus: #a9ecd8;
+  --lg-line: #ffffff1c;
+  --lg-good: #a5dfc4; --lg-warn: #efc67c; --lg-danger: #ffc2b8; --lg-danger-fill: #e2553d4d;
+
+  --lg-chrome: linear-gradient(168deg, #ffffff1a, #ffffff0f 45%, #ffffff12);
+  --lg-float: linear-gradient(168deg, #ffffff17, #ffffff08 45%, #ffffff0d), #1c1e2240;
+  --lg-float-filter: blur(12px) saturate(1.4) brightness(3) brightness(.3); --lg-heading-filter: blur(14px);
+  --lg-card: #ffffff0f;   /* a card of text lying on the page */
+  --lg-inner: #ffffff14;
+  --lg-inner-hover: #ffffff21;
+  --lg-inner-on: #ffffff2b;
+  --lg-select: #ffffff26; --lg-select-rim: inset 0 0 0 .5px #ffffff3d, inset 0 1px 0 #ffffff47, 0 1px 4px #00000052;   /* the chosen row */
+  --lg-button: #4b4e52;   /* solid: it lies over the end of a long name */
+  --lg-well: #0000003d;   /* something pressed into the glass: a field, code */
+
+  --lg-rim: inset 1.5px 1.5px 1px -1px #ffffff80, inset -1.5px -1.5px 1px -1px #ffffff40, inset 0 0 0 .5px #ffffff2e;
+  --lg-rim-inner: inset 1px 1px .5px -.5px #ffffff42, inset -1px -1px .5px -.5px #ffffff1f, inset 0 0 0 .5px #ffffff17;
+  --lg-shadow-chrome: 0 12px 30px -10px #0000008c, 0 2px 6px #0000003d;
+  --lg-shadow-pane: 0 3px 8px -2px #00000080;   /* no wider than the gap between two panes */
+  --lg-shadow-button: 0 1px 3px #00000059, inset 0 0 0 .5px #ffffff38;
+  --lg-shadow-float: 0 28px 70px -12px #000000d1, 0 8px 22px #00000066;
+  --lg-dim: #00000066;
+  color-scheme: dark;
+}
+
+:root[data-look="glass"][data-theme="light"] {
+  --lg-base: #f3f5f4;
+  --lg-page: linear-gradient(168deg, #f1f4f3, #e9edec 58%, #e5e9ea);
+
+  --lg-text: #191d21;
+  --lg-muted: #394047;
+  --lg-faint: #424a52;
+  --lg-accent: #1b5b48; --lg-focus: #1f6a55;
+  --lg-line: #1a22281f;
+  --lg-good: #1d5a41; --lg-warn: #7a4c08; --lg-danger: #8c1f12; --lg-danger-fill: #e2553d2e;
+
+  --lg-chrome: linear-gradient(168deg, #ffffffd1, #ffffff94 45%, #ffffffa8);
+  --lg-float: linear-gradient(168deg, #ffffff8c, #ffffff26 45%, #ffffff40), #f8faf94d;
+  --lg-float-filter: blur(12px) saturate(1.4) brightness(.65) contrast(3.33) contrast(.27) brightness(1.57);
+  --lg-card: #ffffffb8;
+  --lg-inner: #ffffff99;
+  --lg-inner-hover: #ffffffcc;
+  --lg-inner-on: #ffffffe6;
+  --lg-select: #1e2a301f; --lg-select-rim: inset 0 0 0 .5px #1e2a3052, inset 0 1.5px 0 #ffffff80, 0 1px 3px #1a222824;
+  --lg-button: #fff;
+  --lg-well: #1a22280f;
+
+  --lg-rim: inset 1.5px 1.5px 1px -1px #fff, inset -1.5px -1.5px 1px -1px #ffffffd9, inset 0 0 0 .5px #ffffffa6;
+  --lg-rim-inner: inset 1px 1px .5px -.5px #fff, inset -1px -1px .5px -.5px #ffffffa6, 0 0 0 .5px #1a222847, 0 1px 2px #1a22281f;
+  --lg-shadow-chrome: 0 12px 30px -10px #1a22283d, 0 0 0 .5px #1a222826, 0 2px 5px #1a22281a;
+  --lg-shadow-pane: 0 3px 8px -2px #1a22283d;
+  --lg-shadow-button: 0 1px 3px #1a222833, 0 0 0 .5px #1a22284d;
+  --lg-shadow-float: 0 28px 70px -12px #1a222861, 0 0 0 .5px #1a222833, 0 8px 22px #1a222829;
+  --lg-dim: #1a222833;
+  color-scheme: light;
+}
+
+/* Asked for less transparency: the same shapes and depth, every surface solid. */
+@media (prefers-reduced-transparency: reduce) {
+  :root[data-look="glass"] {
+    --lg-page: linear-gradient(#131416, #131416); --lg-chrome: linear-gradient(#212327, #212327); --lg-float: linear-gradient(#26292d, #26292d); --lg-float-filter: none; --lg-heading-filter: none;
+    --lg-card: #1f2124; --lg-inner: #313439; --lg-inner-hover: #3b3f45; --lg-inner-on: #454a51; --lg-select: #454a51; --lg-button: #454a51; --lg-well: #17181a; --lg-line: #43474d; --lg-dim: #000000a6;
+  }
+  :root[data-look="glass"][data-theme="light"] {
+    --lg-page: linear-gradient(#e7ebea, #e7ebea); --lg-chrome: linear-gradient(#f6f8f7, #f6f8f7); --lg-float: linear-gradient(#fcfdfc, #fcfdfc);
+    --lg-card: #fcfdfc; --lg-inner: #eceff0; --lg-inner-hover: #e1e5e7; --lg-inner-on: #fff; --lg-select: #d3d9dc; --lg-button: #fff; --lg-well: #e6eaeb; --lg-line: #c5cbce;
+  }
+}

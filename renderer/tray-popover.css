@@ -363,3 +363,40 @@ body {
   .btn { transition: none; }
   .dot.is-running::after { animation: none; }
 }
+
+/* Liquid Glass (glass.css). The window shows no desktop through it: the card is
+   the plain page and its panels are the glass on it. */
+:root[data-look="glass"] {
+  --panel: var(--lg-base);
+  --card: transparent;
+  --border-soft: var(--lg-line);
+  --text: var(--lg-text);
+  --text-muted: var(--lg-muted);
+  --text-subtle: var(--lg-faint);
+  --hover-bg: var(--lg-inner-hover);
+  --muted-bg: var(--lg-inner);
+  --accent: #a8d8ff;
+  --accent-soft: #6fb8ff38;
+  --claude: #ffb79a;
+  --danger: #ffb3aa;
+  --focus-ring: var(--lg-focus);
+  --shadow-pop: var(--lg-rim), 0 4px 22px #0000006b, 0 0 0 .5px #ffffff2e;
+}
+:root[data-look="glass"][data-theme="light"] {
+  --accent: #0c4f82;
+  --accent-soft: #2f8fd62e;
+  --claude: #97330a;
+  --danger: #9c1c12;
+  --shadow-pop: var(--lg-rim), 0 4px 22px #24365a33, 0 0 0 .5px #3a507540;
+}
+:root[data-look="glass"] .card { padding: 8px; border-radius: 22px; background: var(--lg-page); }
+:root[data-look="glass"] .panel { background: var(--lg-chrome); box-shadow: var(--lg-rim), var(--lg-shadow-button); }
+:root[data-look="glass"] .logo { background: var(--lg-inner-on); color: var(--lg-text); box-shadow: var(--lg-rim-inner); }
+:root[data-look="glass"] :is(.prov, .tag) { box-shadow: var(--lg-rim-inner); }
+:root[data-look="glass"] .btn-primary { border-color: transparent; background: var(--lg-text); color: var(--lg-base); box-shadow: inset 0 1px 0 #ffffff66, 0 4px 12px #02060e40; }
+:root[data-look="glass"] .btn-primary:hover { background: color-mix(in srgb, var(--lg-text) 88%, var(--lg-base)); }
+:root[data-look="glass"] .btn-ghost { background: var(--lg-chrome); box-shadow: var(--lg-rim-inner); }
+:root[data-look="glass"] .btn-ghost:is(:hover, .active) { color: var(--danger); }
+:root[data-look="glass"] .btn-secondary { box-shadow: var(--lg-rim-inner); }
+:root[data-look="glass"] .btn-danger { background: #c22f26; }
+:root[data-look="glass"] .btn:focus-visible { box-shadow: 0 0 0 2px var(--lg-focus); }

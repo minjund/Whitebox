@@ -137,6 +137,7 @@
       </nav><div class="wb-settings-content" id="wbSettingsContent">
       <section data-settings-page="general" aria-labelledby="wbSettingsGeneralTitle"><div class="wb-settings-section-title"><h3 id="wbSettingsGeneralTitle">일반</h3><p>화면과 언어, 알림을 설정합니다.</p></div>
         <div class="wb-setting-row"><div><strong>모양</strong><p>앱 전체에 적용할 테마</p></div><div id="wbSettingsTheme"></div></div>
+        <div class="wb-setting-row"><div><strong>화면 스타일</strong><p>라이트·다크와 따로 고릅니다</p></div><div id="wbSettingsLook"></div></div>
         <div class="wb-setting-row"><label for="wbUiFont"><strong>화면 글꼴</strong><span>메뉴 등 화면 글자 · 터미널 글꼴은 따로 설정</span></label><select id="wbUiFont"><option value="pretendard">Pretendard (한글·영문 가독성)</option><option value="system">시스템 기본</option><option value="geist">Geist (이전 글꼴)</option></select></div>
         <div class="wb-setting-row"><label for="wbLanguage"><strong>언어</strong><span>메뉴와 설정 화면의 표시 언어</span></label><select id="wbLanguage"><option value="ko">한국어</option><option value="en">English</option><option value="zh-CN">简体中文</option></select></div>
         <div id="wbAttentionCard" class="wb-setting-row wb-attention-setting"><div><label for="wbAttentionEnabled"><strong>입력 요청 알림</strong></label><p id="wbAttentionDescription">AI가 권한이나 답변을 요청하면 다른 창 위에서도 바로 확인하고 응답할 수 있는 작은 창을 표시합니다.</p></div><label class="wb-setting-switch"><input id="wbAttentionEnabled" type="checkbox" role="switch" aria-label="입력 요청 알림" aria-describedby="wbAttentionDescription wbAttentionStatus" checked/><span></span></label><p id="wbAttentionStatus" role="status" aria-live="polite"></p></div>
@@ -269,6 +270,11 @@
       label: t('모양'), options: [{ value: 'light', label: t('라이트') }, { value: 'dark', label: t('다크') }, { value: 'system', label: t('시스템') }],
       onChange: value => window.WhiteboxTheme.setTheme(value) });
   }
+  function renderSettingsLook() {
+    ui?.choices?.($('#wbSettingsLook'), { value: window.WhiteboxLook?.getLook() || 'classic',
+      label: t('화면 스타일'), options: [{ value: 'classic', label: t('기본') }, { value: 'glass', label: t('리퀴드 글래스') }],
+      onChange: value => window.WhiteboxLook.setLook(value) });
+  }
   function renderFontPreview() {
     $('#wbFontPreview').style.setProperty('--wb-settings-font', fontFamily);
     $('#wbFontPreview').style.setProperty('font-family', fontFamily, 'important');
@@ -278,7 +284,7 @@
     $('#wbFontIncrease button').disabled = fontSize >= 24;
   }
   function openSettings() {
-    renderSettingsTheme(); renderFontPreview(); settingsSection();
+    renderSettingsTheme(); renderSettingsLook(); renderFontPreview(); settingsSection();
     $('#wbSettingsSaved').textContent = '';
     if (!$('#wbSettings').open) $('#wbSettings').showModal();
     $('#wbSettings').scrollTop = 0;
@@ -295,6 +301,7 @@
   // "close" arrives a frame late: a dialog already opened again keeps its page running.
   $('#wbSettings').addEventListener('close', () => { if ($('#wbSettings').open) return; window.WhiteboxRemoteSettings?.close(); window.WhiteboxUsageSettings?.close(); });
   window.addEventListener('whitebox:theme-chosen', renderSettingsTheme);
+  window.addEventListener('whitebox:look-chosen', renderSettingsLook);
 
   function renderUpdates() {
     const update = updateState || {};
@@ -2655,7 +2662,7 @@
     ui?.actionButton?.($('#wbSettingsDone'), { type: 'submit', variant: 'primary', label: t('완료'), value: 'close' });
     ui?.actionButton?.($('#wbFontDecrease'), { action: 'settings-font-smaller', ariaLabel: t('글자 작게'), label: '−' });
     ui?.actionButton?.($('#wbFontIncrease'), { action: 'settings-font-larger', ariaLabel: t('글자 크게'), label: '+' });
-    renderSettingsTheme(); renderFontPreview(); attentionSettings.renderAttentionPopupSettings();
+    renderSettingsTheme(); renderSettingsLook(); renderFontPreview(); attentionSettings.renderAttentionPopupSettings();
     $('#wbSettingsSaved').textContent = $('#wbSettingsSaved').textContent ? t('설정이 적용되었습니다.') : '';
     if (!initialized) return;
     // The shared translator resets <title> to its default; keep the version title set at startup.
@@ -2773,7 +2780,7 @@
     fontSize = Math.max(11, Math.min(24, Number(saved.fontSize) || 14));
     if ([...$('#wbFontFamily').options].some(option => option.value === saved.fontFamily)) fontFamily = saved.fontFamily;
     $('#wbFontFamily').value = fontFamily;
-    renderSettingsTheme(); renderFontPreview();
+    renderSettingsTheme(); renderSettingsLook(); renderFontPreview();
     uiFont = ['pretendard', 'system', 'geist'].includes(saved.uiFont) ? saved.uiFont : 'pretendard';
     $('#wbUiFont').value = uiFont; applyUiFont();
     const trashIds = new Set();
