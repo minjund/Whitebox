@@ -100,6 +100,9 @@ module.exports = async function groupChecks({ evaluate, waitFor, win, manager })
     await press(item);
   } finally { win.webContents.debugger.detach(); }
   await waitFor(`document.querySelector('#wbGroups').hidden`, 'removing it keeps the terminal');
+  // The save after removing waits while the screen settles: let it land before
+  // the number is reset, or the reload's flush writes the old number back.
+  await waitFor(`JSON.parse(localStorage.getItem('whitebox:workspace:v2') || '{}').groups?.groups?.length === 0`, 'the removal is saved');
   await evaluate(`(() => { const state = JSON.parse(localStorage.getItem('whitebox:workspace:v2')); state.groups.nextNumber = 1; localStorage.setItem('whitebox:workspace:v2', JSON.stringify(state)); })()`);
   await win.reload();
   await waitFor('Boolean(window.WhiteboxWorkspace) && Boolean(WhiteboxWorkspace.getState().activeId)', 'fixture reset', 15000);
