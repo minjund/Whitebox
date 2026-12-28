@@ -87,8 +87,18 @@ module.exports = async function groupChecks({ evaluate, waitFor, win, manager })
   await evaluate(`document.querySelector(${lit(`${pane(first)} [data-hide-terminal]`)}).click()`);
   await waitFor(`document.querySelectorAll('#wbCanvas .wb-pane').length === 1`, 'back to one terminal');
   assert.equal((await rows()).length, 1, 'a group made by hand keeps its last terminal');
-  await evaluate('document.querySelector("#wbGroups [data-group-menu]").click()');
-  await evaluate('document.querySelector("#wbGroups [data-group-dissolve]").click()');
+  // With real presses: the ⋯ menu hangs over the project list, so its
+  // "그룹 없애기" must be what lies under the pointer there, and its click must land.
+  win.webContents.debugger.attach('1.3');
+  try {
+    const mouse = params => win.webContents.debugger.sendCommand('Input.dispatchMouseEvent', params);
+    const press = async point => { await mouse({ type: 'mousePressed', ...point, button: 'left', buttons: 1, clickCount: 1 }); await mouse({ type: 'mouseReleased', ...point, button: 'left', buttons: 0, clickCount: 1 }); };
+    await press(await at('#wbGroups [data-group-menu]'));
+    await waitFor(`Boolean(document.querySelector('#wbGroups [data-group-dissolve]'))`, 'a press on ⋯ opens the group menu');
+    const item = await at('#wbGroups [data-group-dissolve]');
+    assert.equal(await evaluate(`Boolean(document.elementFromPoint(${item.x}, ${item.y})?.closest('[data-group-dissolve]'))`), true, '"그룹 없애기" is on top of the project list under it');
+    await press(item);
+  } finally { win.webContents.debugger.detach(); }
   await waitFor(`document.querySelector('#wbGroups').hidden`, 'removing it keeps the terminal');
   await evaluate(`(() => { const state = JSON.parse(localStorage.getItem('whitebox:workspace:v2')); state.groups.nextNumber = 1; localStorage.setItem('whitebox:workspace:v2', JSON.stringify(state)); })()`);
   await win.reload();
@@ -173,7 +183,20 @@ module.exports = async function groupChecks({ evaluate, waitFor, win, manager })
   //    other one dropped on that group.
   assert.equal(await drag(first, '#wbGroups .wb-group-new', .5, .5), true, 'the "새 그룹" row takes the drop');
   await waitFor(`Boolean(document.querySelector('#wbGroups input[data-group-name]'))`, 'the hand-made group opens its name');
-  await typeName(numbered(1), 'Escape');
+  // A press on ⋯ while the name is typed opens the menu and keeps that name:
+  // the list used to be written again under the press, so its click never came.
+  win.webContents.debugger.attach('1.3');
+  try {
+    const more = await at('#wbGroups [data-group-menu]');
+    await evaluate(`document.querySelector('#wbGroups input[data-group-name]').value = ${lit(numbered(9))}`);
+    for (const type of ['mousePressed', 'mouseReleased']) await win.webContents.debugger.sendCommand('Input.dispatchMouseEvent', { type, ...more, button: 'left', buttons: type === 'mousePressed' ? 1 : 0, clickCount: 1 });
+  } finally { win.webContents.debugger.detach(); }
+  await waitFor(`Boolean(document.querySelector('#wbGroups .wb-group-menu')) && !document.querySelector('#wbGroups input[data-group-name]')`, 'a press on ⋯ while naming opens the menu');
+  assert.equal((await rows())[0].name, numbered(9), 'the typed name is kept');
+  await evaluate('document.querySelector("#wbGroups [data-group-rename]").click()');
+  await waitFor(`Boolean(document.querySelector('#wbGroups input[data-group-name]'))`, 'rename opens the name again');
+  await typeName(numbered(1), 'Enter');
+  await waitFor(`!document.querySelector('#wbGroups input[data-group-name]')`, 'the name goes back');
   assert.equal(await drag(added, '#wbGroups .wb-group-row', .5, .5), true);
   await waitFor(`document.querySelectorAll('#wbCanvas .wb-pane').length === 2 && document.querySelector('#wbGroups .wb-group-row')?.classList.contains('active')`, 'the second terminal joins the group');
   assert.deepEqual(new Set(await visible()), new Set([first, added]));

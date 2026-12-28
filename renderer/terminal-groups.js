@@ -16,6 +16,7 @@
 window.WhiteboxTerminalGroups = function createTerminalGroups(context) {
   const { root, t, esc, layout } = context;
   let groups = [], nextNumber = 1, editing = '', menuFor = '', armed = false, armedFrom = '', lastActive = '', lastPlace = '', lastHtml = '';
+  let pressInGroups = false, namePending = false; // see the focusout listener
   let migrated = true;
   const born = new Map(); // group id -> when the person's split made it, for the "새 그룹" effect
   const BORN_MS = 2400;
@@ -229,7 +230,7 @@ window.WhiteboxTerminalGroups = function createTerminalGroups(context) {
     const html = `<div class="wb-side-heading"><span>${esc(t('그룹'))}</span><small>${groups.length}</small></div><div class="wb-group-list">${rows}</div><div class="wb-group-new" data-new-group><b aria-hidden="true">+</b><span>${esc(t('새 그룹'))}</span></div>`;
     if (html !== lastHtml) context.motion.groups(section, id => born.get(id) || 0, { none: !groups.length }, () => { section.hidden = !groups.length; section.innerHTML = html; lastHtml = html; });
     const field = section.querySelector('input[data-group-name]');
-    if (field && document.activeElement !== field) { field.focus({ preventScroll: true }); field.select(); }
+    if (field && document.activeElement !== field && !namePending) { field.focus({ preventScroll: true }); field.select(); }
   }
 
   root.addEventListener('click', event => {
@@ -248,9 +249,28 @@ window.WhiteboxTerminalGroups = function createTerminalGroups(context) {
     if (event.key === 'Enter') { event.preventDefault(); rename(input.dataset.groupName, input.value); }
     if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); editing = ''; render(true); }
   });
+  // A press in the groups list while a name is typed keeps the name once that
+  // press ends. Kept at focusout, the list was written again between the press
+  // and its release, so the button under the pointer was replaced and its click
+  // (the ⋯ menu, another group) never came.
+  root.addEventListener('pointerdown', event => { pressInGroups = Boolean(root.querySelector('#wbGroups')?.contains(event.target)); }, true);
   root.addEventListener('focusout', event => {
     const input = event.target.closest?.('input[data-group-name]');
-    if (input && editing === input.dataset.groupName) rename(input.dataset.groupName, input.value);
+    if (!input || editing !== input.dataset.groupName) return;
+    const id = input.dataset.groupName, text = input.value;
+    if (!pressInGroups) { rename(id, text); return; }
+    namePending = true;
+    let done = false;
+    const keep = () => {
+      if (done) return;
+      done = true;
+      window.removeEventListener('pointerup', later, true); window.removeEventListener('pointercancel', later, true);
+      namePending = false;
+      if (editing === id) rename(id, text);
+    };
+    // After the click that ends the press has been handled.
+    const later = () => setTimeout(keep, 0);
+    window.addEventListener('pointerup', later, true); window.addEventListener('pointercancel', later, true);
   });
 
   // X on a pane of the group on screen: that terminal leaves the group (a
