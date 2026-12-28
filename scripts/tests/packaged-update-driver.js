@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const vm = require('node:vm');
 const fs = require('node:fs');
 const path = require('node:path');
-const { waitForPackagedRenderer } = require('../packaged-update-button');
+const { runsOwnedExecutable, waitForPackagedRenderer } = require('../packaged-update-button');
 const { probeWindowsProcessIds, waitForOwnedProcessIdsExit } = require('../windows-process-exit-check');
 
 function registerPackagedUpdateDriverTests({ test }) {
@@ -96,6 +96,28 @@ function registerPackagedUpdateDriverTests({ test }) {
     await assert.rejects(waitForOwnedProcessIdsExit([908], { timeoutMs: 5, pollMs: 1, probe: () => [908] }), /Timed out/);
     await assert.rejects(waitForOwnedProcessIdsExit([908], { probe: () => [909] }), /unrequested PID/);
     await assert.rejects(waitForOwnedProcessIdsExit([908], { probe: () => ['908'] }), /integer PIDs/);
+  });
+
+  test('Mac cleanup waits out a process that is already exiting and still refuses a stranger', async () => {
+    const owns = file => file.startsWith('/owned/');
+    // lsof's answers in turn; the process is gone once they run out.
+    const run = (answers, options = {}) => {
+      const left = [...answers];
+      return runsOwnedExecutable(908, owns, { pollMs: 1, alive: pid => { assert.equal(pid, 908); return left.length > 0; },
+        list: pid => { assert.equal(pid, 908); return left.shift(); }, ...options });
+    };
+    const named = file => ({ status: 0, stdout: `p908\nftxt\nn${file}\nftxt\nn/usr/lib/dyld\n` });
+    const empty = status => ({ status, stdout: '' });
+    assert.equal(await run([named('/owned/Whitebox')]), true);
+    assert.equal(await run([]), false, 'a process that is gone needs no stopping');
+    // CI run 52256471805: alive when asked, but lsof had nothing left to list.
+    assert.equal(await run([empty(0), empty(1)]), false, 'exiting is not a stranger');
+    assert.equal(await run([empty(0), named('/owned/Whitebox')]), true);
+    await assert.rejects(run([named('/other/Whitebox')]), /unrelated process 908: \/other\/Whitebox/);
+    await assert.rejects(run([empty(0), named('/other/owned/Whitebox')]), /unrelated process/);
+    await assert.rejects(run([], { alive: () => true, list: () => empty(1), timeoutMs: 5 }), /named no executable/, 'never named is never owned');
+    const failure = new Error('lsof missing');
+    await assert.rejects(run([{ error: failure, status: null }]), error => error === failure);
   });
 
   test('Windows exit probes reject failed, malformed, duplicate, and unrelated PID evidence', () => {

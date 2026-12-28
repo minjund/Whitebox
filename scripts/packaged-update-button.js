@@ -2,11 +2,37 @@
 
 // Test-side debugger driver. No test endpoint or updater override is shipped.
 const assert = require('node:assert/strict');
-const { spawn } = require('node:child_process');
+const { spawn, spawnSync } = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const { fixtureReleaseAssets, selectionDecoys, assertCompleteReleaseAssetSet } = require('./release-asset-contract');
+
+// Whether a macOS process still runs a file this test owns. A process that is
+// already exiting can answer signal 0 while lsof has no executable left to
+// list: that is neither proof of ownership nor of a stranger, so look again
+// until it is gone (false) or names its files. A named file that is not ours,
+// or a process that never names one, is refused.
+async function runsOwnedExecutable(pid, owns, {
+  timeoutMs = 10000, pollMs = 100,
+  alive = target => {
+    try { process.kill(target, 0); return true; }
+    catch (error) { if (error.code === 'ESRCH') return false; throw error; }
+  },
+  list = target => spawnSync('/usr/sbin/lsof', ['-a', '-p', String(target), '-d', 'txt', '-Fn'], { encoding: 'utf8' }),
+} = {}) {
+  const deadline = Date.now() + timeoutMs;
+  while (alive(pid)) {
+    const listed = list(pid);
+    if (listed.error) throw listed.error;
+    const files = String(listed.stdout || '').split('\n').filter(line => line.startsWith('n')).map(line => line.slice(1));
+    if (files.some(owns)) return true;
+    assert.equal(files.length, 0, `Refusing to stop an unrelated process ${pid}: ${files.join(', ')}`);
+    assert(Date.now() < deadline, `Refusing to stop process ${pid}: lsof named no executable (${listed.status}) ${listed.stderr || ''}`);
+    await new Promise(resolve => setTimeout(resolve, pollMs));
+  }
+  return false;
+}
 
 async function openInspectedApp(executable, args, env) {
   env = { ...env };
@@ -282,4 +308,4 @@ async function clickPackagedUpdate(driver, installer, version, options = {}) {
   return { renderer, asset, terminalPid, terminalId: terminalIdForPreservation, hostIdentity };
 }
 
-module.exports = { openInspectedApp, clickPackagedUpdate, waitForPackagedRenderer };
+module.exports = { openInspectedApp, clickPackagedUpdate, runsOwnedExecutable, waitForPackagedRenderer };

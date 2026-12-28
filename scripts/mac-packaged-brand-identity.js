@@ -8,7 +8,7 @@ const os = require('node:os');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const { execFileSync } = require('node:child_process');
-const { openInspectedApp } = require('./packaged-update-button');
+const { openInspectedApp, runsOwnedExecutable } = require('./packaged-update-button');
 
 if (process.platform !== 'darwin') throw new Error('Packaged identity verification requires macOS');
 const appBundle = fs.realpathSync(process.argv[2]
@@ -98,10 +98,9 @@ async function waitForExit(pid) {
     }
     const discovery = path.join(profile, 'terminal-host.json');
     if (!hostPid && fs.existsSync(discovery)) hostPid = JSON.parse(fs.readFileSync(discovery)).pid;
-    if (hostPid && alive(hostPid)) {
-      const mapped = execFileSync('/usr/sbin/lsof', ['-a', '-p', String(hostPid), '-d', 'txt', '-Fn'], { encoding: 'utf8' });
-      assert(mapped.split('\n').some(line => line.startsWith('n' + root + '/')), 'Refusing to stop an unrelated host');
-      process.kill(hostPid, 'SIGTERM');
+    // The idle host ends by itself once the app has quit, maybe right now.
+    if (hostPid && await runsOwnedExecutable(hostPid, file => file.startsWith(root + '/'))) {
+      try { process.kill(hostPid, 'SIGTERM'); } catch (error) { if (error.code !== 'ESRCH') throw error; }
       await waitForExit(hostPid);
     }
     fs.rmSync(root, { recursive: true, force: true });
