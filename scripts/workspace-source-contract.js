@@ -44,4 +44,6 @@ for (const [name, command] of Object.entries(pkg.scripts)) {
 }
 require('./tests/motion-tokens');
 require('./tests/look');
+require('./tests/color-themes');
+require('./tests/window-glass');
 console.log(`PASS workspace entry point: ${scripts.length} scripts, ${visited.size} resolved assets, CSP, accessibility, dependency order and npm commands`);

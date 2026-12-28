@@ -23,7 +23,7 @@
 
   function syncNativeThemeAppearance() {
     try {
-      const result = window.whitebox?.setThemeAppearance?.(theme);
+      const result = window.whitebox?.setThemeAppearance?.(theme, preference === 'system');
       result?.catch?.(() => {});
     } catch (_error) {
       // The page theme must remain usable even if the optional native bridge is unavailable.

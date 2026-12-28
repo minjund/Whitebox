@@ -364,6 +364,34 @@ body {
   .dot.is-running::after { animation: none; }
 }
 
+/* A colour theme (color-themes.js); the app's own colours have no data-colors. */
+:root[data-colors] {
+  --panel: var(--ct-bg);
+  --card: var(--ct-side);
+  --border-soft: var(--ct-line);
+  --card-stroke: var(--ct-line);
+  --text: var(--ct-text);
+  --text-muted: var(--ct-muted);
+  --text-subtle: var(--ct-faint);
+  --hover-bg: var(--ct-wash);
+  --muted-bg: var(--ct-wash);
+  --accent: var(--ct-accent);
+  --accent-soft: color-mix(in srgb, var(--ct-accent) 14%, transparent);
+  --danger: var(--ct-danger);
+  --live: var(--ct-good);
+  --focus-ring: var(--ct-accent);
+  --btn-top: var(--ct-raised);
+  --btn-bottom: var(--ct-raised);
+  --btn-top-hover: var(--ct-chosen);
+  --btn-bottom-hover: var(--ct-chosen);
+  --btn-edge-1: var(--ct-line);
+  --btn-edge-2: var(--ct-line);
+  --btn-edge-3: var(--ct-line);
+  --btn-text: var(--ct-text);
+  --claude: color-mix(in srgb, #e0580f 40%, var(--ct-text));
+}
+:root[data-colors] .btn-danger { background: #c22f26; }
+
 /* Liquid Glass (glass.css). The window shows no desktop through it: the card is
    the plain page and its panels are the glass on it. */
 :root[data-look="glass"] {
@@ -389,7 +417,8 @@ body {
   --danger: #9c1c12;
   --shadow-pop: var(--lg-rim), 0 4px 22px #24365a33, 0 0 0 .5px #3a507540;
 }
-:root[data-look="glass"] .card { padding: 8px; border-radius: 22px; background: var(--lg-page); }
+:root[data-look="glass"][data-colors]:not([data-theme="light"]) { --accent: #d3ebff; --claude: #ffd6c5; --text-muted: var(--lg-text); }   /* their panels are brighter */
+:root[data-look="glass"] .card { padding: 8px; border-radius: 22px; background: var(--lg-base); }
 :root[data-look="glass"] .panel { background: var(--lg-chrome); box-shadow: var(--lg-rim), var(--lg-shadow-button); }
 :root[data-look="glass"] .logo { background: var(--lg-inner-on); color: var(--lg-text); box-shadow: var(--lg-rim-inner); }
 :root[data-look="glass"] :is(.prov, .tag) { box-shadow: var(--lg-rim-inner); }

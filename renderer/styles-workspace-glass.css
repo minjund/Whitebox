@@ -8,6 +8,9 @@
    with fixed children: menus and popovers are children of #terminalWorkspace, and
    Settings, which lays its window strip with a fixed ::before, has it on its form. */
 
+/* The desktop shows through the window: nothing of the page may be opaque behind it. */
+:root[data-look="glass"], :root[data-look="glass"] body { background: transparent; }
+
 /* The workspace's own colours, from the material. */
 :root[data-look="glass"] #terminalWorkspace {
   --clean-bg: var(--lg-base); --clean-surface: var(--lg-inner); --clean-side: transparent;
@@ -18,7 +21,8 @@
   --wb-summary-risk: var(--lg-danger); --wb-danger: var(--lg-danger); --wb-summary-good: var(--lg-good); --wb-usage-warn: var(--lg-warn);
   background: var(--lg-page);
 }
-:root[data-look="glass"] #terminalWorkspace :is(.wb-main, .wb-chat-start, .wb-first-run) { background: transparent; }
+:root[data-look="glass"] #terminalWorkspace .wb-main { background: transparent; }
+:root[data-look="glass"] #terminalWorkspace :is(.wb-chat-start, .wb-first-run, .wb-empty) { background: var(--lg-under); }   /* their words lie on the page itself */
 :root[data-look="glass"] #terminalWorkspace .wb-empty button { white-space: nowrap; }
 
 /* ---- Sidebar: one floating sheet ---- */
@@ -33,11 +37,10 @@
 /* The sheet below is measured from it; a hidden sidebar is already absolute (styles-workspace-clean.css). */
 :root[data-look="glass"] #terminalWorkspace:not(.sidebar-hidden, .terminal-expanded) > .wb-sidebar { position: relative; }
 /* The sheet is drawn inside the sidebar's box, which still begins at the window's edge:
-   that is where its slide in and out counts from (workspace-motion.js). The page's own
-   light lies under it, so what it slides over does not show through. */
+   that is where its slide in and out counts from (workspace-motion.js). */
 :root[data-look="glass"] #terminalWorkspace .wb-sidebar::before {
   content: ""; position: absolute; z-index: -1; inset: var(--lg-gap) 0 var(--lg-gap) var(--lg-gap); border-radius: var(--lg-r-l);
-  background: var(--lg-chrome), var(--lg-page); box-shadow: var(--lg-rim), var(--lg-shadow-chrome); pointer-events: none;
+  background: var(--lg-chrome); box-shadow: var(--lg-rim), var(--lg-shadow-chrome); pointer-events: none;
 }
 /* The selected row is a drop of glass of its own on the sheet. */
 :root[data-look="glass"] #terminalWorkspace .wb-sidebar :is(.wb-project > .wb-space-row:has(.wb-space.active), .wb-panel-members .wb-instance.active, .wb-group-row.active) { background: var(--lg-select); box-shadow: var(--lg-select-rim); }
@@ -45,6 +48,8 @@
 :root[data-look="glass"] #terminalWorkspace .wb-sidebar .wb-project-search { border-radius: var(--lg-r-pill); background: var(--lg-well); box-shadow: inset 0 1px 2px #0000002e, inset 0 0 0 .5px var(--lg-line); }
 
 :root[data-look="glass"] #terminalWorkspace .wb-sidebar :is(.wb-space.active, .wb-instance.active, .wb-group-row.active) strong { color: var(--lg-text); }
+/* On the chosen row, and in chips, even the small counts take the full text colour. */
+:root[data-look="glass"] #terminalWorkspace .wb-sidebar :is(.wb-meta-count, .wb-panel-count, #wbInboxCount, #wbProjectCount, kbd, .wb-project-search span, .wb-brand > span) { color: var(--lg-text); opacity: 1; }
 /* Its fill is the row's own; the tree's second one below it would grey it. */
 :root[data-look="glass"] #terminalWorkspace :is(.wb-sidebar .wb-panel-members .wb-instance.active, .wb-groups .wb-group-row.active)::before { background: none; }
 /* The chosen option of a segmented control. */
@@ -64,8 +69,8 @@
 :root[data-look="glass"] #terminalWorkspace .wb-top-row .wb-mode-switch button[data-active] { color: var(--lg-text); }
 :root[data-look="glass"] #terminalWorkspace .wb-status { height: 26px; margin: 0 14px var(--lg-gap); padding: 0 14px; color: var(--lg-muted); }
 
-:root[data-look="glass"] #terminalWorkspace :is(.wb-slash, .wb-status b) { opacity: 1; }
-:root[data-look="glass"] #terminalWorkspace :is(.wb-inbox-row.is-empty b, .wb-stale-row.is-empty b, .wb-brand > span, #wbTrashCount) { color: var(--lg-muted); }
+:root[data-look="glass"] #terminalWorkspace :is(.wb-slash, .wb-status b) { opacity: 1; color: var(--lg-faint); }
+:root[data-look="glass"] #terminalWorkspace :is(.wb-inbox-row.is-empty b, .wb-stale-row.is-empty b, #wbTrashCount) { color: var(--lg-muted); }
 :root[data-look="glass"][data-theme="light"] #terminalWorkspace .wb-ws-avatar { color: hsl(var(--h) 60% 22%); } /* stays readable in the shadow of a popover too */
 /* Whatever scrolls has a thumb and no track of its own. */
 :root[data-look="glass"] #terminalWorkspace :is(.wb-sidebar-scroll, .wb-settings-content, .wb-settings-nav, .wb-chat-log, .wb-chat-notice, .wb-chat-menu, .wb-review-popup, .wb-chat-composer textarea, .wb-chat-files) { scrollbar-color: color-mix(in srgb, var(--lg-text) 34%, transparent) transparent; }
@@ -76,7 +81,7 @@
 :root[data-look="glass"] #terminalWorkspace .wb-window-captions { --strip: #080808; background: var(--strip); box-shadow: 0 0 min(28px, var(--wb-buttons-right)) min(14px, var(--wb-buttons-right)) var(--strip); }
 :root[data-look="glass"][data-theme="light"] #terminalWorkspace .wb-window-captions { --strip: #fafbf9; }
 
-/* ---- Panes: a tinted glass bar over a solid terminal ---- */
+/* ---- Panes: a tinted glass bar over a calm terminal ---- */
 :root[data-look="glass"] #terminalWorkspace #wbCanvas { margin: 0 14px 10px; border-radius: 0; overflow: visible; }
 :root[data-look="glass"] #terminalWorkspace .wb-pane {
   background: transparent; border: 1px solid color-mix(in srgb, var(--wb-panel-color) 62%, transparent); border-radius: var(--lg-r-m);
@@ -86,36 +91,48 @@
 :root[data-look="glass"] #terminalWorkspace .wb-split { overflow: visible; }
 :root[data-look="glass"] #terminalWorkspace .wb-pane.is-selected { border-color: var(--wb-panel-color); box-shadow: 0 0 0 1px var(--wb-panel-color), var(--lg-shadow-pane); }
 :root[data-look="glass"] #terminalWorkspace .wb-pane > header {
-  background: var(--lg-chrome) color-mix(in srgb, var(--wb-panel-color) 20%, transparent); /* the tint is the plain colour: a gradient could not fade when the selection moves */
+  --tint: color-mix(in srgb, var(--wb-panel-color) 45%, var(--lg-base)); /* the panel's colour at the glass's own depth: words stay readable over a white desktop */
+  background: var(--lg-chrome) color-mix(in srgb, var(--tint) 34%, transparent); /* the tint is the plain colour: a gradient could not fade when the selection moves */
   border-color: color-mix(in srgb, var(--wb-panel-color) 40%, transparent); box-shadow: inset 0 1px 0 #ffffff59, inset 0 10px 14px -12px #ffffff4d; color: var(--lg-text);
 }
-:root[data-look="glass"] #terminalWorkspace .wb-pane.is-selected > header { background-color: color-mix(in srgb, var(--wb-panel-color) 38%, transparent); color: var(--lg-text); }
-:root[data-look="glass"] #terminalWorkspace .wb-pane > header :is(.wb-pane-tokens, .wb-pane-title, button, .wb-pane-project) { color: color-mix(in srgb, var(--lg-text) 92%, transparent); }
+:root[data-look="glass"] #terminalWorkspace .wb-pane.is-selected > header { background-color: color-mix(in srgb, var(--tint) 62%, transparent); color: var(--lg-text); }
+:root[data-look="glass"] #terminalWorkspace .wb-pane > header :is(.wb-pane-tokens, .wb-pane-title, button, .wb-pane-project) { color: var(--lg-text); opacity: 1; }
 :root[data-look="glass"] #terminalWorkspace .wb-pane > header button:hover { background: var(--lg-inner-hover); color: var(--lg-text); }
 :root[data-look="glass"] #terminalWorkspace .wb-pane > header [data-chat-terminal][aria-pressed="true"] { background: var(--lg-inner-on); color: var(--lg-text); }
 
-/* ---- Chat: a plain, solid page over the live terminal. The conversation runs on below
-   the message box, which is the glass it is seen through. The part below (--under) is
+/* The terminal draws no background of its own (terminal-engine.js): its pane has it here, nearly
+   solid, in one layer. Below an open conversation it is not to be seen at all. */
+:root[data-look="glass"] #terminalWorkspace .wb-terminal-mount { background: var(--lg-screen); }
+:root[data-look="glass"] #terminalWorkspace :is(.wb-terminal-mount > .terminal-screen, .wb-pane-loading) { background: transparent; }
+:root[data-look="glass"] #terminalWorkspace .wb-pane:has(> .wb-chat:not([hidden])) > .wb-terminal-mount { opacity: 0; }
+
+/* ---- Chat: a calm page. The conversation runs on below the message box and below the
+   pane's bar, which are the glass it is seen through. The part below (--under) is
    also empty space at the log's end, so its end still stops above the box and every height
    the scrolling code reads means what it did. It is no padding: that would keep a small
    pane's log too high and push the box out. No box is lower than --under. ---- */
-:root[data-look="glass"] #terminalWorkspace .wb-pane > .wb-chat { background: var(--lg-base); }
+:root[data-look="glass"] #terminalWorkspace .wb-pane > .wb-chat { top: 0 !important; background: var(--lg-read); }   /* over the place terminal-chat.js gives it */
+:root[data-look="glass"] #terminalWorkspace .wb-pane:has(> .wb-chat:not([hidden])) > header {
+  position: relative; z-index: 3; box-sizing: border-box; width: calc(100% - 10px); height: 32px; min-height: 32px; margin: 5px 5px 0; border: 0; border-radius: var(--lg-r-pill); backdrop-filter: var(--lg-lens, var(--lg-float-filter));
+  background: linear-gradient(color-mix(in srgb, var(--wb-panel-color) 30%, transparent), color-mix(in srgb, var(--wb-panel-color) 20%, transparent)), var(--lg-float); box-shadow: var(--lg-rim);
+}
+:root[data-look="glass"] #terminalWorkspace .wb-pane > .wb-chat:not(.wb-chat-start) > .wb-chat-log::before { content: ""; display: block; flex: none; height: 44px; }
 :root[data-look="glass"] #terminalWorkspace .wb-chat:not(.wb-chat-start) { --under: 84px; --rail: 14px; }
 :root[data-look="glass"] #terminalWorkspace .wb-chat:not(.wb-chat-start) > .wb-chat-log { min-height: var(--under); margin-bottom: calc(-1 * var(--under)); }
 :root[data-look="glass"] #terminalWorkspace .wb-chat:not(.wb-chat-start) > .wb-chat-log::after { content: ""; display: block; height: calc(var(--under) + 26px); }
 :root[data-look="glass"] #terminalWorkspace .wb-chat:not(.wb-chat-start) > :is(.wb-chat-notice, .wb-chat-usage, .wb-chat-account, .wb-chat-composer) { position: relative; }
-/* The words fade out before the usage capsule and come back below the box, so no line is
-   cut in half between the two. The scroll bar (--rail) does not fade. */
+/* The words fade out before the usage capsule and below the pane's bar, and come back under the
+   box, so no line is cut in half. The scroll bar (--rail) does not fade. */
 :root[data-look="glass"] #terminalWorkspace .wb-chat:not(.wb-chat-start):has(> :is(.wb-chat-usage, .wb-chat-account):not([hidden])) > .wb-chat-log {
-  mask: linear-gradient(to top, #000 calc(var(--under) - var(--row) - 12px), #0000 calc(var(--under) - var(--row)) calc(var(--under) + 5px), #000 calc(var(--under) + 32px)) 0 0 / calc(100% - var(--rail)) 100% no-repeat,
+  mask: linear-gradient(to top, #000 calc(var(--under) - var(--row) - 12px), #0000 calc(var(--under) - var(--row)) calc(var(--under) + 5px), #000 calc(var(--under) + 32px) calc(100% - 66px), #000a calc(100% - 40px)) 0 0 / calc(100% - var(--rail)) 100% no-repeat,
     linear-gradient(#000, #000) 100% 0 / var(--rail) 100% no-repeat;
 }
 :root[data-look="glass"] #terminalWorkspace .wb-chat:not(.wb-chat-start) { --row: 30px; }
 @container terminal-pane (max-width: 560px) { :root[data-look="glass"] #terminalWorkspace .wb-chat:not(.wb-chat-start) { --row: 50px; } }
-:root[data-look="glass"] #terminalWorkspace .wb-chat:not(.wb-chat-start) > :is(.wb-chat-usage, .wb-chat-account) { align-self: flex-start; max-width: calc(100% - 52px); margin: 0 14px 6px; padding: 4px 12px; border-radius: 12px; background: var(--lg-float); backdrop-filter: var(--lg-float-filter); box-shadow: var(--lg-rim-inner), var(--lg-shadow-button); color: var(--lg-text); }
+:root[data-look="glass"] #terminalWorkspace .wb-chat:not(.wb-chat-start) > :is(.wb-chat-usage, .wb-chat-account) { align-self: flex-start; max-width: calc(100% - 52px); margin: 0 14px 6px; padding: 4px 12px; border-radius: 12px; background: var(--lg-float); backdrop-filter: var(--lg-lens, var(--lg-float-filter)); box-shadow: var(--lg-rim-inner), var(--lg-shadow-button); color: var(--lg-text); }
 :root[data-look="glass"] #terminalWorkspace .wb-chat > .wb-chat-account > .wb-chat-account-state { margin: 0; }
-:root[data-look="glass"] #terminalWorkspace .wb-chat > .wb-chat-notice:not(:has(.wb-chat-q)) { background: linear-gradient(color-mix(in srgb, var(--wb-usage-warn) 14%, transparent), color-mix(in srgb, var(--wb-usage-warn) 14%, transparent)), var(--lg-float); backdrop-filter: var(--lg-float-filter); }
-:root[data-look="glass"] #terminalWorkspace .wb-chat > .wb-chat-notice:has(.wb-chat-q) { border-color: transparent; border-radius: var(--lg-r-l); background: var(--lg-float); backdrop-filter: var(--lg-float-filter); box-shadow: var(--lg-rim), var(--lg-shadow-chrome); }
+:root[data-look="glass"] #terminalWorkspace .wb-chat > .wb-chat-notice:not(:has(.wb-chat-q)) { background: linear-gradient(color-mix(in srgb, var(--wb-usage-warn) 14%, transparent), color-mix(in srgb, var(--wb-usage-warn) 14%, transparent)), var(--lg-float); backdrop-filter: var(--lg-lens, var(--lg-float-filter)); }
+:root[data-look="glass"] #terminalWorkspace .wb-chat > .wb-chat-notice:has(.wb-chat-q) { border-color: transparent; border-radius: var(--lg-r-l); background: var(--lg-float); backdrop-filter: var(--lg-lens, var(--lg-float-filter)); box-shadow: var(--lg-rim), var(--lg-shadow-chrome); }
 :root[data-look="glass"] #terminalWorkspace .wb-chat-log { background: transparent; }
 :root[data-look="glass"] #terminalWorkspace .wb-chat { --chat-muted: var(--lg-muted); --chat-s1: var(--lg-inner); --chat-s2: var(--lg-inner); --chat-s3: var(--lg-inner-on);
   --chat-ai: var(--lg-card); --chat-me: color-mix(in srgb, var(--wb-panel-color, #7d9fc8) 38%, var(--lg-card)); }
@@ -123,7 +140,7 @@
 /* The command list is a child of the box and could not see the page through a filter on it:
    the box's glass is a layer of its own below what it holds. */
 :root[data-look="glass"] #terminalWorkspace .wb-chat-composer.is-rich { z-index: 0; border-radius: var(--lg-r-l); background: none; box-shadow: var(--lg-shadow-chrome); }
-:root[data-look="glass"] #terminalWorkspace .wb-chat-composer.is-rich::before { content: ""; position: absolute; inset: 0; z-index: -1; border-radius: inherit; background: var(--lg-float); backdrop-filter: var(--lg-float-filter); box-shadow: var(--lg-rim); pointer-events: none; }
+:root[data-look="glass"] #terminalWorkspace .wb-chat-composer.is-rich::before { content: ""; position: absolute; inset: 0; z-index: -1; border-radius: inherit; background: var(--lg-float); backdrop-filter: var(--lg-lens, var(--lg-float-filter)); box-shadow: var(--lg-rim); pointer-events: none; }
 :root[data-look="glass"] #terminalWorkspace .wb-chat-composer.is-rich textarea { border-radius: var(--lg-r-l) var(--lg-r-l) 0 0; }
 :root[data-look="glass"] #terminalWorkspace .wb-chat-composer.is-rich:focus-within { box-shadow: var(--lg-shadow-chrome); }
 :root[data-look="glass"] #terminalWorkspace .wb-chat-composer.is-rich:focus-within::before { box-shadow: inset 0 0 0 1.5px var(--lg-focus); }
@@ -133,10 +150,10 @@
 :root[data-look="glass"] #terminalWorkspace dialog { border: 0; border-radius: var(--lg-r-l); color: var(--lg-text); }
 :root[data-look="glass"] #terminalWorkspace :is(dialog, #wbSettings)::backdrop { background: var(--lg-dim); }
 :root[data-look="glass"] #terminalWorkspace :is(dialog:not(#wbSettings), .wb-chat-menu, .wb-chat-slash, .wb-background-popover, .wb-color-picker, .wb-group-menu) {
-  border: 0; background: var(--lg-float); backdrop-filter: var(--lg-float-filter); box-shadow: var(--lg-rim), var(--lg-shadow-float); color: var(--lg-text);
+  border: 0; background: var(--lg-float); backdrop-filter: var(--lg-lens, var(--lg-float-filter)); box-shadow: var(--lg-rim), var(--lg-shadow-float); color: var(--lg-text);
 }
-:root[data-look="glass"] #terminalWorkspace :is(.wb-chat-menu, .wb-chat-slash, .wb-background-popover, .wb-color-picker, .wb-group-menu, .wb-review-popup) { border-radius: var(--lg-r-m); }
-:root[data-look="glass"] #terminalWorkspace :is(.wb-chat-menu [data-chat-row], .wb-chat-slash button, .wb-group-menu button, .wb-review-popup li > button) { border-radius: var(--lg-r-s); }
+:root[data-look="glass"] #terminalWorkspace :is(.wb-chat-menu, .wb-chat-slash, .wb-background-popover, .wb-color-picker, .wb-group-menu, .wb-review-popup) { outline: none; border-radius: var(--lg-r-menu); }
+:root[data-look="glass"] #terminalWorkspace :is(.wb-chat-menu [data-chat-row], .wb-chat-slash button, .wb-group-menu button, .wb-review-popup li > button) { border-radius: calc(var(--lg-r-menu) - 5px); }   /* one centre with the menu's own corner */
 :root[data-look="glass"] #terminalWorkspace dialog p { color: var(--lg-muted); }
 :root[data-look="glass"] #terminalWorkspace :is(.wb-chat-menu [data-chat-row].is-active, .wb-chat-menu [role="menuitem"]:hover, .wb-chat-slash button[aria-selected="true"]::before, .wb-group-menu button:hover) { background: var(--lg-select); }
 :root[data-look="glass"] #terminalWorkspace .wb-chat-slash { box-shadow: var(--lg-rim), var(--lg-shadow-chrome); }
@@ -156,7 +173,7 @@
   border: 0; border-radius: var(--lg-r-l); background: transparent; box-shadow: var(--lg-shadow-float); opacity: 1;
 }
 :root[data-look="glass"] #terminalWorkspace #wbSettings .wb-settings-form {
-  border-radius: inherit; background: var(--lg-float); backdrop-filter: var(--lg-float-filter); box-shadow: var(--lg-rim);
+  border-radius: inherit; background: var(--lg-float); backdrop-filter: var(--lg-lens, var(--lg-float-filter)); box-shadow: var(--lg-rim);
   transition: opacity var(--motion-base) var(--motion-ease-out);
 }
 :root[data-look="glass"] #terminalWorkspace #wbSettings:not([open]) { box-shadow: none; }
@@ -167,7 +184,7 @@
 :root[data-look="glass"] #terminalWorkspace #wbSettings .wb-settings-nav button, :root[data-look="glass"] #terminalWorkspace #wbSettings .wb-settings-nav button[aria-current="page"]::before { border-radius: var(--lg-r-s); }
 :root[data-look="glass"] #terminalWorkspace #wbSettings .wb-settings-nav button[aria-current="page"]::before { background: var(--lg-select); box-shadow: var(--lg-select-rim); }
 :root[data-look="glass"] #terminalWorkspace #wbSettings .wb-settings-appmark { background: var(--lg-inner); border: 0; box-shadow: var(--lg-rim-inner); }
-:root[data-look="glass"] #terminalWorkspace #wbSettings :is(select, input:not([type="checkbox"]), .wb-key-input, .wb-font-preview, .wb-usage-group) { background-color: var(--lg-well); }
+:root[data-look="glass"] #terminalWorkspace #wbSettings :is(select, input:not([type="checkbox"], [type="range"]), .wb-key-input, .wb-font-preview, .wb-usage-group) { background-color: var(--lg-well); }
 :root[data-look="glass"] #terminalWorkspace #wbSettings :is(#wbFont, #wbJevKey) { background: transparent; }
 :root[data-look="glass"] #terminalWorkspace #wbSettings .wb-setting-switch input:not(:checked) { background: var(--lg-inner-on); box-shadow: var(--lg-rim-inner); }
 :root[data-look="glass"] #terminalWorkspace #wbSettings #wbSettingsDone .ui-buttonc { border-radius: var(--lg-r-pill); }
