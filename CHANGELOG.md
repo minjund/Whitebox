@@ -3,6 +3,10 @@
 Notable user-facing changes are documented here. Release tags and generated
 GitHub release notes remain the authoritative version history.
 
+## 2.30.0 - 2026-12-28
+
+- Under a chat answer that changed code, "Show the code" lists the product rules those changes make true. Hovering a rule, or the answer's words about it, shows the lines that make it true as the file has them now. The changed code is sent to a separate short request on the chat's own account; files outside the folder and secrets are left out. (#286)
+
 ## 2.29.1 - 2026-12-28
 
 - "Stop and send" no longer reports that the AI already took a message Claude was still holding. (#282)

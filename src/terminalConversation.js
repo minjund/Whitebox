@@ -550,6 +550,21 @@ class TerminalConversation {
     return { available: false, reason: 'row' };
   }
 
+  // One tool call's name and input as the AI sent them, uncut: the code it
+  // wrote, for "코드로 보기" (src/chatCodePolicy.js). Null when not found.
+  async toolInput({ id, creationId, rowId } = {}) {
+    if (!safeId(id) || typeof creationId !== 'string' || !creationId || typeof rowId !== 'string' || !rowId || rowId.length > 300) return null;
+    const live = await this.manager().get(id, false);
+    if (!live || live.creationId !== creationId) return null;
+    for (const entry of this.transcripts(id, creationId)) {
+      let bytes;
+      try { bytes = await fs.promises.readFile(entry.file); } catch { continue; }
+      const found = entry.provider === 'codex' ? codexToolInput(bytes, rowId) : claudeToolInput(bytes, rowId);
+      if (found) return { provider: entry.provider === 'codex' ? 'codex' : 'claude', ...found };
+    }
+    return null;
+  }
+
   // After the start of one transcript: the end of the one before it, behind a divider.
   next(files, index) {
     return files[index + 1] ? before(files[index + 1]) : null;
@@ -643,6 +658,30 @@ function codexDetail(bytes, rowId) {
   }
   return { kind: 'tool', input: inputText(input), output, failed: false };
 }
+function claudeToolInput(bytes, rowId) {
+  const match = rowId.match(/^([0-9a-f-]{36}):(\d+)$/u);
+  const item = match && lineWith(bytes, `"uuid":"${match[1]}"`)?.row?.message?.content?.[Number(match[2])];
+  return item?.type === 'tool_use' ? { name: String(item.name || ''), input: item.input ?? null } : null;
+}
+function codexToolInput(bytes, rowId) {
+  const match = rowId.match(/^(.+?)(?::(\d+))?$/u);
+  const callId = match?.[1] || '';
+  if (!callId || callId.includes('"')) return null;
+  for (let from = 0; ;) {
+    const next = lineWith(bytes, `"call_id":"${callId}"`, from);
+    if (!next) return null;
+    const payload = next.row?.payload;
+    if (/_call$/u.test(String(payload?.type || ''))) {
+      let input = payload.arguments ?? payload.input ?? '';
+      if (payload.type !== 'function_call' && typeof payload.input === 'string' && !/^\s*\{/u.test(payload.input)) {
+        const call = codeModeCalls(payload.input)[Number(match[2] || 0)];
+        if (call) return { name: String(call.name || ''), input: call.text };
+      }
+      return { name: String(payload.name || ''), input };
+    }
+    from = next.end;
+  }
+}
 // A detail field over DETAIL_MAX_CHARS is cut, and says how long it was.
 function clipDetail(found) {
   const out = { ...found };
@@ -677,4 +716,4 @@ function decodeCursor(value) {
   } catch { return null; }
 }
 
-module.exports = { TerminalConversation, claudeModelLabel, lineModel, modelFrom, claudeDetail, codexDetail, chatRows, cleanUserText, claudeQueued, claudeQueuedFrom, mergeQueued, encodeCursor, decodeCursor, claudeWaitingFrom, waitingRows };
+module.exports = { TerminalConversation, claudeModelLabel, lineModel, modelFrom, claudeDetail, codexDetail, claudeToolInput, codexToolInput, chatRows, cleanUserText, claudeQueued, claudeQueuedFrom, mergeQueued, encodeCursor, decodeCursor, claudeWaitingFrom, waitingRows };
