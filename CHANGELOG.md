@@ -3,6 +3,11 @@
 Notable user-facing changes are documented here. Release tags and generated
 GitHub release notes remain the authoritative version history.
 
+## 2.29.1 - 2026-12-28
+
+- "Stop and send" no longer reports that the AI already took a message Claude was still holding. (#282)
+- The group menu's "Remove group" responds to a press again, and pressing the group menu while naming a new group opens it and keeps the typed name. (#284)
+
 ## 2.29.0 - 2026-12-28
 
 - Choose a supported permission mode and Claude account when starting a chat. Codex plans are shown in the chat. (#277)
