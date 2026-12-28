@@ -219,6 +219,11 @@ const { TerminalCollaboration } = require('../src/terminalCollaboration');
     const queuedStop = await c.chatStop({ ...claudeIdentity, keepJobId: claudeMid.job.id });
     assert.equal(queuedStop.ok, true); assert.equal(responses.length, escapesBefore + 1, 'one Escape while the message still waits');
     assert.equal(c.jobs.get(claudeMid.job.id).state, 'running', 'the waiting message is kept');
+    // A turn that had just ended as Escape came: Claude puts the message back in its box.
+    const claudeWrites = writes.length;
+    now += 1000; text = '✻ Cogitated for 3s\n─────────\n❯ BANANA please\n─────────\n  ⏵⏵ auto mode on'; session.outputSequence++; await sync();
+    assert.equal(await c.resubmitting, true, 'Claude gets one Enter when the message is back in its box');
+    assert.deepEqual(writes.slice(claudeWrites).map(write => write.data), ['\r']);
     // The button came from a newer screen than main's: the screen that shows the
     // message waiting arrives while 멈추고 보내기 is on its way, and it is believed.
     text = '✢ Nucleating… (6s)\n─────────\n❯ \n─────────'; session.outputSequence++; await sync();
@@ -229,12 +234,8 @@ const { TerminalCollaboration } = require('../src/terminalCollaboration');
     const raced = await racing;
     assert.equal(raced.ok, true, JSON.stringify(raced)); assert.equal(responses.length, escapesBefore + 2, 'the Escape goes once the waiting message is on screen');
     assert.equal(c.jobs.get(claudeMid.job.id).state, 'running', 'and the message is still kept');
+    await c.resubmitting;
     c.queuedWaitMs = 60;
-    // A turn that had just ended as Escape came: Claude puts the message back in its box.
-    const claudeWrites = writes.length;
-    now += 1000; text = '✻ Cogitated for 3s\n─────────\n❯ BANANA please\n─────────\n  ⏵⏵ auto mode on'; session.outputSequence++; await sync();
-    assert.equal(await c.resubmitting, true, 'Claude gets one Enter when the message is back in its box');
-    assert.deepEqual(writes.slice(claudeWrites).map(write => write.data), ['\r']);
     // 보내기 취소: a mid-turn message taken back from Claude's queue ends without an answer.
     text = '✢ Nucleating… (6s)\n─────────\n❯ Press up to edit queued messages\n─────────'; session.outputSequence++; await sync();
     const unsend = await c.chatSend(claudeRequest('PLUM later'));
