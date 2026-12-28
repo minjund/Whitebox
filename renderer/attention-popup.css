@@ -642,19 +642,22 @@ body { font-size: 14px; line-height: 1.6; }
   --request-panel: var(--lg-well);
   --danger: var(--lg-danger);
 }
-:root[data-look="glass"] :is(.popup-card, .popup-card[data-type="permission"]) { border: 0; border-radius: var(--lg-r-m); background: var(--lg-base); box-shadow: var(--lg-rim); }
+/* Corners: the three steps of glass.css. */
+:root[data-look="glass"] .popup-card { border-radius: var(--lg-r-surface); }
+:root[data-look="glass"] :is(.popup-command, .popup-question, .popup-option, .popup-text, .popup-other-text, .popup-actions, .popup-button) { border-radius: var(--lg-r-control); }
+:root[data-look="glass"] :is(.popup-tool-pill, .question-header, .popup-dismiss) { border-radius: var(--lg-r-small); }
+:root[data-look="glass"] :is(.popup-card, .popup-card[data-type="permission"]) { border: 0; background: var(--lg-base); box-shadow: var(--lg-rim); }
 :root[data-look="glass"] :is(.popup-body, .popup-command) { color: var(--lg-text); }
 :root[data-look="glass"] .option-description { color: var(--lg-muted); }
-:root[data-look="glass"] .popup-command { border-color: transparent; border-radius: var(--lg-r-s); background: var(--lg-chrome); box-shadow: var(--lg-rim-inner); }
-:root[data-look="glass"] :is(.popup-tool-pill, .question-header) { border-radius: var(--lg-r-pill); background: var(--lg-inner-on); color: var(--lg-text); }
+:root[data-look="glass"] .popup-command { border-color: transparent; background: var(--lg-chrome); box-shadow: var(--lg-rim-inner); }
+:root[data-look="glass"] :is(.popup-tool-pill, .question-header) { background: var(--lg-inner-on); color: var(--lg-text); }
 :root[data-look="glass"] .popup-option { border-color: transparent; background: var(--lg-chrome); box-shadow: var(--lg-rim-inner); }
 :root[data-look="glass"] .popup-option.is-picked { background: transparent; box-shadow: none; }
 :root[data-look="glass"] :is(.popup-option.is-picked::before, .popup-option:has(input:checked):not(.is-picked)) { border: 1px solid var(--lg-focus); background: linear-gradient(var(--lg-select), var(--lg-select)), var(--lg-chrome); }
 :root[data-look="glass"] :is(.popup-text, .popup-other-text) { border-color: var(--lg-line); background: var(--lg-well); }
 /* The answers stay at the bottom while a long question scrolls below them: this is the floating layer. */
-:root[data-look="glass"] .popup-actions { margin-inline: -8px; padding: 8px; border-radius: var(--lg-r-m); background: var(--lg-float); backdrop-filter: var(--lg-blur-filter); box-shadow: var(--lg-rim), var(--lg-shadow-button); }
-:root[data-look="glass"] .popup-button { border-radius: var(--lg-r-pill); background: var(--lg-inner); box-shadow: var(--lg-rim-inner); }
-:root[data-look="glass"] .popup-button:has(.popup-button-description) { border-radius: var(--lg-r-m); }
+:root[data-look="glass"] .popup-actions { margin-inline: -8px; padding: 8px; background: var(--lg-float); backdrop-filter: var(--lg-blur-filter); box-shadow: var(--lg-rim), var(--lg-shadow-button); }
+:root[data-look="glass"] .popup-button { background: var(--lg-inner); box-shadow: var(--lg-rim-inner); }
 :root[data-look="glass"] .popup-button:is(:hover, :focus-visible) { background: var(--lg-inner-hover); }
 :root[data-look="glass"] :is(.popup-button.primary, .popup-button.allow, .permission-actions .popup-button.allow) { border-color: transparent; background: #2f6d57; color: #fff; box-shadow: inset 0 1px 0 #ffffff59, 0 2px 8px #02060e40; }
 :root[data-look="glass"] :is(.popup-button.primary, .popup-button.allow, .permission-actions .popup-button.allow):is(:hover, :focus-visible) { background: #286350; }

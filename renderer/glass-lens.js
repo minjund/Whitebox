@@ -15,18 +15,20 @@
   let host = null;
   const node = (name, attrs, ...kids) => { const n = document.createElementNS(NS, name); for (const k in attrs) n.setAttribute(k, attrs[k]); n.append(...kids); return n; };
 
-  function map(w, h, r) {
+  // `corners`: the radius of each, from the top left on, clockwise.
+  function map(w, h, corners) {
     const canvas = document.createElement('canvas'); canvas.width = w; canvas.height = h;
     const context = canvas.getContext('2d'), image = context.createImageData(w, h), data = image.data;
     const cx = w / 2, cy = h / 2, reach = Math.min(REACH, Math.min(w, h) * .55);
     for (let y = 0, at = 0; y < h; y++) for (let x = 0; x < w; x++, at += 4) {
-      // The way in from the nearest point of the rounded edge.
-      const px = x + .5 - cx, py = y + .5 - cy, qx = Math.abs(px) - (cx - r), qy = Math.abs(py) - (cy - r);
-      let nx = 0, ny = 0, depth;
-      if (qx > 0 && qy > 0) { const l = Math.hypot(qx, qy) || 1; depth = r - l; nx = qx / l; ny = qy / l; }
-      else if (qx > qy) { depth = r - qx; nx = 1; } else { depth = r - qy; ny = 1; }
+      const px = x + .5 - cx, py = y + .5 - cy, r = corners[py < 0 ? (px < 0 ? 0 : 1) : (px < 0 ? 3 : 2)];
+      // How deep inside the rounded edge.
+      const qx = Math.abs(px) - (cx - r), qy = Math.abs(py) - (cy - r), depth = r - Math.hypot(Math.max(qx, 0), Math.max(qy, 0)) - Math.min(Math.max(qx, qy), 0);
+      // The way in. It turns round the corner over the whole band, however tight the corner is:
+      // from one side straight to the other it would tear the picture along the diagonal.
+      const turn = Math.min(Math.max(r, BAND + 4), cx, cy), sx = Math.max(0, Math.abs(px) - (cx - turn)), sy = Math.max(0, Math.abs(py) - (cy - turn)), l = Math.hypot(sx, sy) || 1;
       const t = Math.max(0, 1 - Math.max(0, depth) / BAND), pull = t * t * reach / (2 * REACH);
-      data[at] = Math.round(128 - Math.sign(px) * nx * pull * 255); data[at + 1] = Math.round(128 - Math.sign(py) * ny * pull * 255); data[at + 2] = 128; data[at + 3] = 255;
+      data[at] = Math.round(128 - Math.sign(px) * sx / l * pull * 255); data[at + 1] = Math.round(128 - Math.sign(py) * sy / l * pull * 255); data[at + 2] = 128; data[at + 3] = 255;
     }
     context.putImageData(image, 0, 0); return canvas.toDataURL();
   }
@@ -37,8 +39,8 @@
     for (const [key, id] of made) if (!used.has(id)) { made.delete(key); document.getElementById(id)?.remove(); }
   }
 
-  function filter(w, h, r, blur, theme) {
-    const key = [w, h, r, blur, theme].join('-');
+  function filter(w, h, corners, blur, theme) {
+    const key = [w, h, ...corners, blur, theme].join('-');
     if (!made.has(key)) {
       const id = 'wb-lens-' + key.replaceAll('.', '_'), curve = TONE[theme], steps = curve.length - 1;
       // Its brightness moves from L to TONE(L): what is added and what is taken away, apart. Together
@@ -50,7 +52,7 @@
         // sharp one, so a half clear result lets sharp letters through: an even ground (glass.css) closes it.
         ground(),
         node('feComposite', { in: 'blurred', in2: 'ground', operator: 'over', result: 'soft' }),
-        node('feImage', { href: map(w, h, r), x: 0, y: 0, width: w, height: h, preserveAspectRatio: 'none', result: 'map' }),
+        node('feImage', { href: map(w, h, corners), x: 0, y: 0, width: w, height: h, preserveAspectRatio: 'none', result: 'map' }),
         node('feDisplacementMap', { in: 'soft', in2: 'map', scale: 2 * REACH, xChannelSelector: 'R', yChannelSelector: 'G', result: 'bent' }),
         node('feColorMatrix', { in: 'bent', type: 'matrix', values: `${LUMA} ${LUMA} ${LUMA} 0 0 0 1 0`, result: 'luma' }),
         node('feComponentTransfer', { in: 'luma', result: 'more' }, ...['R', 'G', 'B'].map(c => node('feFunc' + c, { type: 'table', tableValues: step(1) }))),
@@ -77,8 +79,8 @@
     if (!piece.isConnected) { seen.delete(piece); sizes.unobserve(piece); return; }
     const w = piece.offsetWidth, h = piece.offsetHeight;
     if (!w || !h || page.dataset.look !== 'glass' || solid.matches) { piece.style.removeProperty('--lg-lens'); return; }
-    const r = Math.min(parseFloat(getComputedStyle(piece).borderTopLeftRadius) || 0, w / 2, h / 2);
-    piece.style.setProperty('--lg-lens', filter(w, h, Math.round(r), h > 60 ? 10 : 7, page.dataset.theme === 'light' ? 'light' : 'dark'));
+    const style = getComputedStyle(piece), corners = ['TopLeft', 'TopRight', 'BottomRight', 'BottomLeft'].map(name => Math.round(Math.min(parseFloat(style[`border${name}Radius`]) || 0, w / 2, h / 2)));
+    piece.style.setProperty('--lg-lens', filter(w, h, corners, h > 60 ? 10 : 7, page.dataset.theme === 'light' ? 'light' : 'dark'));
   }
   const settle = (piece, after = 90) => { clearTimeout(wait.get(piece)); wait.set(piece, setTimeout(fit, after, piece)); };
   const sizes = new ResizeObserver(entries => { for (const { target } of entries) { if (target.style.getPropertyValue('--lg-lens')) target.style.removeProperty('--lg-lens'); settle(target); } });

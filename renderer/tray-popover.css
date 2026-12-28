@@ -418,7 +418,11 @@ body {
   --shadow-pop: var(--lg-rim), 0 4px 22px #24365a33, 0 0 0 .5px #3a507540;
 }
 :root[data-look="glass"][data-colors]:not([data-theme="light"]) { --accent: #d3ebff; --claude: #ffd6c5; --text-muted: var(--lg-text); }   /* their panels are brighter */
-:root[data-look="glass"] .card { padding: 8px; border-radius: 22px; background: var(--lg-base); }
+/* Corners: the three steps of glass.css. */
+:root[data-look="glass"] .card { border-radius: var(--lg-r-surface); }
+:root[data-look="glass"] :is(.panel, .btn, .logo) { border-radius: var(--lg-r-control); }
+:root[data-look="glass"] :is(.row, .prov, .tag, .more) { border-radius: var(--lg-r-small); }
+:root[data-look="glass"] .card { padding: 8px; background: var(--lg-base); }
 :root[data-look="glass"] .panel { background: var(--lg-chrome); box-shadow: var(--lg-rim), var(--lg-shadow-button); }
 :root[data-look="glass"] .logo { background: var(--lg-inner-on); color: var(--lg-text); box-shadow: var(--lg-rim-inner); }
 :root[data-look="glass"] :is(.prov, .tag) { box-shadow: var(--lg-rim-inner); }

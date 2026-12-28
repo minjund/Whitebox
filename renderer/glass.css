@@ -19,11 +19,11 @@
    with words stops at --lg-room, the most that leaves them 4.5:1 over a white and over a black
    desktop; color-themes.js computes it for its themes and scripts/tests/look.js checks both. */
 :root[data-look="glass"] {
-  --lg-r-s: 9px;    /* rows, small controls */
-  --lg-r-m: 14px;   /* cards, panes */
-  --lg-r-menu: 18px;
-  --lg-r-l: 24px;   /* sidebar, dialogs, message box */
-  --lg-r-pill: 999px;
+  /* Corners have three steps. Something close inside another takes that one's less the gap. */
+  --lg-r-surface: 12px;   /* sidebar, pane, dialog, menu */
+  --lg-r-control: 8px;    /* button, field, chosen row, whatever lies inside a surface */
+  --lg-r-small: 5px;      /* badge, key hint, icon button, code */
+  --lg-r-round: 999px;    /* real circles and switches only */
   --lg-gap: 8px;    /* between a floating surface and the window's edge */
 
   --lg-clear: .6; --lg-room: .57;
