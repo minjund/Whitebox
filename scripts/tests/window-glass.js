@@ -81,4 +81,6 @@ function detached() {
   assert.deepEqual(clear.calls, [['background', '#171717'], ['vibrancy', null]]);
 }
 
-try { files(); options(); colors(); detached(); } finally { fs.rmSync(folder, { recursive: true, force: true }); }
+// At the exit, not before: a window saves its place a moment after it opens.
+process.on('exit', () => fs.rmSync(folder, { recursive: true, force: true }));
+files(); options(); colors(); detached();
