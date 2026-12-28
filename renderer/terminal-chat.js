@@ -72,7 +72,11 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
   // An opened tool or thinking row reads its whole text from the transcript.
   const chatRender = window.WhiteboxChatRender({ t, esc, logo: window.WhiteboxProviderLogo,
     loadDetail: (id, rowId) => api.terminalConversationDetail({ id, creationId: session(id)?.creationId || '', rowId }),
-    onDetail: id => renderPane(id) });
+    onDetail: id => renderPane(id),
+    // "코드로 보기": the rules the answer's code changes make true (src/chatCodePolicy.js).
+    loadPolicy: (id, ask) => api.terminalCollaboration({ operation: 'chat-code-policy', id, targetId: id, creationId: session(id)?.creationId || '',
+      rowIds: ask.rowIds, reply: ask.reply, account: member(id)?.activity?.claudeProfileId || '', locale: document.documentElement.dataset.locale || 'ko' }) });
+  const policyCard = window.WhiteboxChatPolicy({ api, t, esc, session, item: (id, key) => chatRender.policyItem(id, key) });
   const { markdown, toggle, copies, workLabel, toolDetail, turnHtml, turnsOf, stepsOf, slashMenu } = chatRender;
   const commands = new Map();       // id -> { at, providerPid, promise } of the "/" list
   const menus = new Map();          // id -> slash menu of the pane's composer
@@ -296,6 +300,7 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
     composers.set(id, composer);
     controls.set(id, parts.attach({ node, input, menus: settingMenus(id), press: name => pressSetting(id, name), refused: () => { settingsOf(id).asked = true; renderPane(id); } }));
     node.querySelector('.wb-chat-stop').addEventListener('click', () => stop(id));
+    policyCard.attach(node, id);
     node.addEventListener('click', event => {
       const link = event.target.closest('a[data-chat-link]');
       if (link) { event.preventDefault(); if (/^https?:\/\//u.test(link.href)) api.openExternal?.(link.href)?.catch?.(() => {}); return; }
@@ -309,6 +314,7 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
         toggle(id, button.dataset.chatToggle); renderPane(id); return;
       }
       if (button.dataset.chatOlder !== undefined) { loadOlder(id); return; }
+      if (button.dataset.chatPolicy) { chatRender.askPolicy(id, button.dataset.chatPolicy); renderPane(id); return; }
       if (button.dataset.chatCopy !== undefined) {
         const text = copies.get(id)?.[Number(button.dataset.chatCopy)];
         if (typeof text === 'string') Promise.resolve(api.writeClipboard ? api.writeClipboard(text) : navigator.clipboard?.writeText(text)).then(() => {
