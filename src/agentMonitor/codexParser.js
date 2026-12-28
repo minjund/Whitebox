@@ -2,6 +2,7 @@
 
 const path = require('path');
 const { workspaceRootsFromEnvironment } = require('../attentionProject');
+const { hasPlan, withoutPlanTags } = require('../codexPlan');
 const { finalizedActivityState, observeActivity, activityAfterToolResult } = require('./activityState');
 const { createCodexCollaboration } = require('./codexCollaboration');
 const { createExecutionTracker, reconcileExecutionActivities } = require('./executionActivity');
@@ -160,6 +161,7 @@ function createCodexParser(dependencies) {
       lastFinalAnswerRaw: '',
       lastAssistantText: '',
       lastAssistantRaw: '',
+      planReply: '',
       lastConversationRole: '',
       comprehensionContractObserved: false,
       comprehensionContractPromptFingerprints: [],
@@ -206,6 +208,7 @@ function createCodexParser(dependencies) {
       state.lastFinalAnswerRaw = '';
       state.lastAssistantText = '';
       state.lastAssistantRaw = '';
+      state.planReply = '';
       state.lastConversationRole = '';
       if (!observedTurnId) state.activeTurnId = '';
     }
@@ -315,8 +318,8 @@ function createCodexParser(dependencies) {
       state.pendingUserInputText.clear();
       state.pendingUserInputRequests.clear();
       observeActivity(state, session.completionObserved ? 'attention' : 'idle', completedAt);
-      if (payload.last_agent_message) {
-        state.lastFinalAnswerRaw = rawContentText(payload.last_agent_message);
+      if (state.planReply || payload.last_agent_message) {
+        state.lastFinalAnswerRaw = state.planReply || rawContentText(payload.last_agent_message);
         state.lastFinalAnswer = compactText(state.lastFinalAnswerRaw, 6000);
         state.lastAssistantText = state.lastFinalAnswer;
         state.lastAssistantRaw = state.lastFinalAnswerRaw;
@@ -390,6 +393,7 @@ function createCodexParser(dependencies) {
       state.lastFinalAnswerRaw = '';
       state.lastAssistantText = '';
       state.lastAssistantRaw = '';
+      state.planReply = '';
       state.lastConversationRole = '';
       state.pendingUserInputCalls.clear();
       state.pendingUserInputAt.clear();
@@ -619,7 +623,9 @@ function createCodexParser(dependencies) {
     }
     if (payload.role !== 'assistant' && payload.role !== 'user') return;
     const role = payload.role;
-    const rawText = rawContentText(payload.content);
+    const content = rawContentText(payload.content), rawText = role === 'assistant' ? withoutPlanTags(content) : content;
+    // The turn's end does not name the plan (src/codexPlan.js).
+    state.planReply = role === 'assistant' && hasPlan(content) ? rawText : '';
     if (role === 'user') {
       const workspaceRoots = workspaceRootsFromEnvironment(rawText);
       if (workspaceRoots) session.workspaceRoots = workspaceRoots;

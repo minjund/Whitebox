@@ -29,7 +29,7 @@ const json = file => fs.readFileSync(file, 'utf8').trim().split('\n').map(line =
 const manager = Object.assign(new TerminalManager({ storeFile: path.join(base, 'terminals.json') }), { rawWriteDeliverySupported: () => true });
 const monitor = new ProcessMonitor({ scanTtlMs: 150 });
 
-async function world(name, { odd = {}, claude = 'claude', message = '첫 질문', folder = "work it's", shell = '' } = {}) {
+async function world(name, { odd = {}, claude = 'claude', message = '첫 질문', idle = false, folder = "work it's", shell = '' } = {}) {
   const root = path.join(base, name.replace(/\W+/gu, '-')), home = stubApp({ root, manager, monitor }), cwd = path.join(root, folder);
   fs.mkdirSync(cwd, { recursive: true });
   for (const [account, value] of Object.entries(odd)) home.set(account, value);
@@ -41,7 +41,7 @@ async function world(name, { odd = {}, claude = 'claude', message = '첫 질문'
   if (shell) { if (usual === undefined) delete process.env.SHELL; else process.env.SHELL = usual; }
   const terminal = await creating;
   const command = text => manager.command(terminal.id, text, { deliveryId: randomUUID() });
-  await command(` export HOME='${home.home}' PATH='${home.bin}':"$PATH"; clear`);
+  await command(` export HOME='${home.home}' PATH='${home.bin}':'${home.tools}':"$PATH"; clear`);
   w.command = command; w.terminal = terminal;
   w.frame = async () => {
     const live = await manager.get(terminal.id, true), screen = new Terminal({ cols: 100, rows: 32, scrollback: 500, allowProposedApi: true });
@@ -95,6 +95,7 @@ async function world(name, { odd = {}, claude = 'claude', message = '첫 질문'
   w.state = () => w.member.accountSwitch;
   w.over = state => w.until(`the change is ${state}`, () => ['done', 'undone', 'returned', 'failed'].includes(w.state()?.state)).then(() => assert.equal(w.state().state, state, `${name}: ${JSON.stringify(w.state())}\n${w.text}`));
   await w.until('the shell', () => /test %|\$ ?$/u.test(w.text) || w.text.trim());
+  if (idle) return w;
   await command(claude); await w.ready();
   if (message) await w.ask(message);
   return w;
@@ -314,6 +315,45 @@ const scenarios = {
     assert.equal((await w.app.accountReopen({ switchId: w.state().id, targetId: w.terminal.id })).ok, true); await w.over('returned');
     await w.ready(); await w.ask('다시 왔어요');
     assert.equal((await w.app.accountReopen({ switchId: w.state().id, targetId: w.terminal.id })).ok, false, 'only after a failure');
+  },
+  async 'an account with a command of its own: the change goes there and back, whether that command stays or becomes Claude'() {
+    // As a company's wrapper does: its own settings joined with those it is given, then either
+    // it turns into Claude or it stays above it. It fails while the file `down` is there.
+    const script = (stays, claude) => `#!${process.execPath}
+      const fs = require('fs'), args = process.argv.slice(2), at = args.indexOf('--settings');
+      if (fs.existsSync(__filename + '.down')) { console.error('gateway is down'); process.exit(1); }
+      const text = at < 0 ? '{}' : args.splice(at, 2)[1], given = JSON.parse(text.startsWith('{') ? text : fs.readFileSync(text, 'utf8'));
+      const line = ['--settings', JSON.stringify({ ...given, env: { ANTHROPIC_BASE_URL: 'http://gate' } }), ...args];
+      if (!${stays}) process.execve('${claude}', ['claude', ...line], process.env);
+      const child = require('child_process').spawn('claude', line, { stdio: 'inherit' });
+      process.on('SIGINT', () => {}); for (const signal of ['SIGTERM', 'SIGHUP']) process.on(signal, () => child.kill(signal)); child.on('exit', code => process.exit(code ?? 1));`;
+    await Promise.all([true, false].map(async stays => {
+      const w = await world(`wrapped-${stays}`, { idle: true });
+      const file = w.wrap('gate', script(stays, path.join(w.bin, 'claude')));
+      await w.command('claude --permission-mode plan'); await w.ready(); await w.ask('첫 질문');
+      const [first] = w.transcripts('standard'), row = async () => (await monitor.scanAsync(true)).activityRows.find(item => item.pid === w.member.providerPid);
+      assert.deepEqual(await w.plan('gate'), { ok: true, dropped: [], fresh: false });
+      // The command does not come up: back to the first account, the permission as it was.
+      fs.writeFileSync(`${file}.down`, ''); assert.equal((await w.change('gate')).code, 'TRIAL'); fs.rmSync(`${file}.down`);
+      w.set('gate', { crashes: true }); await w.change('gate'); await w.over('returned');
+      assert.ok(['LAUNCH_FAILED', 'AI_EXITED'].includes(w.state().code)); assert.equal((await w.ready()).activity.claudeProfileId, w.ids.standard);
+      assert.deepEqual(w.runs().at(-1).args.slice(-2), ['--permission-mode', 'plan']);
+      w.set('gate', {}); { const result = await w.change('gate'); assert.equal(result.ok, true, JSON.stringify(result)); } await w.over('done');
+      assert.equal((await w.ready()).activity.claudeProfileId, w.ids.gate); await w.ask('둘째 질문');
+      const { args, dir } = w.runs().at(-1), settings = JSON.parse(args[args.indexOf('--settings') + 1]);
+      assert.deepEqual([dir, args[args.indexOf('--resume') + 1], args.slice(-2)], [w.dirs.gate, first, ['--permission-mode', 'plan']]);
+      assert.deepEqual([settings.env.ANTHROPIC_BASE_URL, JSON.stringify(settings.hooks).includes('--whitebox-terminal-guard')], ['http://gate', true]);
+      // The Claude below the shell is found, not the command above it.
+      const shell = (await manager.get(w.terminal.id, false)).pid, claude = await row(), parent = (await monitor.scanAsync(true)).activityRows.find(item => item.pid === claude.parentPid);
+      assert.equal(claude.parentPid === shell, !stays, `${claude.commandLine}`);
+      if (stays) { assert.match(parent.commandLine, /claude-gate/u); assert.equal(parent.parentPid, shell); }
+      // And back again: nothing of the command goes along, and no bypass that nobody asked for.
+      assert.deepEqual((await w.plan('standard')).dropped.filter(item => item.kind === 'bypass'), []);
+      await w.change('standard'); await w.over('done'); await w.ready(); await w.ask('셋째 질문');
+      const last = w.runs().at(-1); assert.equal(last.dir, null);
+      assert.deepEqual([last.args.includes('--settings'), last.args.slice(-2), last.args.some(item => /bypass|dangerously/u.test(item))], [false, ['--permission-mode', 'plan'], false]);
+      assert.deepEqual(await w.shown(), ['첫 질문', 'reply 1 from .claude', '->gate', '둘째 질문', 'reply 2 from .claude-gate', 'gate>-', '셋째 질문', 'reply 3 from .claude']);
+    }));
   },
   async 'signed out by the word of Claude itself, or another account than asked for'() {
     const w = await world('login', { odd: { work: { signedOut: true } } });

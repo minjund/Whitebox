@@ -176,6 +176,11 @@ function codexState(view) {
   }
   return none;
 }
+// Codex is in its Plan mode: the last row says so at its right end, "← for agents ·
+// ? for shortcuts      Plan mode (⇧tab to cycle)", alone there while the box holds text.
+// The row above it can end with a folder or a title of the same name.
+const inPlanMode = view => view.provider === 'codex' && view.prompt >= 0
+  && /^(?:\s*[←?]\s.*\S\s{2,}|\s{8,})Plan mode(?:\s\([^)]*\))?(?:\s+·\s.*)?$/u.test(view.lines.slice(view.prompt + 1).findLast(line => line.trim()) || '');
 // What the command just run answered under its echo ("⎿ …").
 function claudeAnswer(view) {
   const echo = view.lines.findLastIndex((line, row) => row < view.prompt && /^❯ \/(?:effort|fast|model)\b/u.test(line));
@@ -435,6 +440,28 @@ class ChatSettings {
     }
   }
 
+  // Turns on Codex's Plan mode for a new chat (src/chatStart.js), whose first message
+  // comes after. Codex has no option or setting to start in it. Nothing here is a
+  // message: `/plan` runs only where Codex lists it as a command. `typed`: something
+  // went into the terminal, so it is not to be tried again.
+  async startPlanning({ job, live, child }) {
+    const run = { id: live.id, provider: 'codex', creationId: live.creationId, pid: live.pid, child, view: null, receipt: `plan:${job.id}`, keys: 0, typed: '', until: this.clock() + TOTAL_MS };
+    if (this.changing.has(run.id)) return { ok: false, typed: false, error: ERRORS.BUSY };
+    let release, failed = null;
+    this.changing.set(run.id, new Promise(resolve => { release = resolve; }));
+    try {
+      if (!this.collaboration.manager().rawWriteDeliverySupported?.()) throw new Stop('UNSUPPORTED');
+      if (!inPlanMode(await this.look(run))) {
+        await this.command(run, 'plan');
+        await this.when(run, view => view.idle && inPlanMode(view), { ms: 8000, code: 'NOT_CONFIRMED' });
+      }
+    } catch (error) { failed = error; }
+    try { if (failed && run.keys) await this.close(run); } catch { /* What failed first is what is told. */ }
+    if (run.view) this.settled.set(run.id, { creationId: run.creationId, sequence: run.view.sequence });
+    this.changing.delete(run.id); release();
+    return { ok: !failed, typed: run.keys > 0, error: failed ? failure(failed).error : '' };
+  }
+
   // A Claude command that answers without a menu.
   async claudeCommand(run, name, args, done) {
     await this.command(run, name, args);
@@ -587,4 +614,4 @@ function failure(error) {
   return { ok: false, code, error: ERRORS[code] + (detail ? ` (${detail})` : '') };
 }
 
-module.exports = { ChatSettings, ERRORS, Stop, draw, sliderOf, codexMenuOf, claudeState, codexState, logged, offers };
+module.exports = { ChatSettings, ERRORS, Stop, draw, sliderOf, codexMenuOf, claudeState, codexState, logged, offers, inPlanMode };

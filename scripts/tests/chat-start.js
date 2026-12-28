@@ -456,7 +456,7 @@ function registerChatStartTests({ test }) {
     assert.deepEqual([own.efforts, own.defaultEffort, own.speeds.map(item => item.id)], [['low', 'high', 'ultra'], 'high', ['priority', 'ultrafast']]);
     file('config.toml', ''); file('models_cache.json', JSON.stringify({ models: [model('a', ['low'], 'low', [fast, ultra]), model('b', ['low'], 'low', [slower])] }));
     assert.deepEqual((await codexOptions(directory)).speeds, [{ ...shown, times: '' }], 'only what all of them have, without a factor they do not share'); assert.equal(own.models.a.defaultEffort, 'high');
-    assert.deepEqual(await codexOptions(path.join(directory, 'none')), { efforts: [], defaultEffort: '', speeds: [], configured: '', models: {} });
+    assert.deepEqual(await codexOptions(path.join(directory, 'none')), { efforts: [], defaultEffort: '', speeds: [], permission: '', configured: '', models: {} });
     file('models_cache.json', JSON.stringify({ models: [{ ...model('b', ['low'], 'low', []), priority: 2 }, { ...model('a', ['low', 'high'], 'high', [fast]), priority: 1 }, { ...model('c', ['max'], 'max', [], 'hide'), priority: 0 }] }));
     const listed = await codexOptions(directory); assert.deepEqual([listed.configured, listed.defaultEffort, listed.efforts], ['a', 'high', ['low', 'high']], 'with none saved Codex starts with the first of its list');
     const claude = await claudeOptions(directory, {});

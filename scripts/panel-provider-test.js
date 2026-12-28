@@ -2,7 +2,7 @@
 const assert = require('node:assert/strict');
 const fs = require('fs'), os = require('os'), path = require('path');
 const { EventEmitter } = require('events');
-const { install, workspaceOptions, providerArgs, resolveProvider, main } = require('../bin/panel-provider');
+const { install, workspaceOptions, providerArgs, resolveProvider, main, guardSettings, guardHookCommand } = require('../bin/panel-provider');
 const { dispatch } = require('../bin/panel-mcp');
 const { spawn } = require('child_process');
 (async () => {
@@ -49,6 +49,13 @@ const { spawn } = require('child_process');
     // Windows has no file modes; the folder itself is the user's own there.
     if (process.platform !== 'win32') assert.equal(fs.statSync(record).mode & 0o777, 0o600);
     assert.deepEqual(JSON.parse(fs.readFileSync(record, 'utf8')).args, ['--append-system-prompt','two  words','--mcp-config','{}','--agents={}','--settings','{"fastMode": true}']);
+    // Started through a wrapper: Whitebox's own choices are kept, what the wrapper joined them with is not.
+    for (const [own, kept] of [[{ fastMode: true, ultracode: true }, ['--settings', '{"fastMode": true, "ultracode": true}']], [{}, []]]) {
+      const joined = JSON.stringify({ env: { ANTHROPIC_BASE_URL: 'http://gate', KEY: 'secret' }, ...own, ...guardSettings(guardHookCommand()) });
+      await main('claude',['--settings',joined,'--model','opus'],{env,directory:managed,spawn:mockSpawn,control:async()=>({surface_id:'terminal:test'})});
+      assert.deepEqual(JSON.parse(fs.readFileSync(record, 'utf8')).args, [...kept, '--model', 'opus']);
+      assert.equal(launched.args[launched.args.indexOf('--settings') + 1], joined, 'Claude itself gets all of it');
+    }
     running.emit('exit', 0); process.exitCode = exitCode; assert.deepEqual(left(), []);
     let called;
     const run=async args=>{called=args;return {state:'running',id:'job'}};

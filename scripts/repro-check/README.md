@@ -36,6 +36,8 @@ installed Whitebox version. It only reads.
 | `trash.js` | ~12 s | none | v2.0.23 Y, v2.0.25 N |
 | `send-wait.js` | ~1–2 min | Claude Haiku, 1–2 short prompts | v2.0.28 Y, v2.0.34 N |
 | `drop-position.js` | ~35 s | none | v2.0.35 Y, v2.0.36 N |
+| `settings-close-center.js` | ~6 s | none | v2.28.0 Y |
+| `settings-window-drag.js` | ~6 s | none; adds up the drag regions, no real drag | v2.28.0 Y |
 
 ## What it is good for
 

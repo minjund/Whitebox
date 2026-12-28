@@ -7,6 +7,7 @@ const { exactProcess } = require('./terminalReview');
 const { completedTurn, completionStamp, inputReady, isNonTaskRequest, sameSlashCommand } = require('./terminalReviewTurns');
 const { ProcessMonitor, scanProcesses } = require('./processMonitor');
 const { TerminalReviewCompletion } = require('./terminalReviewCompletion');
+const { inPlanMode } = require('./chatSettings');
 const safeId = value => /^[a-zA-Z0-9:._-]{1,200}$/u.test(value || '');
 // Chat targets: Claude and Codex are confirmed from their own logs,
 // Gemini and Grok from their own input prompt and turn markers on screen.
@@ -342,26 +343,37 @@ class TerminalCollaboration {
     // message then sat in the input box. Enter follows once the image is in.
     const image = submit && IMAGE_PATH_LINE.test(message);
     const text = `\x1b[200~${message}\x1b[201~${submit && !image ? '\r' : ''}`;
-    if (redrawing) await this.writeToEmptyBox(target, text, deliveryId);
+    const planning = expected?.planning === true;
+    if (redrawing) await this.writeToEmptyBox(target, text, deliveryId, planning);
     else await this.manager().write(id, text, { deliveryId, ...(immediate ? {} : { expectedOutputSequence: target.frame.outputSequence }) });
     if (image) {
       await new Promise(resolve => setTimeout(resolve, this.imageSettleMs ?? 1500));
       // Without this Enter the message is still in the input box: not "never sent".
-      try { await this.manager().write(id, '\r', { deliveryId: `${deliveryId}:enter` }); }
-      catch (error) { throw Object.assign(error, { pasted: true }); }
+      try {
+        if (planning) await this.stillPlanning(target);
+        await this.manager().write(id, '\r', { deliveryId: `${deliveryId}:enter` });
+      } catch (error) { throw Object.assign(error, { pasted: true }); }
     }
     return { baseline: native.requestId || '', stamp: completionStamp(target.frame.text, target.child.provider), provider: target.child.provider, providerPid: target.child.pid, creationId: target.member.creationId, pid: target.member.pid };
+  }
+  mustPlan(view) {
+    if (!inPlanMode(view)) throw Object.assign(new Error('Codex가 계획 모드가 아니어서 메시지를 넣지 않았습니다.'), { code: 'PLAN_MODE' });
+  }
+  async stillPlanning({ member, live, child }) {
+    this.mustPlan(await this.settings.look({ id: member.id, provider: child.provider, creationId: member.creationId, pid: live.pid, view: null }));
   }
   // The first message of a chat whose screen never stops redrawing (Codex's snow): the
   // panel's frame is always a little old, so the terminal itself is read here, and the
   // write is refused by the terminal when anything came after that. A question, a menu
   // or text in the box stops it; nothing was written then.
-  async writeToEmptyBox({ member, live, child }, text, deliveryId) {
+  // `planning`: Codex must be in its Plan mode on that same screen.
+  async writeToEmptyBox({ member, live, child }, text, deliveryId, planning = false) {
     const run = { id: member.id, provider: child.provider, creationId: member.creationId, pid: live.pid, view: null };
     const until = performance.now() + (this.emptyBoxMs ?? 3000);
     for (let count = 0; ; count += 1) {
       const view = await this.settings.look(run);
       if (!view.idle || view.question || view.menu || view.box.draft) throw new Error('AI의 입력창이 비어 있지 않아 메시지를 넣지 않았습니다.');
+      if (planning) this.mustPlan(view);
       try { return await this.manager().write(run.id, text, { deliveryId: `${deliveryId}:${count}`, expectedOutputSequence: view.sequence }); }
       catch (error) { if (error.code !== 'TERMINAL_PROMPT_STALE' || performance.now() > until) throw error; }
     }
@@ -420,14 +432,14 @@ class TerminalCollaboration {
       for (const item of running) { Object.assign(item, { state: 'stopped', error: '', finishedAt: this.now() }); this.save(item); }
       await new Promise(resolve => setTimeout(resolve, this.interruptSettleMs ?? 800));
     }
-    let uncertain = false;
+    let uncertain = false, code = '';
     try { Object.assign(job, await this.send(groupId, targetId, message, `chat:${id}`, payload, true, immediate, Boolean(starting) && immediate), { state: 'running' }); }
     catch (error) {
-      uncertain = error.deliveryState === 'unknown' || error.pasted === true;
+      uncertain = error.deliveryState === 'unknown' || error.pasted === true; code = error.code || '';
       Object.assign(job, { state: error.deliveryState === 'unknown' ? 'interrupted' : 'failed', error: String(error.message || error) });
     }
     this.save(job);
-    return { ok: job.state === 'running', job, ...(starting ? { uncertain } : {}) };
+    return { ok: job.state === 'running', job, ...(starting ? { uncertain, code } : {}) };
   }
   // A new chat (src/chatStart.js). Making its terminal does not hold the queue:
   // the panels go on refreshing meanwhile.

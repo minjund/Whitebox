@@ -6,6 +6,7 @@
   const REASON_TEXT = {
     'token-expired': '한동안 안 써서 최신 값을 못 읽었어요',
     'credential-unreadable': '로그인은 돼 있는데 로그인 정보를 못 읽었어요',
+    'limits-unknown': '이 프로필은 한도를 알 수 없어요',
     'request-failed': '사용량 서버에서 못 읽었어요. 잠시 뒤 다시 읽어요',
   };
   const t = text => window.WhiteboxWorkspaceI18n.t(text);

@@ -4,6 +4,7 @@ const fs = require('fs/promises');
 const { createHash } = require('crypto');
 const { bounded } = require('./terminalReviewBudget');
 const { isNonTaskRequest } = require('./terminalReviewTurns');
+const { hasPlan, withoutPlanTags } = require('./codexPlan');
 // Per transcript. Scoped reads use at most 256 records of one request, and
 // linked context covers the last few requests, so older index rows are unused.
 const MAX_RECORDS_PER_SOURCE = 2048;
@@ -44,6 +45,8 @@ function publicRecord(row, provider) {
   if (row.type === 'event_msg' && event.type === 'user_message') return isNonTaskRequest(content(event.message)) ? null : { role: 'user', text: content(event.message) };
   if (row.type !== 'response_item') return null;
   if (['function_call_output', 'custom_tool_call_output'].includes(event.type)) return { role: 'tool', text: content(event.output) };
+  // The turn's end does not name a plan (src/codexPlan.js).
+  if (event.type === 'message' && event.role === 'assistant' && hasPlan(content(event.content))) return { role: 'assistant', text: withoutPlanTags(content(event.content)) };
   if (event.type === 'message' && (event.role === 'user' || event.role === 'assistant' && ['commentary', 'final'].includes(event.channel))) {
     const text = content(event.content);
     return event.role === 'user' && isNonTaskRequest(text) ? null : { role: event.role, text };

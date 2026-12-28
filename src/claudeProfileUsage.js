@@ -6,6 +6,7 @@ const os = require('os');
 const path = require('path');
 const { execFile } = require('child_process');
 const { claudeHomes, claudeProfileId } = require('./claudeHomes');
+const { ClaudeWrappers } = require('./claudeWrappers');
 const { windowValue } = require('./usageWindow');
 
 // The account usage endpoint answers 429 when it is asked often (Claude Code
@@ -177,8 +178,8 @@ const byName = new Intl.Collator('en', { numeric: true, sensitivity: 'base' });
 // signed out changes nothing for the others.
 class ClaudeProfileUsage {
   constructor({ home = os.homedir(), env = process.env, cacheFile = '', fetchImpl = (...args) => fetch(...args), readLogin = readClaudeLogin,
-    now = Date.now, answerMs = ANSWER_MS } = {}) {
-    Object.assign(this, { home: path.resolve(home), env, cacheFile, fetchImpl, readLogin, now, answerMs });
+    now = Date.now, answerMs = ANSWER_MS, shellPath, wrappers = new ClaudeWrappers({ home, env, shellPath, now }) } = {}) {
+    Object.assign(this, { home: path.resolve(home), env, cacheFile, fetchImpl, readLogin, now, answerMs, wrappers });
     this.states = new Map();
     this.request = limiter(MAX_REQUESTS);
     this.loginRead = limiter(MAX_LOGIN_READS);
@@ -191,7 +192,7 @@ class ClaudeProfileUsage {
     const standard = path.join(this.home, '.claude');
     return claudeHomes({ home: this.home, env: this.env }).map(dir => {
       const isDefault = dir === standard, id = claudeProfileId(dir);
-      if (!this.states.has(id)) this.states.set(id, { login: '', account: '', dates: '', good: null, last: null, needsLogin: false, loginUntil: 0, checkAt: 0, requestAt: 0, running: null });
+      if (!this.states.has(id)) this.states.set(id, { login: '', wrapper: null, account: '', dates: '', good: null, last: null, needsLogin: false, loginUntil: 0, checkAt: 0, requestAt: 0, running: null });
       return { id, dir, isDefault, name: profileName(dir, isDefault), state: this.states.get(id),
         folder: dir.startsWith(this.home + path.sep) ? `~${dir.slice(this.home.length)}` : dir };
     }).sort((a, b) => Number(b.isDefault) - Number(a.isDefault) || byName.compare(a.name, b.name));
@@ -236,6 +237,12 @@ class ClaudeProfileUsage {
 
   async check({ id, dir, isDefault, state }) {
     const login = await this.loginRead(() => this.readLogin({ dir, isDefault, home: this.home }));
+    // No Claude login of its own: a command of the person's own may bring one
+    // (src/claudeWrappers.js). Its limits are not known here and not asked for.
+    // A folder with a login runs on that login, whatever commands there are.
+    const wrapper = login.status === 'missing' || login.status === 'unreadable' && !login.account ? await this.wrappers.find(dir) : null;
+    state.wrapper = wrapper;
+    if (wrapper) { Object.assign(state, { login: 'wrapper', needsLogin: false }); return; }
     if (login.status === 'missing') { state.login = 'missing'; return; }
     // A renewed or new login has new expiry times; nothing of the token is kept.
     const dates = login.status === 'ok' ? `${login.expiresAt}:${login.renewableUntil}` : '';
@@ -275,7 +282,8 @@ class ClaudeProfileUsage {
   }
 
   // One profile and whether Claude can run on it: null when its folder is gone.
-  // A login that could not be read is not called signed out.
+  // A login that could not be read is not called signed out. `wrapper` is there for
+  // a profile that runs through a command of its own (ClaudeWrappers.find()).
   async account(id) {
     const profile = this.profiles().find(item => item.id === id);
     if (!profile) return null;
@@ -284,7 +292,10 @@ class ClaudeProfileUsage {
     let timer;
     if (looking) await Promise.race([looking, new Promise(resolve => { timer = setTimeout(resolve, ACCOUNT_MS); })]);
     clearTimeout(timer);
-    return { id, dir: profile.dir, isDefault: profile.isDefault, name: profile.name, signedIn: state.login !== 'missing' && !state.needsLogin };
+    // Without that command it would come up signed out, so here the answer is waited for.
+    if (!state.login && this.wrappers.near(profile.dir)) await looking;
+    return { id, dir: profile.dir, isDefault: profile.isDefault, name: profile.name, signedIn: state.login !== 'missing' && !state.needsLogin,
+      ...(state.wrapper ? { wrapper: state.wrapper } : {}) };
   }
 
   // The folder of a profile that needs signing in again, as its login is now.
@@ -316,7 +327,9 @@ class ClaudeProfileUsage {
   }
 
   snapshot(profiles) {
-    const listed = profiles.filter(({ state }) => state.login === 'present').map(({ id, name, folder, isDefault, state }) => {
+    const listed = profiles.filter(({ state }) => ['present', 'wrapper'].includes(state.login)).map(({ id, name, folder, isDefault, state }) => {
+      // It can be used, but what is left of its limits is not to be told.
+      if (state.login === 'wrapper') return { id, name, folder, isDefault, available: false, loading: false, stale: false, reason: 'limits-unknown', updatedAt: '', shortWindow: null, weekly: null };
       const { good } = state, last = state.needsLogin ? { reason: 'login-required' } : state.last;
       return { id, name, folder, isDefault, available: Boolean(good), loading: !last, stale: Boolean(good) && (!last || Boolean(last.reason)),
         reason: last?.reason || '', updatedAt: good?.updatedAt || '', shortWindow: good?.shortWindow || null, weekly: good?.weekly || null };

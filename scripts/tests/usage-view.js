@@ -140,9 +140,12 @@ async function run({ evaluate, waitFor, win, manager, fixture, setUsage, usageCa
   // A refresh keeps the rows, the scroll and the selection, and adds new profiles.
   await evaluate(`window.__usageRow = ${group('claude')}.querySelector('.wb-usage-row'); document.querySelector('#wbSettingsContent').scrollTop = 120`);
   const next = manyProfiles();
-  next.providers.claude.profiles.push(profile('zz-new'));
+  next.providers.claude.profiles.push(unreadable('zz-new', 'limits-unknown'));
   setUsage(next);
   await waitFor(`${group('claude')}.querySelectorAll('.wb-usage-row').length === 13`, 'a profile that appears later is added');
+  // One that runs through a command of its own (src/claudeWrappers.js): no limits to tell, and nothing wrong.
+  const unknown = (await rows()).find(row => row.name === 'zz-new');
+  assert.deepEqual(unknown.values, [], 'no 0%'); assert.match(unknown.text, /이 프로필은 한도를 알 수 없어요/u); assert.doesNotMatch(unknown.text, /로그인|limits-unknown/u);
   assert.equal(await evaluate(`window.__usageRow === ${group('claude')}.querySelector('.wb-usage-row')`), true, 'rows are not rebuilt');
   assert.equal(await evaluate('document.querySelector("#wbSettingsContent").scrollTop'), 120, 'the scroll stays');
 

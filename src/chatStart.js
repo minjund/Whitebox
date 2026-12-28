@@ -14,9 +14,9 @@ const { detectChatPrompt, stripTerminalControls } = require('../renderer/termina
 const { CHAT_START_PROVIDERS } = require('./chatProviders');
 const { normalizeReviewSettings } = require('./terminalReviewSettings');
 const { CLAUDE_FAST } = require('./chatOptions');
-const { startSettings, windowsGuardSettings } = require('../bin/panel-provider');
+const { guardHookCommand, guardSettings, startSettings, windowsGuardSettings } = require('../bin/panel-provider');
 const { earlierModelSettings } = require('./claudeEarlierModels');
-const { accountCommand, accountEnv, posixQuote, powershellQuote } = require('./claudeAccounts');
+const { accountCommand, accountEnv, claudeWord, posixQuote, powershellQuote } = require('./claudeAccounts');
 
 const MAX_CHARS = 60000;
 // How long the new terminal may take to appear in a panel.
@@ -51,6 +51,7 @@ const ERRORS = {
   PROVIDER_NOT_FOUND: '이 컴퓨터에서 선택한 AI를 찾지 못했습니다. 설치한 뒤 다시 시도해 주세요.',
   ACCOUNT_NOT_FOUND: '선택한 Claude 계정을 이 컴퓨터에서 찾지 못했습니다.',
   ACCOUNT_LOGIN: '선택한 Claude 계정은 다시 로그인해야 합니다.',
+  PERMISSION_UNAVAILABLE: '선택한 권한은 이 컴퓨터의 AI에서 쓸 수 없습니다. 권한을 다시 골라 주세요.',
   CWD_INVALID: '작업 폴더를 찾지 못했습니다.',
   TERMINAL_CREATE_FAILED: '새 터미널을 만들지 못했습니다.',
   NOT_ADOPTED: '새 터미널의 패널 연결을 확인하지 못해 AI를 실행하지 않았습니다.',
@@ -58,6 +59,7 @@ const ERRORS = {
   LAUNCH_FAILED: 'AI가 시작되지 않아 메시지를 보내지 않았습니다. 터미널을 확인해 주세요.',
   AI_EXITED: 'AI가 준비 중에 종료되어 메시지를 보내지 않았습니다. 터미널을 확인해 주세요.',
   READY_TIMEOUT: 'AI의 입력창이 준비되지 않아 메시지를 보내지 않았습니다. 터미널을 확인해 주세요.',
+  PLAN_MODE: '계획 모드가 켜진 것을 확인하지 못해 메시지를 보내지 않았습니다. 터미널을 확인해 주세요.',
   APP_RESTARTED: '앱이 다시 시작되어 메시지를 보내지 않았습니다.',
   DELIVERY_FAILED: '메시지를 전달하지 못했습니다.',
   DELIVERY_UNKNOWN: '메시지가 전달됐는지 확인하지 못했습니다. 터미널에서 확인해 주세요. 자동으로 다시 보내지 않았습니다.',
@@ -99,8 +101,10 @@ function startupBlock(frame, provider) {
   const kind = screenKind(tail(frame.text, 24));
   return kind ? { kind, question: '' } : null;
 }
-// The shell's or Whitebox's launcher's own words for a missing command.
-function commandMissing(text, provider) {
+// The shell's or Whitebox's launcher's own words for a missing command: `word` is
+// what was typed (a wrapper's name can hold a dot, which is no pattern here).
+function commandMissing(text, word) {
+  const provider = word.replace(/[\\^$.*+?()[\]{}|]/gu, '\\$&');
   const flat = tail(text, 30).replace(/\s+/gu, ' ');
   return new RegExp(`command not found: ${provider}\\b|\\b${provider}: (?:command )?not found|Unknown command: '?${provider}\\b|\\benv: ['‘]?${provider}['’]?: No such file|${provider} executable was not found outside|['‘"]${provider}['’"][^.]{0,40}(?:is not recognized|인식되지)`, 'iu').test(flat);
 }
@@ -115,16 +119,19 @@ function chosenModel(provider, value) {
 // pattern to zsh, bash and PowerShell. Single quotes keep it one plain word in
 // each of them and in fish; the name itself never holds a quote.
 // Everything here lasts for this one process; no settings file is touched.
-// `more`: further arguments for Claude, each one word of its own.
-function launchCommand(provider, { model = '', effort = '', speed = '', ultracode = false, codeMode = false } = {}, { platform = process.platform, settingsFile = '', more = [] } = {}) {
+// `more`: further arguments for Claude, each one word of its own. `word`: the
+// command that is Claude there (claudeWord). `permissionFlags` are plain words.
+function launchCommand(provider, { model = '', effort = '', speed = '', ultracode = false, codeMode = false, permission = '', permissionFlags = [] } = {}, { platform = process.platform, settingsFile = '', more = [], word = provider } = {}) {
   // Codex's own "Update available" question would hold the first message.
   if (provider === 'codex') return ['codex -c check_for_update_on_startup=false', model && `--model '${model}'`,
-    effort && `-c model_reasoning_effort=${effort}`, speed && `-c service_tier=${speed}`].filter(Boolean).join(' ');
+    effort && `-c model_reasoning_effort=${effort}`,
+    // Plan mode has a level of its own, and would leave the picked one.
+    effort && permission === 'plan' && `-c plan_mode_reasoning_effort=${effort}`, speed && `-c service_tier=${speed}`, ...permissionFlags].filter(Boolean).join(' ');
   const windows = platform === 'win32', fast = speed === 'fast', name = fast ? CLAUDE_FAST.model : model;
   // Windows PowerShell drops the double quotes inside an argument, so there the
-  // settings are a file.
-  const settings = windows ? settingsFile.replace(/'/gu, "''") : startSettings({ speed, ultracode });
-  const command = [provider, name && `--model '${name}'`, effort && `--effort ${effort}`, settings && `--settings '${settings}'`,
+  // settings are a file, as they are for a wrapper (commandFor).
+  const own = startSettings({ speed, ultracode }), settings = windows ? settingsFile && `'${settingsFile.replace(/'/gu, "''")}'` : settingsFile ? posixQuote(settingsFile) : own && `'${own}'`;
+  const command = [word, name && `--model '${name}'`, effort && `--effort ${effort}`, ...permissionFlags, settings && `--settings ${settings}`,
     ...more.map(windows ? powershellQuote : posixQuote)].filter(Boolean).join(' ');
   if (!codeMode) return command;
   // The variable is gone from the shell once this Claude exits.
@@ -138,6 +145,10 @@ function codeModeState(text) {
   if (/Code Mode \(experimental\) will be on after/u.test(flat)) return 'next-start';
   return /Code Mode \(experimental\) is (on|off)\b/u.exec(flat)?.[1] || '';
 }
+
+// Codex is put in its Plan mode by a command of its own before the first message;
+// Claude starts in it (permissionFlags).
+const plansFirst = job => job.provider === 'codex' && job.start.permission === 'plan';
 
 const CODE_MODE_ENV = 'CLAUDE_CODE_EXPERIMENTAL_CODE_MODE';
 
@@ -172,23 +183,29 @@ class ChatStarts {
     if (model === null || typeof effort !== 'string' || typeof speed !== 'string' || !absent(payload.codeMode) && !codeMode || !absent(payload.ultracode) && !ultracode) return refuse('INVALID_REQUEST');
     // The Claude account it runs on; none asked for: whatever `claude` uses by itself.
     const accountId = absent(payload.account) ? '' : payload.account;
-    if (accountId && provider !== 'claude') return refuse('INVALID_REQUEST');
+    // What it may do without asking; '' leaves that to the CLI's own settings.
+    const permission = absent(payload.permission) ? '' : payload.permission;
+    let permissionFlags = [], command = '';
+    if (accountId && provider !== 'claude' || typeof permission !== 'string') return refuse('INVALID_REQUEST');
     if (!collaboration.jobs.has(id)) {
       const account = accountId ? await collaboration.claudeAccount(accountId) : null;
       if (accountId && !account?.signedIn) return refuse(account ? 'ACCOUNT_LOGIN' : 'ACCOUNT_NOT_FOUND');
+      if (account?.wrapper) command = claudeWord(account);
       if ((effort || speed || ultracode || codeMode) && !await this.providers.accepts(provider, { model, effort, speed, ultracode, codeMode, account })) return refuse('INVALID_REQUEST');
+      if (permission) permissionFlags = await this.providers.permissionFlags(provider, permission, account);
+      if (!permissionFlags) return refuse('PERMISSION_UNAVAILABLE');
     }
     // Read after that wait: the same request may have come twice meanwhile.
     const known = collaboration.jobs.get(id);
     if (known) {
       if (!known.start || known.request !== message || known.provider !== provider || known.start.cwd !== cwd || (known.start.model || '') !== model
-        || (known.start.effort || '') !== effort || (known.start.speed || '') !== speed || Boolean(known.start.ultracode) !== ultracode || Boolean(known.start.codeMode) !== codeMode || (known.start.account || '') !== accountId) return refuse('ID_CONFLICT');
+        || (known.start.effort || '') !== effort || (known.start.speed || '') !== speed || Boolean(known.start.ultracode) !== ultracode || Boolean(known.start.codeMode) !== codeMode || (known.start.account || '') !== accountId || (known.start.permission || '') !== permission) return refuse('ID_CONFLICT');
       return this.creating.get(id) || this.result(known);
     }
     if (typeof cwd !== 'string' || !path.isAbsolute(cwd) || !fs.statSync(cwd, { throwIfNoEntry: false })?.isDirectory()) return refuse('CWD_INVALID');
     // Recorded before anything is awaited: the same id never makes a second terminal.
     const job = { id, operation: 'chat-start', sourceId: '', targetId: '', groupId: '', provider, request: message, state: 'creating',
-      createdAt: collaboration.now(), start: { cwd, model, effort, speed, ultracode, codeMode, ...(accountId ? { account: accountId } : {}), creationId: `workspace:chat:${id}` } };
+      createdAt: collaboration.now(), start: { cwd, model, effort, speed, ultracode, codeMode, ...(accountId ? { account: accountId } : {}), ...(command ? { command } : {}), ...(permission ? { permission, permissionFlags } : {}), creationId: `workspace:chat:${id}` } };
     collaboration.jobs.set(id, job); collaboration.save(job);
     const created = this.create(job, payload).finally(() => this.creating.delete(id));
     this.creating.set(id, created);
@@ -255,6 +272,8 @@ class ChatStarts {
   }
   async step(job, clock, now) {
     const collaboration = this.collaboration, { start } = job;
+    // It ends by itself, whatever the terminal does.
+    if (clock.planning) { clock.waited += clock.step; return undefined; }
     const live = await collaboration.manager().get(job.targetId, false);
     if (!live || live.creationId !== start.creationId || live.status !== 'running' || start.pid && live.pid && live.pid !== start.pid) return this.end(job, 'failed', 'TERMINAL_CLOSED');
     if (!start.pid && live.pid) start.pid = live.pid;
@@ -298,6 +317,13 @@ class ChatStarts {
     const words = undecorated(current.text, job.provider);
     if (clock.words !== words) { clock.words = words; clock.stillAt = current.at; }
     if (current.at - clock.readyAt < READY_SETTLE_MS) return undefined;
+    if (plansFirst(job)) {
+      // Whether Codex plans is read from the terminal itself right before the write.
+      if (start.planned) return this.deliver(job, clock, group, live, child, true);
+      // A try that typed nothing comes back here, so the waiting has to end some time.
+      clock.waited += clock.step; this.expire(job, clock);
+      return ENDED.includes(job.state) ? undefined : this.plan(job, clock, live, child);
+    }
     // The write is tied to the screen just read, so a question that comes up
     // in between never receives the message.
     if (current.outputSequence === live.outputSequence) return this.deliver(job, clock, group, live, child, false);
@@ -305,18 +331,34 @@ class ChatStarts {
     clock.waited += clock.step;
     return this.expire(job, clock);
   }
+  // Not in the queue: the panels go on refreshing meanwhile, and the terminal is held
+  // (src/chatSettings.js). It is tried again only when nothing was typed. A start that
+  // the app's end cut off here is over (restore), so nothing is typed twice.
+  plan(job, clock, live, child) {
+    const { start } = job;
+    clock.planning = this.collaboration.settings.startPlanning({ job, live, child }).catch(error => ({ ok: false, typed: true, error: String(error?.message || error) })).then(result => {
+      clock.planning = null;
+      if (job.operation !== 'chat-start' || ENDED.includes(job.state)) return;
+      if (!result.ok && result.typed) { this.end(job, 'failed', 'PLAN_MODE', result.error); return; }
+      if (result.ok) start.planned = true; else start.lastError = result.error;
+      this.collaboration.save(job);
+    });
+  }
   // The whole line for the shell. `more`: as in launchCommand().
   commandFor(provider, start, account = null, more = []) {
     // Elsewhere the provider adapter adds the terminal guard, the reply language and
     // the earlier models; Windows has no adapter, so there this file brings them.
     // A settings file of the person's own is used instead, as the adapter does.
-    const windows = this.platform === 'win32' && provider === 'claude' && !more.includes('--settings'), earlier = windows ? earlierModelSettings(account ? accountEnv(account) : process.env) : {};
+    // Nor does the adapter touch the settings of a wrapper (src/claudeWrappers.js),
+    // which joins what it is given with its own.
+    const wrapped = Boolean(account?.wrapper), inFile = (this.platform === 'win32' || wrapped) && provider === 'claude' && !more.includes('--settings'), earlier = inFile ? earlierModelSettings(account ? accountEnv(account) : process.env) : {};
     // The name says whether the earlier models are in it (hasEarlierModels).
     const name = [earlier.modelPicker ? 'claude' : 'claude-own-models', start.speed === 'fast' && 'fast', start.ultracode && 'ultracode'].filter(Boolean).join('-');
-    const settings = windows ? { ...JSON.parse(startSettings(start) || '{}'), ...earlier, ...windowsGuardSettings() } : {};
+    const guard = this.platform === 'win32' ? windowsGuardSettings : () => guardSettings(guardHookCommand());
+    const settings = inFile ? { ...JSON.parse(startSettings(start) || '{}'), ...earlier, ...guard() } : {};
     const settingsFile = Object.keys(settings).length ? path.join(this.collaboration.directory, `${name}.settings.json`) : '';
     if (settingsFile) fs.writeFileSync(settingsFile, JSON.stringify(settings));
-    const command = launchCommand(provider, start, { platform: this.platform, settingsFile, more });
+    const command = launchCommand(provider, start, { platform: this.platform, settingsFile, more, word: provider === 'claude' ? claudeWord(account) : provider });
     return account ? accountCommand(account, command, this.platform) : command;
   }
   async launch(job, clock, live) {
@@ -325,6 +367,8 @@ class ChatStarts {
     let sent = null, reason = '';
     const account = job.start.account ? await this.collaboration.claudeAccount(job.start.account) : null;
     if (job.start.account && !account) return this.end(job, 'failed', 'ACCOUNT_NOT_FOUND');
+    // Its command may have gone meanwhile: `claude` alone would come up signed out.
+    if (job.start.command && !account?.wrapper) return this.end(job, 'failed', 'ACCOUNT_LOGIN');
     try {
       sent = await this.collaboration.manager().command(live.id, this.commandFor(job.provider, job.start, account), { deliveryId: `chat-start:${job.id}` });
     } catch (error) { reason = String(error?.message || error); }
@@ -337,7 +381,7 @@ class ChatStarts {
       clock.missing += clock.step;
       return clock.missing >= EXIT_MS ? this.end(job, 'failed', 'AI_EXITED') : undefined;
     }
-    if (frame && commandMissing(frame.text, job.provider)) return this.end(job, 'failed', 'PROVIDER_NOT_FOUND');
+    if (frame && commandMissing(frame.text, job.start.command || job.provider)) return this.end(job, 'failed', 'PROVIDER_NOT_FOUND');
     clock.waited += clock.step;
     clock.shellBack = frame?.bracketedPaste === true ? clock.shellBack + clock.step : 0;
     return clock.shellBack >= SHELL_BACK_MS ? this.end(job, 'failed', 'LAUNCH_FAILED') : this.expire(job, clock);
@@ -345,14 +389,17 @@ class ChatStarts {
   async deliver(job, clock, group, live, child, redrawing) {
     const collaboration = this.collaboration;
     const result = await collaboration.chatSendNow({ id: job.id, groupId: group.id, targetId: live.id, message: job.request,
-      targetCreationId: live.creationId, targetProviderPid: child.pid, targetProvider: child.provider, sendNow: redrawing }, job);
+      targetCreationId: live.creationId, targetProviderPid: child.pid, targetProvider: child.provider, sendNow: redrawing, planning: plansFirst(job) }, job);
     if (result.ok) { this.clocks.delete(job.id); return; }
     if (result.deferred) { clock.waited += clock.step; this.expire(job, clock); return; }
     if (result.uncertain) { this.end(result.job, 'interrupted', 'DELIVERY_UNKNOWN', '', false); return; }
     // Refused before anything was written (new output came first): the start
     // goes on and the next ready screen is tried.
     job.start.lastError = result.job.error;
-    collaboration.jobs.set(job.id, job); collaboration.save(job);
+    collaboration.jobs.set(job.id, job);
+    // Turned off in the terminal since. It is not turned on again over that.
+    if (result.code === 'PLAN_MODE') { this.end(job, 'failed', 'PLAN_MODE'); return; }
+    collaboration.save(job);
     clock.readyAt = 0; clock.waited += clock.step; this.expire(job, clock);
   }
 }

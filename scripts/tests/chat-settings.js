@@ -564,4 +564,4 @@ function registerChatSettingsTests({ test }) {
   });
 }
 
-module.exports = { registerChatSettingsTests };
+module.exports = { Codex, registerChatSettingsTests };
