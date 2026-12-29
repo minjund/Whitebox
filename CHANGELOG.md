@@ -3,6 +3,11 @@
 Notable user-facing changes are documented here. Release tags and generated
 GitHub release notes remain the authoritative version history.
 
+## 2.31.0 - 2026-12-29
+
+- Settings › Theme adds Liquid Glass, macOS transparency controls, and five color themes for the workspace and its terminals. (#287)
+- Update Electron to 45.8.2. (#281)
+
 ## 2.30.0 - 2026-12-28
 
 - Under a chat answer that changed code, "Show the code" lists the product rules those changes make true. Hovering a rule, or the answer's words about it, shows the lines that make it true as the file has them now. The changed code is sent to a separate short request on the chat's own account; files outside the folder and secrets are left out. (#286)
