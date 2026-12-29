@@ -193,16 +193,26 @@ app.whenReady().then(async () => {
       const dark = { ...term.options.theme, background: '#0c0c0c', foreground: '#d0d0d0' };
       const light = { ...dark, background: '#ffffff', foreground: '#242923' };
       const paint = () => write('\x1b[H\x1b[38;2;208;208;208;48;2;41;41;41mM  \x1b[0m');
+      // The canvas is painted on the renderer's own schedule: a slow machine
+      // can still show the previous picture after a fixed wait. Wait (up to 3 s)
+      // for the surface to move off the picture before, then read it settled.
+      const after = async previous => {
+        const start = Date.now();
+        while (String(look().surface) === String(previous) && Date.now() - start < 3000) await delay();
+        await delay();
+        return look();
+      };
       term.reset(); term.options.theme = dark;
-      await write('\x1b[?25l\x1b]11;?\x07'); await paint(); await delay();
-      const started = look();
-      term.options.theme = light; await delay();
-      const switched = look();
-      term.options.theme = dark; await delay();
-      const back = look();
+      await write('\x1b[?25l\x1b]11;?\x07'); await paint();
+      const started = await after([12, 12, 12]); // the dark background #0c0c0c, before the cell is painted
       term.options.theme = light;
-      await write('\x1b]11;?\x07'); await paint(); await delay();
-      const chosen = look();
+      const switched = await after(started.surface);
+      term.options.theme = dark;
+      const back = await after(switched.surface);
+      term.options.theme = light;
+      const relit = await after(back.surface);
+      await write('\x1b]11;?\x07'); await paint();
+      const chosen = await after(relit.surface);
       await write('\x1b[?25h');
       return { started, switched, back, chosen };
     });
