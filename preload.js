@@ -144,6 +144,10 @@ contextBridge.exposeInMainWorld('whitebox', {
   phoneStatus: () => ipcRenderer.invoke('phone:status'),
   setPhoneEnabled: enabled => ipcRenderer.invoke('phone:set-enabled', Boolean(enabled)),
   removePhonePush: id => ipcRenderer.invoke('phone:push-remove', String(id || '')),
+  onPhoneTrashRequest: callback => {
+    ipcRenderer.on('phone:trash-request', (_event, payload) => callback(payload));
+  },
+  phoneTrashResult: payload => ipcRenderer.invoke('phone:trash-result', payload),
   onPhoneStatus: callback => {
     const handler = (_event, payload) => callback(payload);
     ipcRenderer.on('phone:status', handler);

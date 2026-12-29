@@ -380,7 +380,11 @@ app.whenReady().then(async () => {
         const started = require('node:child_process').spawn(process.execPath, [__filename, only], { stdio: 'inherit' });
         started.once('error', () => resolve(1)); started.once('exit', code => resolve(code ?? 1));
       });
-      app.exit(await again('--chat-start-only') || await again('--first-run-only') || await again('--chat-account-only') || await again('--chat-account-switch-only')); return;
+      app.exit(await again('--chat-start-only') || await again('--first-run-only') || await again('--chat-account-only') || await again('--chat-account-switch-only') || await again('--phone-trash-only')); return;
+    }
+    if (process.argv.includes('--phone-trash-only')) {
+      await require('./tests/phone-trash')({ app, BrowserWindow, ipcMain, evaluate, waitFor, win, manager, root });
+      clearTimeout(deadline); await manager.dispose(); win.destroy(); app.exit(0); return;
     }
     if (process.argv.includes('--groups-only')) {
       await require('./tests/workspace-groups')({ evaluate, waitFor, win, manager });

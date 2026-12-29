@@ -1144,6 +1144,32 @@ function handleTrusted(channel, handler) {
 
 // The phone page (Settings › Remote): served on the Tailscale address only.
 // WHITEBOX_PHONE_WEB_HOST lets tests bind a loopback address instead.
+const phoneTrashRequests = new Map();
+function requestPhoneTrash({ action, id, creationId, deletedAt, panelId }) {
+  let provider;
+  if (action === 'move') {
+    const group = terminalCollaboration?.groups.get(panelId);
+    const member = group?.members.find(item => item.id === id && item.creationId === creationId);
+    if (!member || !['claude', 'codex'].includes(member.provider)) throw new Error('The chat changed. Refresh the list and try again.');
+    provider = member.provider;
+  }
+  if (phoneTrashRequests.size >= 16) throw new Error('Whitebox is busy. Try again in a moment.');
+  return new Promise((resolve, reject) => {
+    const requestId = crypto.randomUUID();
+    const finish = (error, value) => {
+      clearTimeout(timer);
+      phoneTrashRequests.delete(requestId);
+      if (error) reject(new Error(error));
+      else resolve(value);
+    };
+    const timer = setTimeout(() => finish('Whitebox did not confirm the operation. Refresh the list to check its result.'), 15_000);
+    phoneTrashRequests.set(requestId, finish);
+    if (!sendMainWindow('phone:trash-request', { requestId, action, id, creationId, deletedAt, provider })) {
+      finish('Open Whitebox on the computer and try again.');
+    }
+  });
+}
+
 function startPhoneWeb() {
   if (phoneWeb) return;
   const directory = userFile('terminal-collaboration');
@@ -1159,6 +1185,7 @@ function startPhoneWeb() {
   phoneWeb = new PhoneWeb({
     tailscale: new (require('./src/tailscale').Tailscale)(),
     request,
+    trash: requestPhoneTrash,
     // The same transcript, guarded send and stop as a desktop chat pane.
     chat: {
       async read({ surfaceId, revision, from = '' }) {
@@ -3129,6 +3156,9 @@ function registerIpcHandlers() {
   // A file attached in a chat pane: written under the app's data so the AI can open its path.
   handleTrusted('terminals:chat-attachment', payload => require('./src/chatAttachments').saveChatAttachment(userFile('chat-attachments'), payload));
   handleTrusted('phone:status', () => phoneWebStatus());
+  handleTrusted('phone:trash-result', ({ requestId, error, value } = {}) => {
+    phoneTrashRequests.get(requestId)?.(error, value);
+  });
   handleTrusted('phone:set-enabled', async enabled => {
     if (!phoneWeb) throw new Error('Phone page is not available in this Whitebox.');
     await phoneWeb.setEnabled(Boolean(enabled));

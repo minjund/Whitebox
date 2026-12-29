@@ -519,7 +519,8 @@
       return { ...owner, tabs, activeTab: tabs.some(panel => panel.id === owner.activeTab) ? owner.activeTab : tabs[0]?.id || '' };
     };
     try { localStorage.setItem(KEY, JSON.stringify({ version: 2, viewMode, ...(choosing ? { startChoice: 'pending' } : {}), chatProvider, chatModels, chatOptions, ...(chatAccount ? { chatAccount } : {}), chatModes: chat.serialize(), chatStarts: chat.serializeStarts(), groups: groups.serialize(), spaces: spaces.map(storedOwner), standalone: storedOwner(standalone), trash, selectedSpace, pinnedPanels, fontSize, fontFamily, uiFont, handledCollaborations: [...handledCollaborations].slice(-200), outside: Object.fromEntries(outside), reviewHistory: [...reviewHistory.values()], terminalUsageHistory: [...terminalUsageHistory.values()], lastUsed: [...lastUsed.values()] })); }
-    catch (error) { report(error); }
+    catch (error) { report(error); return false; }
+    return true;
   }
   function savedReview(session) {
     const record = reviewHistory.get(session?.id);
@@ -2097,16 +2098,14 @@
     if (empty && text) window.WhiteboxMotion?.enter(node, { from: 'none' });
   }
 
-  async function trashInstance(id) {
+  async function trashInstance(id, { provider = '', focus = true } = {}) {
     if (busy || trashed(id)) return;
-    // Its own window closes; the terminal goes to the trash from its panel.
-    if (outside.delete(id)) { api.terminalWindowClose?.(id)?.catch?.(report); save(); }
     const owner = owners().find(item => item.tabs.some(tab => layout.ids(tab.layout).includes(id)));
     const target = owner?.tabs.find(item => layout.ids(item.layout).includes(id));
     const session = sessions.get(id);
     if (!target || !session) return;
     const item = { id, creationId: session.creationId, pid: session.pid, sourcePid: session.pid || savedReview(session)?.sourcePid || null,
-      name: title(id), provider: reviews.get(id)?.provider || '', projectId: owner.id,
+      name: title(id), provider: provider || reviews.get(id)?.provider || '', projectId: owner.id,
       review: retainReview(session, reviews.get(id)), projectName: owner.name,
       standalone: owner.standalone === true, cwd: owner.cwd, deletedAt: new Date().toISOString() };
     busy = true; renderNav();
@@ -2131,19 +2130,22 @@
         }
         item.sessionStopped = true; item.pid = null; sessions.delete(id);
       }
+      // Close a detached window only after confirming that the session stopped.
+      if (outside.delete(id)) api.terminalWindowClose?.(id)?.catch?.(report);
       trash.push(item);
       const pane = panes.get(id); pane?.dispose?.(); pane?.node.remove(); panes.delete(id);
       // The stopped record stays in the host until permanent delete. Free the
       // emulator now; restore rebuilds it from the host replay.
       terminal.releaseTerminal?.(id); collaborationFrames?.forget(id);
-      detachFromLayout(id); renderLayout();
+      detachFromLayout(id); renderLayout(focus);
       // No model work is requested for a stopped archive.
       Promise.resolve().then(() => api.terminalReview?.({ id, creationId: item.creationId, enabled: false })).catch(report);
+      return true;
     } catch (error) { report(error, 'trash'); }
     finally { busy = false; renderNav(); renderTrash(); }
   }
 
-  async function restoreInstance(id) {
+  async function restoreInstance(id, { select = true } = {}) {
     if (busy) return;
     const item = trash.find(item => item.id === id);
     if (!item) return;
@@ -2175,12 +2177,16 @@
       }
       const restored = { id: uuid(), name: item.name || t('패널'), layout: { id: session.id }, activePane: session.id };
       rememberCanvas(); rememberCanvas(owner);
-      composing = null; owner.tabs.push(restored); owner.activeTab = restored.id; selectedSpace = owner.id; owner.canvasHidden = false; owner.viewLayout = restored.layout; owner.activeSurface = session.id;
+      owner.tabs.push(restored);
+      if (select) {
+        composing = null; owner.activeTab = restored.id; selectedSpace = owner.id; owner.canvasHidden = false; owner.viewLayout = restored.layout; owner.activeSurface = session.id;
+      } else if (!owner.activeTab) owner.activeTab = restored.id;
       trash = trash.filter(record => record !== item);
-      $('#wbTrash').close();
-      renderLayout();
+      if (select) $('#wbTrash').close();
+      renderLayout(select);
       // Layout publishes membership asynchronously. Read-only restoration does
       // not wait for unrelated collaboration/review work or request a model call.
+      return true;
     } catch (error) { trashNotice(msg`복구하지 못했습니다: ${error.message}`); }
     finally { busy = false; restoringId = ''; renderNav(); }
   }
@@ -2200,6 +2206,34 @@
       terminalUsageHistory.delete(item.id);
     }
     save();
+  }
+
+  async function phoneTrash({ action, id, creationId, deletedAt, provider }) {
+    if (action === 'list') {
+      const items = [...trash].sort((a, b) => Date.parse(b.deletedAt) - Date.parse(a.deletedAt)).map(item => ({
+        id: item.id, creationId: item.creationId, name: item.name, project: item.projectName,
+        provider: item.provider, deletedAt: item.deletedAt, restorable: Boolean(trashSession(item)),
+      }));
+      return { items };
+    }
+    if (busy) throw new Error(t('다른 작업이 끝난 뒤 다시 시도해 주세요.'));
+    if (action === 'move') {
+      if (sessions.get(id)?.creationId !== creationId || !await trashInstance(id, { provider, focus: false })) {
+        throw new Error(t('세션 종료를 확인하지 못해 휴지통으로 옮기지 않았습니다.'));
+      }
+    } else {
+      const item = trash.find(record => record.id === id && record.creationId === creationId && record.deletedAt === deletedAt);
+      if (!item) throw new Error(t('휴지통 항목이 바뀌었습니다. 다시 열어 주세요.'));
+      if (action === 'restore') {
+        if (!await restoreInstance(id, { select: false })) throw new Error(t('원래 실행 세션에 연결할 수 없습니다. 새 셸로 대체하지 않습니다.'));
+      } else if (action === 'purge') {
+        busy = true; renderTrash();
+        try { await deleteTrashItem(item); renderLayout(false); }
+        finally { busy = false; renderTrash(); }
+      } else throw new Error('Unknown trash action');
+    }
+    if (!flushSave()) throw new Error(t('휴지통 변경을 저장하지 못했습니다.'));
+    return { ok: true };
   }
 
   async function emptyTrash() {
@@ -2679,6 +2713,15 @@
   // Redraws the connection label the way it was last drawn, in the current language.
   let drawConnection = null;
   let initialization = null, initialized = false, waitingForStartupHost = false, connectionRevision = 0;
+  api?.onPhoneTrashRequest?.(async payload => {
+    const { requestId } = payload;
+    try {
+      if (!initialized) throw new Error('Whitebox is not ready yet.');
+      await api.phoneTrashResult({ requestId, value: await phoneTrash(payload) });
+    } catch (error) {
+      await api.phoneTrashResult({ requestId, error: String(error.message || error) }).catch(report);
+    }
+  });
   function handleTerminalState(payload) {
     let usageChanged = false;
     const removed = payload.change === 'removed' && payload.session;

@@ -6,6 +6,7 @@ GitHub release notes remain the authoritative version history.
 ## 2.31.0 - 2026-12-29
 
 - Settings › Theme adds Liquid Glass, macOS transparency controls, and five color themes for the workspace and its terminals. (#287)
+- The phone web app can move chats to the computer's Trash, restore archived records, and delete them permanently after confirmation.
 - Update Electron to 45.8.2. (#281)
 
 ## 2.30.0 - 2026-12-28
