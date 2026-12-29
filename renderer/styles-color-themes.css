@@ -1,0 +1,63 @@
+/* A colour theme (color-themes.js) on the main and pulled-out windows, under either look.
+   look.js marks the page with data-colors; the app's own colours have no mark, so every rule
+   here starts with it and none can match the default. The values are the --ct-* of the theme in
+   use, light or dark. glass.css comes after and lays its material over them. */
+:root[data-colors] #terminalWorkspace {
+  --clean-bg: var(--ct-bg); --clean-surface: var(--ct-raised); --clean-side: var(--ct-side); --clean-text: var(--ct-text); --clean-muted: var(--ct-faint); --clean-secondary: var(--ct-muted);
+  --clean-line: var(--ct-line); --clean-wash: var(--ct-wash); --clean-accent: var(--ct-accent); --clean-focus: var(--ct-chosen);
+  --wb-bg: var(--ct-bg); --wb-panel: var(--ct-raised); --wb-side: var(--ct-side); --wb-soft: var(--ct-wash); --wb-line: var(--ct-line); --wb-text: var(--ct-text); --wb-muted: var(--ct-faint); --wb-accent: var(--ct-accent);
+  --wb-summary-good: var(--ct-good); --wb-usage-warn: var(--ct-warn); --wb-summary-risk: var(--ct-danger); --wb-danger: var(--ct-danger);
+}
+:root[data-colors] .wb-main { --wb-bg: var(--ct-bg); --wb-panel: var(--ct-raised); --wb-side: var(--ct-side); --wb-line: var(--ct-line); --wb-text: var(--ct-text); --wb-muted: var(--ct-faint); --wb-accent: var(--ct-accent); }
+:root[data-colors] #terminalWorkspace .wb-sidebar { --tv-muted: var(--ct-muted); --tv-faint: var(--ct-faint); --tv-wash: var(--ct-wash); --tv-fill: var(--ct-chosen); --tv-amber: var(--ct-warn); --tv-blue: var(--ct-accent); }
+:root[data-colors] #terminalWorkspace :is(.wb-slash, .wb-status b) { opacity: 1; color: var(--ct-faint); }
+:root[data-colors][data-theme="light"] #terminalWorkspace .wb-ws-avatar { color: hsl(var(--h) 60% 22%); }
+:root[data-colors] #terminalWorkspace .wb-panel-group { background: transparent; }
+:root[data-colors] #terminalWorkspace .wb-panel-group.active { background: transparent; }
+:root[data-colors] #terminalWorkspace .wb-panel-members .wb-instance.active { background: var(--ct-chosen); color: var(--ct-text); }
+
+/* Panes */
+:root[data-colors] #terminalWorkspace .wb-pane {
+  --wb-bg: var(--ct-bg); --wb-panel: var(--ct-raised); --wb-side: var(--ct-side); --wb-line: var(--ct-line); --wb-text: var(--ct-text); --wb-muted: var(--ct-faint); --wb-accent: var(--ct-accent);
+  --terminal-bg: var(--ct-terminal); --terminal-fg: var(--ct-text); background: var(--ct-terminal); color: var(--ct-text);
+}
+:root[data-colors] #terminalWorkspace :is(.wb-terminal-mount, .wb-pane-loading), :root[data-colors] #terminalWorkspace .wb-terminal-mount > .terminal-screen { background: var(--ct-terminal); color: var(--ct-muted); }   /* not one :is(): the longer selector would outweigh the glass below the terminal */
+:root[data-colors] #terminalWorkspace .wb-pane > header { background: color-mix(in srgb, var(--wb-panel-color) 22%, var(--ct-side)); border-color: color-mix(in srgb, var(--wb-panel-color) 45%, var(--ct-line)); color: var(--ct-strong); }
+:root[data-colors] #terminalWorkspace .wb-pane.is-selected > header { background: color-mix(in srgb, var(--wb-panel-color) 30%, var(--ct-side)); color: var(--ct-strong); }
+:root[data-colors] #terminalWorkspace .wb-pane > header button, :root[data-colors] #terminalWorkspace .wb-pane > header [data-chat-terminal][aria-pressed="true"] { color: var(--ct-strong); }
+:root[data-colors] #terminalWorkspace .wb-pane > header button:hover { background: color-mix(in srgb, var(--ct-text) 16%, transparent); color: var(--ct-strong); }
+:root[data-colors] #terminalWorkspace :is(.wb-pane-project, .wb-pane-project:not([hidden]) + .wb-pane-title, .wb-pane-project.is-none, .wb-pane-title, .wb-pane-tokens) { color: var(--ct-strong); opacity: 1; }
+:root[data-colors] #terminalWorkspace :is(.wb-drag-ghost, .wb-drag-ghost-screen) { background-color: var(--ct-terminal); }
+:root[data-colors] #terminalWorkspace .wb-drag-ghost > header { background: var(--ct-side); color: var(--ct-text); }
+
+/* States and warnings */
+:root[data-colors] #terminalWorkspace :is(.wb-terminal-state, .wb-pane-state) { color: var(--ct-warn); }
+:root[data-colors] #terminalWorkspace :is(.wb-terminal-state, .wb-pane-state):is([data-state="working"], [data-state="completed"]) { color: var(--ct-good); }
+:root[data-colors] #terminalWorkspace :is(.wb-terminal-state, .wb-pane-state)[data-state="failed"], :root[data-colors] #terminalWorkspace :is(.wb-danger, .wb-remove-project:hover, .wb-trash-instance:hover, .wb-group-menu button.danger, #wbUpdateError) { color: var(--ct-danger); }
+:root[data-colors] #terminalWorkspace .wb-error { background: color-mix(in srgb, var(--ct-danger) 12%, var(--ct-bg)); color: var(--ct-text); }
+
+/* Chat */
+:root[data-colors] #terminalWorkspace .wb-chat { --clean-muted: var(--ct-faint); --chat-muted: var(--ct-faint); --chat-s3: var(--ct-chosen); --chat-me: color-mix(in srgb, var(--wb-panel-color, var(--ct-accent)) 24%, var(--ct-bg)); --chat-ai: var(--ct-side); --chat-link: var(--ct-accent); }
+:root[data-colors] #terminalWorkspace :is(.wb-chat-control[aria-pressed="true"], [role="menuitemcheckbox"][aria-checked="true"]) .wb-chat-switch { background: var(--ct-accent); }
+:root[data-colors] #terminalWorkspace .wb-chat-control[aria-expanded="true"] { color: var(--ct-strong); }
+:root[data-colors] #terminalWorkspace .wb-chat-control.is-costly { color: var(--ct-warn); }
+:root[data-colors] #terminalWorkspace .wb-first-run-picture.is-terminal { background: var(--ct-terminal); color: var(--ct-text); }
+:root[data-colors] #terminalWorkspace .is-terminal > i { background: color-mix(in srgb, var(--ct-text) 30%, transparent); }
+
+/* Settings and its controls */
+:root[data-colors] #terminalWorkspace #wbSettings {
+  --settings-bg: var(--ct-bg); --settings-nav: var(--ct-side); --settings-raised: var(--ct-raised); --settings-active: var(--ct-chosen); --settings-line: var(--ct-line);
+  --settings-ink: var(--ct-text); --settings-muted: var(--ct-muted); --settings-faint: var(--ct-faint); --settings-button: var(--ct-accent); --settings-invert: var(--ct-on-accent);
+}
+:root[data-colors] .ui-buttonc {
+  --ui-btnc-solid: var(--ct-accent); --ui-btnc-solid-hover: color-mix(in srgb, var(--ct-accent) 88%, var(--ct-text)); --ui-btnc-on-solid: var(--ct-on-accent); --ui-btnc-title: var(--ct-text); --ui-btnc-ink: var(--ct-text); --ui-btnc-muted: var(--ct-muted); --ui-btnc-icon: var(--ct-muted);
+  --ui-btnc-surface: var(--ct-raised); --ui-btnc-wash: color-mix(in srgb, var(--ct-text) 8%, transparent); --ui-btnc-danger: var(--ct-danger); --ui-btnc-focus: color-mix(in srgb, var(--ct-accent) 60%, transparent);
+}
+:root[data-colors] .ui-segc { --ui-segc-ink: var(--ct-text); --ui-segc-text: var(--ct-muted); --ui-segc-hover-text: var(--ct-text); --ui-segc-line: var(--ct-line); --ui-segc-card: var(--ct-chosen); --ui-segc-fill: var(--ct-chosen); --ui-segc-accent: var(--ct-accent); --ui-segc-focus: color-mix(in srgb, var(--ct-accent) 60%, transparent); }
+
+/* Pulled-out windows (styles-detached.css) */
+:root[data-colors] {
+  --det-bg: var(--ct-terminal); --det-text: var(--ct-text); --det-head: var(--ct-side); --det-line: var(--ct-line); --det-head-text: var(--ct-muted); --det-title: var(--ct-text); --det-icon: var(--ct-muted);
+  --det-hover: var(--ct-wash); --det-hover-text: var(--ct-text); --det-on: var(--ct-chosen); --det-on-text: var(--ct-text); --det-note: var(--ct-faint);
+}
+:root[data-colors] .wb-detached-pin[aria-pressed="true"] { color: var(--ct-accent); }

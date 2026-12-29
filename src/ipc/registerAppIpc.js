@@ -1,12 +1,13 @@
 'use strict';
 
-function registerAppIpc({ handleTrusted, bootstrap, rendererReady, backgroundState, show, setLocale, setThemeAppearance, setProviderVisibility, setAttentionPopups, setQuestionnairePreference, ackAttentionActivation, syncAttentionPrompts, notifyAttentionPrompt, updateManager, installUpdate }) {
+function registerAppIpc({ handleTrusted, bootstrap, rendererReady, backgroundState, show, setLocale, setThemeAppearance, setLookAppearance, setProviderVisibility, setAttentionPopups, setQuestionnairePreference, ackAttentionActivation, syncAttentionPrompts, notifyAttentionPrompt, updateManager, installUpdate }) {
   handleTrusted('app:bootstrap', bootstrap);
   handleTrusted('app:renderer-ready', rendererReady);
   handleTrusted('app:background-state', backgroundState);
   handleTrusted('app:show', show);
   handleTrusted('app:set-locale', setLocale);
   handleTrusted('app:set-theme-appearance', setThemeAppearance);
+  handleTrusted('app:set-look-appearance', setLookAppearance);
   handleTrusted('app:set-provider-visibility', setProviderVisibility);
   handleTrusted('app:set-attention-popups', setAttentionPopups);
   handleTrusted('app:set-questionnaire-preference', setQuestionnairePreference);

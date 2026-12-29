@@ -1,0 +1,131 @@
+/* Liquid Glass (look.js sets data-look="glass"): the material every page shares.
+   Nothing here matches the classic look. The pages use these tokens in
+   styles-workspace-glass.css (main and pulled-out windows), tray-popover.css and
+   attention-popup.css.
+
+   Layers, from the back:
+     desktop               macOS shows it through the window, blurred (src/windowGlass.js).
+                           Elsewhere the window has the page's own colour (--lg-base) there.
+     page    --lg-page     a thin even tint on it. No shape may be seen in it.
+     chrome  --lg-chrome   sidebar, bars, capsules: a clear sheet resting on the page
+     float   --lg-float    dialogs, menus, the message box: real content passes below, so these
+                           alone filter it: --lg-lens (glass-lens.js bends it at the rim, as real
+                           glass does) or --lg-float-filter, the plain blur
+     inner   --lg-inner    a control or card inside glass: only a fill and an edge.
+                           Glass inside glass gets no second blur, it turns muddy.
+
+   --lg-clear is the one number behind all of them: how much comes through, 0 to 1. The person
+   sets it in Settings (look.js). The page has no words on it and may go very clear. A surface
+   with words stops at --lg-room, the most that leaves them 4.5:1 over a white and over a black
+   desktop; color-themes.js computes it for its themes and scripts/tests/look.js checks both. */
+:root[data-look="glass"] {
+  /* Corners have three steps. Something close inside another takes that one's less the gap. */
+  --lg-r-surface: 12px;   /* sidebar, pane, dialog, menu */
+  --lg-r-control: 8px;    /* button, field, chosen row, whatever lies inside a surface */
+  --lg-r-small: 5px;      /* badge, key hint, icon button, code */
+  --lg-r-round: 999px;    /* real circles and switches only */
+  --lg-gap: 8px;    /* between a floating surface and the window's edge */
+
+  --lg-clear: .6; --lg-room: .57;
+  --lg-base: #101214; --lg-raised: #26292d; --lg-terminal: #0c0c0c; --lg-ground: #2a2d30;
+  --lg-page-clear: calc(var(--lg-clear) * .9);
+  --lg-sheet: calc(1 - min(1, var(--lg-room) / max(.01, var(--lg-page-clear))));   /* what a sheet adds to the page's tint to stay in its room */
+  --lg-read-clear: min(var(--lg-clear) * .6, var(--lg-room) / max(.01, var(--lg-page-clear)));
+  --lg-terminal-room: .25; --lg-terminal-clear: min(var(--lg-clear) * .25, var(--lg-terminal-room));
+  --lg-solid: max(var(--lg-tint, 0), 1 - var(--lg-clear) / .6);   /* how far a floating piece closes below the middle of the scale */
+
+  --lg-page: linear-gradient(rgb(from var(--lg-base) r g b / calc(1 - var(--lg-page-clear))) 0 0);
+  --lg-chrome: linear-gradient(#ffffff14, #ffffff0a), linear-gradient(rgb(from var(--lg-base) r g b / var(--lg-sheet)) 0 0);
+  --lg-under: linear-gradient(rgb(from var(--lg-base) r g b / var(--lg-sheet)) 0 0);   /* words lying on the page itself */
+  --lg-read: rgb(from var(--lg-base) r g b / calc(1 - var(--lg-read-clear)));       /* below a conversation */
+  --lg-screen: rgb(from var(--lg-terminal) r g b / calc(1 - var(--lg-terminal-clear)));
+  --lg-float: linear-gradient(#ffffff0f, #ffffff05), linear-gradient(rgb(from var(--lg-raised) r g b / var(--lg-solid)) 0 0);
+  --lg-blur-filter: blur(10px) saturate(1.3) brightness(.62) brightness(1.6) brightness(.52);
+  --lg-float-filter: url("#wb-lens-ground") blur(10px) saturate(1.3) brightness(.62) brightness(1.6) brightness(.52); --lg-heading-filter: blur(14px);
+
+  --lg-text: #fff;
+  --lg-muted: #e8ebee;
+  --lg-faint: #dfe3e7;
+  --lg-accent: #b5e5d6; --lg-focus: #a9ecd8;
+  --lg-line: #ffffff1c;
+  --lg-good: #b5e5cf; --lg-warn: #f4d7a3; --lg-danger: #ffcfc8; --lg-danger-fill: #e2553d4d;
+
+  --lg-card: #ffffff12;   /* a card of text lying on the page */
+  --lg-inner: #ffffff17;
+  --lg-inner-hover: #ffffff29;
+  --lg-inner-on: #ffffff33;
+  --lg-select: #ffffff21; --lg-select-rim: inset 0 1px 0 #ffffff40, inset 0 -1px 0 #ffffff1a;   /* the chosen row */
+  --lg-button: #4d5054;   /* solid: it lies over the end of a long name */
+  --lg-well: #0000004d;   /* something pressed into the glass: a field, code */
+
+  /* Light from above: a thin line along the top, a fainter one along the bottom, a dark hair outside. */
+  --lg-rim: inset 0 1px 0 #ffffff6b, inset 0 -1px 0 #ffffff3d, -1px 0 0 #0000006b, 1px 0 0 #0000006b, 0 0 0 .5px #00000059;
+  --lg-rim-inner: inset 0 1px 0 #ffffff40, inset 0 -1px 0 #ffffff1f, 0 0 0 .5px #0000004d;
+  --lg-shadow-chrome: 0 6px 18px -6px #00000059;
+  --lg-shadow-pane: 0 3px 8px -2px #00000080;   /* no wider than the gap between two panes */
+  --lg-shadow-button: 0 1px 3px #00000059, inset 0 0 0 .5px #ffffff38;
+  --lg-shadow-float: 0 18px 48px -8px #0000008c, 0 4px 14px #00000040;
+  --lg-dim: #00000040;
+  color-scheme: dark;
+}
+
+:root[data-look="glass"][data-theme="light"] {
+  --lg-room: .78;
+  --lg-base: #f7f9f8; --lg-raised: #fcfdfc; --lg-terminal: #fff; --lg-ground: #e6e9ec;
+  --lg-page-clear: min(.95, var(--lg-clear) * 1.2);
+  --lg-read-clear: min(var(--lg-clear) * .5, var(--lg-room) / max(.01, var(--lg-page-clear)));
+
+  --lg-text: #0c0e10;
+  --lg-muted: #2f363c;
+  --lg-faint: #363c43;
+  --lg-accent: #144335; --lg-focus: #144436;
+  --lg-line: #1a22281f;
+  --lg-good: #164431; --lg-warn: #543404; --lg-danger: #73190f; --lg-danger-fill: #e2553d2e;
+
+  --lg-chrome: linear-gradient(#ffffff70, #ffffff4d), linear-gradient(rgb(from var(--lg-base) r g b / var(--lg-sheet)) 0 0);
+  --lg-float: linear-gradient(#ffffff40, #ffffff1a), linear-gradient(rgb(from var(--lg-raised) r g b / var(--lg-solid)) 0 0);
+  --lg-blur-filter: blur(10px) saturate(1.5) brightness(.5) contrast(.8) brightness(1.75);
+  --lg-float-filter: url("#wb-lens-ground") blur(10px) saturate(1.5) brightness(.5) contrast(.8) brightness(1.75);
+  --lg-card: #ffffff8c;
+  --lg-inner: #ffffff80;
+  --lg-inner-hover: #ffffffb3;
+  --lg-inner-on: #ffffffd9;
+  --lg-select: #00000017; --lg-select-rim: inset 0 0 0 .5px #0000001f;
+  --lg-button: #fff;
+  --lg-well: #0000000f;
+
+  --lg-rim: inset 0 1px 0 #fffffff2, inset 0 -1px 0 #ffffffb3, 0 0 0 .5px #0000003d;
+  --lg-rim-inner: inset 0 1px 0 #ffffffe6, 0 0 0 .5px #00000033;
+  --lg-shadow-chrome: 0 6px 18px -6px #0000002e;
+  --lg-shadow-pane: 0 3px 8px -2px #1a22283d;
+  --lg-shadow-button: 0 1px 3px #1a222833, 0 0 0 .5px #1a22284d;
+  --lg-shadow-float: 0 18px 48px -8px #00000047, 0 4px 14px #0000001f;
+  --lg-dim: #0000001f;
+  color-scheme: light;
+}
+
+/* A colour theme (color-themes.js) gives the glass its tint and its words. Light and dark have their own --ct-*. */
+:root[data-look="glass"][data-colors] {
+  --lg-room: var(--ct-glass-room); --lg-terminal-room: var(--ct-glass-terminal); --lg-tint: .3;
+  --lg-base: var(--ct-bg); --lg-raised: var(--ct-raised); --lg-terminal: var(--ct-terminal); --lg-ground: var(--ct-raised); --lg-button: var(--ct-chosen);
+  --lg-text: var(--ct-glass-text); --lg-muted: var(--ct-glass-muted); --lg-faint: var(--ct-glass-faint);
+  --lg-accent: var(--ct-glass-accent); --lg-focus: var(--ct-glass-accent); --lg-good: var(--ct-glass-good); --lg-warn: var(--ct-glass-warn); --lg-danger: var(--ct-glass-danger);
+}
+
+/* Asked for less transparency: the same shapes and depth, every surface solid. */
+@media (prefers-reduced-transparency: reduce) {
+  :root[data-look="glass"] {
+    --lg-clear: 0 !important; --lg-float-filter: none; --lg-blur-filter: none; --lg-heading-filter: none; --lg-lens: none !important;
+    --lg-base: #131416; --lg-chrome: linear-gradient(#212327 0 0); --lg-float: linear-gradient(#26292d 0 0);
+    --lg-card: #1f2124; --lg-inner: #313439; --lg-inner-hover: #3b3f45; --lg-inner-on: #454a51; --lg-select: #454a51; --lg-button: #454a51; --lg-well: #17181a; --lg-line: #43474d; --lg-dim: #000000a6;
+  }
+  :root[data-look="glass"][data-theme="light"] {
+    --lg-float-filter: none; --lg-blur-filter: none;
+    --lg-base: #e7ebea; --lg-chrome: linear-gradient(#f6f8f7 0 0); --lg-float: linear-gradient(#fcfdfc 0 0);
+    --lg-card: #fcfdfc; --lg-inner: #eceff0; --lg-inner-hover: #e1e5e7; --lg-inner-on: #fff; --lg-select: #d3d9dc; --lg-button: #fff; --lg-well: #e6eaeb; --lg-line: #c5cbce;
+  }
+  :root[data-look="glass"][data-colors] {
+    --lg-base: var(--ct-bg); --lg-chrome: linear-gradient(var(--ct-side) 0 0); --lg-float: linear-gradient(var(--ct-raised) 0 0);
+    --lg-card: var(--ct-side); --lg-inner: var(--ct-wash); --lg-inner-hover: var(--ct-chosen); --lg-inner-on: var(--ct-chosen); --lg-select: var(--ct-chosen); --lg-button: var(--ct-chosen); --lg-well: var(--ct-side); --lg-line: var(--ct-line);
+  }
+}

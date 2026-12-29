@@ -543,6 +543,16 @@ async function run({ evaluate, waitFor, manager, win, fixture }) {
   for (const part of ['provider-logos.js', 'chat-render.js', 'chat-image-viewer.js', 'chat-composer.js', 'chat-controls.js', 'chat-policy.js', 'terminal-chat.js', 'styles-terminal-chat.css']) for (const name of ['index.html', 'detached.html']) assert(page(name).includes(`"${part}"`), `${name} loads ${part}`);
   console.log('PASS chat pane: reasoning and speed are shown, changed only as main confirms, refused with a reason, and Claude\'s Fast is asked first');
 
+  // On glass the conversation passes below the pane's bar; a card that floats over the chat does not.
+  const layers = await evaluate(`(() => { const was = [WhiteboxLook.getLook(), WhiteboxLook.getColors()], bar = document.querySelector(${q(`${pane} > header`)}), chat = document.querySelector(${q(`${pane} > .wb-chat`)});
+    const at = bar.getBoundingClientRect(), x = at.left + at.width / 2, y = at.top + at.height / 2, top = () => { const hit = document.elementFromPoint(x, y); return hit?.closest('.wb-chat-policy-card') ? 'card' : bar.contains(hit) ? 'bar' : hit?.className || 'nothing'; };
+    const card = document.createElement('div'), drop = chat.querySelector('.wb-chat-drop'), out = {}; card.className = 'wb-chat-policy-card'; card.style.cssText = 'left:' + (x - 60) + 'px;top:' + (at.top - 20) + 'px;width:120px;height:' + (at.height + 60) + 'px';
+    try { for (const look of ['classic', 'glass']) { WhiteboxLook.setLook(look); const alone = top(); chat.append(card); out[look] = [alone, top()]; card.remove(); }
+      const hidden = drop.hidden; drop.hidden = false; out.drop = drop.getBoundingClientRect().top >= bar.getBoundingClientRect().bottom; drop.hidden = hidden;
+    } finally { card.remove(); WhiteboxLook.setLook(was[0]); WhiteboxLook.setColors(was[1]); } return out; })()`);
+  assert.deepEqual(layers, { classic: ['bar', 'card'], glass: ['bar', 'card'], drop: true }, 'a floating card lies over the bar of its pane in both looks');
+  console.log('PASS chat pane: a card that floats over the conversation covers the pane bar, in the classic look and on glass');
+
   await evaluate(`document.querySelector(${q(`${pane} [data-chat-terminal]`)}).click()`);
   await waitFor(`!document.querySelector(${q(pane)}).classList.contains('is-chat') && document.querySelector(${q(`${pane} .wb-chat`)}).hidden`, 'the pane button returns it to the terminal');
   assert(fixture.conversationReads > 0);

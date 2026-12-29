@@ -1,6 +1,6 @@
 'use strict';
 
-const { app, BrowserWindow, ipcMain, dialog, shell, clipboard, Tray, Menu, net, Notification, screen, nativeImage, session, safeStorage, systemPreferences } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, shell, clipboard, Tray, Menu, net, Notification, screen, nativeImage, session, safeStorage, systemPreferences, nativeTheme } = require('electron');
 const { disableMacTextSubstitutions } = require('./src/macTextSubstitution');
 if (process.env.WHITEBOX_INTERIM_PROFILE_GUARD === '1') {
   require('./src/interimProfileGuardProcess');
@@ -65,6 +65,8 @@ const { ClaudeProfileVisibilityStore } = require('./src/claudeProfileVisibilityS
 const { AttentionPopupManager } = require('./src/attentionPopupManager');
 const { applicationMenuTemplate, closeFocusedWindow } = require('./src/appMenu');
 const { mainWindowChrome, syncMainWindowChrome } = require('./src/mainWindowChrome');
+const { windowGlass, windowGlassOptions, syncWindowGlass } = require('./src/windowGlass');
+const { readAppearance, writeAppearance, windowColors } = require('./src/appearance');
 const { TrayPopover } = require('./src/trayPopover');
 const { attentionProject } = require('./src/attentionProject');
 const { AttentionPopupPreferenceStore } = require('./src/attentionPopupPreferenceStore');
@@ -223,8 +225,9 @@ function terminalWindows() {
     page: path.join(__dirname, 'renderer', 'detached.html'),
     icon: brandWindowIcon.isEmpty() ? BRAND_ICON_PATH : brandWindowIcon,
     // The header colors of renderer/styles-detached.css.
-    background: () => (readAppearanceTheme() === 'light' ? '#f2f4f0' : '#171717'),
-    symbolColor: () => (readAppearanceTheme() === 'light' ? '#5d6858' : '#a1a1aa'),
+    background: () => windowColors(appearance()).head,
+    symbolColor: () => windowColors(appearance()).symbol,
+    glass: () => glassState(),
     mainWindow: () => mainWindow,
     onChange: payload => sendMainWindow('terminal-window:changed', payload),
     onHover: payload => sendMainWindow('terminal-window:hover', payload),
@@ -452,32 +455,56 @@ function userFile(name) {
   return path.join(runtimeUserDataPath, name);
 }
 
-function readAppearanceTheme() {
-  try {
-    const saved = JSON.parse(fs.readFileSync(userFile('appearance.json'), 'utf8'));
-    return saved && saved.theme === 'light' ? 'light' : 'dark';
-  } catch {
-    return 'dark';
+const appearance = () => readAppearance(userFile('appearance.json'));
+const readAppearanceTheme = () => appearance().theme;
+const glassState = (look = appearance().look) => ({ platform: process.platform, look, reducedTransparency: nativeTheme.prefersReducedTransparency === true });
+
+// A window that macOS made opaque stays so: made clear later, it keeps old pixels. Only one that
+// was created with glass is switched; another shows the glass look on a solid background.
+let mainWindowTakesGlass = false;
+// The system draws the window's glass, and menus and message boxes with it, light or dark. That
+// follows the page while the look is on: the chosen theme, or the system's when that is the
+// choice. Every other look leaves it alone.
+function syncSystemGlass(now) {
+  const source = windowGlass(glassState(now.look)) && !now.system ? now.theme : 'system';
+  if (nativeTheme.themeSource !== source) nativeTheme.themeSource = source;
+}
+function syncAppearance() {
+  const now = appearance(), glass = glassState(now.look), colors = windowColors(now);
+  syncSystemGlass(now);
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    if (mainWindowTakesGlass) syncWindowGlass(mainWindow, glass, colors.background);
+    else mainWindow.setBackgroundColor(colors.background);
+    syncMainWindowChrome(mainWindow, process.platform, now.theme, colors);
   }
+  terminalWindowsInstance?.syncAppearance();
 }
 
-function appearanceBackground(theme) {
-  return theme === 'light' ? '#f6f3ed' : '#050506';
-}
-
-function setAppearanceTheme(value) {
-  const theme = value === 'light' ? 'light' : 'dark';
+// The page says at every start whether it follows the system; the file has it only for glass.
+let appearanceFollowsSystem = null;
+function saveAppearance(change) {
   try {
-    fs.writeFileSync(userFile('appearance.json'), JSON.stringify({ theme }), 'utf8');
+    writeAppearance(userFile('appearance.json'), { ...appearance(), ...(appearanceFollowsSystem === null ? {} : { system: appearanceFollowsSystem }), ...change });
   } catch (error) {
     reportRecoverableError('appearance-save', error);
   }
-  if (mainWindow && !mainWindow.isDestroyed()) {
-    mainWindow.setBackgroundColor(appearanceBackground(theme));
-    syncMainWindowChrome(mainWindow, process.platform, theme);
-  }
-  terminalWindowsInstance?.syncAppearance();
+}
+
+function setAppearanceTheme(value, system) {
+  const theme = value === 'light' ? 'light' : 'dark';
+  if (typeof system === 'boolean') appearanceFollowsSystem = system;
+  saveAppearance({ theme });
+  syncAppearance();
   return { theme };
+}
+
+// `through`: the desktop shows in the open window. `restart`: it will, from the next start.
+function setAppearanceLook(value) {
+  const before = appearance();
+  const change = { look: value?.look === 'glass' ? 'glass' : 'classic', colors: value?.colors || before.colors };
+  if (change.look !== before.look || change.colors !== before.colors) { saveAppearance(change); syncAppearance(); }
+  const wanted = windowGlass(glassState(change.look));
+  return { look: change.look, through: wanted && mainWindowTakesGlass, restart: wanted && !mainWindowTakesGlass };
 }
 
 function mainText(key, values = {}) {
@@ -719,8 +746,11 @@ function persistDirectRunsForWindowsSessionEnd() {
 
 function createWindow() {
   rendererBootstrapped = false;
+  const look = appearance(), colors = windowColors(look);
+  syncSystemGlass(look);
   terminalWindowsInstance?.resume();
   const brandWindowIcon = nativeImage.createFromPath(BRAND_WINDOW_ICON_PATH);
+  mainWindowTakesGlass = windowGlass(glassState(look.look));
   mainWindow = new BrowserWindow({
     width: 1600,
     height: 980,
@@ -728,8 +758,9 @@ function createWindow() {
     minHeight: 520,
     title: 'Whitebox · AI 작업 도우미',
     icon: brandWindowIcon.isEmpty() ? BRAND_ICON_PATH : brandWindowIcon,
-    backgroundColor: appearanceBackground(readAppearanceTheme()),
-    ...mainWindowChrome(process.platform, readAppearanceTheme()),
+    backgroundColor: colors.background,
+    ...mainWindowChrome(process.platform, look.theme, colors),
+    ...windowGlassOptions(glassState(look.look)),
     show: false,
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
@@ -3005,6 +3036,7 @@ function registerIpcHandlers() {
       return { locale: appLocale };
     },
     setThemeAppearance: setAppearanceTheme,
+    setLookAppearance: setAppearanceLook,
     setProviderVisibility: saveProviderVisibility,
     setAttentionPopups: saveAttentionPopupPreference,
     setQuestionnairePreference: saveQuestionnairePreference,
@@ -3288,6 +3320,13 @@ app.whenReady().then(async () => {
   installApplicationMenu();
   // Before any window exists, so every text input starts without substitutions.
   disableMacTextSubstitutions({ systemPreferences });
+  // The person may ask macOS for less transparency while glass windows are open.
+  let reduced = nativeTheme.prefersReducedTransparency;
+  nativeTheme.on('updated', () => {
+    if (nativeTheme.prefersReducedTransparency === reduced) return;
+    reduced = nativeTheme.prefersReducedTransparency;
+    if (appearance().look === 'glass') syncAppearance();
+  });
   // A packaged app keeps its bundle icon, which macOS draws in its rounded
   // shape. Setting the raw square PNG here would replace that shape at launch.
   if (process.platform === 'darwin' && app.dock && !app.isPackaged) {

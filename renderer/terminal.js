@@ -409,5 +409,6 @@
   };
   window.WhiteboxTerminal.mountTerminal = window.WhiteboxTerminal.mountGroupTerminal;
   window.addEventListener('whitebox:theme-changed', syncXtermTheme);
+  window.addEventListener('whitebox:look-painted', syncXtermTheme);
   init().catch(error => notice(t('terminal.error.initialization_failed', { message: errorMessage(error) }), 'error'));
 })();

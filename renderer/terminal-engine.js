@@ -223,6 +223,7 @@
         },
       });
       this.reportedColorScheme = this.colorScheme();
+      this.reportedBackground = this.backgroundColor();
       // The theme the running app was last told about. Unknown ('') for an app
       // that never asks (a plain shell), and after a replay.
       this.answeredColorScheme = '';
@@ -312,6 +313,7 @@
       this.opening = true;
       try { this.backend.open(element); } finally { this.opening = false; }
       this.adaptStaleSurfaces();
+      this.leaveBackgroundClear();
       this.watchPixelRatio();
       // Ghostty's mouse protocol sends one step per wheel event. Trackpads emit
       // many subpixel events, so normalize distance once for every buffer mode.
@@ -552,10 +554,12 @@
       const [r, g, b] = parseColor(theme.background);
       return (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255 > 0.5 ? 'light' : 'dark';
     }
+    backgroundColor() { return String((this.backend.renderer?.theme || this.backend.currentTheme || {}).background || ''); }
     reportColorSchemeChange() {
-      const scheme = this.colorScheme();
-      if (scheme === this.reportedColorScheme) return;
+      const scheme = this.colorScheme(), background = this.backgroundColor();
+      if (scheme === this.reportedColorScheme && background === this.reportedBackground) return;
       this.reportedColorScheme = scheme;
+      this.reportedBackground = background; // another colour theme: the app asks for its colours again
       if (this.options.disableStdin || this.suppressResponses || !this.wasmTerm?.getMode(2031, false)) return;
       this.backend.dataEmitter.fire(`\x1b[?997;${scheme === 'dark' ? 1 : 2}n`);
       this.answeredColorScheme = scheme;
@@ -664,7 +668,22 @@
         ctx.textBaseline = 'alphabetic';
         ctx.textAlign = 'left';
         ctx.fillStyle = this.theme.background;
-        ctx.fillRect(0, 0, cssWidth, cssHeight);
+        if (this.theme.clearBackground) ctx.clearRect(0, 0, cssWidth, cssHeight);
+        else ctx.fillRect(0, 0, cssWidth, cssHeight);
+      };
+    }
+    // The same steps as the pinned renderer's renderLine(), but a theme with clearBackground
+    // leaves the row clear where the pinned one fills it with the background.
+    leaveBackgroundClear() {
+      const renderer = this.renderer;
+      if (typeof renderer?.renderLine !== 'function' || typeof renderer.renderCellBackground !== 'function' || typeof renderer.renderCellText !== 'function') return;
+      const drawLine = renderer.renderLine;
+      renderer.renderLine = function clearLine(cells, row, cols, graphemeRow = row) {
+        if (!this.theme.clearBackground) return drawLine.call(this, cells, row, cols, graphemeRow);
+        this.ctx.clearRect(0, row * this.metrics.height, cols * this.metrics.width, this.metrics.height);
+        for (let at = 0; at < cells.length; at += 1) if (cells[at].width !== 0) this.renderCellBackground(cells[at], at, row);
+        for (let at = 0; at < cells.length; at += 1) if (cells[at].width !== 0) this.renderCellText(cells[at], at, row, undefined, graphemeRow);
+        return undefined;
       };
     }
     alignToDevicePixels() {
@@ -887,8 +906,13 @@
     const name = document.documentElement.dataset.theme === 'light' ? 'light' : 'dark';
     // The workspace paints its panes in its own neutral surface (the pane
     // backgrounds in styles-workspace-clean.css and styles-detached.css).
-    const surface = document.documentElement.dataset.workspace === 'terminal' ? WORKSPACE_SURFACES[name] : null;
-    return { ...TERMINAL_THEMES[name], ...surface };
+    const page = document.documentElement.dataset, workspace = page.workspace === 'terminal';
+    const surface = workspace ? window.WhiteboxColorThemes?.terminal(page.colors, name) || WORKSPACE_SURFACES[name] : null;
+    // On glass the pane behind the canvas has the background, a little clear (--lg-screen in
+    // glass.css). The colours stay whole: apps ask for them and inverse text is drawn with them.
+    // Ghostty lays a new theme over the last one, so what only some themes have is always named:
+    // its own colour of selected text, which is what the app's own colours have, and a full background.
+    return { selectionForeground: '#1e1e1e', ...TERMINAL_THEMES[name], ...surface, clearBackground: workspace && page.look === 'glass' };
   }
 
   function workspaceOptions(fontSize = 15) {

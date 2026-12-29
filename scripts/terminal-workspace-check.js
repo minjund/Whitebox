@@ -113,7 +113,7 @@ app.whenReady().then(async () => {
     ipcMain.handle('app:update-install', () => { updateInstallCalls++; return new Promise(resolve => { finishUpdateInstall = resolve; }); });
     ipcMain.handle('app:update-open-release', () => { releasePageCalls++; return { ok: true }; });
     ipcMain.handle('workspaces:remove', (_event, folder) => { workspaces = workspaces.filter(item => item.path !== folder); return workspaces; });
-    for (const name of ['app:set-locale', 'app:set-theme-appearance', 'app:sync-attention-prompts']) ipcMain.handle(name, () => ({ ok: true }));
+    for (const name of ['app:set-locale', 'app:set-theme-appearance', 'app:set-look-appearance', 'app:sync-attention-prompts']) ipcMain.handle(name, () => ({ ok: true }));
     if (chatFixture) ipcMain.handle('app:notify-attention-prompt', () => ({ ok: true }));
     ipcMain.handle('terminals:conversation', (_event, payload) => chatFixture ? chatFixture.conversation(payload) : { available: false, reason: 'log' });
     ipcMain.handle('terminals:conversation-older', (_event, payload) => chatFixture ? chatFixture.older(payload) : { messages: [], older: null });
@@ -473,7 +473,7 @@ app.whenReady().then(async () => {
     console.log('PASS workspace update UI: startup race, background badge, settings navigation, manual checks/errors, progress, single install action/cancel, absent/blocked installer and reload; installer IPC uses a fixture');
     const settingsShots = path.join(root, 'artifacts/settings'); fs.mkdirSync(settingsShots, { recursive: true });
     await evaluate('document.querySelector("[data-action=settings]").click()');
-    assert.equal(await evaluate('document.querySelectorAll("#wbSettings .wb-settings-nav [data-settings-section]").length'), 5, 'general, terminal, connections, remote and shortcuts');
+    assert.equal(await evaluate('document.querySelectorAll("#wbSettings .wb-settings-nav [data-settings-section]").length'), 6, 'general, theme, terminal, connections, remote and shortcuts');
     assert.equal(await evaluate('document.querySelector("[data-settings-page=general]").hidden'), false);
     const settingsActions = await evaluate('Object.fromEntries(["wbSettingsClose","wbSettingsDone"].map(id=>{const button=document.querySelector("#"+id+" button"),r=button.getBoundingClientRect();return [id,{width:r.width,height:r.height}]}))');
     assert(settingsActions.wbSettingsClose.width>=44 && settingsActions.wbSettingsClose.height>=40,'close target has adequate space');
@@ -509,7 +509,7 @@ app.whenReady().then(async () => {
     await evaluate('WhiteboxTheme.setTheme("dark"); document.querySelector("[data-action=settings]").click()');
     for (const width of [780, 360]) {
       win.setContentSize(width, 720);
-      for (const section of ['general', 'terminal', 'connections', 'remote', 'shortcuts']) {
+      for (const section of ['general', 'theme', 'terminal', 'connections', 'remote', 'shortcuts']) {
         await evaluate(`document.querySelector('[data-settings-section=${section}]').click()`);
         const bounds = await evaluate('(() => { const r=document.querySelector("#wbSettings").getBoundingClientRect(), content=document.querySelector("#wbSettingsContent"); return {left:r.left,right:r.right,bottom:r.bottom,width:innerWidth,height:innerHeight,scroll:content.scrollWidth,client:content.clientWidth}; })()');
         assert(bounds.left>=0 && bounds.right<=bounds.width && bounds.bottom<=bounds.height && bounds.scroll<=bounds.client+1, JSON.stringify({section,bounds}));

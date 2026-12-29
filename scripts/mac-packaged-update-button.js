@@ -6,7 +6,7 @@ const os = require('node:os');
 const { execFileSync } = require('node:child_process');
 const crypto = require('node:crypto');
 const asar = require('@electron/asar');
-const { openInspectedApp, clickPackagedUpdate } = require('./packaged-update-button');
+const { openInspectedApp, clickPackagedUpdate, runsOwnedExecutable } = require('./packaged-update-button');
 const { copyFromDmg, downloadOfficialFile } = require('./official-download');
 
 if (process.platform !== 'darwin') throw new Error('Packaged macOS update button test requires macOS');
@@ -29,11 +29,9 @@ async function waitFor(predicate, label, timeout = 120000) {
   while (!await predicate()) { if (Date.now() >= deadline) throw new Error('Timed out: ' + label); await pause(200); }
 }
 async function stopOwned(pid) {
-  if (!pid || !alive(pid)) return;
   // process.title changes ps output; lsof's executable mapping is authoritative.
-  const mapped = execFileSync('/usr/sbin/lsof', ['-a','-p',String(pid),'-d','txt','-Fn'], {encoding:'utf8'});
-  assert(mapped.split('\n').includes('n'+executable), 'Refusing to stop unrelated process: ' + mapped);
-  process.kill(pid, 'SIGTERM');
+  if (!pid || !await runsOwnedExecutable(pid, file => file === executable)) return;
+  try { process.kill(pid, 'SIGTERM'); } catch (error) { if (error.code !== 'ESRCH') throw error; }
   await waitFor(() => !alive(pid), 'isolated app cleanup', 30000);
 }
 function ownedExecutablePids() {
