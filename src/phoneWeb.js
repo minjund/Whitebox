@@ -78,12 +78,13 @@ class PhoneWebStore {
 function peerAddress(socket) { return String(socket?.remoteAddress || '').replace(/^::ffff:/, ''); }
 
 class PhoneWeb extends EventEmitter {
-  constructor({ tailscale, request, chat, root, store, push = null, port = PORT, bindHost = '', log = () => {}, pollMs = 15000, now = Date.now, user = safeUser(),
+  constructor({ tailscale, request, chat, trash, root, store, push = null, port = PORT, bindHost = '', log = () => {}, pollMs = 15000, now = Date.now, user = safeUser(),
     certTtlMs = CERT_TTL_MS, certRetryMs = CERT_RETRY_MS, probe = probeWhitebox, computersTtlMs = COMPUTERS_TTL_MS } = {}) {
     super();
     this.tailscale = tailscale;
     this.request = request;
     this.chat = chat;
+    this.trash = trash;
     this.root = root;
     this.store = store;
     this.push = push;
@@ -415,6 +416,9 @@ class PhoneWeb extends EventEmitter {
 
   async api(req, res, url, admitted = {}) {
     if (req.method === 'GET' && url.pathname === '/api/list') return this.json(res, req, chatList(await this.request('remote.list', {})));
+    if (req.method === 'GET' && url.pathname === '/api/trash' && this.trash) {
+      return this.json(res, req, await this.trash({ action: 'list' }));
+    }
     if (req.method === 'GET' && url.pathname === '/api/computers') {
       return this.json(res, req, { self: { name: this.self?.shortName || os.hostname() }, computers: await this.otherComputers() });
     }
@@ -461,6 +465,15 @@ class PhoneWeb extends EventEmitter {
       return this.json(res, req, { path: saved.path });
     }
     const body = await readJson(req);
+    const trashAction = /^\/api\/trash\/(move|restore|purge)$/u.exec(url.pathname)?.[1];
+    if (trashAction && this.trash) {
+      const validId = value => typeof value === 'string' && /^[\w:.-]{1,200}$/u.test(value);
+      const { surface_id: id, creation_id: creationId, deleted_at: deletedAt, panel_id: panelId, confirmed } = body || {};
+      const dateValid = typeof deletedAt === 'string' && deletedAt.length <= 35 && Number.isFinite(Date.parse(deletedAt));
+      if (!validId(id) || !validId(creationId) || confirmed !== true
+        || (trashAction === 'move' ? !validId(panelId) : !dateValid)) return this.fail(res, 400, 'Choose and confirm a trash item');
+      return this.json(res, req, await this.trash({ action: trashAction, id, creationId, deletedAt, panelId }));
+    }
     const target = {
       groupId: String(body.panel_id || ''), targetId: String(body.surface_id || ''),
       targetCreationId: String(body.creation_id || ''), targetProviderPid: Number(body.provider_pid), targetProvider: String(body.provider || '')

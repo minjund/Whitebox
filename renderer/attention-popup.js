@@ -6,6 +6,12 @@
   const motion = window.WhiteboxMotion;
   // Fades what has just appeared; opacity only, so the measured height is not touched.
   const fadeIn = node => motion?.enter(node, { from: 'none', duration: 'fast' });
+  // This page follows the system's light or dark by CSS alone. Its glass look
+  // (glass.css) chooses its material by this mark.
+  const lightSystem = window.matchMedia?.('(prefers-color-scheme: light)');
+  const markTheme = () => { document.documentElement.dataset.theme = lightSystem?.matches ? 'light' : 'dark'; };
+  markTheme();
+  lightSystem?.addEventListener?.('change', markTheme);
   let current = null;
   let currentRevision = '';
   let lifecycle = 0;

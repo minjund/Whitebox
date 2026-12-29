@@ -7,6 +7,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 const checkTerminalRightEdge = require('./tests/terminal-right-edge');
+const checkTerminalGlass = require('./tests/terminal-glass');
 const workspace = path.resolve(__dirname, '..');
 const root = process.env.WHITEBOX_GHOSTTY_APP_ROOT || workspace;
 const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'whitebox-ghostty-'));
@@ -79,6 +80,9 @@ app.whenReady().then(async () => {
 
     await checkTerminalRightEdge(evaluate, win.webContents);
     console.log('PASS: final CJK cells remain fully painted at multiple fonts, with and without scrollback');
+
+    await checkTerminalGlass(evaluate);
+    console.log('PASS: a terminal on glass draws every cell like a solid one, answers with its whole colours and leaves nothing behind');
 
     const alignment = await evaluate(async () => {
       const mount = document.querySelector('#terminalRuntimeMount');

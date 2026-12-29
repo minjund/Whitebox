@@ -24,6 +24,7 @@
     close: '<path d="m6 6 12 12M6 18 18 6"/>',
     chevron: '<path d="m9 5 7 7-7 7"/>',
     refresh: '<path d="M20 7v5h-5M4 17v-5h5M6 6a8 8 0 0 1 14 6M4 12a8 8 0 0 0 14 6"/>',
+    palette: '<path d="M12 3a9 9 0 1 0 0 18c1.2 0 1.8-.8 1.8-1.7 0-1.3-1-1.5-1-2.6 0-.9.7-1.5 1.7-1.5H17a4 4 0 0 0 4-4C21 6.5 17 3 12 3Z"/><path d="M7.5 11.5h.01M10 7.5h.01M14.5 7.5h.01"/>',
     settings: '<circle cx="12" cy="12" r="3"/><path d="M12 3v3m0 12v3M3 12h3m12 0h3M6 6l2 2m8 8 2 2M6 18l2-2m8-8 2-2"/>',
     plug: '<path d="M8 3v5m8-5v5M6 8h12v3a6 6 0 0 1-12 0Zm6 9v4"/>',
     phone: '<rect x="7" y="2.5" width="10" height="19" rx="2.5"/><path d="M11 18h2"/>',
@@ -129,14 +130,14 @@
       <header class="wb-settings-header"><div class="wb-settings-heading"><span class="wb-settings-appmark">w.</span><div><h2 id="wbSettingsTitle">설정</h2><small>Whitebox</small></div></div><span id="wbSettingsClose"><button aria-label="설정 닫기">${icon('close')}</button></span></header>
       <div class="wb-settings-layout"><nav class="wb-settings-nav" aria-label="설정 항목">
         <button type="button" data-settings-section="general" aria-current="page">${icon('settings')}<span>일반</span></button>
+        <button type="button" data-settings-section="theme">${icon('palette')}<span>테마</span></button>
         <button type="button" data-settings-section="terminal">${icon('terminal')}<span>터미널</span></button>
         <button type="button" data-settings-section="connections">${icon('plug')}<span>연결</span></button>
         <button type="button" data-settings-section="remote">${icon('phone')}<span>원격</span></button>
         <button type="button" data-settings-section="shortcuts">${icon('keyboard')}<span>단축키</span></button>
         <small>whitebox.</small>
       </nav><div class="wb-settings-content" id="wbSettingsContent">
-      <section data-settings-page="general" aria-labelledby="wbSettingsGeneralTitle"><div class="wb-settings-section-title"><h3 id="wbSettingsGeneralTitle">일반</h3><p>화면과 언어, 알림을 설정합니다.</p></div>
-        <div class="wb-setting-row"><div><strong>모양</strong><p>앱 전체에 적용할 테마</p></div><div id="wbSettingsTheme"></div></div>
+      <section data-settings-page="general" aria-labelledby="wbSettingsGeneralTitle"><div class="wb-settings-section-title"><h3 id="wbSettingsGeneralTitle">일반</h3><p>글꼴과 언어, 알림을 설정합니다.</p></div>
         <div class="wb-setting-row"><label for="wbUiFont"><strong>화면 글꼴</strong><span>메뉴 등 화면 글자 · 터미널 글꼴은 따로 설정</span></label><select id="wbUiFont"><option value="pretendard">Pretendard (한글·영문 가독성)</option><option value="system">시스템 기본</option><option value="geist">Geist (이전 글꼴)</option></select></div>
         <div class="wb-setting-row"><label for="wbLanguage"><strong>언어</strong><span>메뉴와 설정 화면의 표시 언어</span></label><select id="wbLanguage"><option value="ko">한국어</option><option value="en">English</option><option value="zh-CN">简体中文</option></select></div>
         <div id="wbAttentionCard" class="wb-setting-row wb-attention-setting"><div><label for="wbAttentionEnabled"><strong>입력 요청 알림</strong></label><p id="wbAttentionDescription">AI가 권한이나 답변을 요청하면 다른 창 위에서도 바로 확인하고 응답할 수 있는 작은 창을 표시합니다.</p></div><label class="wb-setting-switch"><input id="wbAttentionEnabled" type="checkbox" role="switch" aria-label="입력 요청 알림" aria-describedby="wbAttentionDescription wbAttentionStatus" checked/><span></span></label><p id="wbAttentionStatus" role="status" aria-live="polite"></p></div>
@@ -150,6 +151,7 @@
           <details id="wbUpdateNotes" hidden><summary>이번 버전의 변경 사항</summary><pre></pre></details>
         </fieldset>
       </section>
+      <section data-settings-page="theme" aria-labelledby="wbSettingsThemeTitle" hidden><div class="wb-settings-section-title"><h3 id="wbSettingsThemeTitle">테마</h3><p>모드와 스타일, 색을 고릅니다.</p></div><div id="wbThemePage"></div></section>
       <section data-settings-page="terminal" aria-labelledby="wbSettingsTerminalTitle" hidden><div class="wb-settings-section-title"><h3 id="wbSettingsTerminalTitle">터미널</h3><p>편하게 읽고 입력할 수 있도록 조정합니다.</p></div>
         <div class="wb-setting-row"><label for="wbFontFamily"><strong>글꼴</strong><span>터미널에서 사용할 고정폭 글꼴</span></label><select id="wbFontFamily"><option value="Cascadia Mono, SFMono-Regular, Menlo, Monaco, Consolas, monospace">Cascadia Mono</option><option value="D2Coding, SFMono-Regular, Menlo, Monaco, Consolas, monospace">D2Coding</option><option value="monospace">monospace</option></select></div>
         <div class="wb-setting-row"><label for="wbFont"><strong>글자 크기</strong><span>모든 터미널에 적용</span></label><div class="wb-font-stepper"><span id="wbFontDecrease"></span><input id="wbFont" type="number" min="11" max="24" step="1" value="14" aria-label="터미널 글자 크기"/><span>px</span><span id="wbFontIncrease"></span></div></div>
@@ -264,11 +266,7 @@
     else window.WhiteboxUsageSettings?.close();
     $('#wbSettingsContent').scrollTop = 0;
   }
-  function renderSettingsTheme() {
-    ui?.choices?.($('#wbSettingsTheme'), { value: window.WhiteboxTheme?.getPreference?.() || window.WhiteboxTheme?.getTheme() || 'dark',
-      label: t('모양'), options: [{ value: 'light', label: t('라이트') }, { value: 'dark', label: t('다크') }, { value: 'system', label: t('시스템') }],
-      onChange: value => window.WhiteboxTheme.setTheme(value) });
-  }
+  const renderSettingsTheme = () => window.WhiteboxThemeSettings?.render();
   function renderFontPreview() {
     $('#wbFontPreview').style.setProperty('--wb-settings-font', fontFamily);
     $('#wbFontPreview').style.setProperty('font-family', fontFamily, 'important');
@@ -287,6 +285,7 @@
   ui?.actionButton?.($('#wbSettingsDone'), { type: 'submit', variant: 'primary', label: t('완료'), value: 'close' });
   ui?.actionButton?.($('#wbFontDecrease'), { action: 'settings-font-smaller', ariaLabel: t('글자 작게'), label: '−' });
   ui?.actionButton?.($('#wbFontIncrease'), { action: 'settings-font-larger', ariaLabel: t('글자 크게'), label: '+' });
+  window.WhiteboxThemeSettings?.mount($('#wbThemePage'));
   $('#wbSettings').addEventListener('click', event => {
     const section = event.target.closest('[data-settings-section]');
     if (section) settingsSection(section.dataset.settingsSection);
@@ -294,7 +293,6 @@
   $('#wbSettings').addEventListener('change', () => { $('#wbSettingsSaved').textContent = t('설정이 적용되었습니다.'); window.WhiteboxMotion?.enter($('#wbSettingsSaved'), { from: 'none' }); });
   // "close" arrives a frame late: a dialog already opened again keeps its page running.
   $('#wbSettings').addEventListener('close', () => { if ($('#wbSettings').open) return; window.WhiteboxRemoteSettings?.close(); window.WhiteboxUsageSettings?.close(); });
-  window.addEventListener('whitebox:theme-chosen', renderSettingsTheme);
 
   function renderUpdates() {
     const update = updateState || {};
@@ -521,7 +519,8 @@
       return { ...owner, tabs, activeTab: tabs.some(panel => panel.id === owner.activeTab) ? owner.activeTab : tabs[0]?.id || '' };
     };
     try { localStorage.setItem(KEY, JSON.stringify({ version: 2, viewMode, ...(choosing ? { startChoice: 'pending' } : {}), chatProvider, chatModels, chatOptions, ...(chatAccount ? { chatAccount } : {}), chatModes: chat.serialize(), chatStarts: chat.serializeStarts(), groups: groups.serialize(), spaces: spaces.map(storedOwner), standalone: storedOwner(standalone), trash, selectedSpace, pinnedPanels, fontSize, fontFamily, uiFont, handledCollaborations: [...handledCollaborations].slice(-200), outside: Object.fromEntries(outside), reviewHistory: [...reviewHistory.values()], terminalUsageHistory: [...terminalUsageHistory.values()], lastUsed: [...lastUsed.values()] })); }
-    catch (error) { report(error); }
+    catch (error) { report(error); return false; }
+    return true;
   }
   function savedReview(session) {
     const record = reviewHistory.get(session?.id);
@@ -2099,16 +2098,14 @@
     if (empty && text) window.WhiteboxMotion?.enter(node, { from: 'none' });
   }
 
-  async function trashInstance(id) {
+  async function trashInstance(id, { provider = '', focus = true } = {}) {
     if (busy || trashed(id)) return;
-    // Its own window closes; the terminal goes to the trash from its panel.
-    if (outside.delete(id)) { api.terminalWindowClose?.(id)?.catch?.(report); save(); }
     const owner = owners().find(item => item.tabs.some(tab => layout.ids(tab.layout).includes(id)));
     const target = owner?.tabs.find(item => layout.ids(item.layout).includes(id));
     const session = sessions.get(id);
     if (!target || !session) return;
     const item = { id, creationId: session.creationId, pid: session.pid, sourcePid: session.pid || savedReview(session)?.sourcePid || null,
-      name: title(id), provider: reviews.get(id)?.provider || '', projectId: owner.id,
+      name: title(id), provider: provider || reviews.get(id)?.provider || '', projectId: owner.id,
       review: retainReview(session, reviews.get(id)), projectName: owner.name,
       standalone: owner.standalone === true, cwd: owner.cwd, deletedAt: new Date().toISOString() };
     busy = true; renderNav();
@@ -2133,19 +2130,22 @@
         }
         item.sessionStopped = true; item.pid = null; sessions.delete(id);
       }
+      // Close a detached window only after confirming that the session stopped.
+      if (outside.delete(id)) api.terminalWindowClose?.(id)?.catch?.(report);
       trash.push(item);
       const pane = panes.get(id); pane?.dispose?.(); pane?.node.remove(); panes.delete(id);
       // The stopped record stays in the host until permanent delete. Free the
       // emulator now; restore rebuilds it from the host replay.
       terminal.releaseTerminal?.(id); collaborationFrames?.forget(id);
-      detachFromLayout(id); renderLayout();
+      detachFromLayout(id); renderLayout(focus);
       // No model work is requested for a stopped archive.
       Promise.resolve().then(() => api.terminalReview?.({ id, creationId: item.creationId, enabled: false })).catch(report);
+      return true;
     } catch (error) { report(error, 'trash'); }
     finally { busy = false; renderNav(); renderTrash(); }
   }
 
-  async function restoreInstance(id) {
+  async function restoreInstance(id, { select = true } = {}) {
     if (busy) return;
     const item = trash.find(item => item.id === id);
     if (!item) return;
@@ -2177,12 +2177,16 @@
       }
       const restored = { id: uuid(), name: item.name || t('패널'), layout: { id: session.id }, activePane: session.id };
       rememberCanvas(); rememberCanvas(owner);
-      composing = null; owner.tabs.push(restored); owner.activeTab = restored.id; selectedSpace = owner.id; owner.canvasHidden = false; owner.viewLayout = restored.layout; owner.activeSurface = session.id;
+      owner.tabs.push(restored);
+      if (select) {
+        composing = null; owner.activeTab = restored.id; selectedSpace = owner.id; owner.canvasHidden = false; owner.viewLayout = restored.layout; owner.activeSurface = session.id;
+      } else if (!owner.activeTab) owner.activeTab = restored.id;
       trash = trash.filter(record => record !== item);
-      $('#wbTrash').close();
-      renderLayout();
+      if (select) $('#wbTrash').close();
+      renderLayout(select);
       // Layout publishes membership asynchronously. Read-only restoration does
       // not wait for unrelated collaboration/review work or request a model call.
+      return true;
     } catch (error) { trashNotice(msg`복구하지 못했습니다: ${error.message}`); }
     finally { busy = false; restoringId = ''; renderNav(); }
   }
@@ -2202,6 +2206,34 @@
       terminalUsageHistory.delete(item.id);
     }
     save();
+  }
+
+  async function phoneTrash({ action, id, creationId, deletedAt, provider }) {
+    if (action === 'list') {
+      const items = [...trash].sort((a, b) => Date.parse(b.deletedAt) - Date.parse(a.deletedAt)).map(item => ({
+        id: item.id, creationId: item.creationId, name: item.name, project: item.projectName,
+        provider: item.provider, deletedAt: item.deletedAt, restorable: Boolean(trashSession(item)),
+      }));
+      return { items };
+    }
+    if (busy) throw new Error(t('다른 작업이 끝난 뒤 다시 시도해 주세요.'));
+    if (action === 'move') {
+      if (sessions.get(id)?.creationId !== creationId || !await trashInstance(id, { provider, focus: false })) {
+        throw new Error(t('세션 종료를 확인하지 못해 휴지통으로 옮기지 않았습니다.'));
+      }
+    } else {
+      const item = trash.find(record => record.id === id && record.creationId === creationId && record.deletedAt === deletedAt);
+      if (!item) throw new Error(t('휴지통 항목이 바뀌었습니다. 다시 열어 주세요.'));
+      if (action === 'restore') {
+        if (!await restoreInstance(id, { select: false })) throw new Error(t('원래 실행 세션에 연결할 수 없습니다. 새 셸로 대체하지 않습니다.'));
+      } else if (action === 'purge') {
+        busy = true; renderTrash();
+        try { await deleteTrashItem(item); renderLayout(false); }
+        finally { busy = false; renderTrash(); }
+      } else throw new Error('Unknown trash action');
+    }
+    if (!flushSave()) throw new Error(t('휴지통 변경을 저장하지 못했습니다.'));
+    return { ok: true };
   }
 
   async function emptyTrash() {
@@ -2681,6 +2713,15 @@
   // Redraws the connection label the way it was last drawn, in the current language.
   let drawConnection = null;
   let initialization = null, initialized = false, waitingForStartupHost = false, connectionRevision = 0;
+  api?.onPhoneTrashRequest?.(async payload => {
+    const { requestId } = payload;
+    try {
+      if (!initialized) throw new Error('Whitebox is not ready yet.');
+      await api.phoneTrashResult({ requestId, value: await phoneTrash(payload) });
+    } catch (error) {
+      await api.phoneTrashResult({ requestId, error: String(error.message || error) }).catch(report);
+    }
+  });
   function handleTerminalState(payload) {
     let usageChanged = false;
     const removed = payload.change === 'removed' && payload.session;

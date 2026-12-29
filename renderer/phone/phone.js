@@ -54,6 +54,22 @@ const STRINGS = {
   '멈추기': ['Stop', '停止'],
   '지금 작업을 멈출까요?': ['Stop the current work?', '要停止当前工作吗？'],
   '취소': ['Cancel', '取消'],
+  '뒤로': ['Back', '返回'],
+  '휴지통': ['Trash', '回收站'],
+  '새로고침': ['Refresh', '刷新'],
+  '휴지통이 비어 있어요.': ['Trash is empty.', '回收站为空。'],
+  '휴지통을 불러오지 못했어요.': ['Could not load the trash.', '无法加载回收站。'],
+  '휴지통으로 이동': ['Move to trash', '移到回收站'],
+  '이 채팅을 휴지통으로 옮길까요?': ['Move this chat to the trash?', '要将此聊天移到回收站吗？'],
+  '실행 중인 세션을 종료하고 컴퓨터의 휴지통에 기록을 보관합니다.': ['This stops the running session and keeps its record in the trash on the computer.', '这会结束正在运行的会话，并将记录保留在电脑的回收站中。'],
+  '복원': ['Restore', '恢复'],
+  '영구 삭제': ['Delete permanently', '永久删除'],
+  '이 기록을 영구 삭제할까요?': ['Permanently delete this record?', '要永久删除此记录吗？'],
+  '삭제한 기록은 복구할 수 없어요.': ['Deleted records cannot be restored.', '已删除的记录无法恢复。'],
+  '컴퓨터의 휴지통으로 옮겼어요.': ['Moved to the trash on the computer.', '已移到电脑的回收站。'],
+  '컴퓨터에 보관 기록을 복원했어요.': ['Restored the archived record on the computer.', '已在电脑上恢复存档记录。'],
+  '기록을 영구 삭제했어요.': ['Permanently deleted the record.', '已永久删除记录。'],
+  '처리 결과를 확인하지 못했어요. 목록을 새로고침해 주세요.': ['Could not confirm the result. Refresh the list to check.', '无法确认操作结果，请刷新列表查看。'],
   'AI가 답을 기다려요. 화면 내용을 보고 키를 눌러 답하세요.': ['The AI is waiting for you. Read the screen below and answer with a key.', 'AI 正在等待回复。请查看下方画面并按键回答。'],
   'AI가 꺼져 있어요. 지난 대화만 볼 수 있어요.': ['The AI is not running. Only the earlier conversation is shown.', 'AI 未运行，只能查看之前的对话。'],
   '대화를 불러오는 중…': ['Loading the conversation…', '正在加载对话…'],
@@ -161,6 +177,7 @@ const STRINGS = {
 };
 const t = key => LANG === 'ko' ? key : (STRINGS[key]?.[LANG === 'en' ? 0 : 1] ?? key);
 const esc = value => String(value ?? '').replace(/[&<>"']/gu, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+let trashBusy = false, trashRead = 0, trashItems = [];
 // An opened tool or thinking row reads its whole text from the computer.
 const render = window.WhiteboxChatRender({ t, esc,
   loadDetail: (id, rowId) => api(`/api/chat/detail?${new URLSearchParams({ surface_id: id, row: rowId })}`),
@@ -178,14 +195,14 @@ function stateOf(terminal) {
   return { kind: 'unknown', label: t('확인 중') };
 }
 
-async function api(path, body) {
+async function api(path, body, timeout = 10000) {
   // A computer that is off does not answer at all over Tailscale; give up and retry instead of hanging.
   const response = await fetch(path, {
     method: body ? 'POST' : 'GET',
     headers: { 'x-whitebox-token': token, ...(body ? { 'content-type': 'application/json' } : {}) },
     body: body ? JSON.stringify(body) : undefined,
     cache: 'no-store',
-    signal: AbortSignal.timeout?.(10000)
+    signal: AbortSignal.timeout?.(timeout)
   });
   const value = await response.json().catch(() => ({}));
   // The page was kept on the phone while Whitebox restarted with a new token: load the current page once.
@@ -271,7 +288,7 @@ async function loadList() {
     const { panels } = await api('/api/list');
     notice('');
     renderList(panels || []);
-    if (opening) openFromList(opening);
+    if (opening && !$('#list').hidden) openFromList(opening);
   } catch (error) {
     notice(/not ready/i.test(error.message) ? t('컴퓨터의 Whitebox 화면이 준비되지 않았어요. 앱이 켜져 있는지 확인하세요.') : t('컴퓨터에 연결할 수 없어요. Whitebox와 Tailscale이 켜져 있는지 확인하세요. 다시 시도하는 중…'));
   } finally { listLoading = false; }
@@ -452,6 +469,8 @@ async function newSession(panel, provider) {
 }
 function showList() {
   closeChat();
+  if ($('#phoneTrash')) $('#phoneTrash').hidden = true;
+  if ($('#trashConfirm')?.open) $('#trashConfirm').close();
   $('#chat').hidden = true;
   listVisit += 1;
   // Back from a chat the list comes in from the left; the first list just is there.
@@ -489,6 +508,7 @@ function openChat(target) {
   drawn = { arrived: M?.arrivals(), moving: new Map(), place: null, ready: false, pending: new Map(), working: false, background: false, error: '' };
   drawFiles();
   $('#list').hidden = true;
+  if ($('#phoneTrash')) $('#phoneTrash').hidden = true;
   if ($('#chat').hidden) { $('#chat').hidden = false; M?.enter($('#chat'), { from: 'right', duration: 'slow' }); }
   $('#chatTitle').textContent = target.title;
   $('#chatMeta').textContent = [target.panel, target.provider === 'codex' ? 'Codex' : 'Claude'].filter(Boolean).join(' · ');
@@ -843,6 +863,8 @@ function setOff(off) {
   line.hidden = !text; line.textContent = text;
   if (appeared) fadeIn(line);
   $('#text').disabled = off; $('#send').disabled = off || !(view?.providerPid || view?.starting); $('#force').disabled = off || !view?.providerPid; $('#attach').disabled = off;
+  const move = $('#trashMove');
+  if (move) { move.hidden = off || !view?.creationId; move.disabled = trashBusy; }
 }
 
 // The model chip in the chat's top bar: the model this conversation uses now (from
@@ -1148,8 +1170,136 @@ $('#stopConfirm').addEventListener('click', async event => {
   catch (error) { alertLine(`${t('멈추지 못했어요')}: ${error.message}`); }
 });
 
+function drawTrash() {
+  const rows = trashItems.map(item => {
+    const row = document.createElement('article');
+    row.className = 'trash-item';
+    const description = document.createElement('div');
+    const name = document.createElement('strong');
+    name.textContent = item.name || item.id;
+    const detail = document.createElement('small');
+    const date = new Date(item.deletedAt);
+    const provider = item.provider === 'claude' ? 'Claude' : item.provider === 'codex' ? 'Codex' : '';
+    detail.textContent = [item.project, provider, Number.isFinite(date.valueOf()) ? date.toLocaleString(LANG) : ''].filter(Boolean).join(' · ');
+    description.append(name, detail);
+    const actions = document.createElement('div');
+    actions.className = 'trash-actions';
+    for (const [action, label] of [['restore', '복원'], ['purge', '영구 삭제']]) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = action === 'purge' ? 'trash-button trash-danger' : 'trash-button';
+      button.textContent = t(label);
+      button.setAttribute('aria-label', `${name.textContent} · ${button.textContent}`);
+      button.disabled = trashBusy || (action === 'restore' && !item.restorable);
+      button.addEventListener('click', () => {
+        const identity = { surface_id: item.id, creation_id: item.creationId, deleted_at: item.deletedAt };
+        if (action === 'purge') confirmTrash(action, identity);
+        else actOnTrash(action, identity);
+      });
+      actions.append(button);
+    }
+    row.append(description, actions);
+    return row;
+  });
+  $('#trashItems').replaceChildren(...rows);
+}
+
+async function loadTrash() {
+  const read = ++trashRead;
+  try {
+    const result = await api('/api/trash');
+    if (read !== trashRead || $('#phoneTrash').hidden) return;
+    trashItems = Array.isArray(result.items) ? result.items : [];
+    drawTrash();
+    if (!trashItems.length && $('#trashNotice').hidden) say($('#trashNotice'), t('휴지통이 비어 있어요.'));
+  } catch {
+    if (read === trashRead && !$('#phoneTrash').hidden) say($('#trashNotice'), t('휴지통을 불러오지 못했어요.'));
+  }
+}
+
+function openTrash({ replace = false, message = '' } = {}) {
+  closeChat();
+  clearInterval(listTimer); clearInterval(computersTimer);
+  $('#list').hidden = true;
+  $('#chat').hidden = true;
+  $('#phoneTrash').hidden = false;
+  trashItems = []; drawTrash();
+  say($('#trashNotice'), message);
+  $('#trashBack').focus();
+  if (location.hash !== '#trash') history[replace ? 'replaceState' : 'pushState'](null, '', '#trash');
+  loadTrash();
+}
+
+let pendingTrash = null;
+function confirmTrash(action, identity, chat = null) {
+  if (trashBusy || $('#trashConfirm').open) return;
+  pendingTrash = { action, identity, chat };
+  const moving = action === 'move';
+  $('#trashQuestion').textContent = t(moving ? '이 채팅을 휴지통으로 옮길까요?' : '이 기록을 영구 삭제할까요?');
+  $('#trashConsequence').textContent = t(moving ? '실행 중인 세션을 종료하고 컴퓨터의 휴지통에 기록을 보관합니다.' : '삭제한 기록은 복구할 수 없어요.');
+  $('#trashAccept').textContent = t(moving ? '휴지통으로 이동' : '영구 삭제');
+  $('#trashConfirm').showModal();
+}
+
+async function actOnTrash(action, identity, chat = null) {
+  if (trashBusy) return;
+  trashBusy = true;
+  trashRead += 1;
+  if (action === 'move') $('#trashMove').disabled = true;
+  else { say($('#trashNotice'), ''); drawTrash(); }
+  try {
+    const result = await api(`/api/trash/${action}`, { ...identity, confirmed: true }, 18_000);
+    if (!result.ok) throw new Error('Trash operation was not confirmed');
+    if (action === 'move' && current === chat) openTrash({ replace: true, message: t('컴퓨터의 휴지통으로 옮겼어요.') });
+    if (action !== 'move' && !$('#phoneTrash').hidden) {
+      say($('#trashNotice'), t(action === 'restore' ? '컴퓨터에 보관 기록을 복원했어요.' : '기록을 영구 삭제했어요.'));
+      $('#trashRefresh').focus();
+    }
+  } catch {
+    const message = t('처리 결과를 확인하지 못했어요. 목록을 새로고침해 주세요.');
+    if (action === 'move' && current === chat) alertLine(message);
+    else if (!$('#phoneTrash').hidden) say($('#trashNotice'), message);
+  } finally {
+    trashBusy = false;
+    $('#trashMove').disabled = false;
+    if (!$('#phoneTrash').hidden) loadTrash();
+  }
+}
+
+if ($('#phoneTrash')) {
+  $('#trashOpen').textContent = $('#trashTitle').textContent = t('휴지통');
+  $('#trashRefresh').textContent = t('새로고침');
+  $('#trashCancel').textContent = t('취소');
+  $('#trashBack').setAttribute('aria-label', t('뒤로'));
+  $('#trashMove').setAttribute('aria-label', t('휴지통으로 이동'));
+  $('#trashOpen').addEventListener('click', () => openTrash());
+  $('#trashBack').addEventListener('click', () => {
+    if (history.length > 1 && location.hash === '#trash') history.back();
+    else { showList(); $('#trashOpen').focus(); }
+  });
+  $('#trashRefresh').addEventListener('click', () => { say($('#trashNotice'), ''); loadTrash(); });
+  $('#trashMove').addEventListener('click', () => {
+    if (current && view?.creationId) confirmTrash('move', { panel_id: current.panelId, surface_id: current.id, creation_id: view.creationId }, current);
+  });
+  $('#trashCancel').addEventListener('click', () => $('#trashConfirm').close());
+  $('#trashConfirm').addEventListener('close', () => { if (!$('#trashConfirm').open) pendingTrash = null; });
+  $('#trashAccept').addEventListener('click', () => {
+    const pending = pendingTrash;
+    pendingTrash = null;
+    $('#trashConfirm').close();
+    if (pending) actOnTrash(pending.action, pending.identity, pending.chat);
+  });
+}
+
 $('#back').addEventListener('click', () => history.length > 1 && location.hash === '#c' ? history.back() : showList());
-window.addEventListener('popstate', () => { if (location.hash !== '#c') showList(); });
+window.addEventListener('popstate', () => {
+  if (location.hash === '#trash' && $('#phoneTrash')) openTrash();
+  else if (location.hash !== '#c') {
+    const fromTrash = $('#phoneTrash') && !$('#phoneTrash').hidden;
+    showList();
+    if (fromTrash) $('#trashOpen').focus();
+  }
+});
 $('#send').textContent = t('보내기');
 $('#force').textContent = t('멈추고 보내기');
 $('#force').addEventListener('click', () => submit({ interrupt: true }));
@@ -1180,7 +1330,12 @@ function loadCommands() {
 }
 const menu = render.slashMenu({ input: $('#text'), box: $('#slash'), load: loadCommands });
 $('#text').addEventListener('keydown', event => { menu.keydown(event); });
-document.addEventListener('visibilitychange', () => { if (document.hidden) return; if (current) poll(); else { listVisit += 1; loadList(); } });
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) return;
+  if (current) poll();
+  else if ($('#phoneTrash') && !$('#phoneTrash').hidden) loadTrash();
+  else { listVisit += 1; loadList(); }
+});
 
 showList();
 

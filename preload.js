@@ -29,7 +29,8 @@ contextBridge.exposeInMainWorld('whitebox', {
     return () => ipcRenderer.removeListener('app:navigate-back', handler);
   },
   setLocale: locale => ipcRenderer.invoke('app:set-locale', locale),
-  setThemeAppearance: theme => ipcRenderer.invoke('app:set-theme-appearance', theme),
+  setThemeAppearance: (theme, followsSystem) => ipcRenderer.invoke('app:set-theme-appearance', theme, followsSystem),
+  setLookAppearance: look => ipcRenderer.invoke('app:set-look-appearance', look),
   setProviderVisibility: preference => ipcRenderer.invoke('app:set-provider-visibility', preference),
   ackAttentionActivation: result => ipcRenderer.invoke('app:ack-attention-activation', result),
   syncAttentionPrompts: prompts => ipcRenderer.invoke('app:sync-attention-prompts', prompts),
@@ -143,6 +144,10 @@ contextBridge.exposeInMainWorld('whitebox', {
   phoneStatus: () => ipcRenderer.invoke('phone:status'),
   setPhoneEnabled: enabled => ipcRenderer.invoke('phone:set-enabled', Boolean(enabled)),
   removePhonePush: id => ipcRenderer.invoke('phone:push-remove', String(id || '')),
+  onPhoneTrashRequest: callback => {
+    ipcRenderer.on('phone:trash-request', (_event, payload) => callback(payload));
+  },
+  phoneTrashResult: payload => ipcRenderer.invoke('phone:trash-result', payload),
   onPhoneStatus: callback => {
     const handler = (_event, payload) => callback(payload);
     ipcRenderer.on('phone:status', handler);

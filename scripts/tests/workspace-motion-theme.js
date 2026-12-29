@@ -20,7 +20,7 @@ module.exports = async function themeChecks({ run, media, assert, win, manager }
   await theme(`window.themeTimer = window.setTimeout; window.setTimeout = (call, ms, ...rest) => window.themeTimer.call(window, call, call.name === 'waiting' ? 60000 : ms, ...rest);
     root.animate = function(...args) { const item = Element.prototype.animate.apply(this, args); if (window.themeHold !== undefined && args[1]?.pseudoElement === '::view-transition-old(root)') { item.pause(); item.currentTime = window.themeHold; } return item; };`);
   await theme(`window.themeErrors = []; window.addEventListener('unhandledrejection', window.themeWatch = event => { themeErrors.push(String(event.reason)); });
-    WhiteboxTheme.setTheme('dark'); await over(); $('.wb-sidebar-bottom [data-action=settings]').click(); await rest($('#wbSettings'));`);
+    WhiteboxTheme.setTheme('dark'); await over(); $('.wb-sidebar-bottom [data-action=settings]').click(); $('[data-settings-section=theme]').click(); await rest($('#wbSettings'));`);
   try {
     const before = sizes();
     // Everything but the look in the step of the press; then page and terminals in one step, buttons without a fade of their own.
@@ -37,14 +37,14 @@ module.exports = async function themeChecks({ run, media, assert, win, manager }
     assert(Math.abs(live.middle[0] - dark[0]) <= 1 && Math.abs(live.middle[1] - dark[1]) <= 1, `spreads from the press: ${JSON.stringify([live, dark])}`);
     assert.deepEqual([live.theme, live.hit, live.checked], ['dark', true, 'true']);
     await press(live.at); assert.equal(await theme(`return !$('[data-settings-page=terminal]').hidden && Boolean(hole());`), true, 'a click lands on the page during the spread');
-    await press(await theme(`return point($('[data-settings-section=general]'));`));
+    await press(await theme(`return point($('[data-settings-section=theme]'));`));
     const output = manager.list().find(item => item.pid > 0); manager.write(output.id, 'echo during-the-spread\r');
     await key('Escape', 27); assert.deepEqual(await theme(`const seen = [$('#wbSettings').open, Boolean(hole())]; hole().play(); await over(); return seen;`), [false, true], 'Escape closes the dialog during the spread');
     await run(`await until(() => WhiteboxTerminal.readTerminal('${output.id}').split('during-the-spread').length > 2, 'output of that moment arrives');`);
     assert.equal(sizes(), before, 'no terminal is resized');
 
     // The keyboard: from the control that has the focus.
-    await theme(`$('.wb-sidebar-bottom [data-action=settings]').click(); await rest($('#wbSettings')); choice('dark').focus(); hold(60);`); await key('ArrowLeft', 37);
+    await theme(`$('.wb-sidebar-bottom [data-action=settings]').click(); $('[data-settings-section=theme]').click(); await rest($('#wbSettings')); choice('dark').focus(); hold(60);`); await key('ArrowLeft', 37);
     const keyed = await theme(`await holding(60); const control = document.activeElement; const seen = [middle(), point(control), $('#wbSettingsTheme').contains(control), WhiteboxTheme.getTheme()]; hole().play(); await over(); return seen;`);
     assert.deepEqual([keyed[2], keyed[3]], [true, 'light']); assert(Math.abs(keyed[0][0] - keyed[1][0]) <= 1 && Math.abs(keyed[0][1] - keyed[1][1]) <= 1, JSON.stringify(keyed));
 

@@ -2,6 +2,7 @@
 
 const fs = require('fs');
 const path = require('path');
+const { windowGlass, windowGlassOptions, syncWindowGlass } = require('./windowGlass');
 
 // A terminal pulled out of the main window into a window of its own. The PTY
 // stays in the terminal host; the window is only another view of it. The main
@@ -53,8 +54,8 @@ function boundsAtPoint(point, size, displays, primary) {
 }
 
 class DetachedTerminals {
-  constructor({ BrowserWindow, screen, storeFile, preload, page, icon, background = () => '#111111', symbolColor = () => '#a1a1aa', mainWindow = () => null, onChange = () => {}, onHover = () => {}, onDrop = async () => false, quitting = () => false, log = () => {}, openLink = () => ({ action: 'deny' }) }) {
-    Object.assign(this, { BrowserWindow, screen, storeFile, preload, page, icon, background, symbolColor, mainWindow, onChange, onHover, onDrop, quitting, log, openLink });
+  constructor({ BrowserWindow, screen, storeFile, preload, page, icon, background = () => '#111111', symbolColor = () => '#a1a1aa', glass = () => null, mainWindow = () => null, onChange = () => {}, onHover = () => {}, onDrop = async () => false, quitting = () => false, log = () => {}, openLink = () => ({ action: 'deny' }) }) {
+    Object.assign(this, { BrowserWindow, screen, storeFile, preload, page, icon, background, symbolColor, glass, mainWindow, onChange, onHover, onDrop, quitting, log, openLink });
     this.windows = new Map(); // terminal id -> { window, title, drag }
     this.saved = this.read();
     this.keepOnClose = false;
@@ -117,9 +118,11 @@ class DetachedTerminals {
 
   // The theme changed: the page recolors itself, these two are the window's.
   syncAppearance() {
-    for (const { window } of this.windows.values()) {
+    for (const { window, takesGlass } of this.windows.values()) {
       if (window.isDestroyed()) continue;
-      window.setBackgroundColor(this.background());
+      // Only a window made with glass can show the desktop, or stop to (src/windowGlass.js).
+      if (takesGlass) syncWindowGlass(window, this.glass(), this.background());
+      else window.setBackgroundColor(this.background());
       if (process.platform === 'win32') window.setTitleBarOverlay(this.captionColors());
     }
   }
@@ -129,6 +132,7 @@ class DetachedTerminals {
   // pointer and takes no clicks; letting go keeps it (adopt), coming back in
   // throws it away. Its terminal is shown only once it is kept.
   create(key, bounds, { title = '', preview = false } = {}) {
+    const glass = this.glass(), takesGlass = Boolean(glass) && windowGlass(glass);
     const window = new this.BrowserWindow({
       ...bounds,
       minWidth: MIN_WIDTH,
@@ -143,6 +147,7 @@ class DetachedTerminals {
       titleBarStyle: 'hidden',
       ...(process.platform === 'darwin' ? { trafficLightPosition: { x: 10, y: 9 } } : {}),
       ...(process.platform === 'win32' ? { titleBarOverlay: this.captionColors() } : {}),
+      ...(takesGlass ? windowGlassOptions(glass) : {}),
       webPreferences: {
         preload: this.preload,
         contextIsolation: true,
@@ -151,7 +156,7 @@ class DetachedTerminals {
         backgroundThrottling: false,
       },
     });
-    const item = { window, title, drag: null, preview, size: { width: bounds.width, height: bounds.height }, snapshot: '', color: '', activated: false, pinned: false };
+    const item = { window, takesGlass, title, drag: null, preview, size: { width: bounds.width, height: bounds.height }, snapshot: '', color: '', activated: false, pinned: false };
     this.windows.set(key, item);
     window.setMenuBarVisibility?.(false);
     window.webContents.setWindowOpenHandler(details => this.openLink(details));

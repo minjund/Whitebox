@@ -129,7 +129,12 @@ function selfSigned(name) {
   const store = new PhoneWebStore(path.join(dir, 'phone-web.json'));
   const probed = [];
   const probePeer = peer => { probed.push(peer.name); return peer.name === 'home-mac' ? `https://${peer.dnsName}:7790` : ''; };
-  const web = new PhoneWeb({ tailscale, request, chat, root, store, port: BASE, pollMs: 60000, probe: probePeer });
+  const trashCalls = [];
+  const trash = async value => {
+    trashCalls.push(value);
+    return value.action === 'list' ? { items: [] } : { ok: true };
+  };
+  const web = new PhoneWeb({ tailscale, request, chat, trash, root, store, port: BASE, pollMs: 60000, probe: probePeer });
 
   await web.start();
   assert.equal(web.status().state, 'off', 'the phone page is off by default');
@@ -176,6 +181,26 @@ function selfSigned(name) {
   who = { userId: 'u1', device: 's23', os: 'android' };
 
   const token = { 'x-whitebox-token': web.token };
+  const trashTarget = { surface_id: 'terminal:t1', creation_id: 'workspace:c1', deleted_at: '2026-01-01T09:00:00.000Z', panel_id: 'p1' };
+  const trashRequest = (pathname, body, headers = token) => fetchRaw({
+    port, pathname, headers, method: body ? 'POST' : 'GET', body,
+  });
+  assert.equal((await trashRequest('/api/trash', undefined, {})).status, 401);
+  who = { userId: 'someone-else' };
+  assert.equal((await trashRequest('/api/trash/purge', { ...trashTarget, confirmed: true })).status, 403);
+  who = { userId: 'u1', device: 's23', os: 'android' };
+  assert.equal((await trashRequest('/api/trash/purge', trashTarget)).status, 400);
+  assert.equal((await trashRequest('/api/trash/restore', { ...trashTarget, creation_id: '', confirmed: true })).status, 400);
+  assert.equal((await trashRequest('/api/trash/purge', { ...trashTarget, deleted_at: 'not-a-date', confirmed: true })).status, 400);
+  assert.equal(trashCalls.length, 0, 'refused requests do not reach the workspace');
+  const trashList = await trashRequest('/api/trash');
+  assert.deepEqual(JSON.parse(trashList.text), { items: [] });
+  assert.match(trashList.headers['cache-control'], /no-store/);
+  for (const action of ['move', 'restore', 'purge']) {
+    const response = await trashRequest(`/api/trash/${action}`, { ...trashTarget, confirmed: true });
+    assert.equal(response.status, 200, response.text);
+    assert.deepEqual(trashCalls.at(-1), { action, id: 'terminal:t1', creationId: 'workspace:c1', deletedAt: trashTarget.deleted_at, panelId: 'p1' });
+  }
   const post = (pathname, body) => fetchRaw({ port, pathname, method: 'POST', headers: { ...token, 'content-type': 'application/json' }, body });
   assert.equal((await fetchRaw({ port, pathname: '/api/list' })).status, 401, 'the API needs the page token');
   const list = await fetchRaw({ port, pathname: '/api/list', headers: token });
