@@ -568,7 +568,10 @@
 #terminalWorkspace .wb-chat-policy-item.is-plain .wb-chat-policy-rule { color:var(--chat-muted); }
 #terminalWorkspace .wb-chat-policy-rule { flex:1; min-width:0; }
 #terminalWorkspace .wb-chat-policy-file { flex:none; max-width:40%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--chat-muted); font:12px var(--font-mono, ui-monospace, monospace); }
-#terminalWorkspace .wb-chat-policy-left { margin:6px 6px 0; font-size:12px; }
+#terminalWorkspace .wb-chat-policy-left { flex-basis:100%; margin:6px 6px 0; color:var(--chat-muted); font-size:12px; }
+#terminalWorkspace .wb-chat-policy-left p { margin:0 0 2px; }
+#terminalWorkspace .wb-chat-policy-left li { overflow-wrap:anywhere; }
+#terminalWorkspace .wb-chat-policy-left code { font:12px var(--font-mono, ui-monospace, monospace); }
 #terminalWorkspace .wb-chat-policy-quote { text-decoration:underline dotted color-mix(in srgb, var(--chat-link) 70%, transparent); text-underline-offset:3px; cursor:default; }
 #terminalWorkspace .wb-chat-policy-card { position:fixed; z-index:60; width:max-content; padding:12px; border:1px solid var(--chat-line); border-radius:10px; background:var(--chat-s1); color:var(--chat-text); box-shadow:0 12px 32px rgb(0 0 0 / 0.18); font-size:13px; line-height:1.5; }
 #terminalWorkspace .wb-chat-policy-card[hidden] { display:none; }

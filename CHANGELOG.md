@@ -3,6 +3,12 @@
 Notable user-facing changes are documented here. Release tags and generated
 GitHub release notes remain the authoritative version history.
 
+## 2.32.0 - 2026-12-30
+
+- "Show the code" also reads changes the AI made outside the terminal's folder when they are inside the git repository that holds them (a worktree or a sibling project). Temp folders, dot-folders and Library in the home folder, and the home folder itself stay out.
+- When changes are left out, the chat now lists each file with the reason (outside the folder and its repository, a sensitive file, a secret value, too large).
+- Code that only names a secret (`password = req.body.password`, `apiKey = process.env.API_KEY`) is no longer taken for one; only values written into the code are left out. Code files such as `secret.js` or `id_map.js` are no longer blocked by name.
+
 ## 2.31.0 - 2026-12-29
 
 - Settings › Theme adds Liquid Glass, macOS transparency controls, and five color themes for the workspace and its terminals. (#287)

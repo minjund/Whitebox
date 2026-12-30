@@ -41,7 +41,7 @@
       card.style.top = `${Math.round(below ? box.bottom + 6 : Math.max(8, box.top - 6 - height))}px`;
     }
     function draw(target, chat, entry, found) {
-      const where = found?.status === 'same' ? `${found.file}:${found.first === found.last ? found.first : `${found.first}-${found.last}`}` : entry.file;
+      const where = found?.status === 'same' ? `${found.file}:${found.first === found.last ? found.first : `${found.first}-${found.last}`}` : (entry.label || entry.file);
       const status = !found ? `<p class="wb-chat-policy-status">${esc(t('지금 파일에서 읽는 중…'))}</p>`
         : found.status === 'changed' ? `<p class="wb-chat-policy-status">${esc(t('지금 파일은 이 코드와 달라요 · AI가 바꾼 그대로 보여요'))}</p>`
           : found.status === 'missing' ? `<p class="wb-chat-policy-status">${esc(t('이 파일은 지금 없어요 · AI가 바꾼 그대로 보여요'))}</p>`

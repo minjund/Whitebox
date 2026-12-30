@@ -3,7 +3,8 @@
 // "코드로 보기" in the chat: the code one AI turn changed, with the product rule
 // each change makes true, written by a separate short AI request on the chat's
 // own account. The conversation and the AI working in it are not touched.
-// Only files inside the terminal's folder are read or sent.
+// Only files inside the terminal's folder, or inside the git repository that
+// holds a file the AI changed, are read or sent (see placeOf).
 
 const fs = require('fs');
 const os = require('os');
@@ -27,10 +28,27 @@ const CACHE_SIZE = 64;
 const CLAUDE_MODEL = 'haiku';
 const LANGUAGES = { ko: 'Korean', en: 'English', 'zh-CN': 'Simplified Chinese' };
 
-// Never read or sent: secrets by name, keys, databases.
-const BLOCKED = /(?:^|[/\\])(?:\.env(?:\.[^/\\]*)?|\.ssh|\.aws|\.gnupg|\.npmrc|\.netrc|\.pypirc|id_[a-z0-9]+|secrets?|credentials?)(?:[/\\.]|$)|\.(?:pem|key|p12|pfx|keystore|jks|sqlite3?|db)$/iu;
-// A change that holds something like a credential is left out, not rewritten.
-const CREDENTIAL = /-----BEGIN [\w ]*PRIVATE KEY-----|\bBearer\s+[\w.-]{12,}|\b\w*(?:password|passwd|api[_-]?key|access[_-]?token|secret)\w*[ \t]*[:=][ \t]*["']?[^\s"'`,;}${]{3,}/iu;
+// Never read or sent: secrets by name, keys, databases, git's own files. A code
+// file that merely has "secret" or "id_" in its name (secret.js, id_map.js) is fine;
+// secret data files (secrets.json) and folders (secrets/) are not.
+const BLOCKED = new RegExp([
+  String.raw`(?:^|[/\\])(?:\.env(?:\.[^/\\]*)?|\.ssh|\.aws|\.gnupg|\.npmrc|\.netrc|\.pypirc|\.git|id_(?:rsa|dsa|ecdsa|ed25519)(?:_sk)?(?:\.pub)?|secrets?|credentials?)(?:[/\\]|$)`,
+  String.raw`(?:^|[/\\])(?:secrets?|credentials?)\.(?:json|ya?ml|toml|ini|txt|xml|conf|cfg|properties)$`,
+  String.raw`\.(?:pem|key|p12|pfx|keystore|jks|sqlite3?|db)$`,
+].join('|'), 'iu');
+// A change that holds a credential value is left out, not rewritten. Only a value
+// written into the code counts: `password = req.body.password` or
+// `apiKey = process.env.API_KEY` name a secret but hold none, and are sent.
+const CREDENTIAL = new RegExp([
+  String.raw`-----BEGIN [\w ]*PRIVATE KEY-----`,
+  String.raw`\bBearer\s+(?=[\w.-]*\d)[\w.-]{16,}`,
+  // name = "literal" (quoted, no spaces, no ${…}), in code, JSON or YAML.
+  String.raw`\b\w*(?:password|passwd|pwd|api[_-]?key|access[_-]?token|auth[_-]?token|client[_-]?secret|private[_-]?key|secret)\w*["']?[ \t]*[:=][ \t]*["'\x60](?![^"'\x60\n]*\$\{)[^\s"'\x60]{6,}["'\x60]`,
+  // NAME=value on a config line: an unquoted token with a digit, alone on the line.
+  String.raw`\b\w*(?:password|passwd|api_?key|access_?token|secret|token)\w*[ \t]*[=:][ \t]*(?=[\w+/=.-]*\d)[\w+/=-]{12,}[ \t]*(?:#.*)?$`,
+  // Well-known key shapes, anywhere.
+  String.raw`\b(?:sk-(?:ant-|live-|proj-|test-)?[\w-]{20,}|gh[pousr]_[A-Za-z0-9]{30,}|github_pat_\w{30,}|xox[abprs]-[\w-]{10,}|AKIA[0-9A-Z]{16}|AIza[\w-]{35})`,
+].join('|'), 'imu');
 
 const SYSTEM_PROMPT = 'Whitebox internal code-policy explainer. You receive code changes an AI coding assistant made and its reply. For each change, state the product or business rule that the changed code makes true. Never use tools. Output exactly one JSON object and nothing else.';
 
@@ -77,22 +95,69 @@ function patchHunks(text) {
   return out;
 }
 
-// The file as a path inside `root` (real paths, so a link cannot lead out), or
-// null when it is outside, unnamed or a secret.
-function inside(root, file) {
-  if (typeof root !== 'string' || !root || typeof file !== 'string' || !file || file.length > 1000 || file.includes('\0')) return null;
-  let base;
-  try { base = fs.realpathSync(root); } catch { return null; }
-  const wanted = path.resolve(base, file);
-  let real;
-  try { real = fs.realpathSync(wanted); } catch {
-    // Not there (any more): its folder must still be inside.
-    try { real = path.join(fs.realpathSync(path.dirname(wanted)), path.basename(wanted)); } catch { return null; }
+const posix = rel => rel.split(path.sep).join('/');
+const within = (base, real) => { const rel = path.relative(base, real); return rel && !rel.startsWith('..') && !path.isAbsolute(rel) ? rel : ''; };
+const realOr = file => { try { return fs.realpathSync(file); } catch { return path.resolve(file); } };
+// The real path (links followed, so a link cannot lead anywhere else); a file
+// not there (any more) by its real folder; null when neither is.
+function realFile(wanted) {
+  try { return fs.realpathSync(wanted); } catch {
+    try { return path.join(fs.realpathSync(path.dirname(wanted)), path.basename(wanted)); } catch { return null; }
   }
-  const rel = path.relative(base, real);
-  if (!rel || rel.startsWith('..') || path.isAbsolute(rel) || BLOCKED.test(rel)) return null;
-  return { file: real, rel: rel.split(path.sep).join('/') };
 }
+// The folder holding .git (a folder, or a worktree's .git file) above `dir`.
+function gitRootOf(dir) {
+  for (let at = dir, n = 0; n < 64; n++) {
+    if (fs.existsSync(path.join(at, '.git'))) return at;
+    const up = path.dirname(at);
+    if (up === at) return null;
+    at = up;
+  }
+  return null;
+}
+// A repository a changed file may be read from: not the home folder or the disk
+// root themselves, not a temp folder (an AI's scratch files), and not a
+// dot-folder, Library or AppData in the home folder (settings, other apps).
+function repoAllowed(repo, { home, temps }) {
+  if (repo === path.parse(repo).root || repo === home) return false;
+  if (temps.some(temp => repo === temp || within(temp, repo))) return false;
+  const inHome = within(home, repo);
+  if (inHome) { const first = inHome.split(path.sep)[0]; if (first.startsWith('.') || first === 'Library' || first === 'AppData') return false; }
+  return true;
+}
+
+// Where a changed file may be read from and sent, or why not:
+//   { file, rel }                     inside the terminal's folder (rel to it)
+//   { file, rel, outside: true }      inside the git repository that holds it
+//                                     (an AI often works in a worktree or a
+//                                     sibling project); rel is "<repo>/<path>"
+//   { skip: 'outside' | 'name' }      neither, or a secret by its name
+function placeOf(root, file, { repos = true, home = realOr(os.homedir()), temps = [realOr(os.tmpdir()), realOr('/tmp'), '/private/tmp'] } = {}) {
+  if (typeof root !== 'string' || !root || typeof file !== 'string' || !file || file.length > 1000 || file.includes('\0')) return { skip: 'outside' };
+  let base;
+  try { base = fs.realpathSync(root); } catch { return { skip: 'outside' }; }
+  const real = realFile(path.resolve(base, file));
+  if (!real) return { skip: 'outside' };
+  const rel = within(base, real);
+  if (rel) return BLOCKED.test(rel) ? { skip: 'name' } : { file: real, rel: posix(rel) };
+  const repo = repos ? gitRootOf(path.dirname(real)) : null;
+  if (!repo || !repoAllowed(repo, { home: realOr(home), temps: temps.map(realOr) })) return { skip: 'outside' };
+  const inRepo = within(repo, real);
+  if (!inRepo) return { skip: 'outside' };
+  if (BLOCKED.test(inRepo)) return { skip: 'name' };
+  return { file: real, rel: `${path.basename(repo)}/${posix(inRepo)}`, outside: true };
+}
+// Inside the terminal's folder only: { file, rel } or null.
+function inside(root, file) {
+  const place = placeOf(root, file, { repos: false });
+  return place.skip ? null : place;
+}
+// How a left-out file is named to the person: home as ~.
+const shown = file => {
+  const text = String(file || '').slice(0, 300);
+  const home = os.homedir();
+  return home && text.startsWith(home + path.sep) ? `~${text.slice(home.length)}` : text;
+};
 
 const trimEdges = lines => {
   let first = 0, last = lines.length;
@@ -219,8 +284,8 @@ function runOnce({ file, args, env, cwd, group }, prompt, { run = spawn, timeout
 class ChatCodePolicy {
   // manager(): the terminal manager; conversation(): TerminalConversation;
   // providers: ChatProviders (where claude and codex are); accounts: ClaudeAccounts.
-  constructor({ manager, conversation, providers, accounts, platform = process.platform, env = process.env, run = spawn, timeoutMs = TIMEOUT_MS, tmp = os.tmpdir() }) {
-    Object.assign(this, { manager, conversation, providers, accounts, platform, env, run, timeoutMs, tmp });
+  constructor({ manager, conversation, providers, accounts, platform = process.platform, env = process.env, run = spawn, timeoutMs = TIMEOUT_MS, tmp = os.tmpdir(), places = {} }) {
+    Object.assign(this, { manager, conversation, providers, accounts, platform, env, run, timeoutMs, tmp, places });
     this.cache = new Map();
     this.pending = new Map();
   }
@@ -230,28 +295,34 @@ class ChatCodePolicy {
     return live && live.creationId === creationId && typeof live.cwd === 'string' && live.cwd ? live.cwd : null;
   }
 
-  // { ok: true, items: [{ n, file, after, rule, explain, quote }], left } or { ok: false, reason }.
+  // { ok: true, items: [{ n, file, label, after, rule, explain, quote }], left, skipped }
+  // or { ok: false, reason, skipped }. skipped: [{ file, why }] the changes not
+  // sent, why 'outside' | 'name' | 'secret' | 'size' | 'limit'.
   async explain({ id, creationId, rowIds, reply = '', account = '', locale = 'ko' } = {}) {
     if (typeof id !== 'string' || typeof creationId !== 'string' || !Array.isArray(rowIds)) return { ok: false, reason: 'request' };
     const cwd = await this.folder(id, creationId);
     if (!cwd) return { ok: false, reason: 'session' };
-    const hunks = [];
-    let left = 0, provider = '';
+    const hunks = [], skipped = [];
+    const skip = (file, why) => { if (skipped.length < 40) skipped.push({ file: shown(file), why }); };
+    let provider = '';
     for (const rowId of rowIds.slice(0, MAX_ROWS)) {
       if (typeof rowId !== 'string') continue;
       const call = await this.conversation().toolInput({ id, creationId, rowId });
       if (!call) continue;
       provider = provider || call.provider;
       for (const hunk of hunksOf(call.name, call.input)) {
-        const place = inside(cwd, hunk.file);
-        const text = `${hunk.before}\n${hunk.after}`;
-        if (!place || CREDENTIAL.test(text) || hunk.after.length > MAX_HUNK_CHARS * 4 || hunks.length >= MAX_HUNKS) { left += 1; continue; }
-        hunks.push({ row: rowId, rel: place.rel, before: hunk.before, after: clip(hunk.after, MAX_HUNK_CHARS) });
+        const place = placeOf(cwd, hunk.file, this.places);
+        if (place.skip) { skip(hunk.file, place.skip); continue; }
+        if (CREDENTIAL.test(`${hunk.before}\n${hunk.after}`)) { skip(place.rel, 'secret'); continue; }
+        if (hunk.after.length > MAX_HUNK_CHARS * 4) { skip(place.rel, 'size'); continue; }
+        if (hunks.length >= MAX_HUNKS) { skip(place.rel, 'limit'); continue; }
+        // file: what lines() is given back (a path outside the folder is absolute).
+        hunks.push({ row: rowId, rel: place.rel, file: place.outside ? place.file : place.rel, before: hunk.before, after: clip(hunk.after, MAX_HUNK_CHARS) });
       }
     }
-    if (!hunks.length) return { ok: false, reason: left ? 'hidden' : 'nothing' };
+    if (!hunks.length) return { ok: false, reason: skipped.length ? 'hidden' : 'nothing', skipped };
     let prompt = promptFor({ hunks, reply, locale });
-    while (prompt.length > MAX_PROMPT_CHARS && hunks.length > 1) { hunks.pop(); left += 1; prompt = promptFor({ hunks, reply, locale }); }
+    while (prompt.length > MAX_PROMPT_CHARS && hunks.length > 1) { skip(hunks.pop().rel, 'limit'); prompt = promptFor({ hunks, reply, locale }); }
     const key = crypto.createHash('sha256').update(`${provider}\n${account}\n${prompt}`).digest('hex');
     if (this.cache.has(key)) return { ...this.cache.get(key), cached: true };
     if (!this.pending.has(key)) {
@@ -266,12 +337,12 @@ class ChatCodePolicy {
       const mine = said.filter(item => Number(item.n) === index + 1);
       for (const one of (mine.length ? mine : [{}]).slice(0, 8)) {
         const quote = text(one.quote);
-        items.push({ n: items.length + 1, change: index + 1, row: hunk.row, file: hunk.rel, after: linesOf(hunk.after, one.code), rule: text(one.rule), explain: text(one.explain),
+        items.push({ n: items.length + 1, change: index + 1, row: hunk.row, file: hunk.file, label: hunk.rel, after: linesOf(hunk.after, one.code), rule: text(one.rule), explain: text(one.explain),
           // Only words that are really in the reply are marked there.
           quote: quote.length >= 5 && String(reply).includes(quote) ? quote : '' });
       }
     }
-    const result = { ok: true, provider, items, left };
+    const result = { ok: true, provider, items, left: skipped.length, skipped };
     this.cache.set(key, result);
     while (this.cache.size > CACHE_SIZE) this.cache.delete(this.cache.keys().next().value);
     return result;
@@ -299,12 +370,12 @@ class ChatCodePolicy {
 
   // The fragment's lines as the file has them now, with a few around them.
   // status: 'same' (found), 'changed' (the file no longer has these lines),
-  // 'missing' (no file), 'hidden' (outside the folder, a secret, or too big).
+  // 'missing' (no file), 'hidden' (not a place placeOf allows, or too big).
   async lines({ id, creationId, file, after } = {}) {
     if (typeof id !== 'string' || typeof creationId !== 'string' || typeof after !== 'string') return { status: 'hidden' };
     const cwd = await this.folder(id, creationId);
-    const place = cwd && inside(cwd, file);
-    if (!place) return { status: 'hidden' };
+    const place = cwd ? placeOf(cwd, file, this.places) : { skip: 'outside' };
+    if (place.skip) return { status: 'hidden' };
     let stat;
     try { stat = await fs.promises.stat(place.file); } catch { return { status: 'missing', file: place.rel }; }
     if (!stat.isFile() || stat.size > MAX_FILE_BYTES) return { status: 'hidden', file: place.rel };
@@ -320,4 +391,4 @@ class ChatCodePolicy {
   }
 }
 
-module.exports = { ChatCodePolicy, linesOf, hunksOf, patchHunks, inside, locate, promptFor, parseAnswer, answerOf, commandFor, runOnce, BLOCKED, CREDENTIAL };
+module.exports = { ChatCodePolicy, linesOf, hunksOf, patchHunks, inside, placeOf, locate, promptFor, parseAnswer, answerOf, commandFor, runOnce, BLOCKED, CREDENTIAL };
