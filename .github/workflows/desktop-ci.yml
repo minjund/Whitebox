@@ -147,9 +147,15 @@ jobs:
           ditto -x -k "release/Whitebox-$version-x64.zip" release/mac
           node scripts/mac-packaged-brand-identity.js release/mac/Whitebox.app
           node scripts/mac-update-cohort-check.js
+      # The cross-built x64 app runs its terminals and restarts on a real Intel Mac.
+      - run: npm run test:terminal-restart
+        env:
+          WHITEBOX_TEST_EXECUTABLE: ${{ github.workspace }}/release/mac/Whitebox.app/Contents/MacOS/Whitebox
 
+  # Built on Apple silicon like the release (x64 cross-built); mac-artifacts
+  # checks the x64 app on a real Intel Mac.
   mac-build:
-    runs-on: macos-15-intel
+    runs-on: macos-latest
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -185,10 +191,11 @@ jobs:
           echo "DMG eject stayed busy after 3 packaging attempts."
           exit 1
       - run: npm run test:artifacts:mac
-      - run: node scripts/mac-packaged-brand-identity.js release/mac/Whitebox.app
+      # The native app of this runner; mac-artifacts runs the x64 one on Intel.
+      - run: node scripts/mac-packaged-brand-identity.js release/mac-arm64/Whitebox.app
       - run: npm run test:terminal-restart
         env:
-          WHITEBOX_TEST_EXECUTABLE: ${{ github.workspace }}/release/mac/Whitebox.app/Contents/MacOS/Whitebox
+          WHITEBOX_TEST_EXECUTABLE: ${{ github.workspace }}/release/mac-arm64/Whitebox.app/Contents/MacOS/Whitebox
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
         with:
           name: Whitebox-macOS
