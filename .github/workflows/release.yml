@@ -93,7 +93,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: macos-15-intel
+          # Builds both Mac architectures (x64 cross-built, as arm64 was on Intel).
+          # The Intel runner was the slowest and flakiest step, and GitHub retires
+          # it in 2027; verify-mac-x64 still checks the x64 app on a real Intel Mac.
+          - os: macos-latest
             command: npm run dist:mac
             artifact: Whitebox-macOS
             files: |
@@ -268,7 +271,8 @@ jobs:
       - if: runner.os == 'macOS'
         run: npm run test:artifacts:mac
       - if: runner.os == 'macOS'
-        run: node scripts/mac-packaged-brand-identity.js release/mac/Whitebox.app
+        # The native app of this runner; verify-mac-x64 checks the x64 one on Intel.
+        run: node scripts/mac-packaged-brand-identity.js release/mac-arm64/Whitebox.app
       # The official Intel cohort check (about 30 minutes) runs in verify-mac-x64,
       # beside verify-mac-arm64, so the Windows shards no longer wait for it.
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
