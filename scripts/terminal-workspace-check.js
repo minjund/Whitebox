@@ -10,6 +10,18 @@ const { TerminalManager } = require('../src/terminalManager');
 const WhiteboxWorkspaceLayout = require('../renderer/terminal-workspace-layout');
 const { mainWindowChrome } = require('../src/mainWindowChrome');
 const root = path.resolve(__dirname, '..');
+// The running shells' process ids, once every listed terminal has one: a terminal
+// just added is listed a moment before its shell has started (pid null on a slow
+// Windows runner), and a later comparison would then see the started shell as new.
+async function livePids(manager, timeoutMs = 15000) {
+  const until = Date.now() + timeoutMs;
+  let pids = manager.list().map(item => item.pid);
+  while (!pids.every(Number.isInteger) && Date.now() < until) {
+    await new Promise(resolve => setTimeout(resolve, 100));
+    pids = manager.list().map(item => item.pid);
+  }
+  return pids.sort();
+}
 const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'whitebox-workspace-check-'));
 app.setPath('userData', profile);
 app.disableHardwareAcceleration();
@@ -1205,7 +1217,7 @@ app.whenReady().then(async () => {
     assert.equal(await evaluate('document.querySelectorAll("#wbCanvas .wb-pane").length'), 3);
     const geometry = await evaluate(`Array.from(document.querySelectorAll('#wbCanvas .wb-terminal-mount')).map(node => { const r = node.getBoundingClientRect(); const c = node.querySelector('canvas')?.getBoundingClientRect(); return {width:r.width,height:r.height,canvasWidth:c?.width,canvasHeight:c?.height}; })`);
     assert.ok(geometry.every(item => item.width > 100 && item.height > 100 && item.canvasWidth > 100 && item.canvasHeight > 80), JSON.stringify(geometry));
-    const initialPids = manager.list().map(item => item.pid).sort();
+    const initialPids = await livePids(manager);
     await evaluate('document.querySelector("#wbCanvas .is-selected [data-expand-terminal]").click()');
     assert.equal(await evaluate('document.querySelectorAll("#wbCanvas .wb-pane").length'), 1);
     await waitFor(`document.querySelector('#wbCanvas canvas').getBoundingClientRect().width > 1300`, 'expanded terminal fits full available width');
@@ -1265,7 +1277,7 @@ app.whenReady().then(async () => {
     const screenshot = process.env.WHITEBOX_WORKSPACE_SCREENSHOT || path.join(os.tmpdir(), 'whitebox-v2-workspace.png');
     fs.writeFileSync(screenshot, (await win.webContents.capturePage()).toPNG());
     console.log(`SCREENSHOT ${screenshot}`);
-    const oldPids = manager.list().map(item => item.pid).sort();
+    const oldPids = await livePids(manager);
     await win.loadFile(path.join(root, 'renderer/index.html'));
     await waitFor('Boolean(window.WhiteboxWorkspace)', 'restore after reload');
     assert.equal(await evaluate('document.querySelectorAll("#wbCanvas .wb-pane").length'), 1, 'the terminal opened alone from the sidebar is restored alone');
@@ -1483,7 +1495,7 @@ app.whenReady().then(async () => {
       assert.equal(lastSubmission?.request, 'TURN_BOUNDARY_FIXTURE', 'real terminal Enter sends a turn boundary to review');
       assert.ok(Number.isFinite(lastSubmission.at), 'submission records its time before terminal output arrives');
     }
-    const localePids = manager.list().map(item => item.pid).sort();
+    const localePids = await livePids(manager);
     for (const [locale, label] of [['en', 'Settings · Shortcuts'], ['zh-CN', '设置 · 快捷键'], ['ko', '설정 · 단축키']]) {
       await evaluate(`document.querySelector('#wbLanguage').value=${JSON.stringify(locale)}; document.querySelector('#wbLanguage').dispatchEvent(new Event('change'))`);
       await new Promise(resolve => setTimeout(resolve, 500));

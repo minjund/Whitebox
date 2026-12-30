@@ -317,9 +317,19 @@
     }, () => { entry.state = 'error'; }).finally(() => onDetail?.(id));
   }
   const policyItem = (id, key) => policyItems.get(`${id}\n${key}`) || null;
-  const POLICY_FAILED = { hidden: '바꾼 코드가 모두 폴더 밖이거나 민감한 파일이라 보내지 않았어요', nothing: '이 답에서 바꾼 코드를 찾지 못했어요',
+  const POLICY_FAILED = { hidden: '보낼 수 있는 바뀐 코드가 없어요', nothing: '이 답에서 바꾼 코드를 찾지 못했어요',
     session: '터미널이 다시 시작돼서 읽을 수 없어요', not_installed: '이 컴퓨터에서 AI 프로그램을 찾지 못했어요', account: '이 채팅의 Claude 계정을 찾지 못했어요',
     timeout: '설명이 너무 오래 걸려서 멈췄어요 · 다시 눌러 보세요' };
+  // Why a change was not sent, file by file (at most a few, then a count).
+  const SKIP_WHY = { outside: '폴더와 그 git 저장소 밖', name: '민감한 파일', secret: '비밀값이 들어 있음', size: '너무 큼', limit: '한 번에 보낼 수 있는 양을 넘음' };
+  function skippedHtml(skipped = [], left = 0) {
+    const list = Array.isArray(skipped) ? skipped : [];
+    if (!list.length && !left) return '';
+    const shownRows = list.slice(0, 5).map(item => `<li><code>${esc(item.file || '')}</code> · ${esc(t(SKIP_WHY[item.why] || SKIP_WHY.outside))}</li>`).join('');
+    const more = Math.max(list.length, left) - Math.min(list.length, 5);
+    const rest = more > 0 ? `<li>${esc(t('외 {n}개').replace('{n}', String(more)))}</li>` : '';
+    return `<div class="wb-chat-policy-left"><p>${esc(t('보내지 않은 변경 {n}개').replace('{n}', String(Math.max(list.length, left))))}</p><ul>${shownRows}${rest}</ul></div>`;
+  }
   // Marks the reply's words that talk about a change: the first time they appear
   // as text (not inside a tag), once.
   function markQuote(html, quote, key) {
@@ -337,17 +347,16 @@
     if (entry.state === 'loading') return `<div class="wb-chat-policy is-loading" role="status">${esc(t('바꾼 코드에서 규칙을 찾는 중…'))}</div>`;
     if (entry.state === 'error') {
       const reason = POLICY_FAILED[entry.value?.reason] || '규칙을 만들지 못했어요 · 다시 눌러 보세요';
-      return `<div class="wb-chat-policy is-error"><span>${esc(t(reason))}</span><button type="button" class="wb-chat-policy-ask" data-chat-policy="${esc(key)}">${esc(t('다시 해 보기'))}</button></div>`;
+      return `<div class="wb-chat-policy is-error"><span>${esc(t(reason))}</span><button type="button" class="wb-chat-policy-ask" data-chat-policy="${esc(key)}">${esc(t('다시 해 보기'))}</button>${skippedHtml(entry.value?.skipped)}</div>`;
     }
-    const { items = [], left = 0 } = entry.value;
+    const { items = [], left = 0, skipped = [] } = entry.value;
     const rows = items.map(item => {
       const itemKey = `${key}#${item.n}`;
       policyItems.set(`${id}\n${itemKey}`, item);
-      const name = String(item.file || '').split('/').pop();
+      const name = String(item.label || item.file || '').split('/').pop();
       return `<li><button type="button" class="wb-chat-policy-item${item.rule ? '' : ' is-plain'}" data-chat-policy-item="${esc(itemKey)}"><span class="wb-chat-policy-rule">${esc(item.rule || t('업무 규칙 없음 · 정리나 테스트'))}</span><span class="wb-chat-policy-file">${esc(name)}</span></button></li>`;
     }).join('');
-    const skipped = left ? `<p class="wb-chat-policy-left">${esc(t('{n}개 조각은 폴더 밖이거나 민감한 파일이라 빼었어요').replace('{n}', String(left)))}</p>` : '';
-    return `<div class="wb-chat-policy is-done"><div class="wb-chat-policy-head">${esc(t('이 답이 바꾼 규칙'))}<span>${esc(t('AI 해석'))}</span></div><ul>${rows}</ul>${skipped}</div>`;
+    return `<div class="wb-chat-policy is-done"><div class="wb-chat-policy-head">${esc(t('이 답이 바꾼 규칙'))}<span>${esc(t('AI 해석'))}</span></div><ul>${rows}</ul>${skippedHtml(skipped, left)}</div>`;
   }
   function turnsOf(messages) {
     const turns = [];
