@@ -141,7 +141,8 @@ const { ChatCodePolicy, hunksOf, patchHunks, inside, placeOf, locate, commandFor
   assert.equal(reopened.cached, true, JSON.stringify(reopened).slice(0, 200));
   assert.deepEqual(reopened.items.map(item => item.quote), first.items.map(item => item.quote));
   assert.equal(runs.length, 1, 'a saved explanation is not asked again');
-  assert.equal((fs.statSync(path.join(root, 'policy-cache.json')).mode & 0o777).toString(8), '600');
+  // Owner-only where the file system has POSIX modes (not on Windows).
+  if (process.platform !== 'win32') assert.equal((fs.statSync(path.join(root, 'policy-cache.json')).mode & 0o777).toString(8), '600');
   assert.equal((await policy.explain({ ...ask, creationId: 'other' })).reason, 'session');
   const none = await policy.explain({ ...ask, rowIds: ['u:1', 'u:3'] });
   assert.equal(none.reason, 'hidden');
