@@ -551,7 +551,7 @@ class TerminalConversation {
   }
 
   // One tool call's name and input as the AI sent them, uncut: the code it
-  // wrote, for "코드로 보기" (src/chatCodePolicy.js). Null when not found.
+  // wrote, for 답 속 정책 링크 (src/chatCodePolicy.js). Null when not found.
   async toolInput({ id, creationId, rowId } = {}) {
     if (!safeId(id) || typeof creationId !== 'string' || !creationId || typeof rowId !== 'string' || !rowId || rowId.length > 300) return null;
     const live = await this.manager().get(id, false);

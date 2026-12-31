@@ -3195,7 +3195,7 @@ function registerIpcHandlers() {
     if (payload?.operation === 'chat-providers') return terminalCollaboration.chatProviders(payload);
     if (payload?.operation === 'chat-code-policy' || payload?.operation === 'chat-code-lines') {
       if (!chatCodePolicy) chatCodePolicy = new (require('./src/chatCodePolicy').ChatCodePolicy)({ manager: () => terminalManager, conversation: () => terminalConversation(),
-        providers: terminalCollaboration.providers, accounts: terminalCollaboration.accounts });
+        providers: terminalCollaboration.providers, accounts: terminalCollaboration.accounts, cacheFile: userFile('chat-code-policy.json') });
       // A pulled-out window may ask only about its own terminal (targetId, checked above).
       const asked = { ...payload, id: typeof payload.targetId === 'string' && payload.targetId ? payload.targetId : payload.id };
       return payload.operation === 'chat-code-policy' ? chatCodePolicy.explain(asked) : chatCodePolicy.lines(asked);

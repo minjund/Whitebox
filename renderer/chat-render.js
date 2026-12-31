@@ -6,7 +6,7 @@
 (function exposeChatRender(root, factory) {
   if (typeof module === 'object' && module.exports) module.exports = factory;
   if (root) root.WhiteboxChatRender = factory;
-})(typeof window !== 'undefined' ? window : globalThis, function createChatRender({ t, esc, loadDetail = null, onDetail = null, logo = () => '', loadPolicy = null }) {
+})(typeof window !== 'undefined' ? window : globalThis, function createChatRender({ t, esc, loadDetail = null, onDetail = null, logo = () => '', loadPolicy = null, policyLinks = () => null }) {
   // Minimal, escaped Markdown: paragraphs, headings, nested lists (numbering
   // kept across blank lines), fenced code, quotes, rules, inline code, bold and
   // tables. https links open in the browser; other links show their text only.
@@ -287,13 +287,28 @@
     for (let index = rows.length - 1; index >= 0; index--) if (rows[index].role === 'assistant') { last = index; break; }
     // While it works, words with a step after them are not the answer yet.
     parts.push(rowsHtml(id, rows, live && last < rows.length - 1 ? rows.length : Math.max(0, last)));
-    const edits = loadPolicy && !live && last >= 0 ? rows.filter(row => row.role === 'tool' && toolKind(row) === 'edit') : [];
+    // 설정 > 실험실 > 답 속 정책 링크: { since } while it is on, else null.
+    const links = loadPolicy && !live && last >= 0 ? policyLinks() : null;
+    const edits = links ? rows.filter(row => row.role === 'tool' && toolKind(row) === 'edit') : [];
     if (edits.length) {
-      const key = rows[last].id;
-      policyAsks.set(`${id}\n${key}`, { rowIds: edits.map(row => row.id), reply: rows[last].text });
-      const done = policies.get(`${id}\n${key}`);
-      if (done?.state === 'done') for (const item of done.value.items || []) if (item.quote) parts[parts.length - 1] = markQuote(parts[parts.length - 1], item.quote, `${key}#${item.n}`);
-      parts.push(policyHtml(id, key));
+      const key = rows[last].id, slot = `${id}\n${key}`;
+      policyAsks.set(slot, { rowIds: edits.map(row => row.id), reply: rows[last].text });
+      // Only an answer that finished after the switch was turned on asks by itself.
+      const finished = Date.parse(rows[last].timestamp || '');
+      if (!policies.has(slot) && Number.isFinite(finished) && finished >= links.since) queueMicrotask(() => { if (!policies.has(slot)) askPolicy(id, key); });
+      const done = policies.get(slot);
+      const unlinked = [], used = new Set();
+      if (done?.state === 'done') {
+        for (const item of done.value.items || []) {
+          const itemKey = `${key}#${item.n}`;
+          policyItems.set(`${id}\n${itemKey}`, item);
+          const before = parts[parts.length - 1];
+          if (item.quote && !used.has(item.quote)) parts[parts.length - 1] = markQuote(before, item.quote, itemKey);
+          if (parts[parts.length - 1] === before) unlinked.push({ item, itemKey });
+          else used.add(item.quote);
+        }
+      }
+      parts.push(policyHtml(id, key, unlinked));
     }
     if (!live && last >= 0) {
       const time = clock(rows[last].timestamp);
@@ -302,8 +317,8 @@
     const name = sender ? `<div class="wb-chat-sender">${logo(sender)}${esc(sender)}</div>` : '';
     return `<section class="wb-chat-turn">${user}<div class="wb-chat-ai">${name}<div class="wb-chat-ai-bubble">${parts.join('')}</div></div></section>`;
   }
-  // "코드로 보기" under an answer that changed code (desktop only: loadPolicy).
-  // The rules come from a separate request (src/chatCodePolicy.js) when pressed:
+  // 답 속 정책 링크 (설정 > 실험실; desktop only: loadPolicy): an answer that
+  // changed code asks a separate request (src/chatCodePolicy.js) once it is done:
   // "<chat id>\n<answer row id>" -> { state: 'loading' | 'done' | 'error', value }.
   const policies = new Map(), policyAsks = new Map();
   const policyItems = new Map(); // "<chat id>\n<answer row id>#<n>" -> item, for the hover card
@@ -317,19 +332,8 @@
     }, () => { entry.state = 'error'; }).finally(() => onDetail?.(id));
   }
   const policyItem = (id, key) => policyItems.get(`${id}\n${key}`) || null;
-  const POLICY_FAILED = { hidden: '보낼 수 있는 바뀐 코드가 없어요', nothing: '이 답에서 바꾼 코드를 찾지 못했어요',
-    session: '터미널이 다시 시작돼서 읽을 수 없어요', not_installed: '이 컴퓨터에서 AI 프로그램을 찾지 못했어요', account: '이 채팅의 Claude 계정을 찾지 못했어요',
-    timeout: '설명이 너무 오래 걸려서 멈췄어요 · 다시 눌러 보세요' };
-  // Why a change was not sent, file by file (at most a few, then a count).
+  // Why a change was not sent (the title of "보내지 않은 변경").
   const SKIP_WHY = { outside: '폴더와 그 git 저장소 밖', name: '민감한 파일', secret: '비밀값이 들어 있음', size: '너무 큼', limit: '한 번에 보낼 수 있는 양을 넘음' };
-  function skippedHtml(skipped = [], left = 0) {
-    const list = Array.isArray(skipped) ? skipped : [];
-    if (!list.length && !left) return '';
-    const shownRows = list.slice(0, 5).map(item => `<li><code>${esc(item.file || '')}</code> · ${esc(t(SKIP_WHY[item.why] || SKIP_WHY.outside))}</li>`).join('');
-    const more = Math.max(list.length, left) - Math.min(list.length, 5);
-    const rest = more > 0 ? `<li>${esc(t('외 {n}개').replace('{n}', String(more)))}</li>` : '';
-    return `<div class="wb-chat-policy-left"><p>${esc(t('보내지 않은 변경 {n}개').replace('{n}', String(Math.max(list.length, left))))}</p><ul>${shownRows}${rest}</ul></div>`;
-  }
   // Marks the reply's words that talk about a change: the first time they appear
   // as text (not inside a tag), once.
   function markQuote(html, quote, key) {
@@ -340,23 +344,25 @@
     }
     return html;
   }
-  function policyHtml(id, key) {
+  // Under the answer only what the words could not carry: the changes the reply
+  // does not mention (each one hovers to its card) and the ones not sent; a
+  // failed request says so once with a retry; nothing to send says nothing.
+  function policyHtml(id, key, unlinked = []) {
     const entry = policies.get(`${id}\n${key}`);
-    const note = `<span class="wb-chat-policy-note">${esc(t('바꾼 코드를 설명용 AI에 보내요'))}</span>`;
-    if (!entry) return `<div class="wb-chat-policy is-ask"><button type="button" class="wb-chat-policy-ask" data-chat-policy="${esc(key)}">${svg('edit')}<span>${esc(t('코드로 보기'))}</span></button>${note}</div>`;
-    if (entry.state === 'loading') return `<div class="wb-chat-policy is-loading" role="status">${esc(t('바꾼 코드에서 규칙을 찾는 중…'))}</div>`;
+    if (!entry || entry.state === 'loading') return '';
     if (entry.state === 'error') {
-      const reason = POLICY_FAILED[entry.value?.reason] || '규칙을 만들지 못했어요 · 다시 눌러 보세요';
-      return `<div class="wb-chat-policy is-error"><span>${esc(t(reason))}</span><button type="button" class="wb-chat-policy-ask" data-chat-policy="${esc(key)}">${esc(t('다시 해 보기'))}</button>${skippedHtml(entry.value?.skipped)}</div>`;
+      const reason = entry.value?.reason;
+      if (['hidden', 'nothing', 'session', 'request'].includes(reason)) return '';
+      return `<div class="wb-chat-policy-rest is-error"><span>${esc(t('규칙 링크를 만들지 못했어요'))}</span><button type="button" class="wb-chat-policy-ask" data-chat-policy="${esc(key)}">${esc(t('다시'))}</button></div>`;
     }
-    const { items = [], left = 0, skipped = [] } = entry.value;
-    const rows = items.map(item => {
-      const itemKey = `${key}#${item.n}`;
-      policyItems.set(`${id}\n${itemKey}`, item);
-      const name = String(item.label || item.file || '').split('/').pop();
-      return `<li><button type="button" class="wb-chat-policy-item${item.rule ? '' : ' is-plain'}" data-chat-policy-item="${esc(itemKey)}"><span class="wb-chat-policy-rule">${esc(item.rule || t('업무 규칙 없음 · 정리나 테스트'))}</span><span class="wb-chat-policy-file">${esc(name)}</span></button></li>`;
-    }).join('');
-    return `<div class="wb-chat-policy is-done"><div class="wb-chat-policy-head">${esc(t('이 답이 바꾼 규칙'))}<span>${esc(t('AI 해석'))}</span></div><ul>${rows}</ul>${skippedHtml(skipped, left)}</div>`;
+    const { left = 0, skipped = [] } = entry.value;
+    const links = unlinked.map(({ item, itemKey }) => `<button type="button" class="wb-chat-policy-rest-item" data-chat-policy-item="${esc(itemKey)}">${esc(item.rule || t('업무 규칙 없음 · 정리나 테스트'))}</button>`).join('');
+    const notSent = (Array.isArray(skipped) ? skipped : []).length || left;
+    const why = (Array.isArray(skipped) ? skipped : []).slice(0, 8).map(item => `${item.file || ''} · ${t(SKIP_WHY[item.why] || SKIP_WHY.outside)}`).join('\n');
+    const sent = notSent ? `<span class="wb-chat-policy-rest-left" title="${esc(why)}">${esc(t('보내지 않은 변경 {n}개').replace('{n}', String(notSent)))}</span>` : '';
+    if (!links && !sent) return '';
+    const head = links ? `<span>${esc(t('글에 없는 변경 {n}개').replace('{n}', String(unlinked.length)))}</span>${links}` : '';
+    return `<div class="wb-chat-policy-rest">${head}${sent}</div>`;
   }
   function turnsOf(messages) {
     const turns = [];
@@ -409,7 +415,7 @@
       const key = item => `${item.name} ${item.insert}`.toLowerCase();
       items = [...all.filter(item => item.name.toLowerCase().startsWith(q) || item.insert.slice(1).toLowerCase().startsWith(q)),
         ...all.filter(item => !(item.name.toLowerCase().startsWith(q) || item.insert.slice(1).toLowerCase().startsWith(q))
-          && (key(item).includes(q) || String(item.description || '').toLowerCase().includes(q)))].slice(0, 80);
+          && (key(item).includes(q) || String(item.description || '').toLowerCase().includes(q)))];
       index = 0; draw();
     }
     function pick(n) {

@@ -110,7 +110,7 @@ const { ChatCodePolicy, hunksOf, patchHunks, inside, placeOf, locate, commandFor
     conversation: () => ({ toolInput: async ({ rowId }) => calls[rowId] || null }),
     providers: { claude: { file: '/bin/claude' }, askable: acc => ({ claude: { file: '/bin/claude' }, env: { PATH: '/bin' }, acc }) },
     accounts: { get: async id => id === 'work' ? account : null },
-    run, tmp: os.tmpdir(), places: open,
+    run, tmp: os.tmpdir(), places: open, cacheFile: path.join(root, 'policy-cache.json'),
   });
   const ask = { id: 't1', creationId: 'c1', rowIds: ['u:0', 'u:1', 'u:2'], reply: '결제 전에 0원 이하 주문은 막았어요.', account: 'work', locale: 'ko' };
   const first = await policy.explain(ask);
@@ -133,6 +133,15 @@ const { ChatCodePolicy, hunksOf, patchHunks, inside, placeOf, locate, commandFor
   const again = await policy.explain(ask);
   assert.equal(again.cached, true);
   assert.equal(runs.length, 1, 'the same changes are not asked twice');
+  // After a restart the links come back from the saved explanations, without asking again.
+  const restarted = new ChatCodePolicy({ manager: () => ({ get: async id => id === 't1' ? live : null }),
+    conversation: () => ({ toolInput: async ({ rowId }) => calls[rowId] || null }), providers: {}, accounts: { get: async () => account },
+    run, tmp: os.tmpdir(), places: open, cacheFile: path.join(root, 'policy-cache.json') });
+  const reopened = await restarted.explain(ask);
+  assert.equal(reopened.cached, true, JSON.stringify(reopened).slice(0, 200));
+  assert.deepEqual(reopened.items.map(item => item.quote), first.items.map(item => item.quote));
+  assert.equal(runs.length, 1, 'a saved explanation is not asked again');
+  assert.equal((fs.statSync(path.join(root, 'policy-cache.json')).mode & 0o777).toString(8), '600');
   assert.equal((await policy.explain({ ...ask, creationId: 'other' })).reason, 'session');
   const none = await policy.explain({ ...ask, rowIds: ['u:1', 'u:3'] });
   assert.equal(none.reason, 'hidden');

@@ -3,6 +3,12 @@
 Notable user-facing changes are documented here. Release tags and generated
 GitHub release notes remain the authoritative version history.
 
+## 2.33.0 - 2026-12-31
+
+- New Settings > Labs, with "Policy links in answers" (off by default). When on, an answer in which the AI changed code no longer has a "Show the code" button: once the answer is done, the words that talk about a changed rule become a dotted link, and hovering shows the rule and the code that makes it true; a click keeps the card open. Changes the words do not mention are listed in one small line under the answer. Each such answer sends its changed code to the explaining AI; links made once come back after a restart without asking again.
+- The chat's "/" list shows every command and skill again: the list was cut at 80, so later ones (such as `team-setup:start` or `word-doc:*`) never appeared. Skills linked into `~/.claude/skills`, skills a plugin lists in its manifest, plugins named differently from their folder (`Notion:`), and Claude's bundled skills (`/loop`, `/code-review`, `/simplify`…) are listed, and multi-line descriptions are shown instead of `|` or `>`.
+- The built-in commands in that list now match the current Claude Code and Codex: commands such as `/reload-plugins`, `/reload-skills`, `/btw`, `/plan`, `/goal`, `/rename` and `/tasks` (Claude), and `/plan`, `/fork`, `/skills`, `/plugins` (Codex) were missing, and removed ones (`/vim`, `/pr-comments` in Claude; `/approvals`, `/undo` in Codex) are gone.
+
 ## 2.32.0 - 2026-12-30
 
 - "Show the code" also reads changes the AI made outside the terminal's folder when they are inside the git repository that holds them (a worktree or a sibling project). Temp folders, dot-folders and Library in the home folder, and the home folder itself stay out.

@@ -52,6 +52,25 @@ function main() {
     write(path.join(home, '.claude-ubion/skills/khaydarin/SKILL.md'), '---\ndescription: Team knowledge\n---');
     const ubion = listSlashCommands({ provider: 'claude', home, claudeDir: path.join(home, '.claude-ubion') });
     assert.ok(ubion.some(item => item.name === 'khaydarin') && !ubion.some(item => item.name === 'deploy'), 'the Claude folder of the running process is used');
+    // What the CLI also lists: symlinked skills, manifest skill folders and names, and block descriptions.
+    const shared = path.join(home, 'shared-skills/orca-cli');
+    write(path.join(shared, 'SKILL.md'), '---\nname: orca-cli\ndescription: >-\n  Operate worktrees\n  and terminals.\n---');
+    fs.symlinkSync(shared, path.join(home, '.claude-ubion/skills/orca-cli'));
+    write(path.join(home, '.claude-ubion/skills/meeting/SKILL.md'), '---\nname: meeting\ndescription: |\n  Write the minutes.\n  Korean only.\nother: x\n---');
+    const plugin = path.join(home, '.claude-ubion/plugins/cache/m/skills-pack/1.0');
+    write(path.join(plugin, '.claude-plugin/plugin.json'), JSON.stringify({ name: 'Pack', skills: ['./skills/engineering/tdd', './extra'], commands: { about: { content: 'x', description: 'About the pack' } } }));
+    write(path.join(plugin, 'skills/engineering/tdd/SKILL.md'), '---\ndescription: Test first\n---');
+    write(path.join(plugin, 'skills/plain/SKILL.md'), '---\ndescription: Plain skill\n---');
+    write(path.join(plugin, 'extra/grill/SKILL.md'), '---\ndescription: Grill\n---');
+    write(path.join(plugin, 'commands/ignored.md'), '---\ndescription: replaced by the manifest\n---');
+    write(path.join(home, '.claude-ubion/plugins/installed_plugins.json'), JSON.stringify({ version: 2, plugins: { 'skills-pack@m': [{ scope: 'user', installPath: plugin }] } }));
+    const more = Object.fromEntries(listSlashCommands({ provider: 'claude', home, claudeDir: path.join(home, '.claude-ubion') }).map(item => [item.name, item]));
+    assert.equal(more['orca-cli']?.description, 'Operate worktrees and terminals.', 'a symlinked skill folder is listed with its folded description');
+    assert.equal(more.meeting?.description, 'Write the minutes. Korean only.', 'a literal block description is joined');
+    assert.deepEqual(['Pack:tdd', 'Pack:plain', 'Pack:grill', 'Pack:about'].map(name => more[name]?.source), ['plugin', 'plugin', 'plugin', 'plugin'], 'manifest name, skill folders and command map');
+    assert.equal(more['Pack:about'].description, 'About the pack');
+    assert.equal(more['Pack:ignored'], undefined, 'a manifest commands key replaces commands/');
+    assert.ok(more.loop && more['code-review'], 'bundled skills are listed');
     assert.deepEqual(listSlashCommands({ provider: 'shell', cwd, home }), [], 'no catalog for plain shells');
     assert.ok(listSlashCommands({ provider: 'claude', home: path.join(home, 'missing') }).length === BUILTIN.claude.length, 'a missing home still yields built-ins');
     console.log('PASS slash command catalog: built-ins, user/project commands, namespaced folders, skills, installed plugins, Codex prompts, private bodies');
