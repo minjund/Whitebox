@@ -28,6 +28,7 @@
     settings: '<circle cx="12" cy="12" r="3"/><path d="M12 3v3m0 12v3M3 12h3m12 0h3M6 6l2 2m8 8 2 2M6 18l2-2m8-8 2-2"/>',
     plug: '<path d="M8 3v5m8-5v5M6 8h12v3a6 6 0 0 1-12 0Zm6 9v4"/>',
     phone: '<rect x="7" y="2.5" width="10" height="19" rx="2.5"/><path d="M11 18h2"/>',
+    flask: '<path d="M9 3h6M10 3v6L4.5 19a1.4 1.4 0 0 0 1.2 2h12.6a1.4 1.4 0 0 0 1.2-2L14 9V3M7.5 14h9"/>',
     keyboard: '<rect x="2" y="5" width="20" height="14" rx="2"/><path d="M6 9h1m3 0h1m3 0h1m3 0h1M6 12h1m3 0h1m3 0h1m3 0h1M7 15h10"/>',
     trash: '<path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7"/>',
     expand: '<path d="M8 3H3v5m13-5h5v5M3 16v5h5m13-5v5h-5"/>',
@@ -135,6 +136,7 @@
         <button type="button" data-settings-section="connections">${icon('plug')}<span>연결</span></button>
         <button type="button" data-settings-section="remote">${icon('phone')}<span>원격</span></button>
         <button type="button" data-settings-section="shortcuts">${icon('keyboard')}<span>단축키</span></button>
+        <button type="button" data-settings-section="labs">${icon('flask')}<span>실험실</span></button>
         <small>whitebox.</small>
       </nav><div class="wb-settings-content" id="wbSettingsContent">
       <section data-settings-page="general" aria-labelledby="wbSettingsGeneralTitle"><div class="wb-settings-section-title"><h3 id="wbSettingsGeneralTitle">일반</h3><p>글꼴과 언어, 알림을 설정합니다.</p></div>
@@ -162,6 +164,9 @@
       </section>
       <section data-settings-page="remote" aria-labelledby="wbSettingsRemoteTitle" hidden><div class="wb-settings-section-title"><h3 id="wbSettingsRemoteTitle">원격</h3><p>휴대폰에서 이 컴퓨터의 Claude·Codex 대화를 봅니다.</p></div><div id="wbRemote"></div></section>
       <section data-settings-page="shortcuts" aria-labelledby="wbSettingsShortcutsTitle" hidden><div class="wb-settings-section-title"><h3 id="wbSettingsShortcutsTitle">단축키</h3><p>자주 사용하는 동작을 빠르게 실행합니다.</p></div><dl class="wb-settings-shortcuts"><dt>⌘/Ctrl T</dt><dd id="wbNewShortcut">새 터미널</dd><dt>⌘/Ctrl D</dt><dd>오른쪽 분할</dd><dt>⌘/Ctrl Shift D</dt><dd>아래 분할</dd><dt>⌘/Ctrl 1–9</dt><dd>터미널 탭 이동</dd><dt>⌘/Ctrl Shift [ / ]</dt><dd>분할 터미널 이동</dd></dl></section>
+      <section data-settings-page="labs" aria-labelledby="wbSettingsLabsTitle" hidden><div class="wb-settings-section-title"><h3 id="wbSettingsLabsTitle">실험실</h3><p>정식 기능이 되기 전의 기능을 먼저 써 봅니다.</p></div>
+        <div class="wb-setting-row wb-attention-setting"><div><label for="wbLabsPolicyLinks"><strong>답 속 정책 링크</strong></label><p id="wbLabsPolicyLinksDescription">AI가 코드를 고친 답에서, 바뀐 규칙을 말하는 글에 링크를 달아요. 마우스를 올리면 그 코드가 보여요.</p></div><label class="wb-setting-switch"><input id="wbLabsPolicyLinks" type="checkbox" role="switch" aria-label="답 속 정책 링크" aria-describedby="wbLabsPolicyLinksDescription wbLabsPolicyLinksNote"/><span></span></label><p id="wbLabsPolicyLinksNote">AI가 코드를 고친 답마다 바뀐 코드를 설명용 AI에 보내요</p></div>
+      </section>
       </div></div><footer class="wb-settings-footer"><span id="wbSettingsSaved" role="status" aria-live="polite"></span><span id="wbSettingsDone"><button value="close">완료</button></span></footer>
     </form></dialog>
     <dialog id="wbRemoveProject" class="motion-pop"><form method="dialog"><h2>프로젝트를 목록에서 삭제할까요?</h2><p id="wbRemoveDescription"></p><p>실제 프로젝트 폴더와 파일은 그대로 남습니다.</p><div class="wb-dialog-actions"><button value="cancel">취소</button><button value="remove" class="wb-danger">프로젝트 삭제</button></div></form></dialog>
@@ -277,6 +282,7 @@
   }
   function openSettings() {
     renderSettingsTheme(); renderFontPreview(); settingsSection();
+    $('#wbLabsPolicyLinks').checked = Boolean(window.WhiteboxLabs?.get().policyLinks);
     $('#wbSettingsSaved').textContent = '';
     if (!$('#wbSettings').open) $('#wbSettings').showModal();
     $('#wbSettings').scrollTop = 0;
@@ -2705,6 +2711,8 @@
     fontFamily = event.target.value;
     panes.forEach(pane => pane.dispose?.setFontFamily?.(fontFamily)); renderFontPreview(); save();
   });
+  // 설정 > 실험실: kept by WhiteboxLabs (renderer/chat-policy.js), which every chat window reads.
+  $('#wbLabsPolicyLinks').addEventListener('change', event => window.WhiteboxLabs?.set({ policyLinks: event.target.checked }));
   $('#wbUiFont').addEventListener('change', event => {
     uiFont = ['pretendard', 'system', 'geist'].includes(event.target.value) ? event.target.value : 'pretendard';
     applyUiFont(); save();

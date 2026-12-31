@@ -73,10 +73,13 @@ window.WhiteboxTerminalChat = function createTerminalChat(context) {
   const chatRender = window.WhiteboxChatRender({ t, esc, logo: window.WhiteboxProviderLogo,
     loadDetail: (id, rowId) => api.terminalConversationDetail({ id, creationId: session(id)?.creationId || '', rowId }),
     onDetail: id => renderPane(id),
-    // "코드로 보기": the rules the answer's code changes make true (src/chatCodePolicy.js).
+    // 답 속 정책 링크 (설정 > 실험실): the rules the answer's code changes make true (src/chatCodePolicy.js).
     loadPolicy: (id, ask) => api.terminalCollaboration({ operation: 'chat-code-policy', id, targetId: id, creationId: session(id)?.creationId || '',
-      rowIds: ask.rowIds, reply: ask.reply, account: member(id)?.activity?.claudeProfileId || '', locale: document.documentElement.dataset.locale || 'ko' }) });
+      rowIds: ask.rowIds, reply: ask.reply, account: member(id)?.activity?.claudeProfileId || '', locale: document.documentElement.dataset.locale || 'ko' }),
+    policyLinks: () => { const labs = window.WhiteboxLabs?.get(); return labs?.policyLinks ? { since: labs.policyLinksSince } : null; } });
   const policyCard = window.WhiteboxChatPolicy({ api, t, esc, session, item: (id, key) => chatRender.policyItem(id, key) });
+  // Turning 답 속 정책 링크 on or off (here or in another window) redraws every chat.
+  window.WhiteboxLabs?.onChange(() => { policyCard.hide(); for (const id of nodes.keys()) if (isChat(id)) renderPane(id); });
   const { markdown, toggle, copies, workLabel, toolDetail, turnHtml, turnsOf, stepsOf, slashMenu } = chatRender;
   const commands = new Map();       // id -> { at, providerPid, promise } of the "/" list
   const menus = new Map();          // id -> slash menu of the pane's composer

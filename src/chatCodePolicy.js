@@ -1,6 +1,6 @@
 'use strict';
 
-// "코드로 보기" in the chat: the code one AI turn changed, with the product rule
+// 답 속 정책 링크 in the chat (설정 > 실험실): the code one AI turn changed, with the product rule
 // each change makes true, written by a separate short AI request on the chat's
 // own account. The conversation and the AI working in it are not touched.
 // Only files inside the terminal's folder, or inside the git repository that
@@ -24,7 +24,7 @@ const MAX_OUTPUT_BYTES = 4 * 1024 * 1024;
 const CONTEXT_LINES = 3;
 const MAX_SHOWN_LINES = 48;
 const TIMEOUT_MS = 120000;
-const CACHE_SIZE = 64;
+const CACHE_SIZE = 200;
 const CLAUDE_MODEL = 'haiku';
 const LANGUAGES = { ko: 'Korean', en: 'English', 'zh-CN': 'Simplified Chinese' };
 
@@ -284,10 +284,29 @@ function runOnce({ file, args, env, cwd, group }, prompt, { run = spawn, timeout
 class ChatCodePolicy {
   // manager(): the terminal manager; conversation(): TerminalConversation;
   // providers: ChatProviders (where claude and codex are); accounts: ClaudeAccounts.
-  constructor({ manager, conversation, providers, accounts, platform = process.platform, env = process.env, run = spawn, timeoutMs = TIMEOUT_MS, tmp = os.tmpdir(), places = {} }) {
-    Object.assign(this, { manager, conversation, providers, accounts, platform, env, run, timeoutMs, tmp, places });
+  // cacheFile: where finished explanations are kept, so links made once come
+  // back after a restart without asking the AI again.
+  constructor({ manager, conversation, providers, accounts, platform = process.platform, env = process.env, run = spawn, timeoutMs = TIMEOUT_MS, tmp = os.tmpdir(), places = {}, cacheFile = '' }) {
+    Object.assign(this, { manager, conversation, providers, accounts, platform, env, run, timeoutMs, tmp, places, cacheFile });
     this.cache = new Map();
     this.pending = new Map();
+    if (cacheFile) {
+      try {
+        const saved = JSON.parse(fs.readFileSync(cacheFile, 'utf8'));
+        for (const [key, value] of Array.isArray(saved?.entries) ? saved.entries.slice(-CACHE_SIZE) : []) {
+          if (typeof key === 'string' && value?.ok === true && Array.isArray(value.items)) this.cache.set(key, value);
+        }
+      } catch { /* none yet, or unreadable: start empty */ }
+    }
+  }
+
+  saveCache() {
+    if (!this.cacheFile) return;
+    try {
+      const temporary = `${this.cacheFile}.${process.pid}.tmp`;
+      fs.writeFileSync(temporary, JSON.stringify({ version: 1, entries: [...this.cache.entries()] }), { mode: 0o600 });
+      fs.renameSync(temporary, this.cacheFile);
+    } catch { /* kept in memory only */ }
   }
 
   async folder(id, creationId) {
@@ -345,6 +364,7 @@ class ChatCodePolicy {
     const result = { ok: true, provider, items, left: skipped.length, skipped };
     this.cache.set(key, result);
     while (this.cache.size > CACHE_SIZE) this.cache.delete(this.cache.keys().next().value);
+    this.saveCache();
     return result;
   }
 

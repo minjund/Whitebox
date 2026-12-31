@@ -43,6 +43,7 @@
 #terminalWorkspace #wbSettings .wb-setting-switch input:checked+span{translate:12px;background:var(--settings-invert)}
 #terminalWorkspace #wbSettings .wb-attention-setting>div{flex:1;min-width:0}
 #terminalWorkspace #wbSettings #wbAttentionStatus{flex-basis:100%;margin:0}
+#terminalWorkspace #wbSettings #wbLabsPolicyLinksNote{flex-basis:100%;margin:0;color:var(--settings-muted);font-size:12px}
 #terminalWorkspace #wbSettings fieldset{margin:0;padding:0;border:0;min-width:0}
 #terminalWorkspace #wbSettings fieldset>legend{font-size:13px;font-weight:500;color:var(--settings-ink);margin:24px 0 12px;padding:0}
 #terminalWorkspace #wbSettings #wbUpdateSettings{margin-top:25px}

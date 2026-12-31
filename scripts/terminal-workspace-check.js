@@ -489,7 +489,7 @@ app.whenReady().then(async () => {
     console.log('PASS workspace update UI: startup race, background badge, settings navigation, manual checks/errors, progress, single install action/cancel, absent/blocked installer and reload; installer IPC uses a fixture');
     const settingsShots = path.join(root, 'artifacts/settings'); fs.mkdirSync(settingsShots, { recursive: true });
     await evaluate('document.querySelector("[data-action=settings]").click()');
-    assert.equal(await evaluate('document.querySelectorAll("#wbSettings .wb-settings-nav [data-settings-section]").length'), 6, 'general, theme, terminal, connections, remote and shortcuts');
+    assert.equal(await evaluate('document.querySelectorAll("#wbSettings .wb-settings-nav [data-settings-section]").length'), 7, 'general, theme, terminal, connections, remote, shortcuts and labs');
     assert.equal(await evaluate('document.querySelector("[data-settings-page=general]").hidden'), false);
     const settingsActions = await evaluate('Object.fromEntries(["wbSettingsClose","wbSettingsDone"].map(id=>{const button=document.querySelector("#"+id+" button"),r=button.getBoundingClientRect();return [id,{width:r.width,height:r.height}]}))');
     assert(settingsActions.wbSettingsClose.width>=44 && settingsActions.wbSettingsClose.height>=40,'close target has adequate space');
@@ -525,7 +525,7 @@ app.whenReady().then(async () => {
     await evaluate('WhiteboxTheme.setTheme("dark"); document.querySelector("[data-action=settings]").click()');
     for (const width of [780, 360]) {
       win.setContentSize(width, 720);
-      for (const section of ['general', 'theme', 'terminal', 'connections', 'remote', 'shortcuts']) {
+      for (const section of ['general', 'theme', 'terminal', 'connections', 'remote', 'shortcuts', 'labs']) {
         await evaluate(`document.querySelector('[data-settings-section=${section}]').click()`);
         const bounds = await evaluate('(() => { const r=document.querySelector("#wbSettings").getBoundingClientRect(), content=document.querySelector("#wbSettingsContent"); return {left:r.left,right:r.right,bottom:r.bottom,width:innerWidth,height:innerHeight,scroll:content.scrollWidth,client:content.clientWidth}; })()');
         assert(bounds.left>=0 && bounds.right<=bounds.width && bounds.bottom<=bounds.height && bounds.scroll<=bounds.client+1, JSON.stringify({section,bounds}));
@@ -533,11 +533,24 @@ app.whenReady().then(async () => {
       fs.writeFileSync(path.join(settingsShots, `settings-${width}.png`), (await win.webContents.capturePage()).toPNG());
     }
     win.setContentSize(1450,900);
+    // 실험실 > 답 속 정책 링크: off until turned on, kept with the time it was turned on.
+    const labs = await evaluate(`(() => {
+      document.querySelector('[data-settings-section=labs]').click();
+      const box = document.querySelector('#wbLabsPolicyLinks'), out = { visible: !document.querySelector('[data-settings-page=labs]').hidden, initial: box.checked };
+      box.click(); out.on = JSON.parse(localStorage.getItem('whitebox:labs') || '{}');
+      box.click(); out.off = JSON.parse(localStorage.getItem('whitebox:labs') || '{}');
+      return out;
+    })()`);
+    assert.equal(labs.visible, true);
+    assert.equal(labs.initial, false, 'policy links are off by default');
+    assert.equal(labs.on.policyLinks, true);
+    assert.ok(labs.on.policyLinksSince > Date.now() - 60000, JSON.stringify(labs));
+    assert.equal(labs.off.policyLinks, false);
     await evaluate('document.querySelector("#wbSettingsDone button").click()');
     await win.reload(); await waitFor('Boolean(window.WhiteboxWorkspace)', 'restore layout after settings size checks');
     assert(accountUsageCalls > 0, 'the 연결 settings page reads the account usage');
     accountUsageCalls = 0; // What follows must not read it: see the check after the review steps.
-    console.log('PASS redesigned settings: native close, five categories, font persistence, system appearance changes, 780/360px layouts');
+    console.log('PASS redesigned settings: native close, seven categories with labs (policy links off by default), font persistence, system appearance changes, 780/360px layouts');
     const suggestionProbe = await evaluate(`(async () => {
       const host = document.createElement('div'); document.body.append(host);
       const probe = new WhiteboxTerminalEngine.Terminal({ cols: 60, rows: 12 }); probe.open(host);

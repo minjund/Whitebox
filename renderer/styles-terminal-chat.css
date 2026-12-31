@@ -551,28 +551,18 @@
 @media (max-width:640px) { #terminalWorkspace .wb-start-body { padding:0 10px 16px; } }
 @media (max-width:420px) { #terminalWorkspace .wb-start-providers label { padding:0 4px; } #terminalWorkspace .wb-start-providers label > span { gap:4px; font-size:12px; } }
 
-/* "코드로 보기" under an answer that changed code, and the card over a rule
-   (renderer/chat-policy.js): the rule first, then the code that makes it true. */
-#terminalWorkspace .wb-chat-policy { margin:10px 0 2px; font-size:13px; color:var(--chat-muted); }
-#terminalWorkspace .wb-chat-policy.is-ask, #terminalWorkspace .wb-chat-policy.is-error { display:flex; flex-wrap:wrap; align-items:center; gap:8px; }
-#terminalWorkspace .wb-chat-policy-ask { display:inline-flex; align-items:center; gap:6px; min-height:28px; padding:0 10px; border:1px solid var(--chat-line); border-radius:8px; background:var(--chat-s1); color:var(--chat-text); font-size:13px; cursor:pointer; }
+/* 답 속 정책 링크 (설정 > 실험실): the reply's words about a changed rule are a
+   link whose card (renderer/chat-policy.js) shows the rule, then the code that
+   makes it true; under the answer only the changes the words do not mention. */
+#terminalWorkspace .wb-chat-policy-quote { text-decoration:underline dotted var(--chat-link); text-decoration-thickness:1.5px; text-underline-offset:3px; cursor:pointer; border-radius:3px; }
+#terminalWorkspace .wb-chat-policy-quote:hover, #terminalWorkspace .wb-chat-policy-quote:focus-visible { background:color-mix(in srgb, var(--chat-link) 12%, transparent); outline:none; }
+#terminalWorkspace .wb-chat-policy-rest { display:flex; flex-wrap:wrap; align-items:baseline; gap:4px 10px; margin:8px 0 0; color:var(--chat-muted); font-size:12px; }
+#terminalWorkspace .wb-chat-policy-rest-item { padding:0; border:0; background:none; color:var(--chat-text); font-size:12px; text-decoration:underline dotted var(--chat-link); text-underline-offset:3px; cursor:pointer; }
+#terminalWorkspace .wb-chat-policy-rest-item:hover, #terminalWorkspace .wb-chat-policy-rest-item:focus-visible { color:var(--chat-link); outline:none; }
+#terminalWorkspace .wb-chat-policy-rest-left { cursor:help; }
+#terminalWorkspace .wb-chat-policy-ask { min-height:22px; padding:0 8px; border:1px solid var(--chat-line); border-radius:6px; background:var(--chat-s1); color:var(--chat-text); font-size:12px; cursor:pointer; }
 #terminalWorkspace .wb-chat-policy-ask:hover { background:var(--chat-s2); }
-#terminalWorkspace .wb-chat-policy-ask svg { width:14px; height:14px; }
-#terminalWorkspace .wb-chat-policy-note { font-size:12px; }
-#terminalWorkspace .wb-chat-policy.is-done { padding:10px 12px; border:1px solid var(--chat-line); border-radius:10px; background:var(--chat-s1); }
-#terminalWorkspace .wb-chat-policy-head { display:flex; align-items:center; gap:8px; margin-bottom:6px; color:var(--chat-text); font-weight:600; }
-#terminalWorkspace .wb-chat-policy-head span, #terminalWorkspace .wb-chat-policy-card-rule span { padding:0 6px; border-radius:6px; background:var(--chat-s2); color:var(--chat-muted); font-size:11px; font-weight:400; }
-#terminalWorkspace .wb-chat-policy ul { margin:0; padding:0; list-style:none; }
-#terminalWorkspace .wb-chat-policy-item { display:flex; align-items:baseline; gap:10px; width:100%; padding:5px 6px; border:0; border-radius:6px; background:none; color:var(--chat-text); font-size:13.5px; line-height:1.5; text-align:start; cursor:default; }
-#terminalWorkspace .wb-chat-policy-item:hover, #terminalWorkspace .wb-chat-policy-item:focus-visible { background:var(--chat-s2); }
-#terminalWorkspace .wb-chat-policy-item.is-plain .wb-chat-policy-rule { color:var(--chat-muted); }
-#terminalWorkspace .wb-chat-policy-rule { flex:1; min-width:0; }
-#terminalWorkspace .wb-chat-policy-file { flex:none; max-width:40%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--chat-muted); font:12px var(--font-mono, ui-monospace, monospace); }
-#terminalWorkspace .wb-chat-policy-left { flex-basis:100%; margin:6px 6px 0; color:var(--chat-muted); font-size:12px; }
-#terminalWorkspace .wb-chat-policy-left p { margin:0 0 2px; }
-#terminalWorkspace .wb-chat-policy-left li { overflow-wrap:anywhere; }
-#terminalWorkspace .wb-chat-policy-left code { font:12px var(--font-mono, ui-monospace, monospace); }
-#terminalWorkspace .wb-chat-policy-quote { text-decoration:underline dotted color-mix(in srgb, var(--chat-link) 70%, transparent); text-underline-offset:3px; cursor:default; }
+#terminalWorkspace .wb-chat-policy-card-rule span { padding:0 6px; border-radius:6px; background:var(--chat-s2); color:var(--chat-muted); font-size:11px; font-weight:400; }
 #terminalWorkspace .wb-chat-policy-card { position:fixed; z-index:60; width:max-content; padding:12px; border:1px solid var(--chat-line); border-radius:10px; background:var(--chat-s1); color:var(--chat-text); box-shadow:0 12px 32px rgb(0 0 0 / 0.18); font-size:13px; line-height:1.5; }
 #terminalWorkspace .wb-chat-policy-card[hidden] { display:none; }
 #terminalWorkspace .wb-chat-policy-card-rule { display:flex; align-items:baseline; gap:8px; font-size:14px; font-weight:600; }
